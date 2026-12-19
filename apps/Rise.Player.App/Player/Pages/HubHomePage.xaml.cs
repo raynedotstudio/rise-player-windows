@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Hub;
 using Rise.Library;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
@@ -32,21 +33,31 @@ public sealed partial class HubHomePage : UserControl
     private RecentSort sortField = RecentSort.Recent;
     private LibraryCardSize cardSize = LibraryCardSize.Medium;
     private readonly List<(RecentSort Field, RadioMenuFlyoutItem Item)> sortItems = new();
+    private bool syncingTokenSelection;
 
+    public event EventHandler<LibraryHubEntry>? AlbumOpened;
+
+    public HomeStreamingViewModel Streaming { get; }
 
     internal HubHomePage(IContentHubHost viewModel, IPlayerSettings settings)
     {
-        InitializeComponent();
         this.viewModel = viewModel;
         this.settings = settings;
+        Streaming = new HomeStreamingViewModel(viewModel, new StreamingAuthService(() => XamlRoot), DispatcherQueue);
+        Streaming.AlbumOpened += (_, album) => AlbumOpened?.Invoke(this, album);
+        Streaming.PropertyChanged += OnStreamingPropertyChanged;
+        InitializeComponent();
 
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
         ViewButton.Flyout = BuildViewMenu();
+        SyncSelectedToken();
+        Loaded += (_, _) => Streaming.Subscribe();
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         LibraryHiddenStore.Changed += OnHiddenItemsChanged;
         Unloaded += (_, _) =>
         {
+            Streaming.Unsubscribe();
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             LibraryHiddenStore.Changed -= OnHiddenItemsChanged;
         };
@@ -55,8 +66,38 @@ public sealed partial class HubHomePage : UserControl
     // Reloads the recent list each time the page is shown, so it always matches the store.
     public void Refresh()
     {
+        Streaming.RefreshTokens();
+        SyncSelectedToken();
         viewModel.RefreshRecentlyPlayed();
         RebuildCards();
+    }
+
+    private void OnStreamingPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(HomeStreamingViewModel.SelectedSource) or nameof(HomeStreamingViewModel.HasStreamingSources))
+            SyncSelectedToken();
+    }
+
+    private void SyncSelectedToken()
+    {
+        var token = Streaming.CurrentToken;
+        if (token is null || ReferenceEquals(SourceTokenView.SelectedItem, token)) return;
+        syncingTokenSelection = true;
+        try
+        {
+            SourceTokenView.SelectedItem = token;
+        }
+        finally
+        {
+            syncingTokenSelection = false;
+        }
+    }
+
+    private void OnSourceTokenSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncingTokenSelection) return;
+        if (SourceTokenView.SelectedItem is HomeSourceToken token)
+            Streaming.SelectedSource = token.Kind;
     }
 
     private void OnHiddenItemsChanged(object? sender, EventArgs e) => Refresh();

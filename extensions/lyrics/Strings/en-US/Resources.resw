@@ -73,4 +73,55 @@
   <data name="Lyrics_Written_By" xml:space="preserve">
 	<value>Written by {0}</value>
   </data>
+  <data name="Lyrics_Title" xml:space="preserve">
+	<value>Lyrics</value>
+  </data>
+  <data name="Lyrics_Searching" xml:space="preserve">
+	<value>Searching for lyrics…</value>
+  </data>
+  <data name="Lyrics_Resync" xml:space="preserve">
+	<value>Jump to current line</value>
+  </data>
+  <data name="Lyrics_Customise" xml:space="preserve">
+	<value>Customise lyrics</value>
+  </data>
+  <data name="Lyrics_Customise_Font" xml:space="preserve">
+	<value>Font</value>
+  </data>
+  <data name="Lyrics_Customise_Size" xml:space="preserve">
+	<value>Size</value>
+  </data>
+  <data name="Lyrics_Customise_Weight" xml:space="preserve">
+	<value>Weight</value>
+  </data>
+  <data name="Lyrics_Customise_Alignment" xml:space="preserve">
+	<value>Alignment</value>
+  </data>
+  <data name="Lyrics_Customise_Spacing" xml:space="preserve">
+	<value>Line spacing</value>
+  </data>
+  <data name="Lyrics_Customise_SyncOffset" xml:space="preserve">
+	<value>Timing offset</value>
+  </data>
+  <data name="Lyrics_Customise_WordSync" xml:space="preserve">
+	<value>Word-by-word highlight</value>
+  </data>
+  <data name="Lyrics_Customise_FadeInactive" xml:space="preserve">
+	<value>Fade inactive lines</value>
+  </data>
+  <data name="Lyrics_Customise_ShowCredits" xml:space="preserve">
+	<value>Show track credits</value>
+  </data>
+  <data name="Lyrics_Customise_Reset" xml:space="preserve">
+	<value>Reset to defaults</value>
+  </data>
+  <data name="Lyrics_Close" xml:space="preserve">
+	<value>Close lyrics</value>
+  </data>
+  <data name="Lyrics_Context_Jump" xml:space="preserve">
+	<value>Jump to line</value>
+  </data>
+  <data name="Lyrics_Context_Copy" xml:space="preserve">
+	<value>Copy line</value>
+  </data>
 </root>

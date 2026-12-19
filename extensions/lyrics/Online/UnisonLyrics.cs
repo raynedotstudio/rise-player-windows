@@ -17,7 +17,10 @@ public static class UnisonLyrics
 
     public sealed record Result(IReadOnlyList<LyricLine> Lines, string Submitter, string SubmitterKeyId, string VideoId);
 
-    public static async Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default)
+    public static Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default) =>
+        TryFetchAsync(title, artist, album, _ => Task.FromResult(referenceLines), cancellationToken);
+
+    public static async Task<Result?> TryFetchAsync(string title, string artist, string album, Func<CancellationToken, Task<IReadOnlyList<string>?>>? fetchReferenceLines, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) return null;
 
@@ -49,18 +52,51 @@ public static class UnisonLyrics
             }
             var videoId = data.TryGetProperty("videoId", out var vidEl) ? vidEl.GetString() ?? "" : "";
 
-            var lines = format switch
+            IReadOnlyList<LyricLine> lines;
+            if (format == "ttml")
             {
-                "ttml" => ParseTtml(lyrics, referenceLines),
-                "lrc" => LrcParser.Parse(lyrics),
-                _ => Array.Empty<LyricLine>()
-            };
+                IReadOnlyList<string>? referenceLines = null;
+                if (fetchReferenceLines != null && NeedsSpacingReference(lyrics))
+                    referenceLines = await fetchReferenceLines(cancellationToken);
+                lines = ParseTtml(lyrics, referenceLines);
+            }
+            else if (format == "lrc")
+            {
+                lines = LrcParser.Parse(lyrics);
+            }
+            else
+            {
+                lines = Array.Empty<LyricLine>();
+            }
             return lines.Count == 0 ? null : new Result(lines, submitter, keyId, videoId);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static bool NeedsSpacingReference(string ttml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(ttml);
+            XNamespace ns = "http://www.w3.org/ns/ttml";
+            foreach (var p in doc.Descendants(ns + "p"))
+            {
+                if (p.Elements(ns + "span").Any())
+                {
+                    var text = string.Join(" ", p.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    if (text.Length > 0 && !text.Any(char.IsWhiteSpace)) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
     }
 
     // Unison returns 503 with Retry-After while it is still matching a new id. Retry a few times, then give up.

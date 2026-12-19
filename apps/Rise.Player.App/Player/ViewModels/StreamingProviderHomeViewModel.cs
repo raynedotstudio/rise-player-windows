@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -33,31 +32,12 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
     public StreamingProvider Provider => provider.Provider;
     public string ProviderTitle => Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
-    public string SignInButtonLabel => $"Sign in to {ProviderTitle}";
 
     public ObservableCollection<StreamingSectionViewModel> Sections { get; } = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadingVisibility))]
     public partial bool IsLoading { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SignedInVisibility))]
-    [NotifyPropertyChangedFor(nameof(SignedOutVisibility))]
-    public partial bool IsSignedIn { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsPersonalized { get; set; }
-
-    [ObservableProperty]
-    public partial string AccountDisplayName { get; set; } = "Not signed in";
-
-    [ObservableProperty]
-    public partial string AccountSubtitle { get; set; } = "Showing public catalog";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AvatarImage))]
-    public partial string? AccountAvatarUrl { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NoticeVisibility))]
@@ -67,15 +47,21 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ErrorVisibility))]
     public partial string? ErrorMessage { get; set; }
 
-    public BitmapImage? AvatarImage => Uri.TryCreate(AccountAvatarUrl, UriKind.Absolute, out var uri)
-        ? new BitmapImage(uri) { DecodePixelWidth = 96 }
-        : null;
-
     public Visibility LoadingVisibility => IsLoading ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility SignedInVisibility => IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility SignedOutVisibility => IsSignedIn ? Visibility.Collapsed : Visibility.Visible;
     public Visibility NoticeVisibility => string.IsNullOrWhiteSpace(StatusNotice) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ErrorVisibility => string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
+
+    public void Reset()
+    {
+        loadCts?.Cancel();
+        loadCts?.Dispose();
+        loadCts = null;
+        hasLoadedOnce = false;
+        IsLoading = false;
+        StatusNotice = null;
+        ErrorMessage = null;
+        Sections.Clear();
+    }
 
     public Task EnsureLoadedAsync() => hasLoadedOnce ? Task.CompletedTask : RefreshAsync();
 
@@ -117,32 +103,6 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private async Task SignInAsync()
-    {
-        ErrorMessage = null;
-        try
-        {
-            var session = await authService.SignInAsync(Provider);
-            if (session is not null)
-                await RefreshAsync();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Sign-in failed: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
-    private async Task SignOutAsync()
-    {
-        await authService.SignOutAsync(Provider);
-        await RefreshAsync();
-    }
-
     private IReadOnlyList<StreamingSectionViewModel> BuildSections(IReadOnlyList<StreamingHomeSection> sourceSections)
     {
         var result = new List<StreamingSectionViewModel>(sourceSections.Count);
@@ -153,11 +113,6 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
     private void ApplyFeed(StreamingHomeFeed feed, IReadOnlyList<StreamingSectionViewModel> builtSections)
     {
-        IsSignedIn = feed.Account.IsSignedIn;
-        IsPersonalized = feed.IsPersonalized;
-        AccountDisplayName = feed.Account.DisplayName;
-        AccountSubtitle = feed.Account.Subtitle ?? string.Empty;
-        AccountAvatarUrl = feed.Account.AvatarUrl;
         StatusNotice = feed.Notice;
 
         Sections.Clear();

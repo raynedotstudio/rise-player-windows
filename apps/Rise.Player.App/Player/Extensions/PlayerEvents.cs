@@ -7,6 +7,7 @@ internal static class PlayerEvents
     internal const string CurrentMedia = "player.currentMedia";
     internal const string Position = "player.position";
     internal const string SidebarVisibility = "player.sidebarVisibility";
+    internal const string CloseSidebar = "player.closeSidebar";
     internal const string Seek = "player.seek";
     internal const string ShowVisualisation = "player.showVisualisation";
     internal const string ReopenAsAlbumArt = "player.reopenAsAlbumArt";

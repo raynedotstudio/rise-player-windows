@@ -117,6 +117,8 @@
 x:Name="HubMediaBarHost"
 Visibility="Collapsed"
 VerticalAlignment="Bottom"
+                        HorizontalAlignment="Stretch"
+                        MaxWidth="800"
 Margin="16"
 HorizontalContentAlignment="Stretch" />
                 </Grid>

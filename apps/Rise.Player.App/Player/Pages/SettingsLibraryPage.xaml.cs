@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
@@ -18,8 +19,13 @@ public sealed partial class SettingsLibraryPage : UserControl
 
     public SettingsLibraryPage()
     {
+        StreamingServices = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), DispatcherQueue);
         InitializeComponent();
+        Loaded += (_, _) => StreamingServices.Subscribe();
+        Unloaded += (_, _) => StreamingServices.Unsubscribe();
     }
+
+    public StreamingServicesSettingsViewModel StreamingServices { get; }
 
     public PlayerViewModel ViewModel
     {
@@ -81,6 +87,7 @@ public sealed partial class SettingsLibraryPage : UserControl
         {
             UpdateSummary();
             UpdateUnhideAll();
+            StreamingServices.Refresh();
             AmmSection.Visibility = ShellContextMenuRegistrar.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
             ShowRecentToggle.IsOn = Preferences.ShowRecentMedia;
             PositionHistoryToggle.IsOn = Preferences.PlaybackPositionHistory;

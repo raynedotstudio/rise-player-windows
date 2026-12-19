@@ -6,4 +6,5 @@ internal static class LyricsSettingsRequests
     internal const string Get = "lyrics.settings.get";
     internal const string Set = "lyrics.settings.set";
     internal const string Reset = "lyrics.settings.reset";
+    internal const string Fonts = "lyrics.fonts.get";
 }

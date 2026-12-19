@@ -207,6 +207,9 @@
   <data name="Lyrics_Font_Size.Text" xml:space="preserve">
     <value>Lyrics size</value>
   </data>
+  <data name="Lyrics_Font_Weight.Text" xml:space="preserve">
+    <value>Lyrics weight</value>
+  </data>
   <data name="Lyrics_Font_Reset.Text" xml:space="preserve">
     <value>Reset</value>
   </data>
@@ -609,6 +612,75 @@
   <data name="Settings_LyricsEmbed.Description" xml:space="preserve">
     <value>Save lyrics into the file's tags when the format supports it (MP3, FLAC, OGG, Opus, M4A, MP4). Files with existing lyrics are not changed</value>
   </data>
+  <data name="Settings_LyricsAppearance.Header" xml:space="preserve">
+    <value>Appearance &amp; timing</value>
+  </data>
+  <data name="Settings_LyricsAppearance.Description" xml:space="preserve">
+    <value>Customise font, alignment, highlighting, credits, and sync offset</value>
+  </data>
+  <data name="Settings_LyricsFontFamily.Header" xml:space="preserve">
+    <value>Font</value>
+  </data>
+  <data name="Settings_LyricsFontFamily.Description" xml:space="preserve">
+    <value>Choose any installed font for lyrics</value>
+  </data>
+  <data name="Settings_LyricsFontSize.Header" xml:space="preserve">
+    <value>Font size</value>
+  </data>
+  <data name="Settings_LyricsFontSize.Description" xml:space="preserve">
+    <value>Adjust the size of lyric text</value>
+  </data>
+  <data name="Settings_LyricsFontWeight.Header" xml:space="preserve">
+    <value>Font weight</value>
+  </data>
+  <data name="Settings_LyricsFontWeight.Description" xml:space="preserve">
+    <value>Weights supported by the selected font</value>
+  </data>
+  <data name="Settings_LyricsLineSpacing.Header" xml:space="preserve">
+    <value>Line spacing</value>
+  </data>
+  <data name="Settings_LyricsLineSpacing.Description" xml:space="preserve">
+    <value>Space between lyric lines</value>
+  </data>
+  <data name="Settings_LyricsAlignment.Header" xml:space="preserve">
+    <value>Text alignment</value>
+  </data>
+  <data name="Settings_LyricsAlignment.Description" xml:space="preserve">
+    <value>Choose how lyrics lines are aligned in the panel</value>
+  </data>
+  <data name="Settings_LyricsAlignment_Left.Content" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="Settings_LyricsAlignment_Center.Content" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Settings_LyricsAlignment_Right.Content" xml:space="preserve">
+    <value>Right</value>
+  </data>
+  <data name="Settings_LyricsWordSync.Header" xml:space="preserve">
+    <value>Word-by-word highlight</value>
+  </data>
+  <data name="Settings_LyricsWordSync.Description" xml:space="preserve">
+    <value>Animate individual words when word timing is available</value>
+  </data>
+  <data name="Settings_LyricsFadeInactive.Header" xml:space="preserve">
+    <value>Fade inactive lines</value>
+  </data>
+  <data name="Settings_LyricsFadeInactive.Description" xml:space="preserve">
+    <value>Dim lines further from the current lyric</value>
+  </data>
+  <data name="Settings_LyricsShowCredits.Header" xml:space="preserve">
+    <value>Show track credits</value>
+  </data>
+  <data name="Settings_LyricsShowCredits.Description" xml:space="preserve">
+    <value>Display title, artist, album, and composer at the end of lyrics</value>
+  </data>
+  <data name="Settings_LyricsSyncOffset.Header" xml:space="preserve">
+    <value>Timing offset (ms)</value>
+  </data>
+  <data name="Settings_LyricsSyncOffset.Description" xml:space="preserve">
+    <value>Shift lyrics earlier or later to match your audio output</value>
+  </data>
   <data name="Settings_SectionAmm.Text" xml:space="preserve">
     <value>Rise Metadata Manager</value>
   </data>
@@ -668,6 +740,9 @@
   </data>
   <data name="Settings_OpenDefaultApps.Content" xml:space="preserve">
     <value>Open Default apps</value>
+  </data>
+  <data name="Settings_Segment_All.Content" xml:space="preserve">
+    <value>All</value>
   </data>
   <data name="Settings_Segment_Library.Content" xml:space="preserve">
     <value>Library</value>
@@ -1214,6 +1289,9 @@
   </data>
   <data name="Settings_SectionLibraries.Text" xml:space="preserve">
     <value>Libraries</value>
+  </data>
+  <data name="Settings_SectionMusicStreaming.Text" xml:space="preserve">
+    <value>Music streaming services</value>
   </data>
   <data name="HubSongs_Empty.Title" xml:space="preserve">
     <value>We couldn't find any music</value>
@@ -3049,8 +3127,5 @@ Album by {1}</value>
   </data>
   <data name="Cd_Ripped.Text" xml:space="preserve">
     <value>CD ripped</value>
-  </data>
-  <data name="ContentHub_DebugStreaming.Content" xml:space="preserve">
-    <value>DebugStreaming</value>
   </data>
 </root>

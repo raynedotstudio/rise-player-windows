@@ -14,6 +14,10 @@ internal sealed class StreamingSessionStore
 
     private static readonly object SyncLock = new();
 
+    internal static event EventHandler<StreamingProvider>? SessionChanged;
+
+    internal static bool IsSignedIn(StreamingProvider provider) => Load(provider) is not null;
+
     internal static StreamingSession? Load(StreamingProvider provider)
     {
         lock (SyncLock)
@@ -33,16 +37,21 @@ internal sealed class StreamingSessionStore
             all[session.Provider.ToString()] = session;
             WriteAllUnsafe(all);
         }
+        SessionChanged?.Invoke(null, session.Provider);
     }
 
     internal static void Clear(StreamingProvider provider)
     {
+        bool removed;
         lock (SyncLock)
         {
             var all = ReadAllUnsafe();
-            if (all.Remove(provider.ToString()))
+            removed = all.Remove(provider.ToString());
+            if (removed)
                 WriteAllUnsafe(all);
         }
+        if (removed)
+            SessionChanged?.Invoke(null, provider);
     }
 
     private static Dictionary<string, StreamingSession> ReadAllUnsafe()

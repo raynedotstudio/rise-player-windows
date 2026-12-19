@@ -14,7 +14,7 @@ public static class LrcmuxLyrics
 {
     private const string GetUrl = "https://api.lrcmux.dev/get";
 
-    public sealed record Result(IReadOnlyList<LyricLine> Lines, string SyncedText, string SourceName);
+    public sealed record Result(IReadOnlyList<LyricLine> Lines, string SyncedText, string SourceName, string SourceUrl);
 
     public static async Task<Result?> TryFetchAsync(
         string title,
@@ -45,6 +45,7 @@ public static class LrcmuxLyrics
             var root = doc.RootElement;
 
             var sourceName = "";
+            var sourceUrl = "";
             if (root.TryGetProperty("meta", out var meta) && meta.ValueKind == JsonValueKind.Object)
             {
                 if (meta.TryGetProperty("instrumental", out var instrumental) && instrumental.ValueKind == JsonValueKind.True)
@@ -56,11 +57,12 @@ public static class LrcmuxLyrics
                     return null;
 
                 if (meta.TryGetProperty("source", out var sourceEl) &&
-                    sourceEl.ValueKind == JsonValueKind.Object &&
-                    sourceEl.TryGetProperty("name", out var nameEl) &&
-                    nameEl.ValueKind == JsonValueKind.String)
+                    sourceEl.ValueKind == JsonValueKind.Object)
                 {
-                    sourceName = nameEl.GetString() ?? "";
+                    if (sourceEl.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String)
+                        sourceName = nameEl.GetString() ?? "";
+                    if (sourceEl.TryGetProperty("url", out var urlEl) && urlEl.ValueKind == JsonValueKind.String)
+                        sourceUrl = urlEl.GetString() ?? "";
                 }
             }
 
@@ -70,7 +72,7 @@ public static class LrcmuxLyrics
             var lines = ParseLines(linesEl);
             if (lines.Count == 0) return null;
 
-            return new Result(lines, LrcParser.Format(lines), sourceName);
+            return new Result(lines, LrcParser.Format(lines), sourceName, sourceUrl);
         }
         catch (OperationCanceledException)
         {

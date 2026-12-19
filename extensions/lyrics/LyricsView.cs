@@ -1,15 +1,17 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Dispatching;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.UI.Text;
 
 namespace Rise.Lyrics;
 
@@ -17,19 +19,52 @@ namespace Rise.Lyrics;
 // State arrives as JSON from the player and seeks are sent back through the seek callback.
 internal sealed class LyricsView
 {
-    private readonly Grid root = new();
+    private const double HeaderHeight = 40;
+
+    private readonly Grid root = new() { Background = new SolidColorBrush(Colors.Transparent) };
     private readonly Action<long> seek;
     private readonly Func<long> position;
-    private readonly Action onTick;
+    private readonly Action closePanel;
+
     private IReadOnlyList<LyricLineDto> displayLines = Array.Empty<LyricLineDto>();
     private bool isLoading;
     private bool hasMedia;
     private string source = "";
+    private string sourceName = "";
+    private string sourceUrl = "";
     private string videoId = "";
     private string submitter = "";
     private string submitterKeyId = "";
     private int activeIndex = -1;
-    private readonly StackPanel stack = new() { Spacing = 2, Padding = new Thickness(0, 4, 0, 16) };
+
+    private readonly TranslateTransform headerTransform = new() { Y = -HeaderHeight };
+    private readonly Grid header = new()
+    {
+        Height = HeaderHeight,
+        Margin = new Thickness(4, 0, 4, 0),
+        VerticalAlignment = VerticalAlignment.Top,
+        Opacity = 0,
+        Visibility = Visibility.Collapsed,
+    };
+    private readonly TranslateTransform contentTransform = new() { Y = 0 };
+    private readonly Grid content = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    private Storyboard? headerStoryboard;
+
+    private readonly TextBlock offsetBadge = new()
+    {
+        FontSize = 11,
+        VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed,
+        Margin = new Thickness(8, 0, 0, 0),
+    };
+    private readonly FontIcon resyncIcon = new() { Glyph = "\uE70E", FontSize = 15 };
+    private readonly Button resyncButton = new()
+    {
+        Width = 32,
+        Height = 32,
+        Visibility = Visibility.Collapsed,
+    };
+    private readonly StackPanel stack = new() { Spacing = LyricsSettings.DefaultLineSpacing, Padding = new Thickness(0, 4, 0, 16) };
     private readonly ScrollViewer scroll = new()
     {
         HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -37,29 +72,29 @@ internal sealed class LyricsView
         VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
     };
-    private readonly TextBlock noLyrics = new()
+    private readonly StackPanel emptyState = new()
     {
-        Text = ResourceStrings.Get("Lyrics_No_Lyrics_Found") ?? "",
-        TextWrapping = TextWrapping.Wrap,
+        Spacing = 10,
+        HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        TextAlignment = TextAlignment.Center,
-        Margin = new Thickness(12),
+        Margin = new Thickness(16),
     };
-    private readonly ProgressRing loading = new()
+    private readonly StackPanel loadingState = new()
     {
-        IsActive = true,
-        Width = 32,
-        Height = 32,
+        Spacing = 12,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
         Visibility = Visibility.Collapsed,
     };
+    private readonly ProgressRing loadingRing = new() { IsActive = true, Width = 32, Height = 32 };
     private readonly TextBlock attribution = new()
     {
-        Margin = new Thickness(0, 0, 0, 12),
+        Margin = new Thickness(4, 8, 4, 12),
+        FontSize = 12,
         TextWrapping = TextWrapping.Wrap,
         Visibility = Visibility.Collapsed,
     };
+
     private readonly DispatcherQueueTimer highlightTimer;
     private readonly DispatcherQueueTimer scrollIdleTimer;
     private readonly List<LyricVisual> visuals = new();
@@ -67,10 +102,18 @@ internal sealed class LyricsView
     private const int AnimatedWindow = 6;
     private int lastAnimatedIndex = -2;
     private readonly Dictionary<Border, (double Opacity, double Scale, bool Current)> appliedRowState = new(ReferenceEqualityComparer.Instance);
+    private Storyboard? activeStoryboard;
     private bool userScrolling;
     private bool open;
+    private bool isPointerOver;
+
     private FontFamily? lyricFont;
     private double lyricFontSize = LyricsSettings.DefaultFontSize;
+    private FontWeight lyricFontWeight = FontWeights.Bold;
+    private HorizontalAlignment lyricAlignment = HorizontalAlignment.Left;
+    private bool wordSyncEnabled = true;
+    private bool fadeInactiveEnabled = true;
+    private int syncOffsetMs;
 
     private sealed class WordVisual
     {
@@ -85,32 +128,35 @@ internal sealed class LyricsView
     // The host receives a standard Grid rather than a custom subclass, so WinUI can resolve its XAML metadata.
     internal Grid Root => root;
 
-    internal LyricsView(Action<long> seek, Func<long> position, Action onTick)
+    internal LyricsView(
+        Action<long> seek,
+        Func<long> position,
+        Action onTick,
+        LyricsSettings initialSettings,
+        Action closePanel)
     {
         this.seek = seek;
         this.position = position;
-        this.onTick = onTick;
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        this.closePanel = closePanel;
+
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.Padding = new Thickness(16, 16, 16, 0);
+        root.Padding = new Thickness(16, 12, 16, 0);
+        root.SizeChanged += (_, e) => root.Clip = new RectangleGeometry { Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
 
-        var content = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
-        content.Children.Add(noLyrics);
-        content.Children.Add(loading);
-        content.Children.Add(scroll);
-        scroll.Content = stack;
-        Grid.SetRow(content, 1);
-        root.Children.Add(content);
+        root.PointerEntered += (_, _) => SetHeaderHover(true);
+        root.PointerExited += (_, _) => SetHeaderHover(false);
 
-        Grid.SetRow(attribution, 2);
-        root.Children.Add(attribution);
+        BuildContentArea();
+        BuildHeader();
+        BuildAttributionFooter();
 
         scroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnWheel), true);
         scroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnTouch), true);
+        scroll.ViewChanged += (_, _) => { if (userScrolling) UpdateResyncChevron(); };
 
         highlightTimer = root.DispatcherQueue.CreateTimer();
-        highlightTimer.Interval = TimeSpan.FromMilliseconds(60);
+        highlightTimer.Interval = TimeSpan.FromMilliseconds(25);
         highlightTimer.Tick += (_, _) =>
         {
             onTick();
@@ -118,12 +164,146 @@ internal sealed class LyricsView
         };
 
         scrollIdleTimer = root.DispatcherQueue.CreateTimer();
-        scrollIdleTimer.Interval = TimeSpan.FromMilliseconds(1500);
+        scrollIdleTimer.Interval = TimeSpan.FromMilliseconds(1800);
         scrollIdleTimer.IsRepeating = false;
         scrollIdleTimer.Tick += (_, _) => SetUserScrolling(false);
 
         root.Unloaded += (_, _) => highlightTimer.Stop();
-        Rebuild();
+        ApplySettings(initialSettings);
+    }
+
+    private void BuildHeader()
+    {
+        header.RenderTransform = headerTransform;
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var titlePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock
+        {
+            Text = ResourceStrings.Get("Lyrics_Title"),
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (ResourceBrush("TextFillColorSecondaryBrush") is { } secondary)
+            offsetBadge.Foreground = secondary;
+        titlePanel.Children.Add(title);
+        titlePanel.Children.Add(offsetBadge);
+        header.Children.Add(titlePanel);
+
+        var buttonStyle = Application.Current.Resources.TryGetValue("PlayerControlButtonStyle", out var styleObj)
+            ? styleObj as Style
+            : null;
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        resyncButton.Content = resyncIcon;
+        if (buttonStyle != null) resyncButton.Style = buttonStyle;
+        ToolTipService.SetToolTip(resyncButton, ResourceStrings.Get("Lyrics_Resync"));
+        resyncButton.Click += (_, _) =>
+        {
+            scrollIdleTimer.Stop();
+            SetUserScrolling(false);
+        };
+
+        var closeButton = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE8BB", FontSize = 15 },
+            Width = 32,
+            Height = 32,
+        };
+        if (buttonStyle != null) closeButton.Style = buttonStyle;
+        ToolTipService.SetToolTip(closeButton, ResourceStrings.Get("Lyrics_Close"));
+        closeButton.Click += (_, _) => closePanel();
+
+        actions.Children.Add(resyncButton);
+        actions.Children.Add(closeButton);
+        Grid.SetColumn(actions, 1);
+        header.Children.Add(actions);
+
+        Canvas.SetZIndex(header, 1);
+        Grid.SetRow(header, 0);
+        root.Children.Add(header);
+    }
+
+    private void SetHeaderHover(bool hovered)
+    {
+        if (isPointerOver == hovered) return;
+        isPointerOver = hovered;
+
+        var fromHeaderY = headerTransform.Y;
+        var fromHeaderOpacity = header.Opacity;
+        var fromContentY = contentTransform.Y;
+
+        headerStoryboard?.Stop();
+
+        var toHeaderY = hovered ? 0.0 : -HeaderHeight;
+        var toHeaderOpacity = hovered ? 1.0 : 0.0;
+        var toContentY = hovered ? HeaderHeight : 0.0;
+
+        if (hovered) header.Visibility = Visibility.Visible;
+
+        headerTransform.Y = toHeaderY;
+        header.Opacity = toHeaderOpacity;
+        contentTransform.Y = toContentY;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(220));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        var sb = new Storyboard();
+        AddTransition(sb, headerTransform, nameof(TranslateTransform.Y), fromHeaderY, toHeaderY, duration, ease);
+        AddTransition(sb, header, nameof(UIElement.Opacity), fromHeaderOpacity, toHeaderOpacity, duration, ease);
+        AddTransition(sb, contentTransform, nameof(TranslateTransform.Y), fromContentY, toContentY, duration, ease);
+        sb.Completed += (_, _) =>
+        {
+            if (headerStoryboard != sb) return;
+            headerStoryboard = null;
+            if (!isPointerOver) header.Visibility = Visibility.Collapsed;
+        };
+        headerStoryboard = sb;
+        sb.Begin();
+    }
+
+    private void BuildContentArea()
+    {
+        var secondary = ResourceBrush("TextFillColorSecondaryBrush");
+
+        var emptyIcon = new FontIcon { Glyph = "\uF12E", FontSize = 36 };
+        if (secondary != null) emptyIcon.Foreground = secondary;
+        var emptyText = new TextBlock
+        {
+            Text = ResourceStrings.Get("Lyrics_No_Lyrics_Found"),
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+        };
+        if (secondary != null) emptyText.Foreground = secondary;
+        emptyState.Children.Add(emptyIcon);
+        emptyState.Children.Add(emptyText);
+
+        var loadingText = new TextBlock
+        {
+            Text = ResourceStrings.Get("Lyrics_Searching"),
+            TextAlignment = TextAlignment.Center,
+        };
+        if (secondary != null) loadingText.Foreground = secondary;
+        loadingState.Children.Add(loadingRing);
+        loadingState.Children.Add(loadingText);
+
+        content.RenderTransform = contentTransform;
+        content.Children.Add(emptyState);
+        content.Children.Add(loadingState);
+        content.Children.Add(scroll);
+        scroll.Content = stack;
+        Grid.SetRow(content, 0);
+        root.Children.Add(content);
+    }
+
+    private void BuildAttributionFooter()
+    {
+        if (ResourceBrush("TextFillColorSecondaryBrush") is { } secondary)
+            attribution.Foreground = secondary;
+        Grid.SetRow(attribution, 1);
+        root.Children.Add(attribution);
     }
 
     // Applies a state snapshot from the player. Rebuilds are deferred until the panel is open.
@@ -136,25 +316,36 @@ internal sealed class LyricsView
         isLoading = state.IsLoading;
         hasMedia = state.HasMedia;
         source = state.Source ?? "";
+        sourceName = state.SourceName ?? "";
+        sourceUrl = state.SourceUrl ?? "";
         videoId = state.VideoId ?? "";
         submitter = state.Submitter ?? "";
         submitterKeyId = state.SubmitterKeyId ?? "";
-        // Rebuilding creates a TextBlock per word, so skip it when neither the lines nor the loading state changed.
         UpdateAttribution();
         if (open && (linesChanged || loadingChanged)) Rebuild();
     }
 
-    // Empty family keeps the app default font. The panel rebuilds only when it is open, as with ApplyState.
-    internal void ApplyFont(string family, double size)
+    internal void ApplySettings(LyricsSettings settings)
     {
         lyricFont = null;
-        if (!string.IsNullOrWhiteSpace(family))
+        if (!string.IsNullOrWhiteSpace(settings.FontFamily))
         {
-            try { lyricFont = new FontFamily(family); }
+            try { lyricFont = new FontFamily(settings.FontFamily); }
             catch (Exception) { lyricFont = null; }
         }
-        lyricFontSize = size;
-        Rebuild();
+        lyricFontSize = settings.FontSize;
+        lyricFontWeight = SystemFonts.ParseFontWeight(settings.FontWeight);
+        lyricAlignment = ParseAlignment(settings.TextAlignment);
+        stack.Spacing = settings.LineSpacing;
+        wordSyncEnabled = settings.WordSync;
+        fadeInactiveEnabled = settings.FadeInactiveLines;
+        syncOffsetMs = settings.SyncOffsetMs;
+
+        offsetBadge.Visibility = syncOffsetMs == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (syncOffsetMs != 0)
+            offsetBadge.Text = FormatOffset(syncOffsetMs);
+
+        if (open) Rebuild();
     }
 
     // Called when the player reports a new active line, by index into the display lines.
@@ -196,6 +387,28 @@ internal sealed class LyricsView
             return;
         }
 
+        if (source == LyricsLoader.LrcmuxSource)
+        {
+            attribution.Inlines.Add(new Run { Text = ResourceStrings.Get("Lyrics_From_Prefix") });
+            attribution.Inlines.Add(CreateLink("lrcmux", "https://lrcmux.dev"));
+            if (sourceName.Length > 0)
+            {
+                attribution.Inlines.Add(new Run { Text = " · " });
+                if (Uri.TryCreate(sourceUrl, UriKind.Absolute, out _))
+                    attribution.Inlines.Add(CreateLink(sourceName, sourceUrl));
+                else
+                    attribution.Inlines.Add(new Run { Text = sourceName });
+            }
+            return;
+        }
+
+        if (source == LyricsLoader.LrclibSource)
+        {
+            attribution.Inlines.Add(new Run { Text = ResourceStrings.Get("Lyrics_From_Prefix") });
+            attribution.Inlines.Add(CreateLink("LRCLIB", "https://lrclib.net"));
+            return;
+        }
+
         attribution.Inlines.Add(new Run { Text = ResourceStrings.Format("Lyrics_Source_Label", source) });
     }
 
@@ -207,7 +420,6 @@ internal sealed class LyricsView
         return link;
     }
 
-    // Sets the family only when one is chosen. Assigning null to FontFamily throws in WinUI.
     private void ApplyLyricFont(TextBlock block)
     {
         if (lyricFont != null) block.FontFamily = lyricFont;
@@ -215,31 +427,44 @@ internal sealed class LyricsView
 
     private void Rebuild()
     {
+        activeStoryboard?.Stop();
+        activeStoryboard = null;
         stack.Children.Clear();
         visuals.Clear();
         appliedRowState.Clear();
         lastAnimatedIndex = -2;
+
         var hasLines = displayLines.Count > 0;
-        loading.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        noLyrics.Visibility = !hasLines && !isLoading ? Visibility.Visible : Visibility.Collapsed;
+        loadingState.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
+        emptyState.Visibility = !hasLines && !isLoading ? Visibility.Visible : Visibility.Collapsed;
         scroll.Visibility = hasLines ? Visibility.Visible : Visibility.Collapsed;
 
         var hoverBg = ResourceBrush("SubtleFillColorSecondaryBrush");
         var pressedBg = ResourceBrush("SubtleFillColorTertiaryBrush");
+        var textAlign = ToTextAlignment(lyricAlignment);
+        var originX = lyricAlignment switch
+        {
+            HorizontalAlignment.Center => 0.5,
+            HorizontalAlignment.Right => 1.0,
+            _ => 0.0,
+        };
+
         foreach (var line in displayLines)
         {
             if (line is null) continue;
-            var scale = new ScaleTransform { ScaleX = 0.86, ScaleY = 0.86 };
+            var scale = new ScaleTransform { ScaleX = 0.88, ScaleY = 0.88 };
             var isCredits = !line.HasTimestamp;
             FrameworkElement container;
             var words = new List<WordVisual>();
 
-            if (line.HasWordTiming)
+            if (wordSyncEnabled && line.HasWordTiming)
             {
                 var wrap = new WordWrapPanel
                 {
-                    RenderTransformOrigin = new Point(0, 0.5),
-                    RenderTransform = scale
+                    Alignment = lyricAlignment,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    RenderTransformOrigin = new Point(originX, 0.5),
+                    RenderTransform = scale,
                 };
                 foreach (var word in line.Words ?? Array.Empty<LyricWordDto>())
                 {
@@ -253,11 +478,11 @@ internal sealed class LyricsView
                     {
                         Text = display,
                         FontSize = lyricFontSize,
-                        FontWeight = FontWeights.Bold,
+                        FontWeight = lyricFontWeight,
                         Opacity = 0.38,
                         Margin = hasTrailingSpace ? new Thickness(0, 0, 7, 0) : new Thickness(0),
                         RenderTransformOrigin = new Point(0.5, 0.7),
-                        RenderTransform = transform
+                        RenderTransform = transform,
                     };
                     ApplyLyricFont(tb);
                     wrap.Children.Add(tb);
@@ -270,12 +495,14 @@ internal sealed class LyricsView
                 var plain = new TextBlock
                 {
                     Text = line.Text ?? "",
-                    FontSize = isCredits ? 16 : lyricFontSize,
-                    FontWeight = FontWeights.Bold,
+                    FontSize = isCredits ? Math.Max(13, lyricFontSize * 0.65) : lyricFontSize,
+                    FontWeight = isCredits ? FontWeights.SemiBold : lyricFontWeight,
                     TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = textAlign,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Opacity = isCredits ? 0.7 : 1,
-                    RenderTransformOrigin = new Point(0, 0.5),
-                    RenderTransform = scale
+                    RenderTransformOrigin = new Point(originX, 0.5),
+                    RenderTransform = scale,
                 };
                 ApplyLyricFont(plain);
                 container = plain;
@@ -284,11 +511,12 @@ internal sealed class LyricsView
             var normalBg = new SolidColorBrush(Colors.Transparent);
             var rowHost = new Border
             {
-                Padding = new Thickness(10, 3, 10, 3),
+                Padding = new Thickness(10, 4, 10, 4),
                 Margin = new Thickness(0),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(6),
                 Background = normalBg,
-                Child = container
+                Child = container,
+                ContextFlyout = CreateLineContextFlyout(line),
             };
             if (hoverBg is not null)
             {
@@ -305,6 +533,39 @@ internal sealed class LyricsView
         }
 
         AnimateActive(activeIndex);
+    }
+
+    private MenuFlyout CreateLineContextFlyout(LyricLineDto line)
+    {
+        var flyout = new MenuFlyout();
+
+        var jumpItem = new MenuFlyoutItem
+        {
+            Text = ResourceStrings.Get("Lyrics_Context_Jump"),
+            Icon = new FontIcon { Glyph = "\uE768" },
+            IsEnabled = line.HasTimestamp,
+        };
+        jumpItem.Click += (_, _) => seek(line.TimeMs);
+        flyout.Items.Add(jumpItem);
+
+        var copyItem = new MenuFlyoutItem
+        {
+            Text = ResourceStrings.Get("Lyrics_Context_Copy"),
+            Icon = new FontIcon { Glyph = "\uE8C8" },
+            IsEnabled = !string.IsNullOrWhiteSpace(line.Text),
+        };
+        copyItem.Click += (_, _) => CopyLineText(line.Text ?? "");
+        flyout.Items.Add(copyItem);
+
+        return flyout;
+    }
+
+    private static void CopyLineText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var package = new DataPackage();
+        package.SetText(text);
+        Clipboard.SetContent(package);
     }
 
     // Only real user input marks scrolling; programmatic ChangeView calls for the active line must not.
@@ -326,8 +587,21 @@ internal sealed class LyricsView
     {
         if (userScrolling == scrolling) return;
         userScrolling = scrolling;
+        resyncButton.Visibility = scrolling && activeIndex >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (scrolling) UpdateResyncChevron();
         lastAnimatedIndex = -2;
         AnimateActive(activeIndex);
+    }
+
+    private void UpdateResyncChevron()
+    {
+        if (activeIndex < 0 || activeIndex >= visuals.Count) return;
+        try
+        {
+            var pt = visuals[activeIndex].RowHost.TransformToVisual(stack).TransformPoint(new Point(0, 0));
+            resyncIcon.Glyph = pt.Y < scroll.VerticalOffset ? "\uE70E" : "\uE70D";
+        }
+        catch { }
     }
 
     private static Brush? ResourceBrush(string key)
@@ -342,28 +616,39 @@ internal sealed class LyricsView
     private void AnimateActive(int active)
     {
         activeIndex = active;
-        if (lastAnimatedIndex == active && active >= 0) return;
+        resyncButton.Visibility = userScrolling && active >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (userScrolling) UpdateResyncChevron();
+        if (lastAnimatedIndex == active) return;
         lastAnimatedIndex = active;
         if (visuals.Count == 0) return;
 
+        activeStoryboard?.Stop();
+        activeStoryboard = null;
+
+        var canAnimate = open && root.IsLoaded;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = new Duration(TimeSpan.FromMilliseconds(280));
+        var duration = new Duration(TimeSpan.FromMilliseconds(260));
         var storyboard = new Storyboard();
 
         Border? activeHost = null;
         for (var index = 0; index < visuals.Count; index++)
         {
-            var (line, rowHost, container, scale, words) = visuals[index];
+            var (_, rowHost, container, scale, words) = visuals[index];
             var isCurrent = index == activeIndex;
             if (isCurrent) activeHost = rowHost;
 
             rowHost.Margin = isCurrent ? new Thickness(0, 8, 0, 8) : new Thickness(0);
 
-            // Opacity falls off with distance from the active line, with a floor.
             var distance = activeIndex < 0 ? 0 : Math.Abs(index - activeIndex);
-            var targetOpacity = isCurrent ? 1.0 : Math.Max(0.05, 0.8 - 0.12 * (distance - 1));
-            if (userScrolling) targetOpacity = 1.0;
-            var targetScale = isCurrent ? 1.0 : 0.86;
+            double targetOpacity;
+            if (isCurrent || userScrolling)
+                targetOpacity = 1.0;
+            else if (fadeInactiveEnabled)
+                targetOpacity = Math.Max(0.12, 0.82 - 0.12 * (distance - 1));
+            else
+                targetOpacity = 0.72;
+
+            var targetScale = isCurrent ? 1.0 : 0.88;
             var state = (targetOpacity, targetScale, isCurrent);
             if (appliedRowState.TryGetValue(rowHost, out var previous) && previous == state) continue;
             appliedRowState[rowHost] = state;
@@ -376,18 +661,20 @@ internal sealed class LyricsView
                 foreach (var w in words) w.Block.Foreground = textBrush;
             }
 
-            // Only rows near the active line animate; distant rows snap to their resting state to keep each change cheap.
-            if (distance > AnimatedWindow)
-            {
-                container.Opacity = targetOpacity;
-                scale.ScaleX = targetScale;
-                scale.ScaleY = targetScale;
-                continue;
-            }
+            var fromOpacity = container.Opacity;
+            var fromScaleX = scale.ScaleX;
+            var fromScaleY = scale.ScaleY;
 
-            AddAnimation(storyboard, container, "Opacity", targetOpacity, duration, ease);
-            AddAnimation(storyboard, scale, "ScaleX", targetScale, duration, ease);
-            AddAnimation(storyboard, scale, "ScaleY", targetScale, duration, ease);
+            // Set the resting values before starting FillBehavior.Stop animations so opacity is never stuck dimmed.
+            container.Opacity = targetOpacity;
+            scale.ScaleX = targetScale;
+            scale.ScaleY = targetScale;
+
+            if (!canAnimate || distance > AnimatedWindow) continue;
+
+            AddTransition(storyboard, container, nameof(UIElement.Opacity), fromOpacity, targetOpacity, duration, ease);
+            AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleX), fromScaleX, targetScale, duration, ease);
+            AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleY), fromScaleY, targetScale, duration, ease);
 
             if (!isCurrent && words.Count > 0)
             {
@@ -400,7 +687,15 @@ internal sealed class LyricsView
             }
         }
 
-        if (storyboard.Children.Count > 0) storyboard.Begin();
+        if (storyboard.Children.Count > 0)
+        {
+            activeStoryboard = storyboard;
+            storyboard.Completed += (_, _) =>
+            {
+                if (activeStoryboard == storyboard) activeStoryboard = null;
+            };
+            storyboard.Begin();
+        }
 
         if (activeHost != null && open && !userScrolling)
         {
@@ -419,9 +714,18 @@ internal sealed class LyricsView
         }
     }
 
-    private static void AddAnimation(Storyboard storyboard, DependencyObject target, string property, double to, Duration duration, EasingFunctionBase ease)
+    private static void AddTransition(Storyboard storyboard, DependencyObject target, string property, double from, double to, Duration duration, EasingFunctionBase ease)
     {
-        var anim = new DoubleAnimation { To = to, Duration = duration, EasingFunction = ease };
+        if (Math.Abs(from - to) < 0.001) return;
+        var anim = new DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = duration,
+            EnableDependentAnimation = true,
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = ease,
+        };
         Storyboard.SetTarget(anim, target);
         Storyboard.SetTargetProperty(anim, property);
         storyboard.Children.Add(anim);
@@ -429,7 +733,7 @@ internal sealed class LyricsView
 
     private void UpdateWordHighlights()
     {
-        if (!hasMedia) return;
+        if (!hasMedia || !wordSyncEnabled) return;
         if (activeIndex < 0 || activeIndex >= visuals.Count) return;
         var visual = visuals[activeIndex];
         if (!visual.Line.HasWordTiming) return;
@@ -438,7 +742,7 @@ internal sealed class LyricsView
         var storyboard = new Storyboard();
         foreach (var w in visual.Words)
         {
-            var shouldLight = w.Word.TimeMs <= pos + 80;
+            var shouldLight = w.Word.TimeMs <= pos + 40;
             if (shouldLight == w.IsLit) continue;
             w.IsLit = shouldLight;
             AddWordAnimations(storyboard, w, shouldLight);
@@ -449,15 +753,48 @@ internal sealed class LyricsView
     private static void AddWordAnimations(Storyboard storyboard, WordVisual word, bool lit)
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = new Duration(TimeSpan.FromMilliseconds(160));
-        AddAnimation(storyboard, word.Block, "Opacity", lit ? 1.0 : 0.35, duration, ease);
-        AddAnimation(storyboard, word.Transform, "ScaleX", lit ? 1.05 : 0.94, duration, ease);
-        AddAnimation(storyboard, word.Transform, "ScaleY", lit ? 1.05 : 0.94, duration, ease);
-        AddAnimation(storyboard, word.Transform, "TranslateY", lit ? -2.5 : 0.0, duration, ease);
+        var duration = new Duration(TimeSpan.FromMilliseconds(140));
+        var fromOpacity = word.Block.Opacity;
+        var fromScaleX = word.Transform.ScaleX;
+        var fromScaleY = word.Transform.ScaleY;
+        var fromY = word.Transform.TranslateY;
+
+        var toOpacity = lit ? 1.0 : 0.38;
+        var toScale = lit ? 1.04 : 0.95;
+        var toY = lit ? -2.0 : 0.0;
+
+        word.Block.Opacity = toOpacity;
+        word.Transform.ScaleX = toScale;
+        word.Transform.ScaleY = toScale;
+        word.Transform.TranslateY = toY;
+
+        AddTransition(storyboard, word.Block, nameof(UIElement.Opacity), fromOpacity, toOpacity, duration, ease);
+        AddTransition(storyboard, word.Transform, nameof(CompositeTransform.ScaleX), fromScaleX, toScale, duration, ease);
+        AddTransition(storyboard, word.Transform, nameof(CompositeTransform.ScaleY), fromScaleY, toScale, duration, ease);
+        AddTransition(storyboard, word.Transform, nameof(CompositeTransform.TranslateY), fromY, toY, duration, ease);
     }
+
+    private static string FormatOffset(int ms) =>
+        ms > 0 ? $"+{ms} ms" : $"{ms} ms";
+
+    private static HorizontalAlignment ParseAlignment(string value) => value switch
+    {
+        "Center" => HorizontalAlignment.Center,
+        "Right" => HorizontalAlignment.Right,
+        _ => HorizontalAlignment.Left,
+    };
+
+    private static TextAlignment ToTextAlignment(HorizontalAlignment alignment) => alignment switch
+    {
+        HorizontalAlignment.Center => TextAlignment.Center,
+        HorizontalAlignment.Right => TextAlignment.Right,
+        _ => TextAlignment.Left,
+    };
 
     private sealed class WordWrapPanel : Panel
     {
+        internal HorizontalAlignment Alignment { get; set; } = HorizontalAlignment.Left;
+
         protected override Size MeasureOverride(Size availableSize)
         {
             double x = 0, y = 0, rowHeight = 0, maxWidth = 0;
@@ -484,19 +821,42 @@ internal sealed class LyricsView
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            double x = 0, y = 0, rowHeight = 0;
+            var rows = new List<(List<UIElement> Items, double Width, double Height)>();
+            var current = new List<UIElement>();
+            double rowWidth = 0, rowHeight = 0;
+
             foreach (var child in Children)
             {
                 var sz = child.DesiredSize;
-                if (x > 0 && x + sz.Width > finalSize.Width)
+                if (current.Count > 0 && rowWidth + sz.Width > finalSize.Width)
                 {
-                    x = 0;
-                    y += rowHeight + 4;
+                    rows.Add((current, rowWidth, rowHeight));
+                    current = new List<UIElement>();
+                    rowWidth = 0;
                     rowHeight = 0;
                 }
-                child.Arrange(new Rect(x, y, sz.Width, sz.Height));
-                x += sz.Width;
+                current.Add(child);
+                rowWidth += sz.Width;
                 rowHeight = Math.Max(rowHeight, sz.Height);
+            }
+            if (current.Count > 0) rows.Add((current, rowWidth, rowHeight));
+
+            double y = 0;
+            foreach (var (items, width, height) in rows)
+            {
+                double x = Alignment switch
+                {
+                    HorizontalAlignment.Center => Math.Max(0, (finalSize.Width - width) / 2),
+                    HorizontalAlignment.Right => Math.Max(0, finalSize.Width - width),
+                    _ => 0,
+                };
+                foreach (var item in items)
+                {
+                    var sz = item.DesiredSize;
+                    item.Arrange(new Rect(x, y, sz.Width, sz.Height));
+                    x += sz.Width;
+                }
+                y += height + 4;
             }
             return finalSize;
         }

@@ -41,7 +41,6 @@ public sealed partial class ContentHubView : UserControl
     private HubGenresPage? hubGenresPage;
     private HubVideosPage? hubVideosPage;
     private HubPlaylistsPage? hubPlaylistsPage;
-    private DebugStreamingPage? debugStreamingPage;
     private List<SidebarSection> layout = new();
 
     internal Window? TitleBarWindow
@@ -151,7 +150,6 @@ public sealed partial class ContentHubView : UserControl
         "playlists" => "\uE93F",
         "genres" => "\uE8F1",
         "videos" => "\uE8B2",
-        "debugStreaming" => "\uE774",
         _ => "\uE8B7",
     };
 
@@ -465,9 +463,6 @@ public sealed partial class ContentHubView : UserControl
             case "cd":
                 viewModel.OpenAudioCdCommand.Execute(null);
                 break;
-            case "debugStreaming":
-                ShowHubPage(ref debugStreamingPage, CreateDebugStreamingPage);
-                break;
         }
     }
 
@@ -489,9 +484,6 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "cd":
                 viewModel.OpenAudioCdCommand.Execute(null);
-                break;
-            case "debugStreaming":
-                ShowHubPage(ref debugStreamingPage, CreateDebugStreamingPage);
                 break;
         }
     }
@@ -528,7 +520,11 @@ public sealed partial class ContentHubView : UserControl
         ClearArtistTint();
         ClearAdaptiveTheme();
         SetEmptyAwareContent(null);
-        hubHomePage ??= new HubHomePage(viewModel, hubSettings);
+        if (hubHomePage is null)
+        {
+            hubHomePage = new HubHomePage(viewModel, hubSettings);
+            hubHomePage.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        }
         hubHomePage.Refresh();
         HomeHost.Content = hubHomePage;
         ComingSoonContent.Visibility = Visibility.Collapsed;
@@ -622,13 +618,6 @@ public sealed partial class ContentHubView : UserControl
     {
         var details = new HubPlaylistDetailsPage(viewModel, hubSettings, playlist);
         ShowHubContent(details, pushCurrent: true);
-    }
-
-    private DebugStreamingPage CreateDebugStreamingPage()
-    {
-        var page = new DebugStreamingPage(viewModel);
-        page.AlbumOpened += (_, album) => OpenAlbumPage(album);
-        return page;
     }
 
     private HubAlbumsPage CreateAlbumsPage()

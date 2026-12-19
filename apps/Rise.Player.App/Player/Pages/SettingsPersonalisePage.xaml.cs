@@ -47,13 +47,17 @@ public sealed partial class SettingsPersonalisePage : UserControl
         SetResponsiveMinWidth(SubtitleOutlineColourCombo, 140, comboBudget);
         SetResponsiveMinWidth(SubtitleBackgroundColourCombo, 140, comboBudget);
         SetResponsiveMinWidth(PresetPicker, 180, comboBudget);
+        SetResponsiveMinWidth(LyricsFontCombo, 180, comboBudget);
+        SetResponsiveMinWidth(LyricsFontWeightCombo, 180, comboBudget);
+        SetResponsiveMinWidth(LyricsAlignmentCombo, 140, comboBudget);
 
         var sliderWidth = Math.Clamp(width - 96, 96, 200);
         foreach (var (slider, normalWidth) in new (Slider Slider, double NormalWidth)[]
         {
             (SubtitleSizeSlider, 160), (SubtitleShadowSlider, 200), (SubtitleBackgroundOpacitySlider, 200),
             (SubtitlePaddingSlider, 200), (SubtitleCornerRadiusSlider, 200), (SubtitleBlurSlider, 200),
-            (SubtitleBottomMarginSlider, 200)
+            (SubtitleBottomMarginSlider, 200), (LyricsFontSizeSlider, 180), (LyricsLineSpacingSlider, 180),
+            (LyricsSyncOffsetSlider, 180)
         })
         {
             var target = Math.Min(normalWidth, sliderWidth);
@@ -68,6 +72,8 @@ public sealed partial class SettingsPersonalisePage : UserControl
     }
 
     public PlayerViewModel ViewModel { get; set; } = null!;
+
+    public LyricsSettingsViewModel Lyrics { get; } = new();
 
     private SettingsViewModel settings = null!;
 
@@ -120,6 +126,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
         {
             initializing = false;
         }
+        RefreshLyricsExtensionState();
     }
 
     private void OnTransportLayoutChanged(object? sender, EventArgs e) => RefreshNowPlayingSettings();
@@ -642,5 +649,100 @@ public sealed partial class SettingsPersonalisePage : UserControl
         SubtitlePreviewBox.Padding = new Thickness(style.Padding);
         SubtitlePreviewBox.CornerRadius = new CornerRadius(style.CornerRadius);
         SubtitlePreviewBox.Background = SubtitleStyling.BoxBackground(style);
+    }
+
+    private bool syncingLyricsFonts;
+
+    internal void RefreshLyricsExtensionState()
+    {
+        LyricsAppearanceExpander.Opacity = Lyrics.IsExtensionLoaded ? 1 : 0.5;
+        LyricsAppearanceExpander.IsHitTestVisible = Lyrics.IsExtensionLoaded;
+        _ = ErrorDialog.Guard(XamlRoot, LoadLyricsAppearanceAsync);
+    }
+
+    internal async Task ResetLyricsFromDefaultsAsync()
+    {
+        await Lyrics.ResetAsync();
+        await LoadLyricsFontControlsAsync();
+    }
+
+    private async Task LoadLyricsAppearanceAsync()
+    {
+        await Lyrics.LoadAsync();
+        await LoadLyricsFontControlsAsync();
+    }
+
+    private async Task LoadLyricsFontControlsAsync()
+    {
+        if (!Lyrics.IsExtensionLoaded) return;
+        var info = await Lyrics.LoadFontsAsync(Lyrics.FontFamily);
+
+        syncingLyricsFonts = true;
+        try
+        {
+            LyricsFontCombo.Items.Clear();
+            var defaultItem = new ComboBoxItem { Content = "Default", Tag = "" };
+            LyricsFontCombo.Items.Add(defaultItem);
+            if (string.IsNullOrEmpty(Lyrics.FontFamily)) LyricsFontCombo.SelectedItem = defaultItem;
+
+            foreach (var family in info.Families)
+            {
+                var item = new ComboBoxItem { Content = family, Tag = family, FontFamily = new FontFamily(family) };
+                LyricsFontCombo.Items.Add(item);
+                if (string.Equals(Lyrics.FontFamily, family, StringComparison.OrdinalIgnoreCase))
+                    LyricsFontCombo.SelectedItem = item;
+            }
+
+            PopulateLyricsWeights(info.Weights, Lyrics.FontWeight);
+        }
+        finally
+        {
+            syncingLyricsFonts = false;
+        }
+    }
+
+    private void PopulateLyricsWeights(IReadOnlyList<string> weights, string desiredWeight)
+    {
+        LyricsFontWeightCombo.Items.Clear();
+        ComboBoxItem? match = null;
+        foreach (var weight in weights)
+        {
+            var item = new ComboBoxItem { Content = weight, Tag = weight };
+            LyricsFontWeightCombo.Items.Add(item);
+            if (string.Equals(weight, desiredWeight, StringComparison.OrdinalIgnoreCase))
+                match = item;
+        }
+        LyricsFontWeightCombo.SelectedItem = match ?? (LyricsFontWeightCombo.Items.Count > 0 ? LyricsFontWeightCombo.Items[0] : null);
+    }
+
+    private async void OnLyricsFontSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncingLyricsFonts || LyricsFontCombo.SelectedItem is not ComboBoxItem item) return;
+        var family = item.Tag?.ToString() ?? "";
+        Lyrics.FontFamily = family;
+
+        var info = await Lyrics.LoadFontsAsync(family);
+        syncingLyricsFonts = true;
+        try
+        {
+            PopulateLyricsWeights(info.Weights, Lyrics.FontWeight);
+            if (LyricsFontWeightCombo.SelectedItem is ComboBoxItem weightItem &&
+                weightItem.Tag?.ToString() is { Length: > 0 } selectedWeight &&
+                !string.Equals(selectedWeight, Lyrics.FontWeight, StringComparison.OrdinalIgnoreCase))
+            {
+                Lyrics.FontWeight = selectedWeight;
+            }
+        }
+        finally
+        {
+            syncingLyricsFonts = false;
+        }
+    }
+
+    private void OnLyricsFontWeightSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncingLyricsFonts || LyricsFontWeightCombo.SelectedItem is not ComboBoxItem item) return;
+        var weight = item.Tag?.ToString();
+        if (!string.IsNullOrEmpty(weight)) Lyrics.FontWeight = weight;
     }
 }

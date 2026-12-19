@@ -4,7 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App.Player"
-    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:vm="using:Rise.App.Player.ViewModels">
 
     <UserControl.Resources>
 
@@ -21,6 +22,20 @@
                     ToolTipService.ToolTip="Remove folder">
                     <FontIcon Glyph="&#xE711;" />
                 </Button>
+            </controls:SettingsCard>
+        </DataTemplate>
+
+        <DataTemplate x:Key="StreamingProviderCardTemplate" x:DataType="vm:StreamingProviderAccountViewModel">
+            <controls:SettingsCard
+                Header="{x:Bind Name}"
+                Description="{x:Bind StatusDescription, Mode=OneWay}">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="{x:Bind IconGlyph}" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button
+                    Content="{x:Bind ActionButtonText, Mode=OneWay}"
+                    Command="{x:Bind ToggleAuthCommand}"
+                    IsEnabled="{x:Bind CanToggleAuth, Mode=OneWay}" />
             </controls:SettingsCard>
         </DataTemplate>
     </UserControl.Resources>
@@ -74,6 +89,27 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
+        </StackPanel>
+        <!-- Music streaming services -->
+        <StackPanel x:Name="MusicStreamingSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionMusicStreaming" />
+
+            <ItemsControl
+                ItemsSource="{x:Bind StreamingServices.Providers}"
+                ItemTemplate="{StaticResource StreamingProviderCardTemplate}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="2" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Severity="Error"
+                Message="{x:Bind StreamingServices.ErrorMessage, Mode=OneWay}"
+                Visibility="{x:Bind StreamingServices.ErrorVisibility, Mode=OneWay}" />
         </StackPanel>
         <!-- Devices -->
         <StackPanel x:Name="DevicesSection" Spacing="2">

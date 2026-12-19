@@ -208,69 +208,11 @@
     <Grid RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Account & Refresh Header -->
-        <Border
-            Grid.Row="0"
-            Padding="16,12"
-            CornerRadius="8"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <PersonPicture
-                    Grid.Column="0"
-                    Width="40"
-                    Height="40"
-                    DisplayName="{x:Bind ViewModel.AccountDisplayName, Mode=OneWay}"
-                    ProfilePicture="{x:Bind ViewModel.AvatarImage, Mode=OneWay}" />
-
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{x:Bind ViewModel.AccountDisplayName, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                    <TextBlock Text="{x:Bind ViewModel.AccountSubtitle, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Command="{x:Bind ViewModel.RefreshCommand, Mode=OneWay}" ToolTipService.ToolTip="Refresh">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                            <TextBlock Text="Refresh" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button
-                        Style="{ThemeResource AccentButtonStyle}"
-                        Command="{x:Bind ViewModel.SignInCommand, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.SignedOutVisibility, Mode=OneWay}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE77B;" FontSize="14" />
-                            <TextBlock Text="{x:Bind ViewModel.SignInButtonLabel, Mode=OneWay}" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button
-                        Command="{x:Bind ViewModel.SignOutCommand, Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.SignedInVisibility, Mode=OneWay}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xF3B1;" FontSize="14" />
-                            <TextBlock Text="Sign out" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-            </Grid>
-        </Border>
-
         <!-- Notices & Errors -->
-        <StackPanel Grid.Row="1" Spacing="8">
+        <StackPanel Grid.Row="0" Spacing="8">
             <InfoBar
                 IsOpen="True"
                 IsClosable="False"
@@ -289,7 +231,7 @@
         </StackPanel>
 
         <!-- Sections -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <ItemsControl
                 x:Name="SectionsList"
                 ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}"
