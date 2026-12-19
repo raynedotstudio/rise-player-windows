@@ -699,7 +699,11 @@ public sealed partial class ContentHubView : UserControl
         ClearArtistTint();
         ClearAdaptiveTheme();
         SetEmptyAwareContent(null);
-        hubHomePage ??= new HubHomePage(viewModel, hubSettings);
+        if (hubHomePage is null)
+        {
+            hubHomePage = new HubHomePage(viewModel, hubSettings);
+            hubHomePage.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        }
         hubHomePage.Refresh();
         HomeHost.Content = hubHomePage;
         ComingSoonContent.Visibility = Visibility.Collapsed;

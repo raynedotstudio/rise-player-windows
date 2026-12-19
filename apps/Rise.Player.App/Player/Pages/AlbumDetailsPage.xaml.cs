@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -24,9 +25,11 @@ public sealed partial class AlbumDetailsPage : UserControl
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private readonly LibraryHubEntry album;
-    private readonly LibraryHubEntry[] tracks;
+    private LibraryHubEntry[] tracks;
+    private IReadOnlyList<MusicTrack> remoteTracks = Array.Empty<MusicTrack>();
     private readonly AudioCdDisc? disc;
     private readonly bool isDisc;
+    private readonly bool isRemote;
     private bool ripping;
     private bool ripCompleted;
     private Windows.UI.Color? sourceColor;
@@ -50,11 +53,24 @@ public sealed partial class AlbumDetailsPage : UserControl
             .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
         isDisc = album.Paths.Count > 0 && MediaSource.IsDisc(album.Paths[0]);
+        isRemote = !isDisc && album.Paths.Count > 0 && MediaSource.IsStream(album.Paths[0]);
 
         TitleText.Text = album.Title;
         SubtitleText.Text = album.Artist;
-        StatsText.Text = GetSubtext(album.Year, tracks.Length, TimeSpan.FromTicks(tracks.Sum(t => t.Duration.Ticks)));
+        StatsText.Text = isRemote && tracks.Length == 0
+            ? "Loading tracks..."
+            : GetSubtext(album.Year, tracks.Length, TimeSpan.FromTicks(tracks.Sum(t => t.Duration.Ticks)));
         ItemList.ItemsSource = tracks;
+        if (isRemote)
+        {
+            RemoteMediaBadge.Visibility = Visibility.Visible;
+            AddToButton.Visibility = Visibility.Collapsed;
+            if (album.Card.Cover is not null)
+            {
+                AlbumArtImage.Source = album.Card.Cover;
+                AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
+            }
+        }
         if (isDisc)
         {
             AddToButton.Visibility = Visibility.Collapsed;
@@ -101,22 +117,79 @@ public sealed partial class AlbumDetailsPage : UserControl
         var token = loadCts.Token;
         viewModel.Run(async () =>
         {
+            if (isRemote && tracks.Length == 0)
+                await LoadRemoteTracksAsync(token);
             await LoadHeroAsync(token);
             await LoadAlbumInfoAsync(token);
+        });
+    }
+
+    private async Task LoadRemoteTracksAsync(CancellationToken ct)
+    {
+        if (album.Paths.Count == 0) return;
+        var collection = await StreamingService.Instance.ResolveCollectionAsync(album.Paths[0], ct);
+        if (ct.IsCancellationRequested || collection.Tracks.Count == 0)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (tracks.Length == 0)
+                    StatsText.Text = collection.Error ?? "No tracks available";
+            });
+            return;
+        }
+
+        remoteTracks = collection.Tracks;
+        var mapped = collection.Tracks.Select((t, i) => new LibraryHubEntry
+        {
+            Title = t.Title,
+            Artist = string.IsNullOrWhiteSpace(t.Artist) ? album.Artist : t.Artist,
+            Album = string.IsNullOrWhiteSpace(t.Album) ? album.Title : t.Album,
+            TrackNumber = (uint)(i + 1),
+            Duration = t.Duration,
+            Paths = new[] { album.Paths[0] },
+        }).ToArray();
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            tracks = mapped;
+            ItemList.ItemsSource = tracks;
+            StatsText.Text = GetSubtext(album.Year, tracks.Length, TimeSpan.FromTicks(tracks.Sum(t => t.Duration.Ticks)));
+            if (AlbumArtImage.Source is null &&
+                collection.Tracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl is { } trackArt &&
+                Uri.TryCreate(trackArt, UriKind.Absolute, out var artUri))
+            {
+                var bitmap = LibraryHubController.ToBitmap(artUri);
+                AlbumArtImage.Source = bitmap;
+                AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
+                HeroImage.Source = bitmap;
+                HeroImage.Visibility = Visibility.Visible;
+                FadeInElement(HeroMedia);
+            }
         });
     }
 
     private async Task LoadHeroAsync(CancellationToken ct)
     {
         // Optical discs already carry their cover from the lookup, so they skip the Apple animated art request.
+        var appleMusicUrl = isRemote && album.Paths.Count > 0 && AppleMusicLinkParser.IsAppleMusicUrl(album.Paths[0])
+            ? album.Paths[0]
+            : null;
         var mediaTask = isDisc
             ? Task.FromResult<ArtistHeroMedia?>(null)
-            : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, ct);
+            : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, ct);
         var coverTask = AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
         await Task.WhenAll(mediaTask, coverTask);
 
         var media = await mediaTask;
         var cover = await coverTask;
+        if (cover is null && isRemote)
+        {
+            var remoteArt = StreamingSectionViewModel.TryGetArtworkUrl(album, out var cardArt)
+                ? cardArt
+                : remoteTracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl;
+            if (Uri.TryCreate(remoteArt, UriKind.Absolute, out var remoteUri))
+                cover = remoteUri;
+        }
         var source = media?.BackgroundColor;
         if (source is null && cover is not null) source = await ArtistArtColor.DominantAsync(cover);
 
@@ -150,12 +223,18 @@ public sealed partial class AlbumDetailsPage : UserControl
     {
         if (!settings.AlbumInfo || isDisc) return;
 
-        var notes = await ArtistCardArtwork.LoadAlbumNotesAsync(album.Title, album.Artist, ct);
+        var appleMusicUrl = isRemote && album.Paths.Count > 0 && AppleMusicLinkParser.IsAppleMusicUrl(album.Paths[0])
+            ? album.Paths[0]
+            : null;
+        var notes = await ArtistCardArtwork.LoadAlbumNotesAsync(album.Title, album.Artist, appleMusicUrl, ct);
         if (notes is null) return;
 
-        AlbumInfoText.Blocks.Clear();
-        AlbumInfoText.Blocks.Add(BioParser.ToParagraph(notes));
-        AlbumInfoButton.Visibility = Visibility.Visible;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            AlbumInfoText.Blocks.Clear();
+            AlbumInfoText.Blocks.Add(BioParser.ToParagraph(notes));
+            AlbumInfoButton.Visibility = Visibility.Visible;
+        });
     }
 
     // Without an Apple colour, text follows the app theme so it stays readable in light and dark mode.
@@ -405,6 +484,22 @@ public sealed partial class AlbumDetailsPage : UserControl
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not LibraryHubEntry song) return;
+        if (isRemote)
+        {
+            var trackIndex = Array.IndexOf(tracks, song);
+            if (trackIndex >= 0 && trackIndex < remoteTracks.Count)
+            {
+                var track = remoteTracks[trackIndex];
+                viewModel.Run(async () =>
+                {
+                    var playable = await StreamingService.Instance.ResolvePlayableUrlAsync(track);
+                    if (string.IsNullOrWhiteSpace(playable)) return;
+                    StreamingService.Instance.Register(playable, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl));
+                    await viewModel.OpenAsync(new[] { playable }, scanFolder: false);
+                });
+                return;
+            }
+        }
         var paths = tracks.Select(t => t.Paths[0]).ToArray();
         var index = Array.IndexOf(paths, song.Paths[0]);
         viewModel.Run(() => viewModel.SetQueuePathsAsync(paths, Math.Max(index, 0)));

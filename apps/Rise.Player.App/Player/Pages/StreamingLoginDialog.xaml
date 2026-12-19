@@ -1,0 +1,38 @@
+<ContentDialog
+    x:Class="Rise.App.Player.StreamingLoginDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    DefaultButton="None"
+    CloseButtonText="Cancel"
+    Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}">
+
+    <Grid RowSpacing="8" MinWidth="540" MinHeight="600">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TextBlock
+            x:Name="InstructionsText"
+            Grid.Row="0"
+            Style="{ThemeResource CaptionTextBlockStyle}"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            TextWrapping="Wrap" />
+
+        <ProgressBar
+            x:Name="LoadingBar"
+            Grid.Row="1"
+            IsIndeterminate="True"
+            Visibility="Visible" />
+
+        <Border
+            Grid.Row="2"
+            CornerRadius="8"
+            BorderThickness="1"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <WebView2 x:Name="Browser" MinHeight="540" />
+        </Border>
+    </Grid>
+</ContentDialog>

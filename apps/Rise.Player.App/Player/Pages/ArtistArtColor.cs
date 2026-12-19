@@ -37,7 +37,24 @@ internal static class ArtistArtColor
         var fallback = Color.FromArgb(255, 32, 32, 32);
         try
         {
-            using var input = File.OpenRead(image.LocalPath).AsRandomAccessStream();
+            Stream rawStream;
+            if (image.Scheme is "http" or "https")
+            {
+                var bytes = await StreamingHttp.GetBytesAsync(image.AbsoluteUri, 4 * 1024 * 1024).ConfigureAwait(false);
+                if (bytes is null || bytes.Length == 0) return fallback;
+                rawStream = new MemoryStream(bytes);
+            }
+            else if (image.IsFile && File.Exists(image.LocalPath))
+            {
+                rawStream = File.OpenRead(image.LocalPath);
+            }
+            else
+            {
+                return fallback;
+            }
+
+            using var owned = rawStream;
+            using var input = owned.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(input);
             var transform = new BitmapTransform
             {

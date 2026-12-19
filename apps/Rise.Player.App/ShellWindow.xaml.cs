@@ -49,13 +49,13 @@ public sealed partial class ShellWindow : Window
     {
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var streaming = StreamingService.Instance;
+        InitializeComponent();
         var playback = new MpvPlaybackService(streaming);
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(), streaming);
         updates = new UpdateViewModel(ViewModel);
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
         updates.ExtensionUpdatesAvailable += OnExtensionUpdatesAvailable;
         updates.ExtensionUpdatesCleared += OnExtensionUpdatesCleared;
-        InitializeComponent();
         SetNoticeAtBottom(PlayerSettingsStore.Instance.LoadNoticeAtBottom());
         PlayerSettingsStore.Instance.NoticePositionChanged += atBottom => DispatcherQueue.TryEnqueue(() => SetNoticeAtBottom(atBottom));
         playerPage = new PlayerPage(ViewModel, handle);

@@ -18,6 +18,8 @@ internal sealed record LyricsStateDto(
     bool IsLoading,
     bool HasMedia,
     string Source,
+    string SourceName,
+    string SourceUrl,
     string VideoId,
     string Submitter,
     string SubmitterKeyId);

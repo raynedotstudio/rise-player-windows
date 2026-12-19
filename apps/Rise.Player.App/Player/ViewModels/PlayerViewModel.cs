@@ -117,6 +117,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             dispatcher.Enqueue(() => Run(OnReopenAsAlbumArtRequestedAsync));
         }
+        else if (eventName == PlayerEvents.CloseSidebar)
+        {
+            dispatcher.Enqueue(() => { if (ShowLyrics) ToggleSidebarCommand.Execute(null); });
+        }
     }
 
     // Raised on the UI thread once extensions have reloaded after an install or removal.

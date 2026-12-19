@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
@@ -6,4 +7,5 @@ namespace Rise.App.Player;
 internal sealed record SettingsSegment(int Page, string Glyph, string LabelKey)
 {
     public string Label => Strings.Get(LabelKey);
+    public Visibility IconVisibility => string.IsNullOrEmpty(Glyph) ? Visibility.Collapsed : Visibility.Visible;
 }

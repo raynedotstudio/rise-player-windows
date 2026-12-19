@@ -522,7 +522,11 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             if (stream)
             {
                 var resolved = streaming.ResolveDirectStreamAsync(fullPath).GetAwaiter().GetResult();
-                if (resolved.Error != null) throw new InvalidOperationException(resolved.Error);
+                if (resolved.Error != null)
+                {
+                    AppLog.Append("streaming.log", $"StreamResolver error for {fullPath}: {resolved.Error}");
+                    throw new InvalidOperationException(resolved.Error);
+                }
                 mediaUrl = resolved.MediaUrl;
                 fullPath = mediaUrl;
                 referer = resolved.RefererUrl;
@@ -610,13 +614,18 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 Check(musicTrack
                     ? MpvNative.Command(player, "loadfile", mediaUrl, "replace", "-1", "ytdl-format=bestaudio/best")
                     : MpvNative.Command(player, "loadfile", mediaUrl, "replace"), "load media");
+                if (stream) AppLog.Append("streaming.log", $"mpv loadfile sent for {displayName}");
                 RenderDiagnostics.Write("loadfile sent");
                 if (crossfadeSeconds > 0 && !remote && !disc) StartFade(0, 1, crossfadeSeconds * 1000);
             }
 
             if (Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))).GetAwaiter().GetResult() != completion.Task)
+            {
+                if (stream) AppLog.Append("streaming.log", $"mpv loadfile TIMEOUT after 45s for {displayName}");
                 throw new TimeoutException($"mpv did not finish loading '{displayName}' within 45 seconds.");
+            }
             completion.Task.GetAwaiter().GetResult();
+            if (stream) AppLog.Append("streaming.log", $"mpv file loaded for {displayName}");
             RenderDiagnostics.Write("file loaded");
 
             lock (gate)
@@ -989,6 +998,7 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 else if (ended.Reason == EndReasonError)
                 {
                     var message = $"Unable to play '{MediaSource.DisplayName(currentPath)}': {MpvNative.ErrorMessage(ended.Error)}";
+                    AppLog.Append("streaming.log", $"mpv EventEndFile error: {message}");
                     lock (gate) loadCompletion?.TrySetException(new InvalidOperationException(message));
                     RaiseFailed(message);
                 }

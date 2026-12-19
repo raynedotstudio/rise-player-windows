@@ -100,6 +100,9 @@
                     <controls:SettingsCard x:Uid="Settings_LyricsUnison">
                         <ToggleSwitch IsOn="{x:Bind Lyrics.IsUnisonEnabled, Mode=TwoWay}" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_LyricsLrcmux">
+                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsLrcmuxEnabled, Mode=TwoWay}" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_LyricsLrclib">
                         <ToggleSwitch IsOn="{x:Bind Lyrics.IsLrclibEnabled, Mode=TwoWay}" />
                     </controls:SettingsCard>

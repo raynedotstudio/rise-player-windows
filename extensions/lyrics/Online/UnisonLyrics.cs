@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,32 +14,23 @@ namespace Rise.Lyrics;
 public static class UnisonLyrics
 {
     private const string LookupUrl = "https://unison.betterlyrics.org/lyrics";
-    private static readonly HttpClient Http = CreateClient();
 
     public sealed record Result(IReadOnlyList<LyricLine> Lines, string Submitter, string SubmitterKeyId, string VideoId);
 
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RiseMediaPlayer/1.0 (https://github.com/raynedotstudio/Rise-Media-Player)");
-        return client;
-    }
+    public static Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default) =>
+        TryFetchAsync(title, artist, album, _ => Task.FromResult(referenceLines), cancellationToken);
 
-    public static async Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default)
+    public static async Task<Result?> TryFetchAsync(string title, string artist, string album, Func<CancellationToken, Task<IReadOnlyList<string>?>>? fetchReferenceLines, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) return null;
 
         try
         {
-            var query = new List<string>
-            {
-                "song=" + Uri.EscapeDataString(title),
-                "artist=" + Uri.EscapeDataString(artist)
-            };
-            if (!string.IsNullOrWhiteSpace(album))
-                query.Add("album=" + Uri.EscapeDataString(album));
-
-            var url = LookupUrl + "?" + string.Join("&", query);
+            var url = OnlineLyricsClient.BuildUrl(
+                LookupUrl,
+                ("song", title),
+                ("artist", artist),
+                ("album", album));
             var json = await GetWithRetryAsync(url, cancellationToken);
             if (json == null) return null;
 
@@ -62,18 +52,51 @@ public static class UnisonLyrics
             }
             var videoId = data.TryGetProperty("videoId", out var vidEl) ? vidEl.GetString() ?? "" : "";
 
-            var lines = format switch
+            IReadOnlyList<LyricLine> lines;
+            if (format == "ttml")
             {
-                "ttml" => ParseTtml(lyrics, referenceLines),
-                "lrc" => LrcParser.Parse(lyrics),
-                _ => Array.Empty<LyricLine>()
-            };
+                IReadOnlyList<string>? referenceLines = null;
+                if (fetchReferenceLines != null && NeedsSpacingReference(lyrics))
+                    referenceLines = await fetchReferenceLines(cancellationToken);
+                lines = ParseTtml(lyrics, referenceLines);
+            }
+            else if (format == "lrc")
+            {
+                lines = LrcParser.Parse(lyrics);
+            }
+            else
+            {
+                lines = Array.Empty<LyricLine>();
+            }
             return lines.Count == 0 ? null : new Result(lines, submitter, keyId, videoId);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    private static bool NeedsSpacingReference(string ttml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(ttml);
+            XNamespace ns = "http://www.w3.org/ns/ttml";
+            foreach (var p in doc.Descendants(ns + "p"))
+            {
+                if (p.Elements(ns + "span").Any())
+                {
+                    var text = string.Join(" ", p.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    if (text.Length > 0 && !text.Any(char.IsWhiteSpace)) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
     }
 
     // Unison returns 503 with Retry-After while it is still matching a new id. Retry a few times, then give up.
@@ -82,7 +105,7 @@ public static class UnisonLyrics
         if (!NetworkStatus.HasInternetAccess()) return null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            using var response = await Http.GetAsync(url, cancellationToken);
+            using var response = await OnlineLyricsClient.Http.GetAsync(url, cancellationToken);
             if (response.IsSuccessStatusCode) return await response.Content.ReadAsStringAsync(cancellationToken);
             if ((int)response.StatusCode != 503) return null;
 

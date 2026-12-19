@@ -25,6 +25,7 @@ public sealed partial class SettingsView : UserControl
     private readonly SettingsLibraryPage libraryPage;
     private readonly SettingsExtensionsPage extensionsPage;
     private readonly SettingsAboutPage aboutPage;
+    private StackPanel? allPagesPanel;
 
     public PlayerViewModel ViewModel { get; }
 
@@ -82,7 +83,7 @@ public sealed partial class SettingsView : UserControl
         }
         UpdateComponentStates();
         SettingsTokenView.SelectedItem = segments[0];
-        ShowPage(0);
+        ShowPage(segments[0].Page);
     }
 
     private void SyncAllFromState()
@@ -96,6 +97,7 @@ public sealed partial class SettingsView : UserControl
     {
         UpdateComponentStates();
         playbackPage.RefreshLyricsExtensionState();
+        personalisePage.RefreshLyricsExtensionState();
     }
 
     private void OnExtensionsReloaded()
@@ -139,15 +141,32 @@ public sealed partial class SettingsView : UserControl
         // SelectionChanged can fire during InitializeComponent, before the page fields are assigned.
         if (SettingsFrame is null || libraryPage is null || playbackPage is null || personalisePage is null || aboutPage is null) return;
 
-        UIElement? content = page switch
+        SettingsFrame.Content = null;
+        allPagesPanel?.Children.Clear();
+
+        UIElement? content;
+        if (page == -1)
         {
-            0 => libraryPage,
-            1 => playbackPage,
-            2 => personalisePage,
-            3 => aboutPage,
-            4 => RefreshAndReturn(extensionsPage),
-            _ => null,
-        };
+            allPagesPanel ??= new StackPanel { Spacing = 24 };
+            allPagesPanel.Children.Add(libraryPage);
+            allPagesPanel.Children.Add(playbackPage);
+            allPagesPanel.Children.Add(personalisePage);
+            allPagesPanel.Children.Add(RefreshAndReturn(extensionsPage));
+            allPagesPanel.Children.Add(aboutPage);
+            content = allPagesPanel;
+        }
+        else
+        {
+            content = page switch
+            {
+                0 => libraryPage,
+                1 => playbackPage,
+                2 => personalisePage,
+                3 => aboutPage,
+                4 => RefreshAndReturn(extensionsPage),
+                _ => null,
+            };
+        }
         SettingsFrame.Content = content;
         if (content is not null)
             SlidePageUp(content);
@@ -199,6 +218,7 @@ public sealed partial class SettingsView : UserControl
 
     private readonly SettingsSegment[] segments =
     {
+        new(-1, "", "Settings_Segment_All.Content"),
         new(0, "\uEA69", "Settings_Segment_Library.Content"),
         new(1, "\uE768", "Settings_Segment_Playback.Content"),
         new(2, "\uE771", "Settings_Segment_Personalise.Content"),
@@ -321,6 +341,7 @@ public sealed partial class SettingsView : UserControl
         await ViewModel.ChangeVisualisationCommand.ExecuteAsync(AudioVisualisation.AlbumArt.ToString());
         ViewModel.VisualiserMode = false;
         playbackPage.ResetFromDefaults();
+        await personalisePage.ResetLyricsFromDefaultsAsync();
         if (!ViewModel.IsPitchPreserved)
             ViewModel.TogglePreservePitchCommand.Execute(null);
         ViewModel.SelectSoundProfileCommand.Execute(SoundProfile.Flat.ToString());

@@ -81,7 +81,23 @@
                             <HyperlinkButton x:Name="ArtistButton" Padding="0">
                                 <TextBlock x:Name="SubtitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
                             </HyperlinkButton>
-                            <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                                <Border
+                                    x:Name="RemoteMediaBadge"
+                                    Visibility="Collapsed"
+                                    Padding="8,2"
+                                    CornerRadius="99"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    ToolTipService.ToolTip="Online streaming album (not in local library)">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE753;" FontSize="12" Foreground="{StaticResource TextBrush}" />
+                                        <TextBlock Text="Online" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                             <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                                 <SplitButton x:Name="PlayButton">
                                     <StackPanel Orientation="Horizontal" Spacing="8">

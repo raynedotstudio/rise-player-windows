@@ -17,6 +17,7 @@ public sealed class LyricsExtension : IRiseExtension
     private const string PlayerSidebarVisibility = "player.sidebarVisibility";
     private const string PlayerSidebarPanel = "player.sidebarPanel";
     private const string PlayerSidebarCapability = "player.sidebar";
+    private const string PlayerCloseSidebar = "player.closeSidebar";
     private const string PlayerSeek = "player.seek";
 
     private LyricsView? view;
@@ -38,6 +39,16 @@ public sealed class LyricsExtension : IRiseExtension
 
         host.Handle("lyrics.settings.get", _ => Task.FromResult<JsonElement?>(WriteSettings()));
 
+        host.Handle("lyrics.fonts.get", payload =>
+        {
+            var family = ReadString(payload, "family");
+            if (string.IsNullOrEmpty(family) && payload is { } p && !p.TryGetProperty("family", out _))
+                family = settings.FontFamily;
+            var families = SystemFonts.GetFamilies();
+            var weights = SystemFonts.GetWeights(family);
+            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { families, weights }, Wire));
+        });
+
         // Lets the player offer the lyrics sidebar before the view exists. The view is created lazily on first open.
         host.Handle(PlayerSidebarCapability, _ => Task.FromResult<JsonElement?>(null));
 
@@ -45,24 +56,18 @@ public sealed class LyricsExtension : IRiseExtension
         host.Handle("lyrics.settings.set", payload =>
         {
             if (payload is not { } p) return Task.FromResult<JsonElement?>(WriteSettings());
-            if (p.TryGetProperty("internetFallback", out var a)) settings.InternetFallback = a.GetBoolean();
-            if (p.TryGetProperty("internetUntimed", out var u)) settings.InternetUntimed = u.GetBoolean();
-            if (p.TryGetProperty("unison", out var b)) settings.Unison = b.GetBoolean();
-            if (p.TryGetProperty("lrclib", out var d)) settings.Lrclib = d.GetBoolean();
-            if (p.TryGetProperty("embed", out var e)) settings.Embed = e.GetBoolean();
-            if (p.TryGetProperty("fontFamily", out var f) && f.ValueKind == JsonValueKind.String) settings.FontFamily = f.GetString() ?? "";
-            if (p.TryGetProperty("fontSize", out var s) && s.ValueKind == JsonValueKind.Number)
-                settings.FontSize = Math.Clamp(s.GetDouble(), LyricsSettings.MinFontSize, LyricsSettings.MaxFontSize);
+            var reloadNeeded = ApplySettingsPatch(p);
             settings.Save();
-            ui?.TryEnqueue(() => view?.ApplyFont(settings.FontFamily, settings.FontSize));
+            ApplySettingsToView(reloadNeeded);
             return Task.FromResult<JsonElement?>(WriteSettings());
         });
 
-        // Runs off the UI thread, so the view is refreshed by the player when it next opens, not here.
+        // Runs off the UI thread, so the view is refreshed when it next opens or immediately if UI dispatcher exists.
         host.Handle("lyrics.settings.reset", _ =>
         {
             settings.ResetToDefaults();
             settings.Save();
+            ApplySettingsToView(reloadNeeded: true);
             return Task.FromResult<JsonElement?>(WriteSettings());
         });
 
@@ -83,8 +88,9 @@ public sealed class LyricsExtension : IRiseExtension
                         if (index == activeIndex) return;
                         activeIndex = index;
                         view?.ApplyActive(index);
-                    });
-                view.ApplyFont(settings.FontFamily, settings.FontSize);
+                    },
+                    settings,
+                    () => host.Raise(PlayerCloseSidebar));
                 host.AttachView(PlayerSidebarPanel, view.Root);
                 if (lastState is { } state) view.ApplyState(state);
                 view.ApplyActive(activeIndex);
@@ -108,7 +114,7 @@ public sealed class LyricsExtension : IRiseExtension
             samplePosition = ms.GetInt64();
             sampleClock.Restart();
             samplePlaying = p.TryGetProperty("playing", out var playing) && playing.ValueKind == JsonValueKind.True;
-            if (isOpen) UpdateActive(samplePosition);
+            if (isOpen) UpdateActive(CurrentPosition());
         });
 
         host.Handle("lyrics.load", async payload =>
@@ -117,7 +123,7 @@ public sealed class LyricsExtension : IRiseExtension
             return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = state.DisplayLines.Count }, Wire);
         });
 
-        host.Handle("lyrics.plainText", payload => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader.PlainText }, Wire)));
+        host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader.PlainText }, Wire)));
 
         // Single-provider lookup for other extensions (such as the metadata manager). Does not touch the panel or the loaded track.
         host.Handle("lyrics.fetchOnline", payload => FetchOnlineAsync(payload));
@@ -126,8 +132,73 @@ public sealed class LyricsExtension : IRiseExtension
             Task.FromResult<JsonElement?>(WriteLines(LrcParser.Parse(ReadString(payload, "text")))));
     }
 
-    private long CurrentPosition() =>
-        samplePlaying ? samplePosition + sampleClock.ElapsedMilliseconds : samplePosition;
+    private bool ApplySettingsPatch(JsonElement p)
+    {
+        var reloadNeeded = false;
+        if (TryGetBool(p, "internetFallback", out var fallback) && fallback != settings.InternetFallback)
+        {
+            settings.InternetFallback = fallback;
+            reloadNeeded = true;
+        }
+        if (TryGetBool(p, "internetUntimed", out var untimed) && untimed != settings.InternetUntimed)
+        {
+            settings.InternetUntimed = untimed;
+            reloadNeeded = true;
+        }
+        if (TryGetBool(p, "unison", out var unison) && unison != settings.Unison)
+        {
+            settings.Unison = unison;
+            reloadNeeded = true;
+        }
+        if (TryGetBool(p, "lrcmux", out var lrcmux) && lrcmux != settings.Lrcmux)
+        {
+            settings.Lrcmux = lrcmux;
+            reloadNeeded = true;
+        }
+        if (TryGetBool(p, "lrclib", out var lrclib) && lrclib != settings.Lrclib)
+        {
+            settings.Lrclib = lrclib;
+            reloadNeeded = true;
+        }
+        if (TryGetBool(p, "embed", out var embed)) settings.Embed = embed;
+        if (TryGetString(p, "fontFamily", out var family)) settings.FontFamily = family;
+        if (TryGetNumber(p, "fontSize", out var size))
+            settings.FontSize = Math.Clamp(size, LyricsSettings.MinFontSize, LyricsSettings.MaxFontSize);
+        if (TryGetString(p, "fontWeight", out var weight)) settings.FontWeight = weight;
+        if (TryGetString(p, "textAlignment", out var alignment)) settings.TextAlignment = alignment;
+        if (TryGetNumber(p, "lineSpacing", out var spacing))
+            settings.LineSpacing = Math.Clamp(spacing, LyricsSettings.MinLineSpacing, LyricsSettings.MaxLineSpacing);
+        if (TryGetBool(p, "wordSync", out var wordSync)) settings.WordSync = wordSync;
+        if (TryGetBool(p, "fadeInactiveLines", out var fade)) settings.FadeInactiveLines = fade;
+        if (TryGetBool(p, "showCredits", out var showCredits) && showCredits != settings.ShowCredits)
+        {
+            settings.ShowCredits = showCredits;
+            reloadNeeded = true;
+        }
+        if (TryGetNumber(p, "syncOffsetMs", out var offset))
+            settings.SyncOffsetMs = Math.Clamp((int)Math.Round(offset), LyricsSettings.MinSyncOffsetMs, LyricsSettings.MaxSyncOffsetMs);
+        return reloadNeeded;
+    }
+
+    private void ApplySettingsToView(bool reloadNeeded)
+    {
+        ui?.TryEnqueue(() =>
+        {
+            view?.ApplySettings(settings);
+            UpdateActive(CurrentPosition());
+        });
+        if (reloadNeeded && isOpen)
+        {
+            loadedMediaKey = "";
+            _ = LoadCurrentMediaAsync();
+        }
+    }
+
+    private long CurrentPosition()
+    {
+        var raw = samplePlaying ? samplePosition + sampleClock.ElapsedMilliseconds : samplePosition;
+        return Math.Max(0, raw + settings.SyncOffsetMs);
+    }
 
     private void UpdateActive(long position)
     {
@@ -156,9 +227,15 @@ public sealed class LyricsExtension : IRiseExtension
             InternetFallback: settings.InternetFallback,
             InternetUntimed: settings.InternetUntimed,
             Unison: settings.Unison,
+            Lrcmux: settings.Lrcmux,
             Lrclib: settings.Lrclib,
-            Embed: settings.Embed);
-        var state = await loader.LoadAsync(request);
+            Embed: settings.Embed,
+            ShowCredits: settings.ShowCredits);
+        var state = await loader.LoadAsync(request, loadingState =>
+        {
+            lastState = loadingState;
+            ui?.TryEnqueue(() => view?.ApplyState(loadingState));
+        });
         lastState = state;
         activeIndex = loader.ActiveIndex(CurrentPosition());
         var index = activeIndex;
@@ -178,6 +255,12 @@ public sealed class LyricsExtension : IRiseExtension
         var duration = payload is { } p && p.TryGetProperty("durationSeconds", out var d) && d.ValueKind == JsonValueKind.Number ? (int)d.GetDouble() : 0;
         var provider = ReadString(payload, "provider");
 
+        if (provider == "lrcmux")
+        {
+            var lrcmux = await LrcmuxLyrics.TryFetchAsync(title, artist, album, duration);
+            return lrcmux == null ? null : WriteOnline(lrcmux.Lines, lrcmux.SyncedText, "", "", "");
+        }
+
         if (provider == "lrclib")
         {
             var online = await OnlineLyrics.TryFetchAsync(title, artist, album, duration);
@@ -186,9 +269,15 @@ public sealed class LyricsExtension : IRiseExtension
 
         if (provider == "unison")
         {
-            var plain = await OnlineLyrics.TryFetchPlainAsync(title, artist, album, duration);
-            var referenceLines = plain?.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries);
-            var unison = await UnisonLyrics.TryFetchAsync(title, artist, album, referenceLines);
+            var unison = await UnisonLyrics.TryFetchAsync(
+                title,
+                artist,
+                album,
+                async ct =>
+                {
+                    var plain = await OnlineLyrics.TryFetchPlainAsync(title, artist, album, duration, ct);
+                    return plain?.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries);
+                });
             return unison == null ? null : WriteOnline(unison.Lines, "", unison.Submitter, unison.SubmitterKeyId, unison.VideoId);
         }
 
@@ -210,14 +299,55 @@ public sealed class LyricsExtension : IRiseExtension
         internetFallback = settings.InternetFallback,
         internetUntimed = settings.InternetUntimed,
         unison = settings.Unison,
+        lrcmux = settings.Lrcmux,
         lrclib = settings.Lrclib,
         embed = settings.Embed,
         fontFamily = settings.FontFamily,
         fontSize = settings.FontSize,
+        fontWeight = settings.FontWeight,
+        textAlignment = settings.TextAlignment,
+        lineSpacing = settings.LineSpacing,
+        wordSync = settings.WordSync,
+        fadeInactiveLines = settings.FadeInactiveLines,
+        showCredits = settings.ShowCredits,
+        syncOffsetMs = settings.SyncOffsetMs,
     }, Wire);
 
     private static JsonElement WriteLines(IReadOnlyList<LyricLine> lines) =>
         JsonSerializer.SerializeToElement(LyricsWire.ToDto(lines), Wire);
+
+    private static bool TryGetBool(JsonElement payload, string name, out bool value)
+    {
+        if (payload.TryGetProperty(name, out var prop) && (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False))
+        {
+            value = prop.GetBoolean();
+            return true;
+        }
+        value = false;
+        return false;
+    }
+
+    private static bool TryGetString(JsonElement payload, string name, out string value)
+    {
+        if (payload.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
+        {
+            value = prop.GetString() ?? "";
+            return true;
+        }
+        value = "";
+        return false;
+    }
+
+    private static bool TryGetNumber(JsonElement payload, string name, out double value)
+    {
+        if (payload.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number)
+        {
+            value = prop.GetDouble();
+            return true;
+        }
+        value = 0;
+        return false;
+    }
 
     private static string ReadString(JsonElement? payload, string name) =>
         payload is { } p && p.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
