@@ -13,6 +13,7 @@ internal sealed class LyricsSettings
     public bool InternetFallback { get; set; } = true;
     public bool InternetUntimed { get; set; }
     public bool Unison { get; set; } = true;
+    public bool Lrcmux { get; set; } = true;
     public bool Lrclib { get; set; } = true;
     public bool Embed { get; set; }
     public string FontFamily { get; set; } = "";
@@ -53,6 +54,7 @@ internal sealed class LyricsSettings
         InternetFallback = true;
         InternetUntimed = false;
         Unison = true;
+        Lrcmux = true;
         Lrclib = true;
         Embed = false;
         FontFamily = "";

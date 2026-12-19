@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,16 +14,8 @@ namespace Rise.Lyrics;
 public static class UnisonLyrics
 {
     private const string LookupUrl = "https://unison.betterlyrics.org/lyrics";
-    private static readonly HttpClient Http = CreateClient();
 
     public sealed record Result(IReadOnlyList<LyricLine> Lines, string Submitter, string SubmitterKeyId, string VideoId);
-
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RiseMediaPlayer/1.0 (https://github.com/raynedotstudio/Rise-Media-Player)");
-        return client;
-    }
 
     public static async Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default)
     {
@@ -32,15 +23,11 @@ public static class UnisonLyrics
 
         try
         {
-            var query = new List<string>
-            {
-                "song=" + Uri.EscapeDataString(title),
-                "artist=" + Uri.EscapeDataString(artist)
-            };
-            if (!string.IsNullOrWhiteSpace(album))
-                query.Add("album=" + Uri.EscapeDataString(album));
-
-            var url = LookupUrl + "?" + string.Join("&", query);
+            var url = OnlineLyricsClient.BuildUrl(
+                LookupUrl,
+                ("song", title),
+                ("artist", artist),
+                ("album", album));
             var json = await GetWithRetryAsync(url, cancellationToken);
             if (json == null) return null;
 
@@ -82,7 +69,7 @@ public static class UnisonLyrics
         if (!NetworkStatus.HasInternetAccess()) return null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            using var response = await Http.GetAsync(url, cancellationToken);
+            using var response = await OnlineLyricsClient.Http.GetAsync(url, cancellationToken);
             if (response.IsSuccessStatusCode) return await response.Content.ReadAsStringAsync(cancellationToken);
             if ((int)response.StatusCode != 503) return null;
 

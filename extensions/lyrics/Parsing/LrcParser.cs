@@ -114,4 +114,18 @@ public static partial class LrcParser
         }
         return Math.Max(0, min * 60_000 + sec * 1_000 + ms + offsetMs);
     }
+
+    public static string Format(IReadOnlyList<LyricLine> lines)
+    {
+        if (lines.Count == 0) return string.Empty;
+
+        var formatted = new List<string>(lines.Count);
+        foreach (var line in lines)
+        {
+            if (!line.HasTimestamp) continue;
+            var time = TimeSpan.FromMilliseconds(Math.Max(0, line.TimeMs));
+            formatted.Add(string.Create(CultureInfo.InvariantCulture, $"[{(int)time.TotalMinutes:00}:{time.Seconds:00}.{time.Milliseconds / 10:00}]{line.Text}"));
+        }
+        return string.Join("\n", formatted);
+    }
 }

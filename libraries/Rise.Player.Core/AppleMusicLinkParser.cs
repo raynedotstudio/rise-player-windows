@@ -8,7 +8,7 @@ namespace Rise.App.Player;
 /// <summary>
 /// A track from an Apple Music link. PreviewUrl is the 30-second preview, kept as a fallback when no YouTube match is found.
 /// </summary>
-public sealed record MusicTrack(string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, TimeSpan Duration);
+public sealed record MusicTrack(string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, TimeSpan Duration, string? TrackId = null);
 
 /// <summary>
 /// Pure parsing for Apple Music links and iTunes Lookup responses. No I/O, so it can be unit tested.
@@ -68,13 +68,18 @@ public static class AppleMusicLinkParser
             var artist = ReadString(item, "artistName");
             if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) continue;
 
+            var trackId = item.TryGetProperty("trackId", out var idProp) && idProp.ValueKind == JsonValueKind.Number
+                ? idProp.GetRawText()
+                : ReadString(item, "trackId");
+
             tracks.Add(new MusicTrack(
                 title,
                 artist,
                 ReadString(item, "collectionName") ?? string.Empty,
                 LargerArtwork(ReadString(item, "artworkUrl100")),
                 ReadString(item, "previewUrl"),
-                ReadDuration(item)));
+                ReadDuration(item),
+                trackId));
         }
         return tracks;
     }

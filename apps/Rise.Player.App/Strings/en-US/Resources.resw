@@ -576,6 +576,12 @@
   <data name="Settings_LyricsUnison.Description" xml:space="preserve">
     <value>Community-synced lyrics from unison.betterlyrics.org</value>
   </data>
+  <data name="Settings_LyricsLrcmux.Header" xml:space="preserve">
+    <value>lrcmux</value>
+  </data>
+  <data name="Settings_LyricsLrcmux.Description" xml:space="preserve">
+    <value>Aggregated synced lyrics from api.lrcmux.dev</value>
+  </data>
   <data name="Settings_LyricsLrclib.Header" xml:space="preserve">
     <value>LRCLIB</value>
   </data>
@@ -3043,4 +3049,8 @@ Album by {1}</value>
   </data>
   <data name="Cd_Ripped.Text" xml:space="preserve">
     <value>CD ripped</value>
-  </data></root>
+  </data>
+  <data name="ContentHub_DebugStreaming.Content" xml:space="preserve">
+    <value>DebugStreaming</value>
+  </data>
+</root>

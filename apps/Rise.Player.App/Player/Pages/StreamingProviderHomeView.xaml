@@ -1,0 +1,300 @@
+<UserControl
+    x:Class="Rise.App.Player.StreamingProviderHomeView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Rise.App.Player"
+    xmlns:vm="using:Rise.App.Player.ViewModels"
+    HorizontalAlignment="Stretch"
+    VerticalAlignment="Stretch">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="AlbumGridSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,28">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
+                </StackPanel>
+                <GridView
+                    ItemsSource="{x:Bind Cards}"
+                    SelectionMode="None"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnCardItemClick"
+                    ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
+                    ItemTemplate="{StaticResource SharedAlbumCardTemplate}"
+                    ContainerContentChanging="OnCardContainerContentChanging"
+                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                    Margin="-12,0"
+                    Padding="12,0" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ArtistGridSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,28">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
+                </StackPanel>
+                <GridView
+                    ItemsSource="{x:Bind Cards}"
+                    SelectionMode="None"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnCardItemClick"
+                    ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
+                    ItemTemplate="{StaticResource SharedArtistCardTemplate}"
+                    ContainerContentChanging="OnCardContainerContentChanging"
+                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                    Margin="-12,0"
+                    Padding="12,0" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="HorizontalStripSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,28">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
+                </StackPanel>
+                <GridView
+                    ItemsSource="{x:Bind Cards}"
+                    SelectionMode="None"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnCardItemClick"
+                    ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
+                    ItemTemplate="{StaticResource SharedAlbumCardTemplate}"
+                    ContainerContentChanging="OnCardContainerContentChanging"
+                    ScrollViewer.HorizontalScrollMode="Enabled"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                    Margin="-12,0"
+                    Padding="12,0,12,8">
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="1" />
+                        </ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
+                </GridView>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="HorizontalCompactStripSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,28">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
+                </StackPanel>
+                <GridView
+                    ItemsSource="{x:Bind Cards}"
+                    SelectionMode="None"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnCardItemClick"
+                    ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
+                    ItemTemplate="{StaticResource SharedHorizontalAlbumCardTemplate}"
+                    ContainerContentChanging="OnCardContainerContentChanging"
+                    ScrollViewer.HorizontalScrollMode="Enabled"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                    Margin="-12,0"
+                    Padding="12,0,12,8">
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="2" />
+                        </ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
+                </GridView>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="TrackListSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
+            <StackPanel Spacing="10" Margin="0,0,0,28">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
+                </StackPanel>
+                <ListView
+                    ItemsSource="{x:Bind Tracks}"
+                    Style="{StaticResource MediaListViewStyle}"
+                    SelectionMode="None"
+                    IsItemClickEnabled="True"
+                    ItemClick="OnTrackItemClick"
+                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:StreamingTrackRowViewModel">
+                            <Grid ColumnSpacing="12" Padding="8,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="36" />
+                                    <ColumnDefinition Width="1.5*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock
+                                    Grid.Column="0"
+                                    Text="{x:Bind TrackNumberText}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Opacity="0.7"
+                                    Style="{ThemeResource CaptionTextBlockStyle}" />
+
+                                <Border
+                                    Grid.Column="1"
+                                    Width="36"
+                                    Height="36"
+                                    CornerRadius="4"
+                                    Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}"
+                                    BorderThickness="1">
+                                    <Grid>
+                                        <FontIcon Glyph="&#xE8D6;" FontSize="14" Opacity="0.6" Visibility="{x:Bind PlaceholderVisibility}" />
+                                        <Image Source="{x:Bind Artwork}" Stretch="UniformToFill" Visibility="{x:Bind ArtworkVisibility}" />
+                                    </Grid>
+                                </Border>
+
+                                <TextBlock
+                                    Grid.Column="2"
+                                    Text="{x:Bind Title}"
+                                    VerticalAlignment="Center"
+                                    Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                    TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock
+                                    Grid.Column="3"
+                                    Text="{x:Bind Artist}"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                    TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock
+                                    Grid.Column="4"
+                                    Text="{x:Bind DurationText}"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                    Margin="8,0" />
+
+                                <Button
+                                    Grid.Column="5"
+                                    Command="{x:Bind PlayCommand}"
+                                    Width="32"
+                                    Height="32"
+                                    Padding="0"
+                                    CornerRadius="99"
+                                    ToolTipService.ToolTip="Play">
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="12" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </StackPanel>
+        </DataTemplate>
+
+        <local:StreamingSectionTemplateSelector
+            x:Key="SectionTemplateSelector"
+            AlbumGridTemplate="{StaticResource AlbumGridSectionTemplate}"
+            ArtistGridTemplate="{StaticResource ArtistGridSectionTemplate}"
+            HorizontalStripTemplate="{StaticResource HorizontalStripSectionTemplate}"
+            HorizontalCompactStripTemplate="{StaticResource HorizontalCompactStripSectionTemplate}"
+            TrackListTemplate="{StaticResource TrackListSectionTemplate}" />
+    </UserControl.Resources>
+
+    <Grid RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Account & Refresh Header -->
+        <Border
+            Grid.Row="0"
+            Padding="16,12"
+            CornerRadius="8"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <PersonPicture
+                    Grid.Column="0"
+                    Width="40"
+                    Height="40"
+                    DisplayName="{x:Bind ViewModel.AccountDisplayName, Mode=OneWay}"
+                    ProfilePicture="{x:Bind ViewModel.AvatarImage, Mode=OneWay}" />
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{x:Bind ViewModel.AccountDisplayName, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind ViewModel.AccountSubtitle, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Command="{x:Bind ViewModel.RefreshCommand, Mode=OneWay}" ToolTipService.ToolTip="Refresh">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                            <TextBlock Text="Refresh" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        Style="{ThemeResource AccentButtonStyle}"
+                        Command="{x:Bind ViewModel.SignInCommand, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.SignedOutVisibility, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE77B;" FontSize="14" />
+                            <TextBlock Text="{x:Bind ViewModel.SignInButtonLabel, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        Command="{x:Bind ViewModel.SignOutCommand, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.SignedInVisibility, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xF3B1;" FontSize="14" />
+                            <TextBlock Text="Sign out" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Notices & Errors -->
+        <StackPanel Grid.Row="1" Spacing="8">
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Severity="Informational"
+                Message="{x:Bind ViewModel.StatusNotice, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.NoticeVisibility, Mode=OneWay}" />
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Severity="Error"
+                Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.ErrorVisibility, Mode=OneWay}" />
+            <ProgressBar
+                IsIndeterminate="True"
+                Visibility="{x:Bind ViewModel.LoadingVisibility, Mode=OneWay}" />
+        </StackPanel>
+
+        <!-- Sections -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <ItemsControl
+                x:Name="SectionsList"
+                ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}"
+                ItemTemplateSelector="{StaticResource SectionTemplateSelector}"
+                Margin="0,4,0,32" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>

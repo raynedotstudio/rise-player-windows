@@ -27,28 +27,96 @@ internal static class AppleMusicResolver
 
     internal static async Task<AppleMusicResolution> ResolveAsync(string url, CancellationToken cancellationToken = default)
     {
-        if (!AppleMusicLinkParser.TryGetLookupId(url, out var lookupId))
-            return AppleMusicResolution.Failure("Couldn't find a song, album or artist ID in this Apple Music link.");
+        var storefront = StorefrontFor(url);
+        if (AppleMusicLinkParser.TryGetLookupId(url, out var lookupId))
+        {
+            if (LookupCache.TryGetValue(lookupId, out var cached))
+                return AppleMusicResolution.Success(cached);
 
-        if (LookupCache.TryGetValue(lookupId, out var cached))
-            return AppleMusicResolution.Success(cached);
+            try
+            {
+                // limit=200 expands albums and artist pages into their full track lists instead of a single result.
+                var uri = new Uri($"{LookupEndpoint}?id={lookupId}&entity=song&limit=200&country={storefront}");
+                var json = await StreamingHttp.GetStringAsync(uri, 2 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+                var tracks = AppleMusicLinkParser.ParseTracks(json);
+                if (tracks.Count > 0)
+                {
+                    var array = tracks.ToArray();
+                    LookupCache[lookupId] = array;
+                    return AppleMusicResolution.Success(array);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+            {
+                // Fall through to authenticated AMP API resolution below.
+            }
+        }
+
+        var ampTracks = await TryResolveViaAmpApiAsync(url, storefront, cancellationToken).ConfigureAwait(false);
+        if (ampTracks.Count > 0)
+            return AppleMusicResolution.Success(ampTracks);
+
+        return AppleMusicResolution.Failure("Apple Music returned no playable tracks for this link.");
+    }
+
+    private static async Task<IReadOnlyList<MusicTrack>> TryResolveViaAmpApiAsync(string url, string storefront, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return Array.Empty<MusicTrack>();
+
+        var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
+        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken) || string.IsNullOrWhiteSpace(session.SecondaryToken) || session.IsExpired)
+            return Array.Empty<MusicTrack>();
+
+        var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 2) return Array.Empty<MusicTrack>();
+
+        var id = segments[^1];
+        var kindSegment = segments[^2].ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(id)) return Array.Empty<MusicTrack>();
+
+        string? endpoint = kindSegment switch
+        {
+            "playlist" when id.StartsWith("p.", StringComparison.OrdinalIgnoreCase) =>
+                $"https://amp-api.music.apple.com/v1/me/library/playlists/{Uri.EscapeDataString(id)}/tracks?limit=100",
+            "playlist" =>
+                $"https://amp-api.music.apple.com/v1/catalog/{storefront}/playlists/{Uri.EscapeDataString(id)}/tracks?limit=100",
+            "album" when id.StartsWith("l.", StringComparison.OrdinalIgnoreCase) =>
+                $"https://amp-api.music.apple.com/v1/me/library/albums/{Uri.EscapeDataString(id)}/tracks?limit=100",
+            "album" =>
+                $"https://amp-api.music.apple.com/v1/catalog/{storefront}/albums/{Uri.EscapeDataString(id)}/tracks?limit=100",
+            _ => null
+        };
+        if (endpoint is null) return Array.Empty<MusicTrack>();
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Music-User-Token"] = session.SecondaryToken,
+            ["Media-User-Token"] = session.SecondaryToken,
+            ["Accept"] = "application/json",
+            ["Origin"] = "https://music.apple.com",
+            ["Referer"] = "https://music.apple.com/"
+        };
 
         try
         {
-            var storefront = StorefrontFor(url);
-            // limit=200 expands albums and artist pages into their full track lists instead of a single result.
-            var uri = new Uri($"{LookupEndpoint}?id={lookupId}&entity=song&limit=200&country={storefront}");
-            var json = await StreamingHttp.GetStringAsync(uri, 2 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-            var tracks = AppleMusicLinkParser.ParseTracks(json);
-            if (tracks.Count == 0)
-                return AppleMusicResolution.Failure("Apple Music returned no playable tracks for this link.");
-            var array = tracks.ToArray();
-            LookupCache[lookupId] = array;
-            return AppleMusicResolution.Success(array);
+            var json = await StreamingProviderHttp.TryGetAuthorizedJsonAsync(endpoint, session.AccessToken, headers, cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(json)) return Array.Empty<MusicTrack>();
+
+            var parsed = AppleMusicHomeParser.ParseAmpResources(json, StreamingItemKind.Track, storefront);
+            return parsed.Select(item => new MusicTrack(
+                item.Title,
+                item.Subtitle,
+                string.Empty,
+                item.ArtworkUrl,
+                item.PreviewUrl,
+                item.Duration,
+                item.Id)).ToArray();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        catch (UnauthorizedAccessException)
         {
-            return AppleMusicResolution.Failure("Couldn't reach Apple Music to look up this link.");
+            return Array.Empty<MusicTrack>();
         }
     }
 

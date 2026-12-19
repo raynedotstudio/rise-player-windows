@@ -21,6 +21,9 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
     public partial bool IsUnisonEnabled { get; set; }
 
     [ObservableProperty]
+    public partial bool IsLrcmuxEnabled { get; set; }
+
+    [ObservableProperty]
     public partial bool IsLrclibEnabled { get; set; }
 
     [ObservableProperty]
@@ -41,6 +44,7 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
             IsInternetFallbackEnabled = ReadBool(values, "internetFallback");
             IsInternetUntimedEnabled = ReadBool(values, "internetUntimed");
             IsUnisonEnabled = ReadBool(values, "unison");
+            IsLrcmuxEnabled = ReadBool(values, "lrcmux");
             IsLrclibEnabled = ReadBool(values, "lrclib");
             IsEmbedEnabled = ReadBool(values, "embed");
         }
@@ -62,6 +66,8 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
     partial void OnIsInternetUntimedEnabledChanged(bool value) => Save("internetUntimed", value);
 
     partial void OnIsUnisonEnabledChanged(bool value) => Save("unison", value);
+
+    partial void OnIsLrcmuxEnabledChanged(bool value) => Save("lrcmux", value);
 
     partial void OnIsLrclibEnabledChanged(bool value) => Save("lrclib", value);
 

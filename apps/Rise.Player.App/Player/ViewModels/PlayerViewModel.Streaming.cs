@@ -90,47 +90,52 @@ public sealed partial class PlayerViewModel
         for (var i = 0; i < firstIndex; i++) order.Add(i);
         try
         {
-            foreach (var index in order)
+            const int BatchSize = 3;
+            for (var offset = 0; offset < order.Count; offset += BatchSize)
             {
                 if (disposed || token.IsCancellationRequested || !PlayerSettingsStore.Instance.StreamingEnabled) return;
-                var path = await ResolvePlayableSafeAsync(tracks[index], token);
+                var batch = order.Skip(offset).Take(BatchSize).ToArray();
+                var paths = await Task.WhenAll(batch.Select(i => ResolvePlayableSafeAsync(tracks[i], token)));
                 if (disposed || token.IsCancellationRequested) return;
-                // Stop if the user replaced or edited the queue while this track was resolving.
-                if (queue.Count != lastApplied.Count || !queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase)) return;
-                if (path is null) continue;
 
-                RegisterResolvedTrack(tracks[index], path);
-                var previousMax = resolved.Keys.DefaultIfEmpty(-1).Max();
-                resolved[index] = path;
-
-                // Keep the queue in original playlist order and leave the current track at its current index.
-                var orderedPaths = resolved.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToList();
-                // Fast path: the common album/playlist case appends the next track in order without rebuilding the queue.
-                if (!IsShuffling && index > previousMax &&
-                    queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase))
+                for (var b = 0; b < batch.Length; b++)
                 {
-                    queue.Append(new[] { path });
-                    lastApplied = queue.Files.ToArray();
-                    var item = CreateQueueItem(queue.Count - 1, path, isCurrent: false, out var needsTags);
-                    QueueItems.Add(item);
-                    RebuildQueueAlbumItems();
-                    QueueChanged?.Invoke(this, EventArgs.Empty);
-                    if (needsTags) _ = LoadQueueTagsAsync(new[] { (item, path) });
-                    NotifyNavigation();
-                    UpdateNextPath();
-                    continue;
-                }
+                    var index = batch[b];
+                    var path = paths[b];
+                    if (queue.Count != lastApplied.Count || !queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase)) return;
+                    if (path is null) continue;
 
-                var current = queue.Current;
-                var currentIndex = orderedPaths.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
-                if (currentIndex < 0) currentIndex = Math.Max(0, orderedPaths.FindIndex(p => string.Equals(p, firstPath, StringComparison.OrdinalIgnoreCase)));
-                if (queue.Replace(orderedPaths, currentIndex))
-                {
-                    lastApplied = orderedPaths;
-                    ApplyQueueReplacement();
-                    SyncCurrentQueueItem();
-                    NotifyNavigation();
-                    UpdateNextPath();
+                    RegisterResolvedTrack(tracks[index], path);
+                    var previousMax = resolved.Keys.DefaultIfEmpty(-1).Max();
+                    resolved[index] = path;
+
+                    var orderedPaths = resolved.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToList();
+                    if (!IsShuffling && index > previousMax &&
+                        queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase))
+                    {
+                        queue.Append(new[] { path });
+                        lastApplied = queue.Files.ToArray();
+                        var item = CreateQueueItem(queue.Count - 1, path, isCurrent: false, out var needsTags);
+                        QueueItems.Add(item);
+                        RebuildQueueAlbumItems();
+                        QueueChanged?.Invoke(this, EventArgs.Empty);
+                        if (needsTags) _ = LoadQueueTagsAsync(new[] { (item, path) });
+                        NotifyNavigation();
+                        UpdateNextPath();
+                        continue;
+                    }
+
+                    var current = queue.Current;
+                    var currentIndex = orderedPaths.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
+                    if (currentIndex < 0) currentIndex = Math.Max(0, orderedPaths.FindIndex(p => string.Equals(p, firstPath, StringComparison.OrdinalIgnoreCase)));
+                    if (queue.Replace(orderedPaths, currentIndex))
+                    {
+                        lastApplied = orderedPaths;
+                        ApplyQueueReplacement();
+                        SyncCurrentQueueItem();
+                        NotifyNavigation();
+                        UpdateNextPath();
+                    }
                 }
             }
         }
@@ -251,13 +256,7 @@ public sealed partial class PlayerViewModel
                 artworkTask ??= GetArtworkSafeAsync(path);
             }
             if (artworkTask is not null)
-            {
-                var art = await artworkTask;
-                if (disposed || openVersion != currentOpenVersion) return;
-                if (art is { Length: > 0 }) props = props with { AlbumArt = art };
-                if (streaming.TryGet(path, out var latest))
-                    props = props with { Title = latest.Title, Artist = latest.Artist, Album = latest.Album };
-            }
+                _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
             Properties = props;
             HasMedia = true;
             RecentlyPlayedStore.Record(Properties);
@@ -310,7 +309,19 @@ public sealed partial class PlayerViewModel
             NotifyNavigation();
             UpdateNextPath();
             Refresh();
+            if (HasMedia && !IsPlaying)
+            {
+                await playback.TogglePauseAsync();
+                Refresh();
+            }
         }
+    }
+
+    private async Task ApplyDeferredArtworkAsync(string path, int openVersion, Task<byte[]?> artworkTask)
+    {
+        var art = await artworkTask;
+        if (disposed || openVersion != currentOpenVersion || art is not { Length: > 0 }) return;
+        dispatcher.Enqueue(() => ApplyResolvedStreamArtwork(path, art, openVersion));
     }
 
     // Stream metadata and artwork load after playback has started, so an online link never waits on metadata.

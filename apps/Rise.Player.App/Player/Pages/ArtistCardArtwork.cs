@@ -168,8 +168,17 @@ internal static class ArtistCardArtwork
     }
 
     // Apple's album description, or null when the album page has none.
-    internal static async Task<string?> LoadAlbumNotesAsync(string albumTitle, string artistName, CancellationToken ct = default)
+    internal static Task<string?> LoadAlbumNotesAsync(string albumTitle, string artistName, CancellationToken ct = default) =>
+        LoadAlbumNotesAsync(albumTitle, artistName, appleMusicUrl: null, ct);
+
+    internal static async Task<string?> LoadAlbumNotesAsync(string albumTitle, string artistName, string? appleMusicUrl, CancellationToken ct = default)
     {
+        if (!string.IsNullOrWhiteSpace(appleMusicUrl))
+        {
+            using var doc = await FetchPageDataAsync(appleMusicUrl, ct).ConfigureAwait(false);
+            if (doc is not null && FindString(doc.RootElement, "paragraphText") is { Length: > 0 } directNotes)
+                return directNotes;
+        }
         if (string.IsNullOrWhiteSpace(albumTitle)) return null;
         return await FindAlbumPageAsync(albumTitle, artistName, root => Task.FromResult(FindString(root, "paragraphText")), ct).ConfigureAwait(false);
     }
@@ -279,10 +288,23 @@ internal static class ArtistCardArtwork
     }
 
     // Reads Apple's album page for the animated album art and the album's background colour. Returns null when neither exists.
-    internal static Task<ArtistHeroMedia?> LoadAlbumHeroMediaAsync(string albumTitle, string artistName, IPlayerSettings settings, CancellationToken ct = default)
+    internal static Task<ArtistHeroMedia?> LoadAlbumHeroMediaAsync(string albumTitle, string artistName, IPlayerSettings settings, CancellationToken ct = default) =>
+        LoadAlbumHeroMediaAsync(albumTitle, artistName, settings, appleMusicUrl: null, ct);
+
+    internal static async Task<ArtistHeroMedia?> LoadAlbumHeroMediaAsync(string albumTitle, string artistName, IPlayerSettings settings, string? appleMusicUrl, CancellationToken ct = default)
     {
-        if (!settings.InternetArtistArt || string.IsNullOrWhiteSpace(albumTitle)) return Task.FromResult<ArtistHeroMedia?>(null);
-        return FindAlbumPageAsync(albumTitle, artistName, root => BuildHeroMediaAsync(root, settings.AnimatedArt, ct), ct);
+        if (!settings.InternetArtistArt) return null;
+        if (!string.IsNullOrWhiteSpace(appleMusicUrl))
+        {
+            using var doc = await FetchPageDataAsync(appleMusicUrl, ct).ConfigureAwait(false);
+            if (doc is not null)
+            {
+                var direct = await BuildHeroMediaAsync(doc.RootElement, settings.AnimatedArt, ct).ConfigureAwait(false);
+                if (direct is not null) return direct;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(albumTitle)) return null;
+        return await FindAlbumPageAsync(albumTitle, artistName, root => BuildHeroMediaAsync(root, settings.AnimatedArt, ct), ct).ConfigureAwait(false);
     }
 
     // Searches iTunes for the album and runs read on each matching Apple Music album page until one yields a result.

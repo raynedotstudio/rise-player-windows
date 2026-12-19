@@ -16,9 +16,10 @@ namespace Rise.App.Player;
 internal static class YtDlp
 {
     private static readonly Lazy<string?> Executable = new(FindOnPath);
-    private static readonly SemaphoreSlim ProcessSlots = new(2, 2);
+    private static readonly SemaphoreSlim ProcessSlots = new(4, 4);
     private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> TrackCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<AlbumEntry>>>> AlbumCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string AudioUrl, DateTimeOffset ExpiresAt)> DirectAudioCache = new(StringComparer.Ordinal);
 
     internal static bool IsInstalled() => Executable.Value is not null;
 
@@ -62,7 +63,7 @@ internal static class YtDlp
     private static async Task<IReadOnlyList<YouTubeCandidate>> SearchCandidatesAsync(MusicTrack track)
     {
         var query = AppleMusicLinkParser.BuildSearchQuery(track);
-        var entries = await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", $"ytsearch5:{query}"]).ConfigureAwait(false);
+        var entries = await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", $"ytsearch3:{query}"]).ConfigureAwait(false);
         var candidates = new List<YouTubeCandidate>(entries.Count);
         foreach (var entry in entries)
         {
@@ -118,6 +119,22 @@ internal static class YtDlp
         return new AlbumEntry(albumName, tracks);
     }
 
+    // Extracts and caches the direct audio stream URL so mpv can open it immediately without spawning ytdl_hook.
+    internal static async Task<string?> ResolveDirectAudioUrlAsync(string watchUrl, CancellationToken cancellationToken = default)
+    {
+        if (!IsInstalled() || string.IsNullOrWhiteSpace(watchUrl)) return null;
+        if (DirectAudioCache.TryGetValue(watchUrl, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+            return cached.AudioUrl;
+
+        var output = await RunAsync(new[] { "--no-warnings", "-f", "bestaudio/best", "-g", watchUrl }, cancellationToken).ConfigureAwait(false);
+        var directUrl = output?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(directUrl) || !Uri.TryCreate(directUrl, UriKind.Absolute, out _))
+            return null;
+
+        DirectAudioCache[watchUrl] = (directUrl, DateTimeOffset.UtcNow.AddHours(2));
+        return directUrl;
+    }
+
     // Reads the title, artist, album and thumbnail of a YouTube Music watch link. Null when yt-dlp can't read it.
     internal static async Task<RemoteTrackInfo?> MusicMetadataAsync(string url, CancellationToken cancellationToken = default)
     {
@@ -167,6 +184,10 @@ internal static class YtDlp
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+            psi.ArgumentList.Add("--no-config");
+            psi.ArgumentList.Add("--no-cache-dir");
+            psi.ArgumentList.Add("--user-agent");
+            psi.ArgumentList.Add("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0");
             foreach (var argument in arguments) psi.ArgumentList.Add(argument);
 
             using var process = Process.Start(psi);

@@ -543,6 +543,12 @@
   <data name="Settings_LyricsUnison.Description" xml:space="preserve">
     <value>Letras sincronizadas por la comunidad desde unison.betterlyrics.org</value>
   </data>
+  <data name="Settings_LyricsLrcmux.Header" xml:space="preserve">
+    <value>lrcmux</value>
+  </data>
+  <data name="Settings_LyricsLrcmux.Description" xml:space="preserve">
+    <value>Letras sincronizadas agregadas desde api.lrcmux.dev</value>
+  </data>
   <data name="Settings_LyricsLrclib.Header" xml:space="preserve">
     <value>LRCLIB</value>
   </data>

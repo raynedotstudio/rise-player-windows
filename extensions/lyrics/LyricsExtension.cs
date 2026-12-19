@@ -48,6 +48,7 @@ public sealed class LyricsExtension : IRiseExtension
             if (p.TryGetProperty("internetFallback", out var a)) settings.InternetFallback = a.GetBoolean();
             if (p.TryGetProperty("internetUntimed", out var u)) settings.InternetUntimed = u.GetBoolean();
             if (p.TryGetProperty("unison", out var b)) settings.Unison = b.GetBoolean();
+            if (p.TryGetProperty("lrcmux", out var m)) settings.Lrcmux = m.GetBoolean();
             if (p.TryGetProperty("lrclib", out var d)) settings.Lrclib = d.GetBoolean();
             if (p.TryGetProperty("embed", out var e)) settings.Embed = e.GetBoolean();
             if (p.TryGetProperty("fontFamily", out var f) && f.ValueKind == JsonValueKind.String) settings.FontFamily = f.GetString() ?? "";
@@ -156,6 +157,7 @@ public sealed class LyricsExtension : IRiseExtension
             InternetFallback: settings.InternetFallback,
             InternetUntimed: settings.InternetUntimed,
             Unison: settings.Unison,
+            Lrcmux: settings.Lrcmux,
             Lrclib: settings.Lrclib,
             Embed: settings.Embed);
         var state = await loader.LoadAsync(request);
@@ -177,6 +179,12 @@ public sealed class LyricsExtension : IRiseExtension
         var album = ReadString(payload, "album");
         var duration = payload is { } p && p.TryGetProperty("durationSeconds", out var d) && d.ValueKind == JsonValueKind.Number ? (int)d.GetDouble() : 0;
         var provider = ReadString(payload, "provider");
+
+        if (provider == "lrcmux")
+        {
+            var lrcmux = await LrcmuxLyrics.TryFetchAsync(title, artist, album, duration);
+            return lrcmux == null ? null : WriteOnline(lrcmux.Lines, lrcmux.SyncedText, "", "", "");
+        }
 
         if (provider == "lrclib")
         {
@@ -210,6 +218,7 @@ public sealed class LyricsExtension : IRiseExtension
         internetFallback = settings.InternetFallback,
         internetUntimed = settings.InternetUntimed,
         unison = settings.Unison,
+        lrcmux = settings.Lrcmux,
         lrclib = settings.Lrclib,
         embed = settings.Embed,
         fontFamily = settings.FontFamily,
