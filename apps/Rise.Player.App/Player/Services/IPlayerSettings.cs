@@ -12,6 +12,8 @@ internal interface IPlayerSettings
 
     bool CrossfadeEnabled { get; set; }
     int CrossfadeSeconds { get; set; }
+    int SeekBackSeconds { get; set; }
+    int SeekForwardSeconds { get; set; }
     bool EmbedExternalSubtitles { get; set; }
     string AudioDevice { get; set; }
     string CdRipFormat { get; set; }

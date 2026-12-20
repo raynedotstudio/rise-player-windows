@@ -29,6 +29,7 @@ public interface IContentHubHost : INotifyPropertyChanged
     ICommand OpenAudioCdCommand { get; }
     ICommand OpenDvdCommand { get; }
     ICommand AddFolderCommand { get; }
+    Task AddLibraryFoldersAsync(IEnumerable<string> paths);
 
     Task EnsureLibraryIndexAsync();
     bool CanOpenProperties { get; }

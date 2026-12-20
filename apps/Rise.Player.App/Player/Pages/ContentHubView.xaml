@@ -4,7 +4,13 @@
     xmlns:local="using:Rise.App.Player"
     xmlns:ctAnimations="using:CommunityToolkit.WinUI.Animations"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid"
+          AllowDrop="True"
+          Background="Transparent"
+          DragEnter="OnRootDragEnter"
+          DragOver="OnRootDragOver"
+          DragLeave="OnRootDragLeave"
+          Drop="OnRootDrop">
         <Grid.Resources>
             <x:Double x:Key="HubTitleFontSize">32</x:Double>
             <Thickness x:Key="HubContentPadding">32,56,32,0</Thickness>
@@ -126,6 +132,37 @@ HorizontalContentAlignment="Stretch" />
             </NavigationView>
 
 
+        </Grid>
+
+        <Grid x:Name="FolderDropOverlay"
+              Visibility="Collapsed"
+              Opacity="0"
+              IsHitTestVisible="False"
+              Canvas.ZIndex="200">
+            <Grid.Background>
+                <AcrylicBrush TintColor="{ThemeResource SolidBackgroundFillColorBase}"
+                              TintOpacity="0.72"
+                              FallbackColor="{ThemeResource SolidBackgroundFillColorBase}" />
+            </Grid.Background>
+            <local:ContentUnavailableView
+                x:Name="FolderDropView"
+                IsOpen="True"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                RenderTransformOrigin="0.5,0.5">
+                <local:ContentUnavailableView.RenderTransform>
+                    <CompositeTransform x:Name="FolderDropViewTransform" ScaleX="0.92" ScaleY="0.92" TranslateY="24" />
+                </local:ContentUnavailableView.RenderTransform>
+                <local:ContentUnavailableView.Content>
+                    <FontIcon Glyph="&#xE8B7;" FontSize="72" />
+                </local:ContentUnavailableView.Content>
+                <local:ContentUnavailableView.ActionContent>
+                    <ProgressBar x:Name="FolderDropProgressBar"
+                                 Width="220"
+                                 IsIndeterminate="True"
+                                 Visibility="Collapsed" />
+                </local:ContentUnavailableView.ActionContent>
+            </local:ContentUnavailableView>
         </Grid>
     </Grid>
 </UserControl>

@@ -154,13 +154,13 @@
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="SeekBackOverlayScale" ScaleX="1" ScaleY="1" />
                 </Border.RenderTransform>
-                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3C;" FontSize="28" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <player:SeekIcon x:Name="SeekBackOverlayIcon" Forward="False" Size="28" Seconds="{x:Bind ViewModel.SeekBackSeconds, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Border>
             <Border x:Name="SeekForwardOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="SeekForwardOverlayScale" ScaleX="1" ScaleY="1" />
                 </Border.RenderTransform>
-                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3D;" FontSize="28" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <player:SeekIcon x:Name="SeekForwardOverlayIcon" Forward="True" Size="28" Seconds="{x:Bind ViewModel.SeekForwardSeconds, Mode=OneWay}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
             </Border>
             <Border x:Name="SubtitleOverlay" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,22" Visibility="{x:Bind ViewModel.SubtitleVisibility, Mode=OneWay}" IsHitTestVisible="False" MaxWidth="1200" RenderTransformOrigin="0.5,0.5">
                 <StackPanel Spacing="4">

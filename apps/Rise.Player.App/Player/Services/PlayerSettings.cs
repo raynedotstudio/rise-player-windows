@@ -33,6 +33,8 @@ internal static class PlayerSettings
     private const string KeyAdaptiveAppTheme = "Player.AdaptiveAppTheme";
     private const string KeyAccentColour = "Player.AccentColour";
     private const string KeyCrossfadeSeconds = "Player.Crossfade.Seconds";
+    private const string KeySeekBackSeconds = "Player.Seek.BackSeconds";
+    private const string KeySeekForwardSeconds = "Player.Seek.ForwardSeconds";
     private const string KeyWindowWidth = "Window.Width";
     private const string KeyWindowHeight = "Window.Height";
     private const string KeyHasSeenWelcome = "Player.HasSeenWelcome";
@@ -93,6 +95,9 @@ internal static class PlayerSettings
     private const string DefaultColourSource = "AlbumArt";
     internal const string DefaultCustomColour = "#FF3B30";
     private const int DefaultCrossfadeSeconds = 3;
+    internal const int DefaultSeekBackSeconds = 10;
+    internal const int DefaultSeekForwardSeconds = 30;
+    internal static readonly int[] SupportedSeekSeconds = [5, 10, 15, 20, 30];
     private const int MinWindowWidth = 360;
     private const int MinWindowHeight = 300;
 
@@ -698,6 +703,21 @@ internal static class PlayerSettings
 
     internal static void SaveCrossfadeSeconds(int seconds) =>
         Write(KeyCrossfadeSeconds, Math.Clamp(seconds, MinCrossfadeSeconds, MaxCrossfadeSeconds));
+
+    internal static int NormalizeSeekSeconds(int seconds, int fallback) =>
+        Array.IndexOf(SupportedSeekSeconds, seconds) >= 0 ? seconds : fallback;
+
+    internal static int LoadSeekBackSeconds() =>
+        Read(KeySeekBackSeconds, DefaultSeekBackSeconds, s => NormalizeSeekSeconds(s, DefaultSeekBackSeconds));
+
+    internal static void SaveSeekBackSeconds(int seconds) =>
+        Write(KeySeekBackSeconds, NormalizeSeekSeconds(seconds, DefaultSeekBackSeconds));
+
+    internal static int LoadSeekForwardSeconds() =>
+        Read(KeySeekForwardSeconds, DefaultSeekForwardSeconds, s => NormalizeSeekSeconds(s, DefaultSeekForwardSeconds));
+
+    internal static void SaveSeekForwardSeconds(int seconds) =>
+        Write(KeySeekForwardSeconds, NormalizeSeekSeconds(seconds, DefaultSeekForwardSeconds));
 
     internal static (int Width, int Height)? LoadWindowSize()
     {

@@ -25,6 +25,18 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveCrossfadeSeconds(value);
     }
 
+    public int SeekBackSeconds
+    {
+        get => PlayerSettings.LoadSeekBackSeconds();
+        set => PlayerSettings.SaveSeekBackSeconds(value);
+    }
+
+    public int SeekForwardSeconds
+    {
+        get => PlayerSettings.LoadSeekForwardSeconds();
+        set => PlayerSettings.SaveSeekForwardSeconds(value);
+    }
+
     public bool EmbedExternalSubtitles
     {
         get => PlayerSettings.LoadEmbedExternalSubtitles();

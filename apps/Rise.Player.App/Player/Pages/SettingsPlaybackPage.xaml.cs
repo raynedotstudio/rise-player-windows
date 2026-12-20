@@ -33,6 +33,8 @@ public sealed partial class SettingsPlaybackPage : UserControl
         if (width <= 0) return;
         var comboBudget = Math.Clamp(width - 96, 96, 180);
         SetResponsiveMinWidth(AudioDeviceCombo, comboBudget);
+        SetResponsiveMinWidth(SeekBackCombo, comboBudget);
+        SetResponsiveMinWidth(SeekForwardCombo, comboBudget);
         SetResponsiveMinWidth(AutoResizeCombo, comboBudget);
         SetResponsiveMinWidth(PreferredAudioLanguagesBox, comboBudget);
         SetResponsiveMinWidth(PreferredSubtitleLanguagesBox, comboBudget);
@@ -70,6 +72,8 @@ public sealed partial class SettingsPlaybackPage : UserControl
             CrossfadeExpander.MaxSeconds = Preferences.MaxCrossfadeSeconds;
             CrossfadeExpander.IsEnabled = Settings.CrossfadeEnabled;
             CrossfadeExpander.Seconds = Settings.CrossfadeSeconds;
+            ComboBoxTagHelper.SelectByTag(SeekBackCombo, ViewModel.SeekBackSeconds.ToString(), selectFirstWhenMissing: true);
+            ComboBoxTagHelper.SelectByTag(SeekForwardCombo, ViewModel.SeekForwardSeconds.ToString(), selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(SoundProfileCombo, ViewModel.SoundProfile.ToString(), selectFirstWhenMissing: true);
             EmbedExternalSubtitlesToggle.IsOn = Settings.EmbedExternalSubtitles;
             var (audioLangs, subLangs) = Preferences.PreferredTrackLanguages;
@@ -101,6 +105,26 @@ public sealed partial class SettingsPlaybackPage : UserControl
 
     private void UpdateVolumeBoostLabel(int percent) =>
         VolumeBoostLabel.Text = percent == 0 ? Strings.Get("Settings_VolumeBoost_None.Text") : $"+{percent}%";
+
+    private void OnSeekBackSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TryGetSelectedSeconds(SeekBackCombo, out var seconds))
+            ViewModel.SeekBackSeconds = seconds;
+    }
+
+    private void OnSeekForwardSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TryGetSelectedSeconds(SeekForwardCombo, out var seconds))
+            ViewModel.SeekForwardSeconds = seconds;
+    }
+
+    private bool TryGetSelectedSeconds(ComboBox combo, out int seconds)
+    {
+        seconds = 0;
+        return !initializing
+            && combo.SelectedItem is ComboBoxItem item
+            && int.TryParse(item.Tag?.ToString(), out seconds);
+    }
 
     private void OnAutoResizeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

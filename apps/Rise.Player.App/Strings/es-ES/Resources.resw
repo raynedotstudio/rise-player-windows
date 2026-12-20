@@ -1155,6 +1155,18 @@
   <data name="ContentHub_AddFolders.Content" xml:space="preserve">
     <value>Añadir carpetas multimedia</value>
   </data>
+  <data name="ContentHub_DropFolderTitle.Text" xml:space="preserve">
+    <value>Suelta la carpeta para añadirla a la biblioteca</value>
+  </data>
+  <data name="ContentHub_DropFolderSubtitle.Text" xml:space="preserve">
+    <value>Arrastra y suelta una carpeta sobre la ventana para añadirla a tu biblioteca</value>
+  </data>
+  <data name="ContentHub_AddingFolderTitle.Text" xml:space="preserve">
+    <value>Añadiendo carpeta a la biblioteca</value>
+  </data>
+  <data name="ContentHub_AddingFolderSubtitle.Text" xml:space="preserve">
+    <value>Escaneando archivos multimedia...</value>
+  </data>
   <data name="ContentHub_Settings.Content" xml:space="preserve">
     <value>Configuración</value>
   </data>
@@ -2810,6 +2822,33 @@ n del dispositivo</value>
   </data>
   <data name="Settings_VolumeBoost_None.Text" xml:space="preserve">
     <value>Ninguna</value>
+  </data>
+  <data name="Settings_SeekBack.Header" xml:space="preserve">
+    <value>Rebobinar</value>
+  </data>
+  <data name="Settings_SeekBack.Description" xml:space="preserve">
+    <value>Tiempo que se retrocede al rebobinar</value>
+  </data>
+  <data name="Settings_SeekForward.Header" xml:space="preserve">
+    <value>Avance rápido</value>
+  </data>
+  <data name="Settings_SeekForward.Description" xml:space="preserve">
+    <value>Tiempo que se avanza al adelantar</value>
+  </data>
+  <data name="Settings_SeekSeconds_5.Content" xml:space="preserve">
+    <value>5 segundos</value>
+  </data>
+  <data name="Settings_SeekSeconds_10.Content" xml:space="preserve">
+    <value>10 segundos</value>
+  </data>
+  <data name="Settings_SeekSeconds_15.Content" xml:space="preserve">
+    <value>15 segundos</value>
+  </data>
+  <data name="Settings_SeekSeconds_20.Content" xml:space="preserve">
+    <value>20 segundos</value>
+  </data>
+  <data name="Settings_SeekSeconds_30.Content" xml:space="preserve">
+    <value>30 segundos</value>
   </data>
   <data name="Settings_AutoResize.Header" xml:space="preserve">
     <value>Ajuste automático de tamaño</value>

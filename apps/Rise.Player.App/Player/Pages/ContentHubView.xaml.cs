@@ -10,6 +10,8 @@ using Rise.Library;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
@@ -1099,5 +1101,179 @@ public sealed partial class ContentHubView : UserControl
     {
         if (ArtistTintLayer.Opacity > 0)
             FadeArtistTint(to: GlazeTargetOpacity());
+    }
+
+    private int folderDragSessionId;
+    private bool isCheckingFolderDrag;
+    private bool isDraggingFolder;
+    private bool isAddingDroppedFolders;
+
+    private async void OnRootDragEnter(object sender, DragEventArgs e)
+    {
+        if (isAddingDroppedFolders || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var session = ++folderDragSessionId;
+        isCheckingFolderDrag = true;
+        isDraggingFolder = false;
+        e.AcceptedOperation = DataPackageOperation.Copy;
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            if (session != folderDragSessionId || isAddingDroppedFolders) return;
+            isDraggingFolder = items.OfType<StorageFolder>().Any();
+            if (isDraggingFolder)
+            {
+                ShowFolderDropPrompt();
+                e.Handled = true;
+            }
+        }
+        catch
+        {
+            if (session == folderDragSessionId) isDraggingFolder = false;
+        }
+        finally
+        {
+            if (session == folderDragSessionId) isCheckingFolderDrag = false;
+            deferral.Complete();
+        }
+    }
+
+    private void OnRootDragOver(object sender, DragEventArgs e)
+    {
+        if (isAddingDroppedFolders || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!isDraggingFolder && !isCheckingFolderDrag) return;
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.IsCaptionVisible = false;
+        e.DragUIOverride.IsGlyphVisible = false;
+        e.Handled = true;
+    }
+
+    private void OnRootDragLeave(object sender, DragEventArgs e)
+    {
+        folderDragSessionId++;
+        isCheckingFolderDrag = false;
+        isDraggingFolder = false;
+        if (!isAddingDroppedFolders) HideFolderDropOverlay();
+    }
+
+    private async void OnRootDrop(object sender, DragEventArgs e)
+    {
+        folderDragSessionId++;
+        isCheckingFolderDrag = false;
+        if (isAddingDroppedFolders || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!isDraggingFolder) return;
+        isDraggingFolder = false;
+        e.Handled = true;
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var folders = items.OfType<StorageFolder>()
+                .Select(folder => folder.Path)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .ToList();
+            if (folders.Count == 0)
+            {
+                HideFolderDropOverlay();
+                return;
+            }
+
+            isAddingDroppedFolders = true;
+            ShowFolderDropProgress(folders.Count == 1 ? System.IO.Path.GetFileName(folders[0]) : null);
+            await viewModel.AddLibraryFoldersAsync(folders);
+        }
+        finally
+        {
+            isAddingDroppedFolders = false;
+            HideFolderDropOverlay();
+            deferral.Complete();
+        }
+    }
+
+    private int folderOverlayAnimationId;
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? folderOverlayStoryboard;
+
+    private void ShowFolderDropPrompt()
+    {
+        FolderDropView.Title = Strings.Get("ContentHub_DropFolderTitle.Text");
+        FolderDropView.Message = Strings.Get("ContentHub_DropFolderSubtitle.Text");
+        FolderDropProgressBar.Visibility = Visibility.Collapsed;
+        FolderDropOverlay.IsHitTestVisible = false;
+        AnimateFolderOverlayIn();
+    }
+
+    private void ShowFolderDropProgress(string? folderName)
+    {
+        FolderDropView.Title = Strings.Get("ContentHub_AddingFolderTitle.Text");
+        FolderDropView.Message = string.IsNullOrWhiteSpace(folderName)
+            ? Strings.Get("ContentHub_AddingFolderSubtitle.Text")
+            : folderName;
+        FolderDropProgressBar.Visibility = Visibility.Visible;
+        FolderDropOverlay.IsHitTestVisible = true;
+        if (FolderDropOverlay.Visibility != Visibility.Visible)
+            AnimateFolderOverlayIn();
+    }
+
+    private void AnimateFolderOverlayIn()
+    {
+        folderOverlayAnimationId++;
+        folderOverlayStoryboard?.Stop();
+        FolderDropOverlay.Visibility = Visibility.Visible;
+
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(220);
+        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        storyboard.Children.Add(AnimateWithEase(FolderDropOverlay, "Opacity", FolderDropOverlay.Opacity, 1, TimeSpan.FromMilliseconds(180), ease));
+        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "ScaleX", 0.92, 1, duration, ease));
+        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "ScaleY", 0.92, 1, duration, ease));
+        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "TranslateY", 24, 0, duration, ease));
+        folderOverlayStoryboard = storyboard;
+        storyboard.Begin();
+    }
+
+    private void HideFolderDropOverlay()
+    {
+        FolderDropOverlay.IsHitTestVisible = false;
+        if (FolderDropOverlay.Visibility != Visibility.Visible)
+        {
+            FolderDropProgressBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var animationId = ++folderOverlayAnimationId;
+        folderOverlayStoryboard?.Stop();
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        storyboard.Children.Add(AnimateWithEase(FolderDropOverlay, "Opacity", FolderDropOverlay.Opacity, 0, TimeSpan.FromMilliseconds(150), ease));
+        storyboard.Completed += (_, _) =>
+        {
+            if (animationId != folderOverlayAnimationId) return;
+            FolderDropProgressBar.Visibility = Visibility.Collapsed;
+            FolderDropOverlay.Visibility = Visibility.Collapsed;
+        };
+        folderOverlayStoryboard = storyboard;
+        storyboard.Begin();
+    }
+
+    private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation AnimateWithEase(
+        DependencyObject target,
+        string property,
+        double from,
+        double to,
+        TimeSpan duration,
+        Microsoft.UI.Xaml.Media.Animation.EasingFunctionBase ease)
+    {
+        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = new Duration(duration),
+            EasingFunction = ease
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, target);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, property);
+        return animation;
     }
 }

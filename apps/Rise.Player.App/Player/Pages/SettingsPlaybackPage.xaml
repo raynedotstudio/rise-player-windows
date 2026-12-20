@@ -40,6 +40,30 @@
                 </playerctl:WrapPanel>
             </controls:SettingsCard>
             <player:CrossfadeSettingExpander x:Name="CrossfadeExpander" x:FieldModifier="internal" EnabledChanged="OnCrossfadeEnabledChanged" SecondsChanged="OnCrossfadeSecondsChanged" />
+            <controls:SettingsCard x:Uid="Settings_SeekBack">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3C;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="SeekBackCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSeekBackSelectionChanged">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_15" Tag="15" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_20" Tag="20" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SeekForward">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3D;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="SeekForwardCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSeekForwardSelectionChanged">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_15" Tag="15" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_20" Tag="20" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
+                </ComboBox>
+            </controls:SettingsCard>
         </StackPanel>
 
         <!-- Subtitles -->

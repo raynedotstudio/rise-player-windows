@@ -63,6 +63,7 @@ public sealed partial class PlaybackTransport
     {
         FrameworkElement element;
         FontIcon? icon = null;
+        SeekIcon? seekIcon = null;
         TextBlock? text = null;
         Line? strikeLine = null;
 
@@ -109,6 +110,17 @@ public sealed partial class PlaybackTransport
             grid.Children.Add(strikeLine);
             if (element is ContentControl contentControl) contentControl.Content = grid;
         }
+        else if (definition.Control is TransportControl.SkipBack or TransportControl.SkipForward)
+        {
+            var forward = definition.Control == TransportControl.SkipForward;
+            seekIcon = new SeekIcon
+            {
+                Forward = forward,
+                Seconds = forward ? PlayerSettings.DefaultSeekForwardSeconds : PlayerSettings.DefaultSeekBackSeconds,
+                Size = 16
+            };
+            if (element is ContentControl contentControl) contentControl.Content = seekIcon;
+        }
         else
         {
             icon = new FontIcon
@@ -124,6 +136,7 @@ public sealed partial class PlaybackTransport
             Control = definition.Control,
             Element = element,
             Icon = icon,
+            SeekIcon = seekIcon,
             Text = text,
             StrikeLine = strikeLine,
             Update = _ => { }
@@ -133,6 +146,7 @@ public sealed partial class PlaybackTransport
             Control = definition.Control,
             Element = element,
             Icon = icon,
+            SeekIcon = seekIcon,
             Text = text,
             StrikeLine = strikeLine,
             Update = model => UpdateSlot(slot, definition, model)
@@ -166,6 +180,12 @@ public sealed partial class PlaybackTransport
         {
             var glyph = definition.DynamicGlyph?.Invoke(model) ?? definition.StaticGlyph;
             if (!string.IsNullOrEmpty(glyph)) slot.Icon.Glyph = glyph;
+        }
+        if (slot.SeekIcon is not null)
+        {
+            slot.SeekIcon.Seconds = definition.Control == TransportControl.SkipForward
+                ? model.SeekForwardSeconds
+                : model.SeekBackSeconds;
         }
         if (slot.Text is not null) slot.Text.Text = model.Elapsed;
         if (slot.StrikeLine is not null)
@@ -232,7 +252,8 @@ public sealed partial class PlaybackTransport
                 element.Height = mini ? 36 : 40;
                 if (element is Control control) control.CornerRadius = new CornerRadius(mini ? 6 : 20);
                 element.Margin = new Thickness(0, 0, 4, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 16 : 16;
+                if (slot.Icon is not null) slot.Icon.FontSize = 16;
+                if (slot.SeekIcon is not null) slot.SeekIcon.Size = 16;
                 break;
             case TransportControl.Previous:
                 element.Width = mini ? 36 : 48;

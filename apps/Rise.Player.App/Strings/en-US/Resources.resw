@@ -1191,6 +1191,18 @@
   <data name="ContentHub_AddFolders.Content" xml:space="preserve">
     <value>Add media folders</value>
   </data>
+  <data name="ContentHub_DropFolderTitle.Text" xml:space="preserve">
+    <value>Drop folder to add to library</value>
+  </data>
+  <data name="ContentHub_DropFolderSubtitle.Text" xml:space="preserve">
+    <value>Drag and drop a folder anywhere on the window to add it to your library</value>
+  </data>
+  <data name="ContentHub_AddingFolderTitle.Text" xml:space="preserve">
+    <value>Adding folder to library</value>
+  </data>
+  <data name="ContentHub_AddingFolderSubtitle.Text" xml:space="preserve">
+    <value>Scanning media files...</value>
+  </data>
   <data name="ContentHub_Settings.Content" xml:space="preserve">
     <value>Settings</value>
   </data>
@@ -2908,6 +2920,33 @@ Song by {1}</value>
   </data>
   <data name="Settings_VolumeBoost_None.Text" xml:space="preserve">
     <value>None</value>
+  </data>
+  <data name="Settings_SeekBack.Header" xml:space="preserve">
+    <value>Rewind</value>
+  </data>
+  <data name="Settings_SeekBack.Description" xml:space="preserve">
+    <value>The amount of time skipped backward when you rewind</value>
+  </data>
+  <data name="Settings_SeekForward.Header" xml:space="preserve">
+    <value>Fast forward</value>
+  </data>
+  <data name="Settings_SeekForward.Description" xml:space="preserve">
+    <value>The amount of time skipped forward when you fast forward</value>
+  </data>
+  <data name="Settings_SeekSeconds_5.Content" xml:space="preserve">
+    <value>5 seconds</value>
+  </data>
+  <data name="Settings_SeekSeconds_10.Content" xml:space="preserve">
+    <value>10 seconds</value>
+  </data>
+  <data name="Settings_SeekSeconds_15.Content" xml:space="preserve">
+    <value>15 seconds</value>
+  </data>
+  <data name="Settings_SeekSeconds_20.Content" xml:space="preserve">
+    <value>20 seconds</value>
+  </data>
+  <data name="Settings_SeekSeconds_30.Content" xml:space="preserve">
+    <value>30 seconds</value>
   </data>
   <data name="Settings_AutoResize.Header" xml:space="preserve">
     <value>Auto resize</value>

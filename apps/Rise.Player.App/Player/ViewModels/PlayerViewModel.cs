@@ -27,9 +27,30 @@ public sealed record VideoSize(int Width, int Height);
 
 public sealed partial class PlayerViewModel : ObservableObject, IDisposable, IContentHubHost
 {
-    private const int SeekBackSeconds = 10;
-    private const int SeekForwardSeconds = 30;
-    private const double ArrowSeekMilliseconds = 5000;
+    private int seekBackSeconds = PlayerSettings.DefaultSeekBackSeconds;
+    private int seekForwardSeconds = PlayerSettings.DefaultSeekForwardSeconds;
+
+    public int SeekBackSeconds
+    {
+        get => seekBackSeconds;
+        set
+        {
+            var normalized = PlayerSettings.NormalizeSeekSeconds(value, PlayerSettings.DefaultSeekBackSeconds);
+            if (!SetProperty(ref seekBackSeconds, normalized)) return;
+            if (!restoringSettings) PlayerSettingsStore.Instance.SeekBackSeconds = normalized;
+        }
+    }
+
+    public int SeekForwardSeconds
+    {
+        get => seekForwardSeconds;
+        set
+        {
+            var normalized = PlayerSettings.NormalizeSeekSeconds(value, PlayerSettings.DefaultSeekForwardSeconds);
+            if (!SetProperty(ref seekForwardSeconds, normalized)) return;
+            if (!restoringSettings) PlayerSettingsStore.Instance.SeekForwardSeconds = normalized;
+        }
+    }
     private readonly IPlaybackService playback;
     private readonly IStreamingService streaming;
     private readonly IFilePicker picker;
@@ -239,6 +260,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             Visualisation = savedVis;
             VisualiserMode = savedVisMode;
+            SeekBackSeconds = PlayerSettingsStore.Instance.SeekBackSeconds;
+            SeekForwardSeconds = PlayerSettingsStore.Instance.SeekForwardSeconds;
         }
         finally { restoringSettings = false; }
         ApplyVisualiserState();
@@ -1411,6 +1434,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public Task AddLibraryFolderAsync() => AddFolderAsync();
 
+    public async Task AddLibraryFoldersAsync(IEnumerable<string> paths)
+    {
+        if (disposed) return;
+        Error = "";
+        try
+        {
+            await AddLibraryFoldersCoreAsync(paths);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            Error = Strings.Format("Vm_Unable_Open_Folder.Text", ex.Message);
+        }
+    }
+
     [RelayCommand]
     private async Task AddFolderAsync()
     {
@@ -1420,13 +1458,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             var selected = await folderPicker.PickFolderPathAsync();
-            if (disposed) return;
-            if (selected is not null && !LibraryFolders.Any(folder => folder.Path.Equals(selected, StringComparison.OrdinalIgnoreCase)))
-            {
-                LibraryFolders.Add(new LibraryFolderItem(selected));
-                SaveLibraryFolders();
-                await RefreshLibraryIndexAsync();
-            }
+            if (disposed || string.IsNullOrWhiteSpace(selected)) return;
+            await AddLibraryFoldersCoreAsync([selected]);
         }
         catch (Exception ex)
         {
@@ -1434,6 +1467,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             Error = Strings.Format("Vm_Unable_Open_Folder.Text", ex.Message);
         }
         finally { isPickingFolder = false; }
+    }
+
+    private async Task AddLibraryFoldersCoreAsync(IEnumerable<string> paths)
+    {
+        var added = false;
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) continue;
+            if (LibraryFolders.Any(folder => folder.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
+            LibraryFolders.Add(new LibraryFolderItem(path));
+            added = true;
+        }
+        if (!added) return;
+        SaveLibraryFolders();
+        await RefreshLibraryIndexAsync();
     }
 
     [RelayCommand]
@@ -2176,7 +2224,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Refresh();
     }
 
-    public void SeekByArrow(bool forward) => SeekRelative(forward ? ArrowSeekMilliseconds : -ArrowSeekMilliseconds);
+    public void SeekByArrow(bool forward) => SeekRelative((forward ? SeekForwardSeconds : -SeekBackSeconds) * 1000.0);
 
     /// <summary>
     /// Routes a keyboard shortcut that does not depend on page focus or overlays.

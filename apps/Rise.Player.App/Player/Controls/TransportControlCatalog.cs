@@ -35,6 +35,7 @@ internal sealed class TransportControlSlot
     internal required FrameworkElement Element { get; init; }
     internal required Action<PlayerViewModel> Update { get; init; }
     internal Microsoft.UI.Xaml.Controls.FontIcon? Icon { get; init; }
+    internal SeekIcon? SeekIcon { get; init; }
     internal Microsoft.UI.Xaml.Controls.TextBlock? Text { get; init; }
     internal Microsoft.UI.Xaml.Shapes.Line? StrikeLine { get; init; }
     internal Microsoft.UI.Xaml.Controls.FontIcon? StrikeIcon { get; init; }
