@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
 internal readonly record struct MediaTags(string Title, string Artist, string Album, byte[]? Artwork);
 
 /// <summary>
-/// Reads and caches the tags shown on queue rows. File I/O happens off the UI thread through callers,
-/// and repeated queue rebuilds reuse cached tags instead of reopening every file.
+/// Reads and caches the tags shown on queue rows using the native Rust tag parser.
 /// </summary>
 internal static class MediaTagReader
 {
@@ -29,23 +29,16 @@ internal static class MediaTagReader
 
     private static MediaTags ReadCore(string path)
     {
-        var title = MediaSource.DisplayName(path);
-        var artist = string.Empty;
-        var album = string.Empty;
-        byte[]? artwork = null;
-        try
+        var fallbackTitle = MediaSource.DisplayName(path);
+        if (RiseCoreNative.TryReadTags(path, includeArtwork: true, out var nativeTags))
         {
-            using var file = TagLib.File.Create(path);
-            var tag = file.Tag;
-            if (!string.IsNullOrWhiteSpace(tag.Title)) title = tag.Title.Trim();
-            artist = tag.FirstPerformer?.Trim() ?? string.Empty;
-            album = tag.Album?.Trim() ?? string.Empty;
-            artwork = tag.Pictures.Length > 0 ? tag.Pictures[0].Data.Data : null;
+            return new MediaTags(
+                string.IsNullOrWhiteSpace(nativeTags.Title) ? fallbackTitle : nativeTags.Title,
+                nativeTags.Artist ?? string.Empty,
+                nativeTags.Album ?? string.Empty,
+                nativeTags.Artwork);
         }
-        catch (Exception ex) when (ex is TagLib.UnsupportedFormatException or TagLib.CorruptFileException or IOException or UnauthorizedAccessException ||
-                                   (ex is System.Reflection.TargetInvocationException tie && tie.InnerException is IOException or UnauthorizedAccessException))
-        {
-        }
-        return new MediaTags(title, artist, album, artwork);
+
+        return new MediaTags(fallbackTitle, string.Empty, string.Empty, null);
     }
 }

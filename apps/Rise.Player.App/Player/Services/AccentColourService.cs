@@ -47,6 +47,18 @@ internal static class AccentColourService
             Apply(PlayerSettings.AccentColourAdaptive);
     }
 
+    internal static async Task UpdateFromAlbumArtElementAsync(UIElement element)
+    {
+        var mode = PlayerSettings.LoadAccentColour();
+        if (!string.Equals(mode, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) &&
+            !(string.Equals(mode, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) && lastPageColor is null))
+            return;
+
+        var sampled = await ArtistArtColor.SampleVibrantAccentAsync(element);
+        if (sampled is { } color)
+            ApplyPalette(FromBaseColor(color));
+    }
+
     internal static void UpdateFromMedia(MediaProperties? properties)
     {
         lastMedia = properties;

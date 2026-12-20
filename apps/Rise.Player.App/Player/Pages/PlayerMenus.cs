@@ -247,7 +247,7 @@ internal sealed class PlayerMenus : IDisposable
 
     // Extension menu items act on the file that is playing, so the path is sent with the request.
     private static System.Text.Json.JsonElement? CurrentPathPayload(PlayerViewModel model) =>
-        System.Text.Json.JsonSerializer.SerializeToElement(new { path = model.CurrentFilePath });
+        System.Text.Json.JsonSerializer.SerializeToElement(new PathPayload(model.CurrentFilePath ?? ""), AppJsonContext.Default.PathPayload);
 
     private void ComposeShowMore(IList<MenuFlyoutItemBase> items, bool context)
     {

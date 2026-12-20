@@ -63,7 +63,15 @@ public sealed partial class ContentHubView : UserControl
 
         hubMediaBar = new HubMediaBar(playerViewModel, hubSettings, playerMenus);
         hubMediaBar.NowPlayingRequested += (_, _) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
-        hubMediaBar.PlayerActionRequested += (_, action) => PlayerActionRequested?.Invoke(this, action);
+        hubMediaBar.PlayerActionRequested += (_, action) =>
+        {
+            if (action == HubPlayerAction.Settings)
+            {
+                NavigateToSidebarSettings();
+                return;
+            }
+            PlayerActionRequested?.Invoke(this, action);
+        };
         HubMediaBarHost.Content = hubMediaBar;
         playerViewModel.PropertyChanged += OnPlayerViewModelChanged;
 
@@ -122,7 +130,7 @@ public sealed partial class ContentHubView : UserControl
         HubSidebarStore.LayoutChanged += OnSidebarLayoutChanged;
         viewModel.SavedPlaylistsChanged += OnSavedPlaylistsChanged;
         hubMediaBar.Resume();
-        SetMediaBarVisible(playerViewModel.HasMedia);
+        SetMediaBarVisible(ShouldShowMediaBar());
         _ = playerViewModel.RefreshDiscAvailabilityAsync();
     }
 
@@ -388,21 +396,9 @@ public sealed partial class ContentHubView : UserControl
 
     private NavigationViewItem CreateItem(string sectionId, string itemId)
     {
-        object content = itemId == "playlists"
-            ? CreateSidebarActionRow(
-                ItemTitle(itemId),
-                "\uE710",
-                Strings.Get("Playlists_NewTitle.Text"),
-                () => viewModel.Run(async () =>
-                {
-                    var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
-                    if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
-                }))
-            : ItemTitle(itemId);
-
         var item = new NavigationViewItem
         {
-            Content = content,
+            Content = ItemTitle(itemId),
             Tag = itemId,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Icon = UsesMediaPlayerIcons(itemId)
@@ -427,7 +423,7 @@ public sealed partial class ContentHubView : UserControl
                 device.Name,
                 "\uF847",
                 Strings.Get("Devices_Eject"),
-                async () => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject", JsonSerializer.SerializeToElement(new { id = device.Id })));
+                async () => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload)));
 
             IconElement icon = !string.IsNullOrWhiteSpace(device.IconPath) && System.IO.File.Exists(device.IconPath)
                 ? new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(device.IconPath)) }
@@ -586,7 +582,7 @@ public sealed partial class ContentHubView : UserControl
         {
             HubTitle.Text = device.Name;
             hubBackStack.Clear();
-            _ = ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openDevice", JsonSerializer.SerializeToElement(new { id = device.Id }));
+            _ = ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openDevice", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload));
             return;
         }
 
@@ -689,7 +685,11 @@ public sealed partial class ContentHubView : UserControl
     {
         if (hubBackStack.Count > 0)
         {
-            ShowHubContent(hubBackStack.Pop(), pushCurrent: false, forward: false);
+            var outgoingAlbum = HubFrame.Content as AlbumDetailsPage;
+            var target = hubBackStack.Pop();
+            if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or AlbumDetailsPage)
+                LibraryHubController.PrepareBackAlbumArt(outgoingAlbum.AlbumArtElement);
+            ShowHubContent(target, pushCurrent: false, forward: false, backConnectedAlbum: outgoingAlbum?.Album);
             return;
         }
         var home = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n => (string?)n.Tag == "home");
@@ -739,25 +739,52 @@ public sealed partial class ContentHubView : UserControl
         HubTitle.Visibility = (hubTitleAllowed && !empty).ToVisibility();
     }
 
-    // The bottom bar only appears while media is loaded, so an idle hub keeps its full content area.
+    private bool ShouldShowMediaBar() => playerViewModel.HasMedia || playerViewModel.IsBusy;
+
+    // The bottom bar appears as soon as media is requested or loaded, so an idle hub keeps its full content area.
     private void OnPlayerViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(PlayerViewModel.HasMedia)) return;
-        DispatcherQueue.TryEnqueue(() => SetMediaBarVisible(playerViewModel.HasMedia));
+        if (e.PropertyName is not (nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsBusy))) return;
+        DispatcherQueue.TryEnqueue(() => SetMediaBarVisible(ShouldShowMediaBar()));
     }
 
-    // Shows the mini bar with its slide-in, or slides it out and collapses it when nothing is playing.
+    // Shows the mini bar with its slide-in, or slides it out and collapses it when nothing is playing or loading.
     private void SetMediaBarVisible(bool visible)
     {
         if (visible)
         {
+            if (HubMediaBarHost.Visibility == Visibility.Visible) return;
             HubMediaBarHost.Visibility = Visibility.Visible;
             UpdateHubPagesBottomMargin();
             hubMediaBar.PlayEnterAnimation();
             return;
         }
+        if (HubMediaBarHost.Visibility != Visibility.Visible) return;
         ApplyCurrentPageBottomInset(0);
         hubMediaBar.PlayExitAnimation(() => HubMediaBarHost.Visibility = Visibility.Collapsed);
+    }
+
+    internal void SlideMediaBarOut(Action? onCompleted = null)
+    {
+        if (HubMediaBarHost.Visibility != Visibility.Visible)
+        {
+            onCompleted?.Invoke();
+            return;
+        }
+        hubMediaBar.PlayExitAnimation(() =>
+        {
+            if (HubMediaBarHost.Visibility == Visibility.Visible)
+                HubMediaBarHost.Visibility = Visibility.Collapsed;
+            onCompleted?.Invoke();
+        });
+    }
+
+    internal void SlideMediaBarIn(int beginMs = 0)
+    {
+        if (!ShouldShowMediaBar()) return;
+        HubMediaBarHost.Visibility = Visibility.Visible;
+        UpdateHubPagesBottomMargin();
+        hubMediaBar.PlayEnterAnimation(beginMs, forceReset: true);
     }
 
     private void OnHubMediaBarSizeChanged(object sender, SizeChangedEventArgs e)
@@ -779,6 +806,20 @@ public sealed partial class ContentHubView : UserControl
     {
         var page = HomeContent.Visibility == Visibility.Visible ? HomeHost.Content : HubFrame.Content;
         Rise.App.Player.Controls.HubScrollInset.Apply(page, inset);
+    }
+
+    private void NavigateToSidebarSettings()
+    {
+        var settingsItem = HubNav.FooterMenuItems.OfType<NavigationViewItem>()
+            .Concat(HubNav.MenuItems.OfType<NavigationViewItem>())
+            .FirstOrDefault(item => string.Equals(item.Tag as string, "settings", StringComparison.Ordinal));
+        if (settingsItem is not null && !ReferenceEquals(HubNav.SelectedItem, settingsItem))
+        {
+            HubNav.SelectedItem = settingsItem;
+            return;
+        }
+        hubBackStack.Clear();
+        ShowSettings();
     }
 
     private void ShowSettings()
@@ -857,6 +898,7 @@ public sealed partial class ContentHubView : UserControl
     private void OpenAlbumPage(LibraryHubEntry album)
     {
         var details = new AlbumDetailsPage(viewModel, hubSettings, album, viewModel.LibraryIndexer.Items);
+        details.AlbumOpened += (_, nextAlbum) => OpenAlbumPage(nextAlbum);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.TintRequested += (_, color) => SetArtistTint(color);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
@@ -913,20 +955,25 @@ public sealed partial class ContentHubView : UserControl
         ShowHubContent(page);
     }
 
-    private void ShowHubContent(UserControl content, bool pushCurrent = false, bool forward = true, bool hideHubTitle = false)
+    private void ShowHubContent(UserControl content, bool pushCurrent = false, bool forward = true, bool hideHubTitle = false, LibraryHubEntry? backConnectedAlbum = null)
     {
         if (pushCurrent && HubFrame.Content is UserControl current && !ReferenceEquals(current, content))
             hubBackStack.Push(current);
         HubFrame.Content = content;
         if (content is not HubArtistDetailsPage) ClearArtistTint();
         if (content is not (HubArtistDetailsPage or AlbumDetailsPage)) ClearAdaptiveTheme();
+        if (!forward)
+        {
+            if (content is HubArtistDetailsPage artistPage) artistPage.RestoreWindowThemeAndTint();
+            else if (content is AlbumDetailsPage albumPage) albumPage.RestoreWindowThemeAndTint();
+        }
         SetEmptyAwareContent(content);
         hubTitleAllowed = !hideHubTitle && content is not (HubArtistDetailsPage or AlbumDetailsPage or HubPlaylistDetailsPage or HubSearchPage);
         ShowChrome(homeVisible: false, showHubTitle: hubTitleAllowed);
         UpdateHubTitleVisibility();
         UpdateBackButton();
         ApplyCurrentPageBottomInset(CurrentMediaBarInset());
-        PlayPageTransition(content, forward);
+        PlayPageTransition(content, forward, backConnectedAlbum);
     }
 
     private void UpdateBackButton() => HubTitleBar.IsBackButtonVisible = hubBackStack.Count > 0 || HubFrame.Visibility == Visibility.Visible;
@@ -941,8 +988,50 @@ public sealed partial class ContentHubView : UserControl
     }
 
     // Slides the incoming page in from the side it is navigating toward, with a fade.
-    private void PlayPageTransition(FrameworkElement content, bool forward)
+    private void PlayPageTransition(FrameworkElement content, bool forward, LibraryHubEntry? backConnectedAlbum = null)
     {
+        if (content is AlbumDetailsPage albumPage && forward && LibraryHubController.HasPendingAlbumArtAnimation())
+        {
+            content.Opacity = 1;
+            content.RenderTransform = null;
+            albumPage.PlayContentSlideIn(48d);
+            return;
+        }
+        if (backConnectedAlbum is not null && content is HubAlbumsPage or HubArtistDetailsPage or AlbumDetailsPage)
+        {
+            content.RenderTransform = null;
+            content.Opacity = 0;
+            var fadeStoryboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+            fadeStoryboard.Children.Add(Animate(content, "Opacity", 0, 1));
+            fadeStoryboard.Begin();
+
+            void StartBackConnected()
+            {
+                var started = content switch
+                {
+                    HubAlbumsPage albums => albums.TryStartBackAlbumArt(backConnectedAlbum),
+                    HubArtistDetailsPage artist => artist.TryStartBackAlbumArt(backConnectedAlbum),
+                    AlbumDetailsPage album => album.TryStartBackAlbumArt(backConnectedAlbum),
+                    _ => false,
+                };
+                if (!started) LibraryHubController.CancelBackAlbumArt();
+            }
+
+            if (content.IsLoaded)
+            {
+                DispatcherQueue.TryEnqueue(StartBackConnected);
+            }
+            else
+            {
+                void OnTargetLoaded(object sender, RoutedEventArgs e)
+                {
+                    content.Loaded -= OnTargetLoaded;
+                    StartBackConnected();
+                }
+                content.Loaded += OnTargetLoaded;
+            }
+            return;
+        }
         var offset = forward ? 48d : -48d;
         content.Opacity = 0;
         var transform = new Microsoft.UI.Xaml.Media.TranslateTransform { X = offset };

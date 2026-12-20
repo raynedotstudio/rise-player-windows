@@ -94,7 +94,7 @@
         </Grid>
         <Border x:Name="VisualiserAcrylicBackdrop" Grid.RowSpan="2" Grid.ColumnSpan="1" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.VisualiserBackdropVisibility, Mode=OneWay}">
             <Border.Background>
-                <AcrylicBrush x:Name="VisualiserAcrylicBrush" TintColor="#FF1A1A1A" TintOpacity="0.40" TintLuminosityOpacity="0.50" FallbackColor="#B31A1A1A" />
+                <AcrylicBrush x:Name="VisualiserAcrylicBrush" TintColor="#B31A1A1A" TintOpacity="0" TintLuminosityOpacity="0.00" FallbackColor="#B31A1A1A" />
             </Border.Background>
         </Border>
         <Grid x:Name="MusicNowPlaying" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="28" Margin="24" Visibility="{x:Bind ViewModel.ArtworkVisibility, Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
@@ -109,16 +109,25 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Border x:Name="MusicArtworkFrame" CornerRadius="10" Width="320" Height="320" HorizontalAlignment="Center" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+            <Border x:Name="MusicArtworkFrame" CornerRadius="10" Width="320" Height="320" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+                <Border.Shadow>
+                    <ThemeShadow />
+                </Border.Shadow>
+                <Border.RenderTransform>
+                    <CompositeTransform x:Name="MusicArtworkScale" ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
                 <player:AlbumArtView x:Name="MusicArtwork" Width="320" Height="320" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" />
             </Border>
-            <StackPanel x:Name="MusicInfoPanel" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Spacing="6" MaxWidth="520" IsHitTestVisible="False">
+            <StackPanel x:Name="MusicInfoPanel" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Spacing="6" MaxWidth="520" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                <StackPanel.RenderTransform>
+                    <CompositeTransform x:Name="MusicInfoTransform" />
+                </StackPanel.RenderTransform>
                 <TextBlock x:Name="TrackTitle" Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
                 <TextBlock x:Name="TrackAlbum" Text="{x:Bind ViewModel.Properties.Album, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
                 <TextBlock x:Name="TrackArtist" Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
             </StackPanel>
         </Grid>
-        <Border x:Name="CompactTrackCard" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20" Padding="12" CornerRadius="12" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" RequestedTheme="Dark" Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="520">
+        <Border x:Name="CompactTrackCard" x:Load="False" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20" Padding="12" CornerRadius="12" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" RequestedTheme="Dark" Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="520">
             <Grid ColumnSpacing="14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -135,14 +144,23 @@
             </Grid>
         </Border>
         <Grid x:Name="PlayerOverlays" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0">
-            <Border x:Name="PlayPauseOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
-                <FontIcon x:Name="PlayPauseOverlayGlyph" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="28" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border x:Name="PlayPauseOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="PlayPauseOverlayScale" ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
+                <FontIcon x:Name="PlayPauseOverlayGlyph" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="28" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
-            <Border x:Name="SeekBackOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="48,0,0,0" Visibility="Collapsed" IsHitTestVisible="False">
-                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3C;" FontSize="28" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border x:Name="SeekBackOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="48,0,0,0" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="SeekBackOverlayScale" ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
+                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3C;" FontSize="28" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
-            <Border x:Name="SeekForwardOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0" Visibility="Collapsed" IsHitTestVisible="False">
-                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3D;" FontSize="28" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border x:Name="SeekForwardOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,48,0" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="SeekForwardOverlayScale" ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
+                <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3D;" FontSize="28" Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <Border x:Name="SubtitleOverlay" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,22" Visibility="{x:Bind ViewModel.SubtitleVisibility, Mode=OneWay}" IsHitTestVisible="False" MaxWidth="1200" RenderTransformOrigin="0.5,0.5">
                 <StackPanel Spacing="4">
@@ -165,7 +183,7 @@
             </Button>
         </Grid>
         <Grid x:Name="VideoHoverOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" IsHitTestVisible="False">
-            <Border VerticalAlignment="Top" Height="120">
+            <Border x:Name="TopOmbreBorder" VerticalAlignment="Top" Height="120">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop x:Name="TopOmbreStart" Color="#99000000" Offset="0" />
@@ -173,7 +191,7 @@
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
-            <Border VerticalAlignment="Bottom" Height="180">
+            <Border x:Name="BottomOmbreBorder" VerticalAlignment="Bottom" Height="180">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop x:Name="BottomOmbreStart" Color="#00000000" Offset="0" />
@@ -227,14 +245,14 @@
                 <TranslateTransform x:Name="SidebarTransform" />
             </Grid.RenderTransform>
         <!-- Lyrics content is provided by the lyrics extension and added in code-behind. -->
-        <Grid x:Name="LyricsPanel" HorizontalAlignment="Stretch" Padding="4,8,4,0" Visibility="Collapsed" />
+        <Grid x:Name="LyricsPanel" x:Load="False" Background="Transparent" HorizontalAlignment="Stretch" Padding="4,8,4,0" Visibility="Collapsed" />
 
-            <Grid x:Name="SettingsPanel" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed"/>
+            <Grid x:Name="SettingsPanel" x:Load="False" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed"/>
 
-            <Grid x:Name="VideoPanel" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed" />
+            <Grid x:Name="VideoPanel" x:Load="False" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed" />
 
-            <Grid x:Name="QueuePanel" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed">
-                    <Grid x:Name="LegacyQueueGrid" RowSpacing="8">
+            <Grid x:Name="QueuePanel" x:Load="False" HorizontalAlignment="Stretch" Padding="16,12,16,0" Visibility="Collapsed">
+                    <Grid x:Name="LegacyQueueGrid" RowSpacing="10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -243,7 +261,6 @@
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
@@ -251,24 +268,26 @@
                             <controls:SegmentedItem x:Uid="Queue_UpNext" />
                             <controls:SegmentedItem x:Uid="Queue_Album" />
                         </controls:Segmented>
-                        <StackPanel Grid.Column="2" />
-                        <playerctl:TransportPanel Grid.Column="3" x:Name="QueueHeaderControls" Spacing="4" VerticalAlignment="Center">
-                            <ToggleButton x:Name="QueueShuffleButton" Style="{StaticResource PlayerControlToggleButtonStyle}" Width="40" Height="40" Command="{x:Bind ViewModel.ToggleShuffleCommand}" IsChecked="{x:Bind ViewModel.IsShuffling, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanShuffle, Mode=OneWay}" x:Uid="Transport_Shuffle">
-                                <Grid Width="24" Height="24">
-                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" Glyph="&#xE8B1;" />
-                                    <Line x:Name="QueueShuffleStrikeLine" X1="3" Y1="21" X2="21" Y2="3" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.8" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowShuffleOffSlash), Mode=OneWay}" />
+                        <playerctl:TransportPanel Grid.Column="2" x:Name="QueueHeaderControls" Spacing="4" VerticalAlignment="Center">
+                            <Button x:Name="QueueAddButton" Style="{StaticResource PlayerControlButtonStyle}" Width="36" Height="36" Command="{x:Bind ViewModel.AddToQueueCommand}" IsEnabled="{x:Bind ViewModel.CanOpenSource, Mode=OneWay}" AutomationProperties.Name="Add to queue" ToolTipService.ToolTip="Add to queue">
+                                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                            </Button>
+                            <ToggleButton x:Name="QueueShuffleButton" Style="{StaticResource PlayerControlToggleButtonStyle}" Width="36" Height="36" Command="{x:Bind ViewModel.ToggleShuffleCommand}" IsChecked="{x:Bind ViewModel.IsShuffling, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanShuffle, Mode=OneWay}" x:Uid="Transport_Shuffle">
+                                <Grid Width="20" Height="20">
+                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" Glyph="&#xE8B1;" FontSize="14" />
+                                    <Line x:Name="QueueShuffleStrikeLine" X1="2" Y1="18" X2="18" Y2="2" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.6" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowShuffleOffSlash), Mode=OneWay}" />
                                 </Grid>
                             </ToggleButton>
-                            <ToggleButton x:Name="RepeatButton" Style="{StaticResource PlayerControlToggleButtonStyle}" Width="40" Height="40" Command="{x:Bind ViewModel.ToggleRepeatCommand}" IsChecked="{x:Bind ViewModel.IsRepeating, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanRepeat, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.RepeatText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.RepeatText, Mode=OneWay}">
-                                <Grid Width="24" Height="24">
-                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" Glyph="{x:Bind ViewModel.RepeatGlyph, Mode=OneWay}" />
-                                    <Line x:Name="RepeatStrikeLine" X1="3" Y1="21" X2="21" Y2="3" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.8" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowRepeatOffSlash), Mode=OneWay}" />
+                            <ToggleButton x:Name="RepeatButton" Style="{StaticResource PlayerControlToggleButtonStyle}" Width="36" Height="36" Command="{x:Bind ViewModel.ToggleRepeatCommand}" IsChecked="{x:Bind ViewModel.IsRepeating, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanRepeat, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.RepeatText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.RepeatText, Mode=OneWay}">
+                                <Grid Width="20" Height="20">
+                                    <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center" Glyph="{x:Bind ViewModel.RepeatGlyph, Mode=OneWay}" FontSize="14" />
+                                    <Line x:Name="RepeatStrikeLine" X1="2" Y1="18" X2="18" Y2="2" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.6" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowRepeatOffSlash), Mode=OneWay}" />
                                 </Grid>
                             </ToggleButton>
                         </playerctl:TransportPanel>
                     </Grid>
-                    <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.QueuePosition, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <ListView Grid.Row="2" x:Name="QueueList" ItemsSource="{x:Bind ViewModel.QueueItemsSource, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnQueueItemClick" Padding="0" HorizontalContentAlignment="Stretch" RightTapped="OnQueueRightTapped">
+                    <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.QueuePosition, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ListView Grid.Row="2" x:Name="QueueList" ItemsSource="{x:Bind ViewModel.QueueItemsSource, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="True" CanDragItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" AllowDrop="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" CanReorderItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" DragItemsStarting="OnQueueDragItemsStarting" DragItemsCompleted="OnQueueDragItemsCompleted" ItemClick="OnQueueItemClick" Padding="0,0,0,12" HorizontalContentAlignment="Stretch" RightTapped="OnQueueRightTapped">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="Padding" Value="0" />
@@ -280,15 +299,15 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="player:QueueItem">
-                                <Border x:Name="QueueRow" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" PointerEntered="OnQueueRowPointerEntered" PointerExited="OnQueueRowPointerExited" RightTapped="OnQueueRowRightTapped">
-                                    <Grid ColumnSpacing="12" Padding="8">
+                                <Border x:Name="QueueRow" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" PointerEntered="OnQueueRowPointerEntered" PointerExited="OnQueueRowPointerExited" RightTapped="OnQueueRowRightTapped">
+                                    <Grid ColumnSpacing="10" Padding="8,7">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Grid Width="40" Height="40" VerticalAlignment="Center">
-                                            <Border CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasArtworkNotCurrent), Mode=OneWay}">
+                                        <Grid Width="44" Height="44" VerticalAlignment="Center">
+                                            <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasArtworkNotCurrent), Mode=OneWay}">
                                                 <player:AlbumArtView Artwork="{x:Bind Artwork, Mode=OneWay}" Compact="True" />
                                             </Border>
                                             <Grid x:Name="WaveformHost" Visibility="{x:Bind IsCurrent, Mode=OneWay}">
@@ -297,14 +316,14 @@
                                                     <Rectangle Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform x:Name="WaveBar2" ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
                                                     <Rectangle Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform x:Name="WaveBar3" ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
                                                 </Grid>
-                                                    </Grid>
-                                                    <Button x:Name="QueuePlayPauseButton" Visibility="Collapsed" Width="40" Height="40" Padding="0" MinWidth="0" MinHeight="0" CornerRadius="4" Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" BorderThickness="0" Tag="{x:Bind}" Click="OnQueuePlayPauseClick" x:Uid="Queue_PlayPause">
-                                                        <FontIcon x:Name="QueuePlayPauseIcon" FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xE768;" FontSize="16" />
-                                                    </Button>
-                                                </Grid>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                            <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" FontSize="13" />
-                                            <TextBlock Text="{x:Bind ArtistAlbum}" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasArtistAlbum), Mode=OneWay}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </Grid>
+                                            <Button x:Name="QueuePlayPauseButton" Visibility="Collapsed" Width="44" Height="44" Padding="0" MinWidth="0" MinHeight="0" CornerRadius="6" Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" BorderThickness="0" Tag="{x:Bind}" Click="OnQueuePlayPauseClick" x:Uid="Queue_PlayPause">
+                                                <FontIcon x:Name="QueuePlayPauseIcon" FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xE768;" FontSize="16" />
+                                            </Button>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" FontSize="13" />
+                                            <TextBlock Text="{x:Bind ArtistAlbum}" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasArtistAlbum), Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                             <StackPanel x:Name="QueueMoveButtons" Orientation="Vertical" Opacity="0" Spacing="0">
@@ -324,7 +343,11 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
-                    <TextBlock x:Name="QueueEmptyText" Grid.Row="2" x:Uid="Queue_Empty" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0" Visibility="{x:Bind ViewModel.QueueEmptyVisibility, Mode=OneWay}" />
+                    <StackPanel x:Name="QueueEmptyText" Grid.Row="2" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,-48,16,0" Visibility="{x:Bind ViewModel.QueueEmptyVisibility, Mode=OneWay}">
+                        <FontIcon Glyph="&#xE90B;" FontSize="36" Opacity="0.6" HorizontalAlignment="Center" />
+                        <TextBlock x:Uid="Queue_Empty" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                        <Button HorizontalAlignment="Center" Command="{x:Bind ViewModel.AddToQueueCommand}" IsEnabled="{x:Bind ViewModel.CanOpenSource, Mode=OneWay}" Content="Add to queue" />
+                    </StackPanel>
                     </Grid>
             </Grid>
         </Grid>
@@ -332,7 +355,7 @@
         <controls:GridSplitter x:Name="PanelSplitter" Grid.Row="1" Grid.Column="1" Width="8" HorizontalAlignment="Left" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="BasedOnAlignment" Visibility="Visible" />
 
         <Canvas x:Name="SeekToolTipLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False">
-            <Border x:Name="SeekToolTip" Visibility="Collapsed" Padding="8,4" CornerRadius="4" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <Border x:Name="SeekToolTip" x:Load="False" Visibility="Collapsed" Padding="8,4" CornerRadius="4" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
                 <TextBlock x:Name="SeekToolTipText" FontSize="12" />
             </Border>
         </Canvas>

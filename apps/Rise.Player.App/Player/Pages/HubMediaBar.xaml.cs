@@ -57,6 +57,14 @@ internal sealed partial class HubMediaBar : UserControl
 
     private void OnNowPlayingClick(object sender, RoutedEventArgs e) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
 
+    private void OnArtworkPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ArtworkHoverOverlay.Opacity = 1;
+
+    private void OnArtworkPointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ArtworkHoverOverlay.Opacity = 0;
+
+    private void OnArtworkPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ArtworkHoverOverlay.Opacity = 0.75;
+
+    private void OnArtworkPointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ArtworkHoverOverlay.Opacity = 1;
+
     private void OnCloseMediaClick(object sender, RoutedEventArgs e) => ViewModel.CloseMediaCommand.Execute(null);
 
     // Sidebar and options actions live in the full player, so the hub opens now playing with the matching panel.
@@ -66,19 +74,33 @@ internal sealed partial class HubMediaBar : UserControl
 
     private void OnTransportQueueRequested(object? sender, EventArgs e) => PlayerActionRequested?.Invoke(this, HubPlayerAction.Queue);
 
+    internal static double ArtOpacity(bool isBusy) => isBusy ? 0.3 : 1.0;
+
     // Slides the bar up from the bottom edge while fading it in.
-    internal void PlayEnterAnimation() => AnimateBar(to: 0, opacityTo: 1, durationMs: 320);
+    internal void PlayEnterAnimation(int beginMs = 0, bool forceReset = false)
+    {
+        if (forceReset || BarSurface.Opacity < 0.05)
+        {
+            BarOffset.Y = 140;
+            BarSurface.Opacity = 0;
+        }
+        AnimateBar(to: 0, opacityTo: 1, durationMs: 320, beginMs: beginMs, easeOut: true);
+    }
 
     // Slides the bar back down and fades it out, then runs onCompleted so the host can collapse.
     internal void PlayExitAnimation(Action onCompleted) =>
-        AnimateBar(to: 64, opacityTo: 0, durationMs: 220, onCompleted);
+        AnimateBar(to: 140, opacityTo: 0, durationMs: 180, beginMs: 0, easeOut: true, onCompleted);
 
-    private void AnimateBar(double to, double opacityTo, int durationMs, Action? onCompleted = null)
+    private Storyboard? barStoryboard;
+
+    private void AnimateBar(double to, double opacityTo, int durationMs, int beginMs = 0, bool easeOut = true, Action? onCompleted = null)
     {
+        barStoryboard?.Stop();
         var duration = new Duration(TimeSpan.FromMilliseconds(durationMs));
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var offset = new DoubleAnimation { To = to, Duration = duration, EasingFunction = easing, EnableDependentAnimation = true };
-        var fade = new DoubleAnimation { To = opacityTo, Duration = duration, EasingFunction = easing, EnableDependentAnimation = true };
+        var easing = new CubicEase { EasingMode = easeOut ? EasingMode.EaseOut : EasingMode.EaseIn };
+        var beginTime = beginMs > 0 ? TimeSpan.FromMilliseconds(beginMs) : (TimeSpan?)null;
+        var offset = new DoubleAnimation { From = BarOffset.Y, To = to, Duration = duration, EasingFunction = easing, BeginTime = beginTime, EnableDependentAnimation = true };
+        var fade = new DoubleAnimation { From = BarSurface.Opacity, To = opacityTo, Duration = duration, EasingFunction = easing, BeginTime = beginTime, EnableDependentAnimation = true };
         Storyboard.SetTarget(offset, BarOffset);
         Storyboard.SetTargetProperty(offset, "Y");
         Storyboard.SetTarget(fade, BarSurface);
@@ -86,7 +108,13 @@ internal sealed partial class HubMediaBar : UserControl
         var storyboard = new Storyboard();
         storyboard.Children.Add(offset);
         storyboard.Children.Add(fade);
-        if (onCompleted is not null) storyboard.Completed += (_, _) => onCompleted();
+        barStoryboard = storyboard;
+        storyboard.Completed += (_, _) =>
+        {
+            if (barStoryboard != storyboard) return;
+            barStoryboard = null;
+            onCompleted?.Invoke();
+        };
         storyboard.Begin();
     }
 

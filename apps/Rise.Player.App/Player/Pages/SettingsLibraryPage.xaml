@@ -17,8 +17,8 @@
                     Width="32"
                     Height="32"
                     Padding="0"
-                    Command="{Binding ViewModel.RemoveFolderCommand, ElementName=Page}"
-                    CommandParameter="{x:Bind}"
+                    Tag="{x:Bind}"
+                    Click="OnRemoveFolderClick"
                     ToolTipService.ToolTip="Remove folder">
                     <FontIcon Glyph="&#xE711;" />
                 </Button>
@@ -59,7 +59,7 @@
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF2CE;" />
                 </controls:SettingsExpander.HeaderIcon>
                 <controls:SettingsExpander.Content>
-                    <Button x:Name="AddFolderButton" Command="{Binding ViewModel.AddFolderCommand, ElementName=Page}">
+                    <Button x:Name="AddFolderButton" Command="{x:Bind ViewModel.AddFolderCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F4;" FontSize="16" />
                             <TextBlock x:Uid="Settings_AddFolderText" />

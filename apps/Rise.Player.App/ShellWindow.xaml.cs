@@ -21,9 +21,9 @@ namespace Rise.App;
 public sealed partial class ShellWindow : Window
 {
     private readonly PlayerPage playerPage;
-    private readonly ContentHubView contentHub;
+    private ContentHubView? contentHub;
     private HomePage? homePage;
-    private readonly WelcomePage welcomePage;
+    private WelcomePage? welcomePage;
     private bool contentHubOpen;
     private bool nowPlayingOpen;
     private bool nowPlayingFromHub;
@@ -31,9 +31,9 @@ public sealed partial class ShellWindow : Window
     private Grid? inShellSettingsHost;
     private bool inShellSettingsOpen;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer captionTimer;
-    private readonly MicaBackdrop micaBackdrop = new() { Kind = MicaKind.Base };
-    private readonly MicaBackdrop tabbedBackdrop = new() { Kind = MicaKind.BaseAlt };
-    private readonly SystemBackdrop acrylicBackdrop = WindowBackdropService.Create("Acrylic");
+    private MicaBackdrop? micaBackdrop;
+    private MicaBackdrop? tabbedBackdrop;
+    private SystemBackdrop? acrylicBackdrop;
     private bool titleHidden;
     private AppWindowPresenter? windowedPresenter;
     private bool streamDialogOpen;
@@ -41,7 +41,7 @@ public sealed partial class ShellWindow : Window
     private bool homeExiting;
     private bool pageAnimating;
     private bool noticeAtBottom;
-    private readonly Rise.App.Player.Services.WindowsMediaControls? mediaControls;
+    private Rise.App.Player.Services.WindowsMediaControls? mediaControls;
     public PlayerViewModel ViewModel { get; }
     private readonly UpdateViewModel updates;
 
@@ -59,21 +59,11 @@ public sealed partial class ShellWindow : Window
         SetNoticeAtBottom(PlayerSettingsStore.Instance.LoadNoticeAtBottom());
         PlayerSettingsStore.Instance.NoticePositionChanged += atBottom => DispatcherQueue.TryEnqueue(() => SetNoticeAtBottom(atBottom));
         playerPage = new PlayerPage(ViewModel, handle);
-        homePage = new HomePage(ViewModel);
-        homePage.SettingsRequested += (_, _) => OpenShellSettings();
-        homePage.ContentHubRequested += (_, _) => OpenContentHub();
-        contentHub = new ContentHubView(ViewModel, PlayerSettingsStore.Instance, playerPage.Menus, theme => WindowLayout.RequestedTheme = theme);
-        contentHub.NowPlayingRequested += (_, _) => ShowNowPlaying();
-        contentHub.PlayerActionRequested += OnHubPlayerActionRequested;
-        ContentHubHost.Content = contentHub;
         playerPage.Menus.SetHubNavigation(
             () => contentHubOpen && !inShellSettingsOpen,
-            album => { if (nowPlayingOpen) HideNowPlaying(); contentHub.OpenAlbumByNamePublic(album); },
-            artist => { if (nowPlayingOpen) HideNowPlaying(); contentHub.OpenArtistByNamePublic(artist); });
+            album => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().OpenAlbumByNamePublic(album); },
+            artist => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().OpenArtistByNamePublic(artist); });
         PlayerSettingsStore.Instance.HubMaterialChanged += OnHubMaterialChanged;
-        welcomePage = new WelcomePage();
-        welcomePage.Initialize(ViewModel, theme => WindowLayout.RequestedTheme = theme);
-        welcomePage.GetStartedRequested += (_, _) => ShowPage();
         OpenMenuButton.Flyout = playerPage.OpenFlyout;
         playerPage.AttachRenderer(playback);
         playerPage.ControlsRevealedChanged += OnControlsRevealedChanged;
@@ -94,7 +84,6 @@ public sealed partial class ShellWindow : Window
         WindowLayout.ActualThemeChanged += OnWindowActualThemeChanged;
         AppWindow.Changed += OnAppWindowChanged;
         PlayerTitleBar.Window = this;
-        contentHub.TitleBarWindow = this;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
@@ -116,13 +105,14 @@ public sealed partial class ShellWindow : Window
         captionTimer.Interval = System.TimeSpan.FromMilliseconds(250);
         captionTimer.Tick += (_, _) => UpdateTitleBarVisibility();
         ShowPage();
+        VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
         Closed += OnClosed;
     }
 
     private void OnAudioCdOpened(object? sender, AudioCdDisc disc) => DispatcherQueue.TryEnqueue(() =>
     {
         if (nowPlayingOpen) HideNowPlaying();
-        contentHub.ShowAudioCd(disc);
+        EnsureContentHub().ShowAudioCd(disc);
         OpenContentHub();
     });
 
@@ -236,7 +226,7 @@ public sealed partial class ShellWindow : Window
         var elapsed = now - noticeLastTick;
         noticeLastTick = now;
         var timeoutMs = PlayerSettingsStore.Instance.LoadNoticeTimeoutSeconds() * 1000.0;
-        if (timeoutMs <= 0 || NotificationList.ItemsSource is not List<NoticeItem> items)
+        if (timeoutMs <= 0 || NotificationList is not { ItemsSource: List<NoticeItem> items })
         {
             StopNoticeTimer();
             return;
@@ -273,6 +263,7 @@ public sealed partial class ShellWindow : Window
     public void SetNoticeAtBottom(bool atBottom)
     {
         noticeAtBottom = atBottom;
+        if (NotificationList is null) return;
         NotificationList.VerticalAlignment = atBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         NotificationList.Margin = atBottom ? new Thickness(48, 0, 48, 56) : new Thickness(48, 56, 48, 0);
     }
@@ -291,6 +282,7 @@ public sealed partial class ShellWindow : Window
 
     private FrameworkElement? FindNoticeCardFor(NoticeItem notice)
     {
+        if (NotificationList is null) return null;
         for (var i = 0; i < NotificationList.Items.Count; i++)
         {
             if (NotificationList.ContainerFromIndex(i) is not FrameworkElement container) continue;
@@ -338,8 +330,8 @@ public sealed partial class ShellWindow : Window
         var hasStatus = !string.IsNullOrWhiteSpace(ViewModel.StatusMessage);
         var needsRestart = ViewModel.RestartPending;
 
-        var brushCritical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
-        var brushPrimary = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
+        var brushCritical = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "SystemFillColorCriticalBrush");
+        var brushPrimary = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "TextFillColorPrimaryBrush");
 
         noticeError = hasError
             ? new NoticeItem(Strings.Get("Ui_Error_Title.Text"), ViewModel.Error, "\uE783", brushCritical, isError: true)
@@ -377,9 +369,9 @@ public sealed partial class ShellWindow : Window
         if (items.Count == 0)
         {
             StopNoticeTimer();
-            if (NotificationList.Visibility != Visibility.Visible) return;
-            NotificationList.Visibility = Visibility.Collapsed;
-            NotificationList.ItemsSource = null;
+            if (NotificationList is not { Visibility: Visibility.Visible } list) return;
+            list.Visibility = Visibility.Collapsed;
+            list.ItemsSource = null;
             return;
         }
 
@@ -424,11 +416,12 @@ public sealed partial class ShellWindow : Window
 
     private void OnAppUpdateAvailable(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
-        AppUpdateDialog.Title = Strings.Get("Ui_AppUpdate_Title.Text");
-        AppUpdateDialog.PrimaryButtonText = Strings.Get("Ui_AppUpdate_Open.Text");
-        AppUpdateDialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
+        var dialog = EnsureAppUpdateDialog();
+        dialog.Title = Strings.Get("Ui_AppUpdate_Title.Text");
+        dialog.PrimaryButtonText = Strings.Get("Ui_AppUpdate_Open.Text");
+        dialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
         AppUpdateMessage.Text = Strings.Format("Ui_AppUpdate_Body.Text", updates.AppUpdateVersion ?? "");
-        _ = AppUpdateDialog.ShowAsync();
+        _ = dialog.ShowAsync();
     });
 
     private async void OnAppUpdateOpenClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -439,15 +432,22 @@ public sealed partial class ShellWindow : Window
 
     private void OnExtensionUpdatesAvailable(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
+        var dialog = EnsureExtensionUpdateDialog();
         ExtensionUpdateList.ItemsSource = updates.PendingUpdates;
-        ExtensionUpdateDialog.Title = Strings.Get("Ui_Update_Title.Text");
+        dialog.Title = Strings.Get("Ui_Update_Title.Text");
         ExtensionUpdateMessage.Text = Strings.Get("Ui_Update_Body.Text");
-        ExtensionUpdateDialog.PrimaryButtonText = Strings.Get("Ui_Update_All.Text");
-        ExtensionUpdateDialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
-        _ = ExtensionUpdateDialog.ShowAsync();
+        dialog.PrimaryButtonText = Strings.Get("Ui_Update_All.Text");
+        dialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
+        _ = dialog.ShowAsync();
     });
 
-    private void OnExtensionUpdatesCleared(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(ExtensionUpdateDialog.Hide);
+    private void OnExtensionUpdatesCleared(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() => ExtensionUpdateDialog?.Hide());
+
+    private ContentDialog EnsureAppUpdateDialog() => AppUpdateDialog ?? (ContentDialog)WindowLayout.FindName(nameof(AppUpdateDialog));
+
+    private ContentDialog EnsureExtensionUpdateDialog() => ExtensionUpdateDialog ?? (ContentDialog)WindowLayout.FindName(nameof(ExtensionUpdateDialog));
+
+    private ContentDialog EnsureStreamDialog() => StreamDialog ?? (ContentDialog)WindowLayout.FindName(nameof(StreamDialog));
 
     private async void OnUpdateAllClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
@@ -488,9 +488,39 @@ public sealed partial class ShellWindow : Window
     // The hub is part of this window: it replaces the page host while open and keeps its state between visits.
     private void OpenContentHub()
     {
+        EnsureContentHub();
         contentHubOpen = true;
         _ = ViewModel.RefreshDiscAvailabilityAsync();
         ShowPage();
+    }
+
+    private ContentHubView EnsureContentHub()
+    {
+        if (contentHub is not null) return contentHub;
+        contentHub = new ContentHubView(ViewModel, PlayerSettingsStore.Instance, playerPage.Menus, theme => WindowLayout.RequestedTheme = theme);
+        contentHub.NowPlayingRequested += (_, _) => ShowNowPlaying();
+        contentHub.PlayerActionRequested += OnHubPlayerActionRequested;
+        contentHub.TitleBarWindow = this;
+        ContentHubHost.Content = contentHub;
+        return contentHub;
+    }
+
+    private HomePage EnsureHomePage()
+    {
+        if (homePage is not null) return homePage;
+        homePage = new HomePage(ViewModel);
+        homePage.SettingsRequested += (_, _) => OpenShellSettings();
+        homePage.ContentHubRequested += (_, _) => OpenContentHub();
+        return homePage;
+    }
+
+    private WelcomePage EnsureWelcomePage()
+    {
+        if (welcomePage is not null) return welcomePage;
+        welcomePage = new WelcomePage();
+        welcomePage.Initialize(ViewModel, theme => WindowLayout.RequestedTheme = theme);
+        welcomePage.GetStartedRequested += (_, _) => ShowPage();
+        return welcomePage;
     }
 
     private void CloseContentHub()
@@ -508,13 +538,28 @@ public sealed partial class ShellWindow : Window
         nowPlayingOpen = true;
         nowPlayingFromHub = contentHubOpen && !inShellSettingsOpen;
         UpdateBackIcon();
-        contentHub.Suspend();
+        contentHub?.Suspend();
+        if (nowPlayingFromHub && contentHub is not null)
+        {
+            contentHub.SlideMediaBarOut(() =>
+            {
+                if (nowPlayingOpen) BeginNowPlayingOpen();
+            });
+            return;
+        }
+        BeginNowPlayingOpen();
+    }
+
+    private void BeginNowPlayingOpen()
+    {
         // The player has a single parent, so it is detached from PageHost before it moves into the overlay.
         if (ReferenceEquals(PageHost.Content, playerPage)) PageHost.Content = null;
         NowPlayingHost.Content = playerPage;
+        NowPlayingBackdrop.SystemBackdrop = CreateOverlayBackdrop();
         NowPlayingOverlay.Visibility = Visibility.Visible;
         UpdatePlayerTitleBarVisibility();
-        AnimateNowPlayingOverlay(from: WindowLayout.ActualHeight, to: 0);
+        AnimateNowPlayingOpen();
+        playerPage.AnimateCenterEntrance();
     }
 
 
@@ -530,20 +575,38 @@ public sealed partial class ShellWindow : Window
         playerPage.OpenFromHub(action);
     }
 
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? nowPlayingStoryboard;
+
     private void HideNowPlaying()
     {
         if (!nowPlayingOpen) return;
         nowPlayingOpen = false;
         nowPlayingFromHub = false;
         UpdateBackIcon();
+        nowPlayingStoryboard?.Stop();
+        var slideDistance = Math.Max(140, Math.Min(WindowLayout.ActualHeight * 0.28, 220));
+        var duration = new Duration(System.TimeSpan.FromMilliseconds(250));
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseIn };
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(AnimateOverlayY(NowPlayingOverlayTransform, 0, WindowLayout.ActualHeight));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.TranslateY), 0, slideDistance, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.ScaleX), 1, 0.92, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.ScaleY), 1, 0.92, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlay, nameof(UIElement.Opacity), NowPlayingOverlay.Opacity, 0, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(PlayerTitleBarTransform, nameof(TranslateTransform.Y), 0, slideDistance, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(PlayerTitleBarHost, nameof(UIElement.Opacity), PlayerTitleBarHost.Opacity, 0, duration, ease));
+        nowPlayingStoryboard = storyboard;
+        playerPage.AnimateCenterExit();
         storyboard.Completed += (_, _) =>
         {
+            if (nowPlayingStoryboard != storyboard) return;
+            nowPlayingStoryboard = null;
             if (nowPlayingOpen) return;
             NowPlayingOverlay.Visibility = Visibility.Collapsed;
             NowPlayingHost.Content = null;
-            contentHub.Resume();
+            ResetNowPlayingVisual();
+            playerPage.ResetCenterVisual();
+            contentHub?.Resume();
+            contentHub?.SlideMediaBarIn();
             ShowPage();
         };
         storyboard.Begin();
@@ -559,33 +622,87 @@ public sealed partial class ShellWindow : Window
 
     private AnimatedIcon ActiveBackIcon => nowPlayingFromHub ? CollapseNowPlayingAnimatedIcon : BackAnimatedIcon;
 
-    private void AnimateNowPlayingOverlay(double from, double to)
+    private Grid EnsureNowPlayingOverlay() => NowPlayingOverlay ?? (Grid)WindowLayout.FindName(nameof(NowPlayingOverlay));
+
+    private void AnimateNowPlayingOpen()
     {
+        nowPlayingStoryboard?.Stop();
+        var slideDistance = Math.Max(140, Math.Min(WindowLayout.ActualHeight * 0.30, 240));
+        NowPlayingOverlayTransform.TranslateY = slideDistance;
+        NowPlayingOverlayTransform.ScaleX = 0.92;
+        NowPlayingOverlayTransform.ScaleY = 0.92;
+        NowPlayingOverlay.Opacity = 0;
+        PlayerTitleBarTransform.Y = slideDistance;
+        PlayerTitleBarHost.Opacity = 0;
+
+        var duration = new Duration(System.TimeSpan.FromMilliseconds(360));
+        var ease = new Microsoft.UI.Xaml.Media.Animation.ExponentialEase { Exponent = 5, EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(AnimateOverlayY(NowPlayingOverlayTransform, from, to));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.TranslateY), slideDistance, 0, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.ScaleX), 0.92, 1, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlayTransform, nameof(CompositeTransform.ScaleY), 0.92, 1, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(NowPlayingOverlay, nameof(UIElement.Opacity), 0, 1, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(PlayerTitleBarTransform, nameof(TranslateTransform.Y), slideDistance, 0, duration, ease));
+        storyboard.Children.Add(CreateOverlayAnimation(PlayerTitleBarHost, nameof(UIElement.Opacity), 0, 1, duration, ease));
+        nowPlayingStoryboard = storyboard;
+        storyboard.Completed += (_, _) =>
+        {
+            if (nowPlayingStoryboard != storyboard) return;
+            nowPlayingStoryboard = null;
+            ResetNowPlayingVisual();
+        };
         storyboard.Begin();
+    }
+
+    private void ResetNowPlayingVisual()
+    {
+        NowPlayingOverlay.Opacity = 1;
+        NowPlayingOverlayTransform.TranslateY = 0;
+        NowPlayingOverlayTransform.ScaleX = 1;
+        NowPlayingOverlayTransform.ScaleY = 1;
+        PlayerTitleBarHost.Opacity = 1;
+        PlayerTitleBarTransform.Y = 0;
     }
 
     private SystemBackdrop HubBackdrop() => PlayerSettingsStore.Instance.HubMaterial switch
     {
-        "Tabbed" => tabbedBackdrop,
-        "Acrylic" => acrylicBackdrop,
-        _ => micaBackdrop
+        "Tabbed" => tabbedBackdrop ??= new MicaBackdrop { Kind = MicaKind.BaseAlt },
+        "Acrylic" => acrylicBackdrop ??= WindowBackdropService.Create("Acrylic"),
+        _ => micaBackdrop ??= new MicaBackdrop { Kind = MicaKind.Base }
     };
 
-    private void OnHubMaterialChanged(string _) => DispatcherQueue.TryEnqueue(ShowPage);
+    private SystemBackdrop CreateOverlayBackdrop() => PlayerSettingsStore.Instance.HubMaterial switch
+    {
+        "Tabbed" => new MicaBackdrop { Kind = MicaKind.BaseAlt },
+        "Acrylic" => WindowBackdropService.Create("Acrylic"),
+        _ => new MicaBackdrop { Kind = MicaKind.Base }
+    };
 
-    private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation AnimateOverlayY(DependencyObject target, double from, double to)
+    private void OnHubMaterialChanged(string _) => DispatcherQueue.TryEnqueue(() =>
+    {
+        ShowPage();
+        if (nowPlayingOpen)
+            NowPlayingBackdrop.SystemBackdrop = CreateOverlayBackdrop();
+    });
+
+    private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation CreateOverlayAnimation(
+        DependencyObject target,
+        string property,
+        double from,
+        double to,
+        Duration duration,
+        Microsoft.UI.Xaml.Media.Animation.EasingFunctionBase ease)
     {
         var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
         {
             From = from,
             To = to,
-            Duration = new Duration(System.TimeSpan.FromMilliseconds(260)),
-            EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut },
+            Duration = duration,
+            EasingFunction = ease,
+            EnableDependentAnimation = true,
         };
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, target);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Y");
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, property);
         return animation;
     }
 
@@ -619,8 +736,8 @@ public sealed partial class ShellWindow : Window
         object targetPage = inShellSettingsOpen && inShellSettingsHost != null ? inShellSettingsHost
             : ViewModel.HasMedia ? playerPage
             : !startupComplete || ViewModel.IsBusy ? LoadingRing
-            : !PlayerSettingsStore.Instance.LoadHasSeenWelcome() ? welcomePage
-            : homePage ?? (object)playerPage;
+            : !PlayerSettingsStore.Instance.LoadHasSeenWelcome() ? EnsureWelcomePage()
+            : EnsureHomePage();
         // The hub replaces the page host while it is open. Its page content is left in place so it is restored on close.
         var hubShown = contentHubOpen && !inShellSettingsOpen;
         ContentHubHost.Visibility = hubShown ? Visibility.Visible : Visibility.Collapsed;
@@ -645,12 +762,26 @@ public sealed partial class ShellWindow : Window
         var video = ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true;
         PlayerTitleBar.Title = ViewModel.HasMedia ? (ViewModel.Properties?.Title ?? "Rise Player") : "Rise Player";
         PlayerTitleBar.Background = null;
-        if (video) captionTimer?.Start(); else captionTimer?.Stop();
+        if (video && IsWindowActiveForTimers()) captionTimer?.Start(); else captionTimer?.Stop();
         UpdateTitleBarVisibility();
     }
 
     // The shell title bar and its back/open buttons belong to the player and now playing.
     // The content hub draws its own chrome, so they stay hidden over it unless now playing is covering the window.
+    private bool windowVisible = true;
+
+    private bool IsWindowActiveForTimers() =>
+        windowVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
+    private void UpdateWindowActiveState(bool visible)
+    {
+        windowVisible = visible;
+        var active = IsWindowActiveForTimers();
+        playerPage.SetHostVisible(active);
+        if (!active) captionTimer?.Stop();
+        else if (ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true) captionTimer?.Start();
+    }
+
     private void UpdatePlayerTitleBarVisibility()
     {
         var hubShown = contentHubOpen && !inShellSettingsOpen && !nowPlayingOpen;
@@ -770,21 +901,21 @@ public sealed partial class ShellWindow : Window
         {
             if (!titleHidden)
             {
-                PlayerTitleBar.IsHitTestVisible = false;
-                HoverAnimation.FadeOut(PlayerTitleBar, () =>
+                PlayerTitleBarHost.IsHitTestVisible = false;
+                HoverAnimation.FadeOut(PlayerTitleBarHost, () =>
                 {
-                    if (titleHidden) PlayerTitleBar.Visibility = Visibility.Collapsed;
+                    if (titleHidden) PlayerTitleBarHost.Visibility = Visibility.Collapsed;
                 });
             }
         }
         else
         {
-            PlayerTitleBar.Visibility = Visibility.Visible;
-            PlayerTitleBar.IsHitTestVisible = true;
+            PlayerTitleBarHost.Visibility = Visibility.Visible;
+            PlayerTitleBarHost.IsHitTestVisible = true;
             if (titleHidden && ViewModel.HasMedia)
-                HoverAnimation.FadeIn(PlayerTitleBar);
+                HoverAnimation.FadeIn(PlayerTitleBarHost);
             else
-                PlayerTitleBar.Opacity = 1;
+                PlayerTitleBarHost.Opacity = 1;
         }
         titleHidden = hidden;
         ApplyCaptionColours(video, hidden);
@@ -812,16 +943,23 @@ public sealed partial class ShellWindow : Window
         }
         else
         {
+            var lightApp = ActualThemeIsLight();
+            foreground = lightApp ? Windows.UI.Color.FromArgb(255, 26, 26, 26) : Windows.UI.Color.FromArgb(255, 255, 255, 255);
             PlayerTitleBar.ClearValue(Control.ForegroundProperty);
         }
+        var lightIcons = foreground.Value.R > 128;
         caption.ButtonForegroundColor = hidden ? transparent : foreground;
-        caption.ButtonInactiveForegroundColor = hidden ? transparent : (foreground ?? InactiveCaptionForeground());
+        caption.ButtonInactiveForegroundColor = hidden ? transparent : (ViewModel.IsVisualising || video ? foreground : InactiveCaptionForeground());
         caption.ButtonBackgroundColor = transparent;
         caption.ButtonInactiveBackgroundColor = transparent;
-        caption.ButtonHoverForegroundColor = hidden ? transparent : null;
-        caption.ButtonHoverBackgroundColor = hidden ? transparent : null;
-        caption.ButtonPressedForegroundColor = hidden ? transparent : null;
-        caption.ButtonPressedBackgroundColor = hidden ? transparent : null;
+        caption.ButtonHoverForegroundColor = hidden ? transparent : foreground;
+        caption.ButtonHoverBackgroundColor = hidden
+            ? transparent
+            : (lightIcons ? Windows.UI.Color.FromArgb(25, 255, 255, 255) : Windows.UI.Color.FromArgb(15, 0, 0, 0));
+        caption.ButtonPressedForegroundColor = hidden ? transparent : foreground;
+        caption.ButtonPressedBackgroundColor = hidden
+            ? transparent
+            : (lightIcons ? Windows.UI.Color.FromArgb(40, 255, 255, 255) : Windows.UI.Color.FromArgb(25, 0, 0, 0));
     }
 
     private Windows.UI.Color InactiveCaptionForeground()
@@ -833,7 +971,20 @@ public sealed partial class ShellWindow : Window
 
     private bool ActualThemeIsLight() => WindowLayout.ActualTheme == ElementTheme.Light;
 
-    private void OnWindowActualThemeChanged(FrameworkElement sender, object args) => UpdateTitleBarVisibility();
+    private void OnWindowActualThemeChanged(FrameworkElement sender, object args)
+    {
+        UpdateTitleBarVisibility();
+        RefreshNoticeBrushes();
+    }
+
+    private void RefreshNoticeBrushes()
+    {
+        if (NotificationList.ItemsSource is not IEnumerable<NoticeItem> items) return;
+        var brushCritical = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "SystemFillColorCriticalBrush");
+        var brushPrimary = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "TextFillColorPrimaryBrush");
+        foreach (var item in items)
+            item.TitleBrush = item.IsError ? brushCritical : brushPrimary;
+    }
 
     private void OnAppThemeChanged(ElementTheme theme) => WindowLayout.RequestedTheme = theme;
 
@@ -915,9 +1066,10 @@ public sealed partial class ShellWindow : Window
     {
         if (streamDialogOpen) return;
         streamDialogOpen = true;
-        StreamDialog.XamlRoot = WindowLayout.XamlRoot;
+        var dialog = EnsureStreamDialog();
+        dialog.XamlRoot = WindowLayout.XamlRoot;
         playerPage.HideMenus();
-        try { await StreamDialog.ShowAsync(ContentDialogPlacement.Popup); }
+        try { await dialog.ShowAsync(ContentDialogPlacement.Popup); }
         catch (InvalidOperationException) { ViewModel.Error = Strings.Get("Ui_Stream_Failed.Text"); }
         finally { streamDialogOpen = false; }
     }
@@ -1000,10 +1152,10 @@ public sealed partial class ShellWindow : Window
         ViewModel.AudioCdOpened -= OnAudioCdOpened;
         ViewModel.SettingsRequested -= OnSettingsRequested;
         ViewModel.VideoSizeReady -= OnVideoSizeReady;
-        StreamDialog.Hide();
+        StreamDialog?.Hide();
         AppWindow.Changed -= OnAppWindowChanged;
         captionTimer.Stop();
-        contentHub.Shutdown();
+        contentHub?.Shutdown();
         PlayerSettingsStore.Instance.HubMaterialChanged -= OnHubMaterialChanged;
         playerPage.Dispose();
         ViewModel.Dispose();

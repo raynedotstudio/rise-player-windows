@@ -14,7 +14,6 @@ namespace Rise.App.Player.Extensions;
 // Payload and result shapes are JSON, so no extension type is needed here.
 internal static class PlayerHostServices
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
     private static readonly ConcurrentDictionary<string, CancellationTokenSource> ConvertCancels = new(StringComparer.OrdinalIgnoreCase);
 
     internal static void Register()
@@ -124,7 +123,7 @@ internal static class PlayerHostServices
     }
 
     private static void PublishProgress(string sourcePath, double percent) =>
-        ExtensionRegistry.Broadcast("host.convertProgress", Json(new { sourcePath, percent }));
+        ExtensionRegistry.Broadcast("host.convertProgress", JsonSerializer.SerializeToElement(new ConvertProgressPayload(sourcePath, percent), AppJsonContext.Default.ConvertProgressPayload));
 
     private static Task<JsonElement?> Run(Action action)
     {
@@ -157,5 +156,7 @@ internal static class PlayerHostServices
         return current;
     }
 
-    private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value, Options);
+    private static JsonElement Json(string value) => JsonSerializer.SerializeToElement(value, AppJsonContext.Default.String);
+
+    private static JsonElement Json(bool value) => JsonSerializer.SerializeToElement(value, AppJsonContext.Default.Boolean);
 }

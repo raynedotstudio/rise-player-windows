@@ -27,6 +27,15 @@ public sealed partial class SettingsLibraryPage : UserControl
 
     public StreamingServicesSettingsViewModel StreamingServices { get; }
 
+    private void OnRemoveFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: LibraryFolderItem folder } &&
+            ViewModel.RemoveFolderCommand.CanExecute(folder))
+        {
+            ViewModel.RemoveFolderCommand.Execute(folder);
+        }
+    }
+
     public PlayerViewModel ViewModel
     {
         get => viewModel;

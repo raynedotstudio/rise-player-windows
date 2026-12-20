@@ -10,14 +10,14 @@
 
     <UserControl.Resources>
         <DataTemplate x:Key="GenreGridViewItemTemplate" x:DataType="local:LibraryHubEntry">
-            <Grid Width="{Binding Card.CardWidth}" Padding="4" RowSpacing="4" Background="Transparent" PointerEntered="OnCardPointerEntered" PointerExited="OnCardPointerExited" PointerCanceled="OnCardPointerExited">
+            <Grid Width="{x:Bind Card.CardWidth, Mode=OneWay}" Padding="4" RowSpacing="4" Background="Transparent" PointerEntered="OnCardPointerEntered" PointerExited="OnCardPointerExited" PointerCanceled="OnCardPointerExited">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Grid Height="{Binding Card.VerticalArtSize}">
-                    <Grid Width="{Binding Card.VerticalArtSize}" Height="{Binding Card.VerticalArtSize}" CornerRadius="{StaticResource MediaItemCornerRadius}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                        <FontIcon Glyph="&#xF0E2;" FontFamily="Segoe Fluent Icons" FontSize="{Binding Card.PlaceholderFontSize}" Opacity="0.6" />
+                <Grid Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}">
+                    <Grid Width="{x:Bind Card.VerticalArtSize, Mode=OneWay}" Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}" CornerRadius="{StaticResource MediaItemCornerRadius}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                        <FontIcon Glyph="&#xF0E2;" FontFamily="Segoe Fluent Icons" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" />
                     </Grid>
                     <Button x:Name="PlayButton" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Click="OnPlayGenreClick">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
@@ -37,12 +37,12 @@
         </DataTemplate>
 
         <DataTemplate x:Key="HorizontalGenreCardTemplate" x:DataType="local:LibraryHubEntry">
-            <Grid Width="{Binding Card.HorizontalCardWidth}" Padding="4" ColumnSpacing="12" Background="Transparent" PointerEntered="OnCardPointerEntered" PointerExited="OnCardPointerExited" PointerCanceled="OnCardPointerExited">
+            <Grid Width="{x:Bind Card.HorizontalCardWidth, Mode=OneWay}" Padding="4" ColumnSpacing="12" Background="Transparent" PointerEntered="OnCardPointerEntered" PointerExited="OnCardPointerExited" PointerCanceled="OnCardPointerExited">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid Width="{Binding Card.HorizontalArtSize}" Height="{Binding Card.HorizontalArtSize}" CornerRadius="{StaticResource MediaItemCornerRadius}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="{StaticResource MediaItemCornerRadius}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                     <FontIcon Glyph="&#xF0E2;" FontFamily="Segoe Fluent Icons" FontSize="32" Opacity="0.6" />
                     <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Click="OnPlayGenreClick">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />

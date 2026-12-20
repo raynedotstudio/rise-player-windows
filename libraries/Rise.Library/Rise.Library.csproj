@@ -6,8 +6,12 @@
 	<PlatformTarget>AnyCPU</PlatformTarget>
 	<Nullable>enable</Nullable>
 	<ImplicitUsings>enable</ImplicitUsings>
+	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="TagLibSharp" />
+    <Content Include="..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll" Condition="'$(RuntimeIdentifier)' == 'win-arm64' And Exists('..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\native\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll" Condition="'$(RuntimeIdentifier)' == 'win-x64' And Exists('..\..\native\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\native\rise-core\target\release\rise_core.dll" Condition="Exists('..\..\native\rise-core\target\release\rise_core.dll') And !Exists('..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

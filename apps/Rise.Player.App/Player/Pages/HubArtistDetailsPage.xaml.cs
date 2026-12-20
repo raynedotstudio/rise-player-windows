@@ -349,10 +349,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void ApplyDefaultTextColor()
     {
         if (sourceColor is not null) return;
-        if (Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var resource) && resource is SolidColorBrush brush)
-            TextBrush.Color = brush.Color;
-        else
-            TextBrush.Color = ActualTheme == ElementTheme.Light ? Windows.UI.Color.FromArgb(255, 0x1A, 0x1A, 0x1A) : Windows.UI.Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
+        TextBrush.Color = LibraryHubController.PrimaryTextColor(ActualTheme);
     }
 
     // The source colour is Apple's background, or the photo's dominant colour when Apple has none.
@@ -374,6 +371,12 @@ public sealed partial class HubArtistDetailsPage : UserControl
         TextBrush.Color = text;
         TintRequested?.Invoke(this, pageColour);
         AppThemeRequested?.Invoke(this, ArtistArtColor.IsLight(source) ? ElementTheme.Light : ElementTheme.Dark);
+    }
+
+    internal void RestoreWindowThemeAndTint()
+    {
+        if (sourceColor is not null) ApplyPageColours();
+        else ApplyDefaultTextColor();
     }
 
     private void OnAdaptiveSettingChanged(bool enabled) => ApplyPageColours();
@@ -467,9 +470,16 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     private void OnAddToQueueClick(object sender, RoutedEventArgs e) => viewModel.EnqueuePaths(artistPaths.ToArray(), playNext: false);
 
+    internal bool TryStartBackAlbumArt(LibraryHubEntry album) =>
+        LibraryHubController.TryStartBackAlbumArt(AlbumsList, album);
+
     private void OnAlbumClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry album) AlbumOpened?.Invoke(this, album);
+        if (e.ClickedItem is LibraryHubEntry album)
+        {
+            LibraryHubController.PrepareAlbumArt(sender as ListViewBase, album);
+            AlbumOpened?.Invoke(this, album);
+        }
     }
 
     private void OnSongClick(object sender, ItemClickEventArgs e)

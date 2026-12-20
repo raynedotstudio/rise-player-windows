@@ -60,7 +60,7 @@ internal static class WindowBackdropService
             if (reference.TryGetTarget(out var window))
                 window.DispatcherQueue.TryEnqueue(() => window.SystemBackdrop = Create(material));
         }
-        ExtensionRegistry.Broadcast(PlayerEvents.WindowBackgroundChanged, JsonSerializer.SerializeToElement(material));
+        ExtensionRegistry.Broadcast(PlayerEvents.WindowBackgroundChanged, JsonSerializer.SerializeToElement(material, AppJsonContext.Default.String));
     }
 
     private static void Prune()
@@ -68,8 +68,9 @@ internal static class WindowBackdropService
         Windows.RemoveAll(reference => !reference.TryGetTarget(out _));
         AcrylicBackdrops.RemoveAll(reference => !reference.TryGetTarget(out _));
     }
+}
 
-    private sealed class ConfigurableAcrylicBackdrop : SystemBackdrop
+internal sealed partial class ConfigurableAcrylicBackdrop : SystemBackdrop
     {
         private DesktopAcrylicController? controller;
         private SystemBackdropConfiguration? configuration;
@@ -125,5 +126,4 @@ internal static class WindowBackdropService
             controller = null;
             configuration = null;
         }
-    }
 }

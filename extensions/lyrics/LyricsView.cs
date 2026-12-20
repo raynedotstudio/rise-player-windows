@@ -50,6 +50,28 @@ internal sealed class LyricsView
     private readonly Grid content = new() { Background = new SolidColorBrush(Colors.Transparent) };
     private Storyboard? headerStoryboard;
 
+    private readonly TextBlock headerTitle = new()
+    {
+        Text = ResourceStrings.Get("Lyrics_Title"),
+        FontSize = 18,
+        FontWeight = FontWeights.SemiBold,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    private readonly FontIcon emptyIcon = new() { Glyph = "\uF12E", FontSize = 36 };
+    private readonly TextBlock emptyText = new()
+    {
+        Text = ResourceStrings.Get("Lyrics_No_Lyrics_Found"),
+        TextWrapping = TextWrapping.Wrap,
+        TextAlignment = TextAlignment.Center,
+    };
+    private readonly TextBlock loadingText = new()
+    {
+        Text = ResourceStrings.Get("Lyrics_Searching"),
+        TextAlignment = TextAlignment.Center,
+    };
+    private Brush? rowHoverBrush;
+    private Brush? rowPressedBrush;
+
     private readonly TextBlock offsetBadge = new()
     {
         FontSize = 11,
@@ -146,6 +168,8 @@ internal sealed class LyricsView
 
         root.PointerEntered += (_, _) => SetHeaderHover(true);
         root.PointerExited += (_, _) => SetHeaderHover(false);
+        root.PointerMoved += (_, _) => SetHeaderHover(true);
+        root.PointerPressed += (_, _) => SetHeaderHover(true);
 
         BuildContentArea();
         BuildHeader();
@@ -168,7 +192,17 @@ internal sealed class LyricsView
         scrollIdleTimer.IsRepeating = false;
         scrollIdleTimer.Tick += (_, _) => SetUserScrolling(false);
 
+        root.Loaded += (_, _) =>
+        {
+            RefreshThemeBrushes();
+            if (!open) return;
+            highlightTimer.Start();
+            lastAnimatedIndex = -2;
+            AnimateActive(activeIndex);
+            UpdateWordHighlights();
+        };
         root.Unloaded += (_, _) => highlightTimer.Stop();
+        root.ActualThemeChanged += (_, _) => RefreshThemeBrushes();
         ApplySettings(initialSettings);
     }
 
@@ -179,16 +213,11 @@ internal sealed class LyricsView
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var titlePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var title = new TextBlock
-        {
-            Text = ResourceStrings.Get("Lyrics_Title"),
-            FontSize = 18,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        if (ResourceBrush("TextFillColorPrimaryBrush") is { } primary)
+            headerTitle.Foreground = primary;
         if (ResourceBrush("TextFillColorSecondaryBrush") is { } secondary)
             offsetBadge.Foreground = secondary;
-        titlePanel.Children.Add(title);
+        titlePanel.Children.Add(headerTitle);
         titlePanel.Children.Add(offsetBadge);
         header.Children.Add(titlePanel);
 
@@ -267,25 +296,15 @@ internal sealed class LyricsView
     private void BuildContentArea()
     {
         var secondary = ResourceBrush("TextFillColorSecondaryBrush");
-
-        var emptyIcon = new FontIcon { Glyph = "\uF12E", FontSize = 36 };
-        if (secondary != null) emptyIcon.Foreground = secondary;
-        var emptyText = new TextBlock
+        if (secondary != null)
         {
-            Text = ResourceStrings.Get("Lyrics_No_Lyrics_Found"),
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-        };
-        if (secondary != null) emptyText.Foreground = secondary;
+            emptyIcon.Foreground = secondary;
+            emptyText.Foreground = secondary;
+            loadingText.Foreground = secondary;
+        }
         emptyState.Children.Add(emptyIcon);
         emptyState.Children.Add(emptyText);
 
-        var loadingText = new TextBlock
-        {
-            Text = ResourceStrings.Get("Lyrics_Searching"),
-            TextAlignment = TextAlignment.Center,
-        };
-        if (secondary != null) loadingText.Foreground = secondary;
         loadingState.Children.Add(loadingRing);
         loadingState.Children.Add(loadingText);
 
@@ -359,6 +378,7 @@ internal sealed class LyricsView
         {
             Rebuild();
             highlightTimer.Start();
+            UpdateWordHighlights();
         }
         else
         {
@@ -412,10 +432,11 @@ internal sealed class LyricsView
         attribution.Inlines.Add(new Run { Text = ResourceStrings.Format("Lyrics_Source_Label", source) });
     }
 
-    private static Hyperlink CreateLink(string text, string url)
+    private Hyperlink CreateLink(string text, string url)
     {
         var link = new Hyperlink();
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri)) link.NavigateUri = uri;
+        link.Foreground = AccentBrush();
         link.Inlines.Add(new Run { Text = text });
         return link;
     }
@@ -439,8 +460,8 @@ internal sealed class LyricsView
         emptyState.Visibility = !hasLines && !isLoading ? Visibility.Visible : Visibility.Collapsed;
         scroll.Visibility = hasLines ? Visibility.Visible : Visibility.Collapsed;
 
-        var hoverBg = ResourceBrush("SubtleFillColorSecondaryBrush");
-        var pressedBg = ResourceBrush("SubtleFillColorTertiaryBrush");
+        rowHoverBrush = ResourceBrush("SubtleFillColorSecondaryBrush");
+        rowPressedBrush = ResourceBrush("SubtleFillColorTertiaryBrush");
         var textAlign = ToTextAlignment(lyricAlignment);
         var originX = lyricAlignment switch
         {
@@ -518,13 +539,10 @@ internal sealed class LyricsView
                 Child = container,
                 ContextFlyout = CreateLineContextFlyout(line),
             };
-            if (hoverBg is not null)
-            {
-                rowHost.PointerEntered += (_, _) => rowHost.Background = hoverBg;
-                rowHost.PointerReleased += (_, _) => rowHost.Background = hoverBg;
-            }
+            rowHost.PointerEntered += (_, _) => { if (rowHoverBrush is not null) rowHost.Background = rowHoverBrush; };
+            rowHost.PointerReleased += (_, _) => { if (rowHoverBrush is not null) rowHost.Background = rowHoverBrush; };
             rowHost.PointerExited += (_, _) => rowHost.Background = normalBg;
-            if (pressedBg is not null) rowHost.PointerPressed += (_, _) => rowHost.Background = pressedBg;
+            rowHost.PointerPressed += (_, _) => { if (rowPressedBrush is not null) rowHost.Background = rowPressedBrush; };
             if (line.HasTimestamp)
                 rowHost.Tapped += (_, _) => seek(line.TimeMs);
 
@@ -533,6 +551,7 @@ internal sealed class LyricsView
         }
 
         AnimateActive(activeIndex);
+        RefreshThemeBrushes();
     }
 
     private MenuFlyout CreateLineContextFlyout(LyricLineDto line)
@@ -591,6 +610,7 @@ internal sealed class LyricsView
         if (scrolling) UpdateResyncChevron();
         lastAnimatedIndex = -2;
         AnimateActive(activeIndex);
+        RefreshThemeBrushes();
     }
 
     private void UpdateResyncChevron()
@@ -604,14 +624,84 @@ internal sealed class LyricsView
         catch { }
     }
 
-    private static Brush? ResourceBrush(string key)
+    private Brush? ResourceBrush(string key)
     {
-        try { return Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null; }
+        try
+        {
+            var isDark = root.ActualTheme == ElementTheme.Dark
+                || (root.ActualTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
+            if (FindThemeBrush(Application.Current.Resources, isDark, key) is { } themed)
+                return themed;
+
+            return key switch
+            {
+                "TextFillColorPrimaryBrush" => new SolidColorBrush(isDark ? Colors.White : Windows.UI.Color.FromArgb(0xE4, 0, 0, 0)),
+                "TextFillColorSecondaryBrush" => new SolidColorBrush(isDark ? Windows.UI.Color.FromArgb(0xC5, 255, 255, 255) : Windows.UI.Color.FromArgb(0x9E, 0, 0, 0)),
+                "AccentTextFillColorPrimaryBrush" => new SolidColorBrush(isDark ? Windows.UI.Color.FromArgb(255, 0x60, 0xCD, 0xFF) : Windows.UI.Color.FromArgb(255, 0x00, 0x5F, 0xB8)),
+                _ => Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null,
+            };
+        }
         catch (Exception) { return null; }
     }
 
-    private static Brush AccentBrush() => ResourceBrush("AccentTextFillColorPrimaryBrush")
+    private static Brush? FindThemeBrush(ResourceDictionary dict, bool isDark, string key)
+    {
+        var primaryKey = isDark ? "Dark" : "Light";
+        if (TryGetThemeDictionaryBrush(dict, primaryKey, key) is { } primary)
+            return primary;
+        if (isDark && TryGetThemeDictionaryBrush(dict, "Default", key) is { } def)
+            return def;
+
+        for (var i = dict.MergedDictionaries.Count - 1; i >= 0; i--)
+        {
+            if (FindThemeBrush(dict.MergedDictionaries[i], isDark, key) is { } mergedBrush)
+                return mergedBrush;
+        }
+
+        return null;
+    }
+
+    private static Brush? TryGetThemeDictionaryBrush(ResourceDictionary dict, string themeKey, string key) =>
+        dict.ThemeDictionaries.TryGetValue(themeKey, out var themeObj) &&
+        themeObj is ResourceDictionary themeDict &&
+        themeDict.TryGetValue(key, out var value)
+            ? value as Brush
+            : null;
+
+    private Brush AccentBrush() => ResourceBrush("AccentTextFillColorPrimaryBrush")
         ?? new SolidColorBrush(Colors.DodgerBlue);
+
+    private void RefreshThemeBrushes()
+    {
+        var primary = ResourceBrush("TextFillColorPrimaryBrush");
+        var secondary = ResourceBrush("TextFillColorSecondaryBrush");
+        var accent = AccentBrush();
+        rowHoverBrush = ResourceBrush("SubtleFillColorSecondaryBrush");
+        rowPressedBrush = ResourceBrush("SubtleFillColorTertiaryBrush");
+
+        if (primary is not null) headerTitle.Foreground = primary;
+        if (secondary is not null)
+        {
+            offsetBadge.Foreground = secondary;
+            emptyIcon.Foreground = secondary;
+            emptyText.Foreground = secondary;
+            loadingText.Foreground = secondary;
+            attribution.Foreground = secondary;
+        }
+        foreach (var inline in attribution.Inlines)
+        {
+            if (inline is Hyperlink link) link.Foreground = accent;
+        }
+
+        for (var index = 0; index < visuals.Count; index++)
+        {
+            var (_, _, container, _, words) = visuals[index];
+            var textBrush = index == activeIndex ? accent : primary;
+            if (textBrush is null) continue;
+            if (container is TextBlock single) single.Foreground = textBrush;
+            foreach (var w in words) w.Block.Foreground = textBrush;
+        }
+    }
 
     private void AnimateActive(int active)
     {
@@ -672,8 +762,7 @@ internal sealed class LyricsView
 
             if (!canAnimate || distance > AnimatedWindow) continue;
 
-            if (!isCurrent)
-                AddTransition(storyboard, container, nameof(UIElement.Opacity), fromOpacity, targetOpacity, duration, ease);
+            AddTransition(storyboard, container, nameof(UIElement.Opacity), fromOpacity, targetOpacity, duration, ease);
             AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleX), fromScaleX, targetScale, duration, ease);
             AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleY), fromScaleY, targetScale, duration, ease);
 
@@ -727,6 +816,7 @@ internal sealed class LyricsView
             Duration = duration,
             EnableDependentAnimation = true,
             EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop,
         };
         Storyboard.SetTarget(anim, target);
         Storyboard.SetTargetProperty(anim, property);

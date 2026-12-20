@@ -149,6 +149,7 @@ public sealed partial class PlaybackTransport : UserControl
         optionsButton.Width = mini ? 36 : 40;
         optionsButton.Height = mini ? 36 : 40;
         optionsButton.Margin = mini ? new Thickness(0, 0, 0, 0) : new Thickness(0, 0, 4, 0);
+        if (optionsButton.Content is FontIcon icon) icon.FontSize = 16;
     }
 
     private void OnTransportLayoutChanged(object? sender, EventArgs args)

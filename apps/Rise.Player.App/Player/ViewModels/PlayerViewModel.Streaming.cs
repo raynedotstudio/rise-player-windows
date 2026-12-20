@@ -259,7 +259,8 @@ public sealed partial class PlayerViewModel
                 _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
             Properties = props;
             HasMedia = true;
-            RecentlyPlayedStore.Record(Properties);
+            var recordedProps = Properties;
+            _ = Task.Run(() => RecentlyPlayedStore.Record(recordedProps));
             RefreshRecentlyPlayed();
             if (!string.IsNullOrEmpty(Properties.ArtworkError)) Error = Properties.ArtworkError;
             OfferOrResume(path);
@@ -283,18 +284,7 @@ public sealed partial class PlayerViewModel
                     advanced.WriteProperty("loop-file", repeatOne ? "inf" : "no");
                 });
             }
-            if (ExtensionRegistry.HasSubscribers(PlayerEvents.CurrentMedia))
-            {
-                var currentMedia = System.Text.Json.JsonSerializer.SerializeToElement(new
-                {
-                    path,
-                    title = Properties?.Title ?? "",
-                    artist = Properties?.Artist ?? "",
-                    album = Properties?.Album ?? "",
-                    isVideo = Properties?.IsVideo == true,
-                });
-                ExtensionRegistry.Broadcast(PlayerEvents.CurrentMedia, currentMedia);
-            }
+            BroadcastCurrentMediaToExtensions();
         }
         catch (Exception ex)
         {

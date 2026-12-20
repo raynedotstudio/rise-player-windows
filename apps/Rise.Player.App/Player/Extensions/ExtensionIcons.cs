@@ -13,7 +13,11 @@ internal static class ExtensionIcons
     public static ImageSource? FromPath(string? path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
-        return new BitmapImage(new Uri(path));
+        return new BitmapImage(new Uri(path))
+        {
+            DecodePixelWidth = 64,
+            DecodePixelType = DecodePixelType.Logical,
+        };
     }
 
     // Returns a FontIcon for a glyph, or null if the glyph is missing or invalid.

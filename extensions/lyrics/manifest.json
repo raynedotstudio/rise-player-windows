@@ -1,7 +1,7 @@
 {
   "id": "risems-ex-lyrics",
   "name": "Lyrics",
-  "version": "0.3.0.0",
+  "version": "0.3.0.4",
   "apiVersion": 2,
   "entry": "risems_ex_lyrics.dll",
   "glyph": "F12E"

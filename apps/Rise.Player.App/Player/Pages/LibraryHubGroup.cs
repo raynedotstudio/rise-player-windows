@@ -4,7 +4,8 @@ using Rise.Library;
 namespace Rise.App.Player;
 
 // A semantic-zoom header: a run of hub entries that share a key, such as a letter or album name.
-public sealed class LibraryHubGroup : List<LibraryHubEntry>
+[WinRT.GeneratedBindableCustomProperty]
+public sealed partial class LibraryHubGroup : List<LibraryHubEntry>
 {
     public LibraryHubGroup(string key, IEnumerable<LibraryHubEntry> items) : base(items)
     {

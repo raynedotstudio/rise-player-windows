@@ -20,7 +20,8 @@ public static class TransportPresetStore
     public static IReadOnlyList<TransportPreset> Without(IEnumerable<TransportPreset> presets, string name) =>
         presets.Where(preset => preset.Name != name).ToList();
 
-    public static string Serialize(IEnumerable<TransportPreset> presets) => JsonSerializer.Serialize(presets);
+    public static string Serialize(IEnumerable<TransportPreset> presets) =>
+        JsonSerializer.Serialize(presets, CoreJsonContext.Default.IEnumerableTransportPreset);
 
     // Damaged text gives an empty list rather than an error, so a bad setting never blocks the player.
     public static IReadOnlyList<TransportPreset> Parse(string? json)
@@ -28,7 +29,7 @@ public static class TransportPresetStore
         if (string.IsNullOrWhiteSpace(json)) return Array.Empty<TransportPreset>();
         try
         {
-            return JsonSerializer.Deserialize<List<TransportPreset>>(json)?
+            return JsonSerializer.Deserialize(json, CoreJsonContext.Default.ListTransportPreset)?
                 .Where(preset => !string.IsNullOrWhiteSpace(preset.Name) && preset.Layout is not null)
                 .ToList() ?? new List<TransportPreset>();
         }

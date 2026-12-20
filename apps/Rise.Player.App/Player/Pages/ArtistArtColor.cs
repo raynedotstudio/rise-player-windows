@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using CommunityToolkit.WinUI.Helpers;
+using Microsoft.UI.Xaml;
 using Windows.Graphics.Imaging;
 using Windows.UI;
 
@@ -61,6 +64,24 @@ internal static class ArtistArtColor
     public static Task<Color?> VibrantAccentAsync(Uri image) =>
         LoadUriAndSampleAsync(image, clampBrightness: false, fallback: null);
 
+    // Uses CommunityToolkit Labs ColorPaletteSampler + AccentColorPaletteSelector on a live UIElement.
+    public static async Task<Color?> SampleVibrantAccentAsync(UIElement source)
+    {
+        try
+        {
+            var sampler = new ColorPaletteSampler { Source = source };
+            var selector = new AccentColorPaletteSelector();
+            sampler.PaletteSelectors.Add(selector);
+            await sampler.UpdatePaletteAsync();
+            return selector.SelectedColors is { Count: > 0 } ? selector.SelectedColors[0] : null;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            return null;
+        }
+    }
+
     public static async Task<Color> DominantAsync(Uri image) =>
         await LoadUriAndSampleAsync(image, clampBrightness: true, fallback: Color.FromArgb(255, 32, 32, 32)).ConfigureAwait(false)
         ?? Color.FromArgb(255, 32, 32, 32);
@@ -115,6 +136,9 @@ internal static class ArtistArtColor
                 ColorManagementMode.DoNotColorManage);
             var pixels = data.DetachPixelData();
 
+            if (!clampBrightness)
+                return PickMostVibrant(pixels) ?? fallback;
+
             long r = 0, g = 0, b = 0;
             var count = 0;
             for (var i = 0; i < pixels.Length; i += 4)
@@ -131,7 +155,6 @@ internal static class ArtistArtColor
             if (count == 0) return fallback;
 
             var avg = Color.FromArgb(255, (byte)(r / count), (byte)(g / count), (byte)(b / count));
-            if (!clampBrightness) return avg;
 
             // Map to a rich, dark perceptual Oklab shade so background surfaces stay readable without washing out colour.
             var (l, a, bChroma) = SrgbToOklab(avg);
@@ -142,6 +165,48 @@ internal static class ArtistArtColor
             System.Diagnostics.Debug.WriteLine(ex);
             return fallback;
         }
+    }
+
+    private static Color? PickMostVibrant(byte[] pixels)
+    {
+        var buckets = new Dictionary<int, (long R, long G, long B, int Count)>();
+        var total = 0;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] < AlphaThreshold) continue;
+            byte pb = pixels[i], pg = pixels[i + 1], pr = pixels[i + 2];
+            var max = Math.Max(pr, Math.Max(pg, pb));
+            var min = Math.Min(pr, Math.Min(pg, pb));
+            if (max - min < MinSaturation) continue;
+
+            var key = ((pr >> 3) << 10) | ((pg >> 3) << 5) | (pb >> 3);
+            buckets.TryGetValue(key, out var acc);
+            buckets[key] = (acc.R + pr, acc.G + pg, acc.B + pb, acc.Count + 1);
+            total++;
+        }
+
+        if (buckets.Count == 0 || total == 0) return null;
+
+        Color? best = null;
+        double bestScore = -1;
+        foreach (var acc in buckets.Values)
+        {
+            var r = (byte)(acc.R / acc.Count);
+            var g = (byte)(acc.G / acc.Count);
+            var b = (byte)(acc.B / acc.Count);
+            var max = Math.Max(r, Math.Max(g, b));
+            var min = Math.Min(r, Math.Min(g, b));
+            var chroma = (max - min) / 255.0;
+            var saturation = max == 0 ? 0 : (max - min) / (double)max;
+            var weight = (double)acc.Count / total;
+            var score = chroma * saturation * (0.4 + Math.Sqrt(weight));
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = Color.FromArgb(255, r, g, b);
+            }
+        }
+        return best;
     }
 
     internal static (double L, double A, double B) SrgbToOklab(Color c)

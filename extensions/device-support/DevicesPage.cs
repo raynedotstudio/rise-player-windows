@@ -232,6 +232,7 @@ internal sealed class DevicesPage : UserControl
         if (action is not null) stack.Children.Add(action);
         return new Grid
         {
+            Margin = new Thickness(0, -108, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Children = { stack },

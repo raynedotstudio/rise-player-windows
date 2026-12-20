@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
@@ -97,7 +98,11 @@ public sealed class LyricsExtension : IRiseExtension
             }
             isOpen = open;
             view?.SetActive(open);
-            if (open) _ = LoadCurrentMediaAsync();
+            if (open)
+            {
+                UpdateActive(CurrentPosition());
+                _ = LoadCurrentMediaAsync();
+            }
         });
 
         // Lyrics are only fetched while the panel is open, so a closed panel costs no file or network work.
@@ -130,6 +135,17 @@ public sealed class LyricsExtension : IRiseExtension
 
         host.Handle("lyrics.parse", payload =>
             Task.FromResult<JsonElement?>(WriteLines(LrcParser.Parse(ReadString(payload, "text")))));
+
+        // Read-only local lyrics lookup for library search indexing (does not affect active playback state).
+        host.Handle("lyrics.readLocal", async payload =>
+        {
+            var path = ReadString(payload, "path");
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var parsed = await Task.Run(() => LyricFileReader.Load(path)).ConfigureAwait(false);
+            if (parsed.Count == 0) return null;
+            var plain = string.Join(" ", parsed.Select(l => l.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+            return JsonSerializer.SerializeToElement(new { text = plain }, Wire);
+        });
     }
 
     private bool ApplySettingsPatch(JsonElement p)

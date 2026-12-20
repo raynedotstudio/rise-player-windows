@@ -10,7 +10,7 @@ namespace Rise.App.Player.Controls;
 /// directly, and its desired width is the exact sum of its children so transport layout can decide
 /// precisely which controls fit before anything is clipped.
 /// </summary>
-public sealed class TransportPanel : Panel
+public sealed partial class TransportPanel : Panel
 {
     public static readonly DependencyProperty SpacingProperty = DependencyProperty.Register(
         nameof(Spacing), typeof(double), typeof(TransportPanel), new PropertyMetadata(0d, OnSpacingChanged));

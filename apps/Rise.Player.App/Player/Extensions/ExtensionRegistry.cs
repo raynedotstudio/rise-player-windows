@@ -74,7 +74,7 @@ internal static class ExtensionRegistry
     internal static bool CanOpenProperties => Handles(OpenPropertiesRequest);
 
     internal static Task<JsonElement?> OpenPropertiesForPathAsync(string path) =>
-        InvokeFirst(OpenPropertiesRequest, JsonSerializer.SerializeToElement(new { path }));
+        InvokeFirst(OpenPropertiesRequest, JsonSerializer.SerializeToElement(new PathPayload(path), AppJsonContext.Default.PathPayload));
 
     // Asks an extension for a link (for example the feedback page) and opens it. Returns false when none is provided.
     internal static async Task<bool> OpenLinkAsync(string request)

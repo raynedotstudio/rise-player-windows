@@ -59,7 +59,7 @@
                 <Grid>
                     <controls:PropertySizer
     x:Name="PaneSplitter"
-    Binding="{Binding OpenPaneLength, ElementName=HubNav, Mode=TwoWay}"
+    Binding="{x:Bind HubNav.OpenPaneLength, Mode=TwoWay}"
     Minimum="200"
     Maximum="380"
                         Canvas.ZIndex="99"

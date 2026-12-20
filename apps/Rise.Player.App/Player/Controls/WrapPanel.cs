@@ -13,7 +13,7 @@ namespace Rise.App.Player.Controls;
 /// A lightweight wrapping panel. Children flow left to right and wrap onto new rows when the
 /// available width is exhausted, so toolbars and setting controls never clip on narrow windows.
 /// </summary>
-public sealed class WrapPanel : Panel
+public sealed partial class WrapPanel : Panel
 {
     private readonly HashSet<UIElement> arrangedChildren = new();
     private readonly Dictionary<UIElement, long> visibilityCallbacks = new();

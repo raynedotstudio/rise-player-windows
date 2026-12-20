@@ -15,6 +15,7 @@
         CornerRadius="8"
         BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}"
         BorderThickness="1"
+        Translation="0,0,24"
         RenderTransformOrigin="0.5,1"
         Opacity="0">
         <Border.Shadow>
@@ -34,29 +35,65 @@
             </Grid.ColumnDefinitions>
 
             <Button
+                x:Name="ArtworkButton"
                 Grid.Column="0"
                 Padding="0"
                 Background="Transparent"
                 BorderThickness="0"
+                CornerRadius="{ThemeResource ControlCornerRadius}"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
+                PointerEntered="OnArtworkPointerEntered"
+                PointerExited="OnArtworkPointerExited"
+                PointerPressed="OnArtworkPointerPressed"
+                PointerReleased="OnArtworkPointerReleased"
                 Click="OnNowPlayingClick"
                 x:Uid="ContentHub_NowPlayingButton">
-                <Border
-
-                    Height="110"
-                    CornerRadius="{ThemeResource ControlCornerRadius}"
-                    BorderThickness="0"
-                    Translation="0,0,16"
-                    Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
-                    <Border.Shadow>
-                        <ThemeShadow />
-                    </Border.Shadow>
-                    <Grid>
-                        <player:AlbumArtView Compact="True" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" />
-                        <Image x:Name="VideoThumbnailImage" Stretch="UniformToFill" />
-                    </Grid>
-                </Border>
+                <Grid Width="110" Height="110">
+                    <Border
+                        Width="110"
+                        Height="110"
+                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                        BorderThickness="0"
+                        Translation="0,0,28"
+                        Opacity="{x:Bind player:HubMediaBar.ArtOpacity(ViewModel.IsBusy), Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+                        <Border.Shadow>
+                            <ThemeShadow />
+                        </Border.Shadow>
+                        <Grid>
+                            <player:AlbumArtView Compact="True" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" />
+                            <Image x:Name="VideoThumbnailImage" Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+                    <Border
+                        x:Name="ArtworkHoverOverlay"
+                        Width="110"
+                        Height="110"
+                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1.5"
+                        Opacity="0"
+                        IsHitTestVisible="False">
+                        <Border
+                            Width="36"
+                            Height="36"
+                            CornerRadius="18"
+                            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE740;" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Border>
+                    <ProgressRing
+                        Width="32"
+                        Height="32"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.BusyVisibility, Mode=OneWay}" />
+                </Grid>
             </Button>
 
             <Grid Grid.Column="1" Margin="0,0,0,0" RowSpacing="0" VerticalAlignment="Center">
@@ -81,12 +118,38 @@
                     </StackPanel>
                 </Button>
 
-                <playerctl:SeekBar
-                    x:Name="SeekBar"
-                    Grid.Row="1"
-                    Margin="0,0"
-                    VerticalAlignment="Center"
-                    ViewModel="{x:Bind ViewModel}" />
+                <Grid Grid.Row="1" ColumnSpacing="8" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        Grid.Column="0"
+                        Style="{StaticResource PlayerControlButtonStyle}"
+                        Command="{x:Bind ViewModel.ToggleTimeDisplayCommand}"
+                        Visibility="{x:Bind ViewModel.SeekTimeVisibility, Mode=OneWay}"
+                        VerticalAlignment="Center"
+                        Padding="4,2"
+                        MinWidth="0"
+                        MinHeight="0"
+                        AutomationProperties.Name="Toggle elapsed or remaining time">
+                        <TextBlock Text="{x:Bind ViewModel.LeftTimeText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Button>
+                    <playerctl:SeekBar
+                        x:Name="SeekBar"
+                        Grid.Column="1"
+                        Margin="0,0"
+                        VerticalAlignment="Center"
+                        ViewModel="{x:Bind ViewModel}" />
+                    <TextBlock
+                        Grid.Column="2"
+                        Text="{x:Bind ViewModel.TotalTimeText, Mode=OneWay}"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        VerticalAlignment="Center"
+                        Visibility="{x:Bind ViewModel.SeekTimeVisibility, Mode=OneWay}" />
+                </Grid>
 
                 <playerctl:PlaybackTransport
                     x:Name="Transport"

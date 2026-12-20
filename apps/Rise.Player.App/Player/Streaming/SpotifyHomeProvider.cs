@@ -199,19 +199,12 @@ internal sealed partial class SpotifyHomeProvider : IStreamingHomeProvider
         bool throwOnUnauthorized,
         CancellationToken cancellationToken)
     {
-        var payload = JsonSerializer.Serialize(new
-        {
-            variables,
-            operationName,
-            extensions = new
-            {
-                persistedQuery = new
-                {
-                    version = 1,
-                    sha256Hash
-                }
-            }
-        });
+        var payload = JsonSerializer.Serialize(
+            new SpotifyPathfinderRequest(
+                variables,
+                operationName,
+                new PathfinderExtensionsPayload(new PersistedQueryInfo(1, sha256Hash))),
+            AppJsonContext.Default.SpotifyPathfinderRequest);
 
         try
         {

@@ -22,7 +22,7 @@ namespace Rise.App.Player;
 [TemplatePart(Name = RootGridTemplateName, Type = typeof(Grid))]
 [TemplatePart(Name = MaskContainerTemplateName, Type = typeof(Border))]
 [TemplatePart(Name = ContentHostTemplateName, Type = typeof(Grid))]
-public class OpacityMaskView : ContentControl
+public partial class OpacityMaskView : ContentControl
 {
     /// <summary>
     /// Identifies the <see cref="OpacityMask"/> property.

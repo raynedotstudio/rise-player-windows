@@ -16,7 +16,7 @@ namespace Rise.App.Player.Controls;
 /// Cover artwork for a playlist. Uses the user's chosen image when present, otherwise builds a
 /// collage from up to nine track covers laid out as a square grid.
 /// </summary>
-public sealed class PlaylistCoverView : UserControl
+public sealed partial class PlaylistCoverView : UserControl
 {
     private readonly Grid root = new();
     private CancellationTokenSource? loadCts;

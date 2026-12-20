@@ -58,6 +58,7 @@ internal static class SidebarHoverHeader
         header.Children.Add(closeButton);
 
         Canvas.SetZIndex(header, 1);
+        panel.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         panel.Children.Add(header);
         panel.SizeChanged += (_, e) => panel.Clip = new RectangleGeometry { Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
 
@@ -103,6 +104,8 @@ internal static class SidebarHoverHeader
         }
 
         panel.PointerEntered += (_, _) => SetHovered(true);
+        panel.PointerMoved += (_, _) => SetHovered(true);
+        panel.PointerPressed += (_, _) => SetHovered(true);
         panel.PointerExited += (_, _) => SetHovered(false);
     }
 

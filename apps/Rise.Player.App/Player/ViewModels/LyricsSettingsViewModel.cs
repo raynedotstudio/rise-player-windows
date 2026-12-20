@@ -107,7 +107,7 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
         if (!ExtensionRegistry.Handles(LyricsSettingsRequests.Fonts))
             return new FontInfo(families, weights);
 
-        JsonElement? payload = family == null ? null : JsonSerializer.SerializeToElement(new { family });
+        JsonElement? payload = family == null ? null : JsonSerializer.SerializeToElement(new FamilyPayload(family), AppJsonContext.Default.FamilyPayload);
         var result = await ExtensionRegistry.InvokeFirst(LyricsSettingsRequests.Fonts, payload);
         if (result is not { } info) return new FontInfo(families, weights);
 
@@ -178,7 +178,7 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
     {
         if (isLoading) return;
         var values = new JsonObject { [name] = value };
-        _ = ExtensionRegistry.InvokeFirst(LyricsSettingsRequests.Set, JsonSerializer.SerializeToElement(values));
+        _ = ExtensionRegistry.InvokeFirst(LyricsSettingsRequests.Set, JsonSerializer.SerializeToElement(values, AppJsonContext.Default.JsonObject));
     }
 
     private static bool ReadBool(JsonElement values, string name, bool fallback = false)

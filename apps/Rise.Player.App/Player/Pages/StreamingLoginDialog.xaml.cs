@@ -281,7 +281,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         if (string.IsNullOrWhiteSpace(raw) || raw == "null") return null;
         try
         {
-            return JsonSerializer.Deserialize<string>(raw);
+            return JsonSerializer.Deserialize(raw, AppJsonContext.Default.String);
         }
         catch (JsonException)
         {

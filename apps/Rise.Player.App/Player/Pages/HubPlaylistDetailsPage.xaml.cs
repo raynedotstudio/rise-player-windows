@@ -212,9 +212,6 @@ public sealed partial class HubPlaylistDetailsPage : UserControl
     // With no cover of its own, text follows the app theme so it stays readable in light and dark mode.
     private void ApplyDefaultTextColor()
     {
-        if (Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var resource) && resource is SolidColorBrush brush)
-            TextBrush.Color = brush.Color;
-        else
-            TextBrush.Color = ActualTheme == ElementTheme.Light ? Windows.UI.Color.FromArgb(255, 0x1A, 0x1A, 0x1A) : Windows.UI.Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
+        TextBrush.Color = LibraryHubController.PrimaryTextColor(ActualTheme);
     }
 }

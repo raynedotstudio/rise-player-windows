@@ -89,7 +89,7 @@
             Padding="52,0"
             Visibility="Collapsed"
             ScrollViewer.IsVerticalScrollChainingEnabled="False">
-            <StackPanel x:Name="ResultsSections" Spacing="12" Padding="0,0,0,24" />
+            <StackPanel x:Name="ResultsSections" Spacing="28" Padding="0,0,0,24" />
         </ScrollViewer>
     </Grid>
 </UserControl>

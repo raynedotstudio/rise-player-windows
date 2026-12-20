@@ -204,6 +204,26 @@ public sealed class LibraryIndexerTests
         Assert.AreEqual(1, indexer.Items.Count);
     }
 
+    [TestMethod]
+    public async Task QueryPage_ReturnsPagedAndFilteredResults()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        WriteMp3(Path.Combine(mediaFolder, "alpha.mp3"));
+        WriteMp3(Path.Combine(mediaFolder, "beta.mp3"));
+        WriteMp3(Path.Combine(mediaFolder, "gamma.mp3"));
+
+        var indexer = CreateIndexer();
+        await indexer.RefreshAsync([mediaFolder]);
+
+        var page1 = indexer.QueryPage(0, 2, null, out var totalAll);
+        Assert.AreEqual(3, totalAll);
+        Assert.AreEqual(2, page1.Count);
+
+        var filtered = indexer.QueryPage(0, 10, "beta", out var totalFiltered);
+        Assert.AreEqual(1, totalFiltered);
+        Assert.AreEqual("beta.mp3", filtered[0].Name);
+    }
+
     // Writes a small MPEG-1 Layer III file (repeated silent frames) that TagLib can parse.
     private static void WriteMp3(string path)
     {

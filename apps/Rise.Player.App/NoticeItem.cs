@@ -35,7 +35,17 @@ public sealed class NoticeItem : INotifyPropertyChanged
     public ImageSource? Image { get; }
     public Visibility ShowImage => Image is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ShowGlyph => Image is null ? Visibility.Visible : Visibility.Collapsed;
-    public Brush? TitleBrush { get; }
+    private Brush? titleBrush;
+    public Brush? TitleBrush
+    {
+        get => titleBrush;
+        set
+        {
+            if (ReferenceEquals(titleBrush, value)) return;
+            titleBrush = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TitleBrush)));
+        }
+    }
     public NoticeAction Action { get; }
     public bool IsError { get; }
 

@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:local="using:Rise.App.Player"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:extensions="using:CommunityToolkit.WinUI"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
@@ -67,14 +68,17 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" CornerRadius="{StaticResource MediaItemCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
+                        <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" Translation="0,0,24" CornerRadius="{StaticResource MediaItemCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
+                            <Border.Shadow>
+                                <ThemeShadow />
+                            </Border.Shadow>
                             <Grid>
                                 <FontIcon x:Name="AlbumArtPlaceholder" Glyph="&#xE8D6;" FontSize="72" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 <Image x:Name="AlbumArtImage" Stretch="UniformToFill" />
                                 <MediaPlayerElement x:Name="AlbumArtVideo" AreTransportControlsEnabled="False" Stretch="UniformToFill" Visibility="Collapsed" />
                             </Grid>
                         </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="12">
+                        <StackPanel x:Name="HeroInfoPanel" Grid.Column="1" VerticalAlignment="Center" Spacing="12">
                             <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
                                 <TextBlock x:Name="TitleText" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" />
                             </Viewbox>
@@ -86,15 +90,17 @@
                                 <Border
                                     x:Name="RemoteMediaBadge"
                                     Visibility="Collapsed"
-                                    Padding="8,2"
-                                    CornerRadius="99"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    Height="24"
+                                    Padding="10,0"
+                                    CornerRadius="12"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     ToolTipService.ToolTip="Online streaming album (not in local library)">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon Glyph="&#xE753;" FontSize="12" Foreground="{StaticResource TextBrush}" />
-                                        <TextBlock Text="Online" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE753;" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" />
+                                        <TextBlock Text="Online" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -154,7 +160,7 @@
                 </Grid>
 
                 <!-- Tracks in track-number order. -->
-                <StackPanel Margin="56,32,56,0" Spacing="12">
+                <StackPanel x:Name="TracksSection" Margin="56,32,56,0" Spacing="12">
                     <TextBlock x:Uid="Hub_Tracks" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
                     <ListView
                         x:Name="ItemList"
@@ -169,6 +175,23 @@
                         ItemTemplate="{StaticResource AlbumSongRowTemplate}"
                         SelectionMode="None"
                         Style="{StaticResource MediaListViewStyle}" />
+                </StackPanel>
+
+                <!-- Other albums by the same artist, split by whether they are in the library when signed into a streaming service. -->
+                <StackPanel x:Name="MoreAlbumsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
+                    <TextBlock Text="More albums by this artist" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                    <controls:Segmented x:Name="MoreAlbumsSwitch" SelectedIndex="0" HorizontalAlignment="Left" Foreground="{StaticResource TextBrush}" SelectionChanged="OnMoreAlbumsSwitchChanged">
+                        <controls:SegmentedItem x:Uid="Hub_InLibrary" Tag="InLibrary" Foreground="{StaticResource TextBrush}" />
+                        <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />
+                    </controls:Segmented>
+                    <GridView
+                        x:Name="MoreAlbumsList"
+                        SelectionMode="None"
+                        IsItemClickEnabled="True"
+                        ItemClick="OnMoreAlbumClick"
+                        RightTapped="OnMoreAlbumRightTapped"
+                        ContainerContentChanging="OnCardContainerContentChanging"
+                        ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
                 </StackPanel>
 
             </StackPanel>

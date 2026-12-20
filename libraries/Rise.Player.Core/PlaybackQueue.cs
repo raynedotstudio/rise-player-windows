@@ -74,6 +74,18 @@ public sealed class PlaybackQueue
         else if (Index == b) Index = a;
     }
 
+    // Moves a track from one position to another, keeping Index on the same track.
+    public void Move(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= files.Count || to >= files.Count) return;
+        var item = files[from];
+        files.RemoveAt(from);
+        files.Insert(to, item);
+        if (Index == from) Index = to;
+        else if (from < Index && to >= Index) Index--;
+        else if (from > Index && to <= Index) Index++;
+    }
+
     public void Clear()
     {
         files.Clear();

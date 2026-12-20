@@ -96,6 +96,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             {
                 ApplyVisualiserState();
                 RaiseExtensionState();
+                BroadcastCurrentMediaToExtensions();
+                if (ShowLyrics) RaiseSidebarVisibility(true);
                 ExtensionsReloaded?.Invoke();
             });
         });
@@ -158,6 +160,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             ApplyVisualiserState();
             RaiseExtensionState();
+            BroadcastCurrentMediaToExtensions();
+            if (ShowLyrics) RaiseSidebarVisibility(true);
             ExtensionLifecycle.RefreshShellMenuInBackground();
             ExtensionsReloaded?.Invoke();
         });
@@ -239,8 +243,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         finally { restoringSettings = false; }
         ApplyVisualiserState();
         ApplyCrossfadeSettings();
-        _ = RefreshEqualiserStatusAsync();
-        _ = RefreshDiscAvailabilityAsync();
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+            await RefreshEqualiserStatusAsync().ConfigureAwait(false);
+            await RefreshDiscAvailabilityAsync().ConfigureAwait(false);
+        });
     }
 
     private bool restoringSettings;
@@ -1070,12 +1078,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (queueAlbumTabSelected == value) return;
             queueAlbumTabSelected = value;
             OnPropertyChanged(nameof(QueueAlbumTabSelected));
+            OnPropertyChanged(nameof(CanReorderQueue));
             OnPropertyChanged(nameof(QueueItemsSource));
             OnPropertyChanged(nameof(QueueEmptyVisible));
             OnPropertyChanged(nameof(QueueEmptyVisibility));
         }
     }
 
+    public bool CanReorderQueue => !QueueAlbumTabSelected;
     public System.Collections.IEnumerable QueueItemsSource => QueueAlbumTabSelected ? QueueAlbumItems : QueueItems;
     public bool QueueEmptyVisible => QueueAlbumTabSelected && QueueAlbumItems.Count == 0;
     public Visibility QueueEmptyVisibility => QueueEmptyVisible.ToVisibility();
@@ -1622,9 +1632,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             ? arr.EnumerateArray().Select(e => e.GetString()).Where(s => !string.IsNullOrWhiteSpace(s)).Cast<string>().ToArray()
             : null;
 
-    private static JsonElement? Success() => JsonSerializer.SerializeToElement(new { success = true });
+    private static JsonElement? Success() => JsonSerializer.SerializeToElement(new OperationResultPayload(true), AppJsonContext.Default.OperationResultPayload);
 
-    private static JsonElement? Failure(string error) => JsonSerializer.SerializeToElement(new { success = false, error });
+    private static JsonElement? Failure(string error) => JsonSerializer.SerializeToElement(new OperationResultPayload(false, error), AppJsonContext.Default.OperationResultPayload);
 
     // Lets an extension write a file that may be the one playing. Playback is stopped for the write and
     // reopened at the same position afterwards, so the file is not locked while it is saved.
@@ -1710,7 +1720,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     // Tells every extension whether the sidebar is open. Each extension decides what to render.
     public void RaiseSidebarVisibility(bool open)
     {
-        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new { open });
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new OpenStatePayload(open), AppJsonContext.Default.OpenStatePayload);
         ExtensionRegistry.Broadcast(PlayerEvents.SidebarVisibility, payload);
     }
 
@@ -1754,6 +1764,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         var to = item.Index + offset;
         if (to < 0 || to >= queue.Count) return;
         queue.Swap(item.Index, to);
+        queue.RefreshShuffleAfterChange(IsShuffling);
+        RebuildQueueItems();
+        NotifyNavigation();
+    }
+
+    public void MoveQueueItemTo(int fromIndex, int toIndex)
+    {
+        if (IsBusy || fromIndex == toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= queue.Count || toIndex >= queue.Count) return;
+        queue.Move(fromIndex, toIndex);
         queue.RefreshShuffleAfterChange(IsShuffling);
         RebuildQueueItems();
         NotifyNavigation();
@@ -1944,6 +1963,32 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         OnPropertyChanged(nameof(VisualiserBackdropVisibility));
     }
 
+    internal void BroadcastCurrentMediaToExtensions()
+    {
+        if (!HasMedia || Properties is not { } props) return;
+        if (ExtensionRegistry.HasSubscribers(PlayerEvents.CurrentMedia))
+        {
+            var currentMedia = System.Text.Json.JsonSerializer.SerializeToElement(
+                new CurrentMediaPayload(
+                    props.Path,
+                    props.Title ?? "",
+                    props.Artist ?? "",
+                    props.Album ?? "",
+                    props.IsVideo),
+                AppJsonContext.Default.CurrentMediaPayload);
+            ExtensionRegistry.Broadcast(PlayerEvents.CurrentMedia, currentMedia);
+        }
+        if (ExtensionRegistry.HasSubscribers(PlayerEvents.Position))
+        {
+            var state = playback.GetState();
+            ExtensionRegistry.Broadcast(
+                PlayerEvents.Position,
+                System.Text.Json.JsonSerializer.SerializeToElement(
+                    new PlaybackPositionPayload(state.Position, state.IsPlaying),
+                    AppJsonContext.Default.PlaybackPositionPayload));
+        }
+    }
+
     // Reopens the current track in album-art mode. Extensions call this to clear a frame their visualiser left behind.
     private async Task OnReopenAsAlbumArtRequestedAsync()
     {
@@ -2059,6 +2104,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             if (disposed || !HasMedia || queue.Index < 0 || queue.Index >= queue.Count || queue.Current != path) return;
             Properties = props;
+            BroadcastCurrentMediaToExtensions();
             RecentlyPlayedStore.Record(props);
             RefreshRecentlyPlayed();
         });
@@ -2261,17 +2307,34 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
     }
 
+    private long lastBroadcastPositionMs = -1;
+    private bool lastBroadcastPlaying;
+    private long lastFormattedPosSec = -1;
+    private long lastFormattedDurSec = -1;
+    private bool lastFormattedRemaining;
+
     public void Refresh()
     {
         if (!HasMedia || IsBusy || disposed) return;
         try
         {
             var state = playback.GetState();
-            if (ExtensionRegistry.HasSubscribers(PlayerEvents.Position))
-                ExtensionRegistry.Broadcast(PlayerEvents.Position, System.Text.Json.JsonSerializer.SerializeToElement(new { positionMs = state.Position, playing = state.IsPlaying }));
+            var playingChanged = IsPlaying != state.IsPlaying;
+            var positionChanged = state.Position != lastBroadcastPositionMs;
+
+            if (ExtensionRegistry.HasSubscribers(PlayerEvents.Position) && (positionChanged || state.IsPlaying != lastBroadcastPlaying))
+            {
+                lastBroadcastPositionMs = state.Position;
+                lastBroadcastPlaying = state.IsPlaying;
+                ExtensionRegistry.Broadcast(PlayerEvents.Position, System.Text.Json.JsonSerializer.SerializeToElement(new PlaybackPositionPayload(state.Position, state.IsPlaying), AppJsonContext.Default.PlaybackPositionPayload));
+            }
+
             IsPlaying = state.IsPlaying;
-            PlayPauseText = state.IsPlaying ? Strings.Get("Vm_Pause.Text") : Strings.Get("Vm_Play.Text");
-            TransportStateChanged?.Invoke(this, EventArgs.Empty);
+            if (playingChanged)
+            {
+                PlayPauseText = state.IsPlaying ? Strings.Get("Vm_Pause.Text") : Strings.Get("Vm_Play.Text");
+                TransportStateChanged?.Invoke(this, EventArgs.Empty);
+            }
             CanSeek = state.IsSeekable;
             var slowRefreshDue = System.Diagnostics.Stopwatch.GetElapsedTime(lastSlowRefresh) >= TimeSpan.FromMilliseconds(1500);
             if (pendingAutoResumeMs > 0 && state.IsSeekable && state.Duration > 0)
@@ -2280,20 +2343,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 pendingAutoResumeMs = 0;
                 playback.Seek(Math.Min(target, state.Duration));
                 state = playback.GetState();
+                positionChanged = true;
             }
             Duration = Math.Max(1, state.Duration);
-            if (state.IsSeekable && state.Duration > 0 && !MediaSource.IsDisc(queue.Current))
+            if ((state.IsPlaying || positionChanged) && state.IsSeekable && state.Duration > 0 && !MediaSource.IsDisc(queue.Current))
                 ResumeStore.Update(queue.Current, state.Position, state.Duration);
             Position = Math.Clamp(state.Position, 0, Duration);
-            var hasFiniteLength = state.Duration > 0 && (state.IsSeekable || Properties?.IsStream != true);
-            CurrentTimeText = PlaybackTiming.FormatTime(state.Position);
-            TotalTimeText = hasFiniteLength ? PlaybackTiming.FormatTime(state.Duration) : Strings.Get("Vm_Live.Text");
-            RemainingTimeText = state.Duration > 0 ? "-" + PlaybackTiming.FormatTime(Math.Max(0, state.Duration - state.Position)) : CurrentTimeText;
-            var remainingTime = showRemainingTime && state.Duration > 0 ? RemainingTimeText : CurrentTimeText;
-            LeftTimeText = remainingTime;
-            Elapsed = hasFiniteLength
-                ? $"{remainingTime} / {TotalTimeText}"
-                : $"{CurrentTimeText} / {Strings.Get("Vm_Streaming.Text")}";
+
+            var posSec = state.Position / 1000;
+            var durSec = state.Duration / 1000;
+            if (posSec != lastFormattedPosSec || durSec != lastFormattedDurSec || showRemainingTime != lastFormattedRemaining)
+            {
+                lastFormattedPosSec = posSec;
+                lastFormattedDurSec = durSec;
+                lastFormattedRemaining = showRemainingTime;
+
+                var hasFiniteLength = state.Duration > 0 && (state.IsSeekable || Properties?.IsStream != true);
+                CurrentTimeText = PlaybackTiming.FormatTime(state.Position);
+                TotalTimeText = hasFiniteLength ? PlaybackTiming.FormatTime(state.Duration) : Strings.Get("Vm_Live.Text");
+                RemainingTimeText = state.Duration > 0 ? "-" + PlaybackTiming.FormatTime(Math.Max(0, state.Duration - state.Position)) : CurrentTimeText;
+                var remainingTime = showRemainingTime && state.Duration > 0 ? RemainingTimeText : CurrentTimeText;
+                LeftTimeText = remainingTime;
+                Elapsed = hasFiniteLength
+                    ? $"{remainingTime} / {TotalTimeText}"
+                    : $"{CurrentTimeText} / {Strings.Get("Vm_Streaming.Text")}";
+            }
             if (playback is IAdvancedPlaybackService advanced)
             {
                 if (slowRefreshDue)
@@ -2312,7 +2386,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                         }
                     }
                 }
-                if (CanUseAdvanced)
+                if (CanUseAdvanced && (state.IsPlaying || slowRefreshDue))
                 {
                     if (Properties?.IsVideo == true)
                     {

@@ -27,6 +27,9 @@ internal enum ArtistArtKind
 // Hero media for an artist page: a streamed header video and/or Apple's background colour.
 internal sealed record ArtistHeroMedia(Uri? Video, Color? BackgroundColor);
 
+// Summary of an artist's album from Apple's catalog, used for "More albums by this artist".
+internal sealed record RemoteArtistAlbum(string Title, string Artist, string Url, string? ArtworkUrl, uint Year);
+
 // Fetches artist photos from the Apple Music artist page (mzstatic CDN) when the Internet artist art setting is on.
 // Results are cached to disk and returned as a URI, following the AlbumCardArtwork pattern.
 internal static class ArtistCardArtwork
@@ -192,6 +195,71 @@ internal static class ArtistCardArtwork
         using var document = await FetchArtistPageDataAsync(artistName, ct).ConfigureAwait(false);
         if (document is not null) CollectSimilarArtistNames(document.RootElement, names);
         return names;
+    }
+
+    // Looks up albums by the given artist on Apple's catalog for the "More albums by this artist" shelf.
+    internal static async Task<IReadOnlyList<RemoteArtistAlbum>> LoadArtistAlbumsAsync(string artistName, CancellationToken ct = default)
+    {
+        var albums = new List<RemoteArtistAlbum>();
+        if (string.IsNullOrWhiteSpace(artistName)) return albums;
+
+        var term = Uri.EscapeDataString(artistName.Trim());
+        var search = await GetJsonAsync($"https://itunes.apple.com/search?term={term}&entity=album&limit=50", ct).ConfigureAwait(false);
+        if (search is null || !search.Value.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+            return albums;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in results.EnumerateArray())
+        {
+            var collectionType = ReadStringProperty(item, "collectionType");
+            if (!string.IsNullOrEmpty(collectionType) && !string.Equals(collectionType, "Album", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var artist = ReadStringProperty(item, "artistName");
+            var title = ReadStringProperty(item, "collectionName");
+            var url = ReadStringProperty(item, "collectionViewUrl");
+            if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(url))
+                continue;
+            if (!string.Equals(artist.Trim(), artistName.Trim(), StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var trimmedTitle = title.Trim();
+            if (IsSingleOrEp(trimmedTitle, item))
+                continue;
+            if (!seen.Add(trimmedTitle))
+                continue;
+
+            var art = ReadStringProperty(item, "artworkUrl100");
+            if (!string.IsNullOrWhiteSpace(art))
+                art = art.Replace("100x100bb", "600x600bb", StringComparison.OrdinalIgnoreCase);
+
+            uint year = 0;
+            var releaseDate = ReadStringProperty(item, "releaseDate");
+            if (releaseDate is { Length: >= 4 } && uint.TryParse(releaseDate.AsSpan(0, 4), out var parsedYear))
+                year = parsedYear;
+
+            albums.Add(new RemoteArtistAlbum(trimmedTitle, artist.Trim(), url, art, year));
+        }
+
+        return albums;
+    }
+
+    private static bool IsSingleOrEp(string title, JsonElement item)
+    {
+        if (title.EndsWith(" - Single", StringComparison.OrdinalIgnoreCase) ||
+            title.EndsWith(" - EP", StringComparison.OrdinalIgnoreCase) ||
+            title.EndsWith(" (Single)", StringComparison.OrdinalIgnoreCase) ||
+            title.EndsWith(" (EP)", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (item.TryGetProperty("trackCount", out var trackCountProp) &&
+            trackCountProp.ValueKind == JsonValueKind.Number &&
+            trackCountProp.TryGetInt32(out var trackCount) &&
+            trackCount > 0 &&
+            trackCount < 5)
+            return true;
+
+        return false;
     }
 
     // Finds the bubble shelf whose header is "Similar Artists" and reads each artist's title.

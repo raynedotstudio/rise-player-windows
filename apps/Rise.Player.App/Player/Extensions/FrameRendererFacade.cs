@@ -55,7 +55,7 @@ internal static class FrameRendererFacade
         ExtensionRegistry.InvokeFirst(VisualiserRequests.SetPaletteFromAlbumArt, JsonSerializer.SerializeToElement(new JsonObject
         {
             ["albumArt"] = albumArt == null ? null : Convert.ToBase64String(albumArt),
-        }));
+        }, AppJsonContext.Default.JsonObject));
 
     // Applies the stored custom preset to the renderer. Returns false when there is none.
     internal static bool SelectPreset() =>
@@ -72,7 +72,7 @@ internal static class FrameRendererFacade
 
     // Shows the picker and imports a preset. Async so the UI thread stays free to show the picker.
     internal static async Task<bool> AddPresetAsync() =>
-        await ExtensionRegistry.InvokeFirst(VisualiserRequests.AddPreset, JsonSerializer.SerializeToElement(new JsonObject())) is { ValueKind: JsonValueKind.Object };
+        await ExtensionRegistry.InvokeFirst(VisualiserRequests.AddPreset, JsonSerializer.SerializeToElement(new JsonObject(), AppJsonContext.Default.JsonObject)) is { ValueKind: JsonValueKind.Object };
 
     private static int OutputSize(string property) =>
         Call(VisualiserRequests.OutputSize, new JsonObject()) is { ValueKind: JsonValueKind.Object } size && size.TryGetProperty(property, out var value)
@@ -81,5 +81,5 @@ internal static class FrameRendererFacade
 
     // Runs on the caller's thread and blocks for the result. The per-frame draw path depends on that.
     private static JsonElement? Call(string request, JsonObject payload) =>
-        ExtensionRegistry.InvokeFirst(request, JsonSerializer.SerializeToElement(payload)).GetAwaiter().GetResult();
+        ExtensionRegistry.InvokeFirst(request, JsonSerializer.SerializeToElement(payload, AppJsonContext.Default.JsonObject)).GetAwaiter().GetResult();
 }

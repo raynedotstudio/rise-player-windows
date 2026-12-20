@@ -11,14 +11,14 @@ internal static class MediaDescription
     {
         var artwork = EmbeddedArtwork.Read(path);
         var fileInfo = new FileInfo(path);
-        return JsonSerializer.SerializeToElement(new
-        {
-            path,
-            title = Path.GetFileNameWithoutExtension(path),
-            size = fileInfo.Length,
-            isVideo = artwork.IsVideo ?? false,
-            albumArt = artwork.Data,
-        });
+        return JsonSerializer.SerializeToElement(
+            new MediaDescriptionPayload(
+                path,
+                Path.GetFileNameWithoutExtension(path),
+                fileInfo.Length,
+                artwork.IsVideo ?? false,
+                artwork.Data),
+            AppJsonContext.Default.MediaDescriptionPayload);
     }
 
     internal static bool Exists(string path) => !string.IsNullOrWhiteSpace(path) && File.Exists(path);

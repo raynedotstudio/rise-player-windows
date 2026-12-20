@@ -229,7 +229,7 @@ internal static class ExtensionStore
 
         ExtensionManifest manifest;
         using (var stream = manifestEntry.Open())
-            manifest = JsonSerializer.Deserialize<ExtensionManifest>(stream)
+            manifest = JsonSerializer.Deserialize(stream, AppJsonContext.Default.ExtensionManifest)
                 ?? throw new InvalidDataException("The manifest is empty.");
 
         ValidateManifest(manifest);
@@ -424,7 +424,7 @@ internal static class ExtensionStore
             if (entry == null) return null;
             ExtensionManifest? manifest;
             using (var stream = entry.Open())
-                manifest = JsonSerializer.Deserialize<ExtensionManifest>(stream);
+                manifest = JsonSerializer.Deserialize(stream, AppJsonContext.Default.ExtensionManifest);
             if (manifest == null || string.IsNullOrWhiteSpace(manifest.Id)) return null;
             var iconPath = ExtractCatalogIcon(archive, manifest);
             var info = new CatalogManifestInfo(manifest.Id, string.IsNullOrWhiteSpace(manifest.Name) ? manifest.Id : manifest.Name, manifest.Version, manifest.Glyph, iconPath);
@@ -489,7 +489,7 @@ internal static class ExtensionStore
             var entry = archive.GetEntry(ManifestName);
             if (entry == null) return null;
             using var stream = entry.Open();
-            var manifest = JsonSerializer.Deserialize<ExtensionManifest>(stream);
+            var manifest = JsonSerializer.Deserialize(stream, AppJsonContext.Default.ExtensionManifest);
             return manifest == null || string.IsNullOrWhiteSpace(manifest.Id) ? null : manifest;
         }
         catch (Exception ex)
@@ -520,6 +520,6 @@ internal static class ExtensionStore
     private static ExtensionManifest? ReadManifest(string path)
     {
         using var stream = File.OpenRead(path);
-        return JsonSerializer.Deserialize<ExtensionManifest>(stream);
+        return JsonSerializer.Deserialize(stream, AppJsonContext.Default.ExtensionManifest);
     }
 }

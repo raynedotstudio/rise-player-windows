@@ -13,7 +13,7 @@ using System.Threading;
 
 namespace Rise.App.Player;
 
-public class MpvVideoView : UserControl, IDisposable
+public partial class MpvVideoView : UserControl, IDisposable
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform };
     private readonly SwapChainPanel presenter = new() { Visibility = Visibility.Collapsed };
@@ -252,14 +252,21 @@ public class MpvVideoView : UserControl, IDisposable
             service.GetRenderSize(out var renderWidth, out var renderHeight);
             if (renderWidth <= 0 || renderHeight <= 0) return;
             var effectId = service.RenderVisualisation.ToString();
-            if (!string.Equals(effectId, lastEffectId, StringComparison.Ordinal))
+            if (!string.Equals(effectId, lastEffectId, StringComparison.Ordinal) || (!usesFrequencyData && FrameRendererFacade.IsAvailable))
             {
-                lastEffectId = effectId;
-                usesFrequencyData = FrameRendererFacade.IsAvailable && FrameRendererFacade.UsesFrequencyData(effectId);
-                if (usesFrequencyData)
+                if (FrameRendererFacade.IsAvailable)
                 {
-                    classicOutputWidth = FrameRendererFacade.OutputWidth;
-                    classicOutputHeight = FrameRendererFacade.OutputHeight;
+                    lastEffectId = effectId;
+                    usesFrequencyData = FrameRendererFacade.UsesFrequencyData(effectId);
+                    if (usesFrequencyData)
+                    {
+                        classicOutputWidth = FrameRendererFacade.OutputWidth;
+                        classicOutputHeight = FrameRendererFacade.OutputHeight;
+                    }
+                }
+                else
+                {
+                    usesFrequencyData = false;
                 }
             }
             var classic = usesFrequencyData;

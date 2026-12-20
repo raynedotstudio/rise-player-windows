@@ -1,38 +1,28 @@
-using System.Text.Json;
+using Rise.Library.Native;
 
 namespace Rise.Library;
 
 /// <summary>
-/// Scans library folders for supported media files and caches the results on disk.
+/// Scans library folders for supported media files and persists the index in a native Rust SQLite engine.
 /// Has no dependency on the host application so it can be used by content hub extensions.
 /// </summary>
 public sealed class LibraryIndexer : IDisposable
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-
-    // Extensions TagLib# can open. Files outside this set are filtered before TagLib is called, so no UnsupportedFormatException is raised.
-    private static readonly IReadOnlySet<string> TagLibExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ".aac", ".aif", ".aiff", ".ape", ".asf", ".wma", ".wmv", ".flac", ".m4a", ".m4b", ".m4v", ".mp4",
-        ".mp3", ".mpc", ".mpeg", ".mpg", ".mp2", ".mpa", ".mp1", ".ogg", ".oga", ".ogv", ".opus", ".spx",
-        ".wav", ".w64", ".wv", ".3g2", ".3gp"
-    };
-
     private static readonly TimeSpan WatchDebounce = TimeSpan.FromSeconds(2);
 
     private readonly string _cachePath;
-    private readonly IReadOnlySet<string> _extensions;
+    private readonly string[] _extensions;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private IReadOnlyList<SkippedFile> skipped = Array.Empty<SkippedFile>();
     private readonly object _watchLock = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private CancellationTokenSource? _debounce;
     private string[] _watchedFolders = Array.Empty<string>();
+    private RiseCoreNative.LibraryHandle? _db;
 
     public LibraryIndexer(string cachePath, IEnumerable<string> extensions)
     {
         _cachePath = cachePath;
-        _extensions = new HashSet<string>(extensions, StringComparer.OrdinalIgnoreCase);
+        _extensions = extensions.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     /// <summary>
@@ -139,34 +129,41 @@ public sealed class LibraryIndexer : IDisposable
     public event EventHandler<Exception>? IndexingFailed;
 
     /// <summary>
-    /// Loads the previously cached index, if one exists.
+    /// Loads the previously cached index from SQLite, if one exists.
     /// </summary>
-    public async Task LoadAsync(CancellationToken cancellationToken = default)
+    public Task LoadAsync(CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(_cachePath)) return;
+        if (!File.Exists(_cachePath)) return Task.CompletedTask;
 
-        try
+        return Task.Run(() =>
         {
-            await using var stream = File.OpenRead(_cachePath);
-            var cache = await JsonSerializer.DeserializeAsync<IndexCache>(stream, cancellationToken: cancellationToken);
-            if (cache is null) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            var db = EnsureDb();
+            if (db is null) return;
 
-            Items = cache.Items;
-            skipped = cache.Skipped ?? Array.Empty<SkippedFile>();
-            LastIndexed = cache.LastIndexed;
+            Items = RiseCoreNative.QueryItems(db, 0, 0, null, out _);
+            LastIndexed = RiseCoreNative.GetLastIndexed(db);
             IndexChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (JsonException)
-        {
-            // A corrupt cache is ignored and rebuilt on the next refresh.
-        }
+        }, cancellationToken);
     }
 
     /// <summary>
-    /// Rescans the given folders and replaces the cached index.
+    /// Queries a pre-paged, optionally filtered slice directly from the Rust SQLite index without loading the full table.
     /// </summary>
-    // Rescans the folders. Files whose size and modified time match the cached index are reused,
-    // so only new or changed files are read with TagLib. The cache is saved only when something changed.
+    public IReadOnlyList<IndexedMediaItem> QueryPage(int offset, int limit, string? search, out int totalCount)
+    {
+        var db = EnsureDb();
+        if (db is null)
+        {
+            totalCount = 0;
+            return Array.Empty<IndexedMediaItem>();
+        }
+        return RiseCoreNative.QueryItems(db, offset, limit, search, out totalCount);
+    }
+
+    /// <summary>
+    /// Rescans the given folders in native Rust and updates the SQLite index only when files were added, modified, or removed.
+    /// </summary>
     public async Task RefreshAsync(IEnumerable<string> folders, CancellationToken cancellationToken = default)
     {
         var folderList = folders.ToArray();
@@ -175,19 +172,24 @@ public sealed class LibraryIndexer : IDisposable
         IndexingStarted?.Invoke(this, EventArgs.Empty);
         try
         {
-            var previous = Items.ToDictionary(i => i.Path, StringComparer.OrdinalIgnoreCase);
-            var previousSkipped = skipped.ToDictionary(s => s.Path, StringComparer.OrdinalIgnoreCase);
-            var result = await Task.Run(() => Scan(folderList, previous, previousSkipped, cancellationToken), cancellationToken);
-
-            var changed = result.Changed;
-            Items = result.Items;
-            skipped = result.Skipped;
-            if (changed)
+            var (changed, nextItems, lastIndexed) = await Task.Run(() =>
             {
-                LastIndexed = DateTimeOffset.Now;
-                await SaveAsync(cancellationToken);
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                var db = EnsureDb() ?? throw new InvalidOperationException($"Unable to open library database at '{_cachePath}'.");
+                if (!RiseCoreNative.ScanLibrary(db, folderList, _extensions, out var didChange))
+                    throw new InvalidOperationException("Native library scan failed.");
 
+                var loaded = didChange || Items.Count == 0
+                    ? RiseCoreNative.QueryItems(db, 0, 0, null, out _)
+                    : Items;
+                var indexedAt = RiseCoreNative.GetLastIndexed(db) ?? LastIndexed;
+                return (didChange, loaded, indexedAt);
+            }, cancellationToken);
+
+            if (changed || Items.Count == 0)
+                Items = nextItems;
+
+            LastIndexed = lastIndexed;
             IndexChanged?.Invoke(this, EventArgs.Empty);
         }
         finally
@@ -198,151 +200,24 @@ public sealed class LibraryIndexer : IDisposable
         }
     }
 
-    public void Dispose() => StopWatching();
-
-    private readonly record struct ScanResult(List<IndexedMediaItem> Items, List<SkippedFile> Skipped, bool Changed);
-
-    private ScanResult Scan(
-        IEnumerable<string> folders,
-        IReadOnlyDictionary<string, IndexedMediaItem> previous,
-        IReadOnlyDictionary<string, SkippedFile> previousSkipped,
-        CancellationToken cancellationToken)
+    private RiseCoreNative.LibraryHandle? EnsureDb()
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var files = new List<FileInfo>();
-        var options = new EnumerationOptions
+        lock (_watchLock)
         {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            ReturnSpecialDirectories = false
-        };
-
-        foreach (var folder in folders)
-        {
-            if (!Directory.Exists(folder)) continue;
-            foreach (var file in Directory.EnumerateFiles(folder, "*", options))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var extension = Path.GetExtension(file);
-                if (!_extensions.Contains(extension) || !TagLibExtensions.Contains(extension) || !seen.Add(file)) continue;
-                files.Add(new FileInfo(file));
-            }
-        }
-
-        var results = new System.Collections.Concurrent.ConcurrentBag<IndexedMediaItem>();
-        var skippedNow = new System.Collections.Concurrent.ConcurrentBag<SkippedFile>();
-        var changed = 0;
-        var degree = Math.Clamp(Environment.ProcessorCount, 2, 8);
-        Parallel.ForEach(files, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = degree }, info =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (previous.TryGetValue(info.FullName, out var cached) &&
-                cached.SizeBytes == info.Length &&
-                cached.Modified == info.LastWriteTimeUtc)
-            {
-                results.Add(cached);
-                return;
-            }
-
-            if (previousSkipped.TryGetValue(info.FullName, out var skip) &&
-                skip.SizeBytes == info.Length &&
-                skip.Modified == info.LastWriteTimeUtc)
-            {
-                skippedNow.Add(skip);
-                return;
-            }
-
-            Interlocked.Exchange(ref changed, 1);
-            var item = ReadItem(info);
-            if (item is not null) results.Add(item);
-            else skippedNow.Add(new SkippedFile(info.FullName, info.Length, info.LastWriteTimeUtc));
-        });
-
-        var resultItems = results.ToList();
-        var skippedList = skippedNow.ToList();
-        // A file that disappeared or left the folders counts as a change.
-        var hasChanges = changed == 1 || (resultItems.Count + skippedList.Count) != (previous.Count + previousSkipped.Count);
-
-        resultItems.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        skippedList.Sort((a, b) => string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
-        return new ScanResult(resultItems, skippedList, hasChanges);
-    }
-
-    // Returns null for files TagLib cannot read, so they are left out of the library.
-    private static IndexedMediaItem? ReadItem(FileInfo info)
-    {
-        try
-        {
-            using var file = TagLib.File.Create(info.FullName);
-            var tag = file.Tag;
-            return new IndexedMediaItem(
-                info.FullName,
-                info.Name,
-                info.Extension,
-                info.Length,
-                info.LastWriteTimeUtc,
-                Title: NullIfEmpty(tag.Title),
-                Album: NullIfEmpty(tag.Album),
-                Artist: NullIfEmpty(tag.FirstPerformer),
-                Genre: NullIfEmpty(tag.FirstGenre),
-                Year: tag.Year,
-                Duration: file.Properties?.Duration ?? TimeSpan.Zero,
-                Created: info.CreationTimeUtc,
-                Rating: ReadRating(file),
-                TrackNumber: tag.Track);
-        }
-        catch (TagLib.CorruptFileException)
-        {
-            // Malformed container or tag data is expected in a user library. Skip the file, keep scanning.
-            return null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // One unreadable file (permissions, network share) must not abort the whole scan.
-            return null;
+            if (_db is { IsInvalid: false, IsClosed: false }) return _db;
+            _db = RiseCoreNative.OpenLibrary(_cachePath);
+            return _db;
         }
     }
 
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    // Ratings are stored as 0-255 (ID3v2 POPM, ASF). Returns stars from 0 to 5, or null when the file has no rating.
-    private static double? ReadRating(TagLib.File file)
+    public void Dispose()
     {
-        byte? raw = null;
-
-        if (file.GetTag(TagLib.TagTypes.Id3v2) is TagLib.Id3v2.Tag id3)
+        StopWatching();
+        lock (_watchLock)
         {
-            var popm = TagLib.Id3v2.PopularimeterFrame.Get(id3, string.Empty, create: false);
-            if (popm is not null && popm.Rating > 0) raw = popm.Rating;
+            _db?.Dispose();
+            _db = null;
         }
-
-        if (raw is null && file.GetTag(TagLib.TagTypes.Asf) is TagLib.Asf.Tag asf)
-        {
-            var ratingText = asf.GetDescriptorString("WM/SharedUserRating");
-            if (ratingText is not null && byte.TryParse(ratingText, out var asfRating) && asfRating > 0) raw = asfRating;
-        }
-
-        return raw is null ? null : Math.Round(raw.Value / 255d * 5d, 1);
+        _refreshGate.Dispose();
     }
-
-    private async Task SaveAsync(CancellationToken cancellationToken)
-    {
-        var directory = Path.GetDirectoryName(_cachePath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-        // Write to a temp file first, so an interrupted save never leaves a truncated cache behind.
-        var tempPath = _cachePath + ".tmp";
-        var cache = new IndexCache(LastIndexed, Items, skipped);
-        await using (var stream = File.Create(tempPath))
-        {
-            await JsonSerializer.SerializeAsync(stream, cache, JsonOptions, cancellationToken);
-        }
-
-        File.Move(tempPath, _cachePath, overwrite: true);
-    }
-
-    private sealed record IndexCache(DateTimeOffset? LastIndexed, IReadOnlyList<IndexedMediaItem> Items, IReadOnlyList<SkippedFile>? Skipped);
-
-    // A file TagLib could not read. Kept so an unchanged file is not re-read on every rescan.
-    private sealed record SkippedFile(string Path, long SizeBytes, DateTimeOffset Modified);
 }

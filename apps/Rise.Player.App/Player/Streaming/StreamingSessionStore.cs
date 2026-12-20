@@ -60,7 +60,7 @@ internal sealed class StreamingSessionStore
         {
             if (!File.Exists(StorePath)) return new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
             var json = File.ReadAllText(StorePath);
-            return JsonSerializer.Deserialize<Dictionary<string, StreamingSession>>(json)
+            return JsonSerializer.Deserialize(json, AppJsonContext.Default.DictionaryStringStreamingSession)
                    ?? new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
         }
         catch (Exception)
@@ -76,7 +76,7 @@ internal sealed class StreamingSessionStore
             var directory = Path.GetDirectoryName(StorePath);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
-            File.WriteAllText(StorePath, JsonSerializer.Serialize(sessions));
+            File.WriteAllText(StorePath, JsonSerializer.Serialize(sessions, AppJsonContext.Default.DictionaryStringStreamingSession));
         }
         catch (Exception)
         {

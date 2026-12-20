@@ -55,7 +55,7 @@ public sealed partial class AdvancedConsoleWindow : Window
     private void RefreshNotices()
     {
         var error = ViewModel.Error;
-        var brushCritical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
+        var brushCritical = Rise.App.Player.LibraryHubController.ThemeBrush(RootGrid.ActualTheme, "SystemFillColorCriticalBrush");
         NoticeList.ItemsSource = string.IsNullOrWhiteSpace(error)
             ? null
             : new List<NoticeItem> { new NoticeItem(Strings.Get("Ui_Error_Title.Text"), error, "\uE783", brushCritical, isError: true) };

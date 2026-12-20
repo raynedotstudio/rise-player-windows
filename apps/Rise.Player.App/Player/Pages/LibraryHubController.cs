@@ -200,6 +200,118 @@ public sealed class LibraryHubController
         page.Unloaded += (_, _) => settings.AdaptiveAppThemeChanged -= onAdaptiveChanged;
     }
 
+    // Resolves TextFillColorPrimaryBrush for the given theme from MergedDictionaries so runtime theme switches update text colour.
+    internal static Windows.UI.Color PrimaryTextColor(ElementTheme actualTheme)
+    {
+        if (ThemeBrush(actualTheme, "TextFillColorPrimaryBrush") is SolidColorBrush themed)
+            return themed.Color;
+        var isDark = actualTheme == ElementTheme.Dark
+            || (actualTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        return isDark
+            ? Windows.UI.Color.FromArgb(255, 0xFF, 0xFF, 0xFF)
+            : Windows.UI.Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
+    }
+
+    internal static Brush? ThemeBrush(ElementTheme actualTheme, string key)
+    {
+        var isDark = actualTheme == ElementTheme.Dark
+            || (actualTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        if (FindThemeBrush(Application.Current.Resources, isDark, key) is { } themed)
+            return themed;
+        return Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
+    }
+
+    private static Brush? FindThemeBrush(ResourceDictionary dict, bool isDark, string key)
+    {
+        var primaryKey = isDark ? "Dark" : "Light";
+        if (TryGetThemeDictionaryBrush(dict, primaryKey, key) is { } primary)
+            return primary;
+        if (isDark && TryGetThemeDictionaryBrush(dict, "Default", key) is { } def)
+            return def;
+
+        for (var i = dict.MergedDictionaries.Count - 1; i >= 0; i--)
+        {
+            if (FindThemeBrush(dict.MergedDictionaries[i], isDark, key) is { } mergedBrush)
+                return mergedBrush;
+        }
+
+        return null;
+    }
+
+    private static Brush? TryGetThemeDictionaryBrush(ResourceDictionary dict, string themeKey, string key) =>
+        dict.ThemeDictionaries.TryGetValue(themeKey, out var themeObj) &&
+        themeObj is ResourceDictionary themeDict &&
+        themeDict.TryGetValue(key, out var value)
+            ? value as Brush
+            : null;
+
+    private const string AlbumArtAnimationKey = "AlbumArtConnectedAnimation";
+    private const string AlbumArtBackAnimationKey = "AlbumArtBackConnectedAnimation";
+
+    internal static void PrepareAlbumArt(ListViewBase? list, object item)
+    {
+        if (list is null || list.ContainerFromItem(item) is not DependencyObject container) return;
+        var artElement = FindAlbumArtElement(container);
+        if (artElement is null) return;
+        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .PrepareToAnimate(AlbumArtAnimationKey, artElement);
+        anim.Configuration = new Microsoft.UI.Xaml.Media.Animation.GravityConnectedAnimationConfiguration();
+    }
+
+    internal static bool HasPendingAlbumArtAnimation() =>
+        Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .GetAnimation(AlbumArtAnimationKey) is not null;
+
+    internal static void StartAlbumArt(UIElement target)
+    {
+        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .GetAnimation(AlbumArtAnimationKey);
+        anim?.TryStart(target);
+    }
+
+    internal static void PrepareBackAlbumArt(UIElement source)
+    {
+        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .PrepareToAnimate(AlbumArtBackAnimationKey, source);
+        anim.Configuration = new Microsoft.UI.Xaml.Media.Animation.DirectConnectedAnimationConfiguration();
+    }
+
+    internal static bool TryStartBackAlbumArt(ListViewBase? list, object item)
+    {
+        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .GetAnimation(AlbumArtBackAnimationKey);
+        if (anim is null || list is null || list.ContainerFromItem(item) is not DependencyObject container)
+        {
+            anim?.Cancel();
+            return false;
+        }
+        var artElement = FindAlbumArtElement(container);
+        if (artElement is null)
+        {
+            anim.Cancel();
+            return false;
+        }
+        return anim.TryStart(artElement);
+    }
+
+    internal static void CancelBackAlbumArt() =>
+        Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
+            .GetAnimation(AlbumArtBackAnimationKey)?.Cancel();
+
+    private static UIElement? FindAlbumArtElement(DependencyObject root)
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is Image image && image.Visibility == Visibility.Visible)
+                return image;
+            if (FindAlbumArtElement(child) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
     // Shared start of a ContainerContentChanging handler. Hooks card hover once per realised container and
     // returns true only in the phase where the card's content should be loaded.
     public static bool PrepareCard(ContainerContentChangingEventArgs args)
@@ -214,13 +326,36 @@ public sealed class LibraryHubController
     }
 
     // Shows loaded artwork on a card in place of its placeholder.
-    public static void ApplyCover(LibraryCardState card, Uri uri)
+    public static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth = 320)
     {
-        card.Cover = ToBitmap(uri);
+        card.Cover = ToBitmap(uri, decodeWidth);
         card.PlaceholderVisibility = Visibility.Collapsed;
     }
 
-    public static BitmapImage ToBitmap(Uri uri) => new(uri);
+    private const int MaxCachedBitmaps = 300;
+    private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
+    private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
+
+    public static BitmapImage ToBitmap(Uri uri, int decodeWidth = 320)
+    {
+        var key = (uri.AbsoluteUri, decodeWidth);
+        if (BitmapCache.TryGetValue(key, out var cached))
+            return cached;
+
+        var bitmap = new BitmapImage(uri)
+        {
+            DecodePixelWidth = decodeWidth,
+            DecodePixelType = DecodePixelType.Logical,
+        };
+        BitmapCache[key] = bitmap;
+        BitmapOrder.AddLast(key);
+        if (BitmapOrder.Count > MaxCachedBitmaps && BitmapOrder.First is { } oldest)
+        {
+            BitmapOrder.RemoveFirst();
+            BitmapCache.Remove(oldest.Value);
+        }
+        return bitmap;
+    }
 
     // Fades a card's play button in while the pointer is over the card.
     public static void AttachCardHover(UIElement itemContainer)

@@ -2,12 +2,39 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
+#if !RISE_BUILTIN_EXTENSION
 [assembly: RiseExtension(typeof(Rise.Visualiser.VisualiserExtension))]
+#endif
 
 namespace Rise.Visualiser;
+
+internal sealed record VisualiserOutputSize(
+    [property: JsonPropertyName("width")] int Width,
+    [property: JsonPropertyName("height")] int Height);
+
+internal sealed record VisualiserMenuInfo(
+    [property: JsonPropertyName("presetName")] string? PresetName,
+    [property: JsonPropertyName("presetExtension")] string? PresetExtension);
+
+internal sealed record VisualiserExtensionsFilter(
+    [property: JsonPropertyName("extensions")] string[] Extensions);
+
+internal sealed record VisualiserPathPayload(
+    [property: JsonPropertyName("path")] string Path);
+
+[JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(VisualiserOutputSize))]
+[JsonSerializable(typeof(VisualiserMenuInfo))]
+[JsonSerializable(typeof(VisualiserExtensionsFilter))]
+[JsonSerializable(typeof(VisualiserPathPayload))]
+internal sealed partial class VisualiserJsonContext : JsonSerializerContext
+{
+}
 
 // Visualiser requests. Frame pixels never go through JSON: the host passes the addresses of its pinned
 // frame buffers, and the extension reads and writes them directly.
@@ -21,17 +48,17 @@ public sealed class VisualiserExtension : IRiseExtension
         presets = new CustomPresetStore(host.DataFolder);
 
         host.Handle("visualiser.usesFrequencyData", payload =>
-            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(ClassicVisualiser.UsesFrequencyData(ReadString(payload, "effectId")))));
+            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(ClassicVisualiser.UsesFrequencyData(ReadString(payload, "effectId")), VisualiserJsonContext.Default.Boolean)));
 
         host.Handle("visualiser.outputSize", _ =>
-            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { width = ClassicVisualiser.Width, height = ClassicVisualiser.Height })));
+            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new VisualiserOutputSize(ClassicVisualiser.Width, ClassicVisualiser.Height), VisualiserJsonContext.Default.VisualiserOutputSize)));
 
         host.Handle("visualiser.draw", payload =>
         {
             var output = ClassicVisualiser.UsesFrequencyData(ReadString(payload, "effectId"))
                 ? DrawFromHostBuffers(payload)
                 : ReadOnlySpan<byte>.Empty;
-            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(output.Length));
+            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(output.Length, VisualiserJsonContext.Default.Int32));
         });
 
         host.Handle("visualiser.setTransparentBackground", payload =>
@@ -59,22 +86,20 @@ public sealed class VisualiserExtension : IRiseExtension
         host.Handle("visualiser.menu", _ =>
         {
             var active = presets.ActivePath;
-            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new
-            {
-                presetName = active == null ? null : Path.GetFileNameWithoutExtension(active),
-                presetExtension = active == null ? null : Path.GetExtension(active).ToLowerInvariant(),
-            }));
+            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new VisualiserMenuInfo(
+                active == null ? null : Path.GetFileNameWithoutExtension(active),
+                active == null ? null : Path.GetExtension(active).ToLowerInvariant()), VisualiserJsonContext.Default.VisualiserMenuInfo));
         });
 
         // Asks the player to pick a Milkdrop (.milk) or AVS (.avs) preset, imports it, and returns the new preset descriptor (or null if cancelled).
         host.Handle("visualiser.addPreset", async _ =>
         {
-            var picked = await host.Request("host.pickFilePath", JsonSerializer.SerializeToElement(new { extensions = new[] { ".milk", ".avs" } }));
+            var picked = await host.Request("host.pickFilePath", JsonSerializer.SerializeToElement(new VisualiserExtensionsFilter([".milk", ".avs"]), VisualiserJsonContext.Default.VisualiserExtensionsFilter));
             if (picked is not { ValueKind: JsonValueKind.String } source) return null;
             var stored = presets.Import(source.GetString() ?? "");
             if (stored == null) return null;
             classic.SetCustomPreset(stored);
-            return JsonSerializer.SerializeToElement(new { path = stored });
+            return JsonSerializer.SerializeToElement(new VisualiserPathPayload(stored), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
 
         // Applies the stored preset to the renderer. Returns the stored path, or null if there is none.
@@ -82,7 +107,7 @@ public sealed class VisualiserExtension : IRiseExtension
         {
             var active = presets.ActivePath;
             classic.SetCustomPreset(active);
-            return Task.FromResult<JsonElement?>(active == null ? null : JsonSerializer.SerializeToElement(new { path = active }));
+            return Task.FromResult<JsonElement?>(active == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(active), VisualiserJsonContext.Default.VisualiserPathPayload));
         });
     }
 

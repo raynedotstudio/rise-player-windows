@@ -207,13 +207,16 @@ internal sealed partial class HubSearchPage : UserControl
     // Each section uses its own default presentation: Songs as a list, Albums/Artists/Videos as cards.
     private UIElement BuildSection(LibrarySearchSection section)
     {
-        var panel = new StackPanel { Spacing = 4 };
-        panel.Children.Add(new TextBlock
+        var panel = new StackPanel { Spacing = 12 };
+        if (viewModel.Filter == LibrarySearchFilter.All)
         {
-            Text = Strings.Get(SectionKey(section.Kind)),
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            Margin = new Thickness(0, 8, 0, 0),
-        });
+            panel.Children.Add(new TextBlock
+            {
+                Text = Strings.Get(SectionKey(section.Kind)),
+                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+        }
 
         var hubKind = HubKindFor(section.Kind);
         if (section.Kind == LibrarySearchFilter.Songs)

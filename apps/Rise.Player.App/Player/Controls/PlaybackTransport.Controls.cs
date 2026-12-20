@@ -199,7 +199,7 @@ public sealed partial class PlaybackTransport
                 slot.Element.Margin = mini ? new Thickness(4, 0, 0, 0) : new Thickness(0, 0, 4, 0);
                 if (slot.Element is Button accent) accent.Padding = new Thickness(0, 0, 0, 0);
                 if (slot.Element is Control accentControl) accentControl.CornerRadius = new CornerRadius(mini ? 6 : 28);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 20 : 22;
+                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 16 : 22;
                 break;
             case TransportControlElementKind.Button:
                 slot.Element.Style = StyleFor(slot.Control == TransportControl.Time
@@ -215,6 +215,7 @@ public sealed partial class PlaybackTransport
                 slot.Element.Width = mini ? 36 : 40;
                 slot.Element.Height = mini ? 36 : 40;
                 slot.Element.Margin = mini ? new Thickness(0, 0, 0, 0) : new Thickness(0, 0, 4, 0);
+                if (slot.Icon is not null) slot.Icon.FontSize = 16;
                 break;
         }
     }
@@ -231,19 +232,21 @@ public sealed partial class PlaybackTransport
                 element.Height = mini ? 36 : 40;
                 if (element is Control control) control.CornerRadius = new CornerRadius(mini ? 6 : 20);
                 element.Margin = new Thickness(0, 0, 4, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 20 : 16;
+                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 16 : 16;
                 break;
             case TransportControl.Previous:
                 element.Width = mini ? 36 : 48;
                 element.Height = mini ? 36 : 48;
                 if (element is Control previous) previous.CornerRadius = new CornerRadius(mini ? 6 : 24);
                 element.Margin = new Thickness(0, 0, 0, 0);
+                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 14 : 18;
                 break;
             case TransportControl.Next:
                 element.Width = mini ? 36 : 48;
                 element.Height = mini ? 36 : 48;
                 if (element is Control next) next.CornerRadius = new CornerRadius(mini ? 6 : 24);
                 element.Margin = new Thickness(0, 0, 4, 0);
+                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 14 : 18;
                 break;
             case TransportControl.Time:
                 element.Width = double.NaN;
@@ -402,7 +405,14 @@ public sealed partial class PlaybackTransport
 
     private static void ApplySecondaryStrokeBrush(Line line)
     {
-        if (Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var brush) && brush is Brush value)
-            line.Stroke = value;
+        void UpdateStroke()
+        {
+            if (LibraryHubController.ThemeBrush(line.ActualTheme, "TextFillColorSecondaryBrush") is { } value)
+                line.Stroke = value;
+        }
+
+        UpdateStroke();
+        line.Loaded += (_, _) => UpdateStroke();
+        line.ActualThemeChanged += (_, _) => UpdateStroke();
     }
 }

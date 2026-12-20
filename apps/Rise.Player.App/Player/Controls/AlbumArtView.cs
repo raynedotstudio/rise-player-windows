@@ -11,10 +11,11 @@ using Windows.Storage.Streams;
 
 namespace Rise.App.Player;
 
-public sealed class AlbumArtView : UserControl
+public sealed partial class AlbumArtView : UserControl
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, MaxWidth = 640, MaxHeight = 640 };
     private readonly MediaPlayerElement video = new() { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, MaxWidth = 640, MaxHeight = 640, Visibility = Visibility.Collapsed };
+    private bool animatedArtPlaying = true;
     private readonly StackPanel placeholder = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -83,7 +84,16 @@ public sealed class AlbumArtView : UserControl
 
         video.SetMediaPlayer(mediaPlayer);
         mediaPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(source);
-        mediaPlayer.Play();
+        if (animatedArtPlaying) mediaPlayer.Play();
+    }
+
+    public void SetAnimatedArtPlaying(bool playing)
+    {
+        animatedArtPlaying = playing;
+        var player = video.MediaPlayer;
+        if (player is null) return;
+        if (playing) player.Play();
+        else player.Pause();
     }
 
     // Stops and releases any animated video so it does not keep decoding in the background.

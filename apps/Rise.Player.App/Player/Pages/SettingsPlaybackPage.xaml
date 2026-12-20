@@ -22,7 +22,13 @@
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE7F5;" />
                 </controls:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="AudioDeviceCombo" x:FieldModifier="internal" MinWidth="180" DisplayMemberPath="Description" SelectionChanged="OnAudioDeviceSelectionChanged" />
+                <ComboBox x:Name="AudioDeviceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnAudioDeviceSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="player:AudioDeviceInfo">
+                            <TextBlock Text="{x:Bind Description}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
             </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_VolumeBoost">
                 <controls:SettingsCard.HeaderIcon>

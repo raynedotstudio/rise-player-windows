@@ -21,6 +21,10 @@
     <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
     <AppxSymbolPackageEnabled>True</AppxSymbolPackageEnabled>
     <Optimize>true</Optimize>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
+    <TieredCompilation>true</TieredCompilation>
+    <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
+    <OptimizationPreference>Speed</OptimizationPreference>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <PackageCertificateThumbprint>3AD4E9E25CA1229382FAEEA8ABF9148BDB1D3FD2</PackageCertificateThumbprint>
@@ -46,14 +50,15 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CommunityToolkit.WinUI.Animations" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
+    <PackageReference Include="CommunityToolkit.Labs.WinUI.ColorAnalyzer" />
     <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.TitleBar" />
     <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.TokenView" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.ColorPicker" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Sizers" />
     <PackageReference Include="CommunityToolkit.WinUI.Extensions" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="TagLibSharp" />
     <PackageReference Include="Vortice.Direct3D11" />
   </ItemGroup>
 </Project>

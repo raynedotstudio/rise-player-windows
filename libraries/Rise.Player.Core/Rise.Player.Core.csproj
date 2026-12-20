@@ -6,6 +6,7 @@
 	<PlatformTarget>AnyCPU</PlatformTarget>
 	<Nullable>enable</Nullable>
 	<ImplicitUsings>enable</ImplicitUsings>
+	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Rise.Player.Core.Tests" />

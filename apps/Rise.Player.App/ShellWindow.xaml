@@ -4,6 +4,7 @@
     xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App"
+    xmlns:vm="using:Rise.App.Player.ViewModels"
     Title="Rise Player">
     <Grid x:Name="WindowLayout" KeyDown="OnKeyDown">
         <Grid.RowDefinitions>
@@ -25,17 +26,17 @@
                 <TextBlock x:Name="ExtensionUpdateMessage" TextWrapping="Wrap" />
                 <ItemsControl x:Name="ExtensionUpdateList">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate x:DataType="vm:ExtensionUpdateItem">
                             <Grid Margin="0,4" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock Text="{Binding VersionText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock Text="{x:Bind VersionText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <Button Grid.Column="1" Content="Update" Click="OnUpdateOneClick" Tag="{Binding}" />
+                                <Button Grid.Column="1" Content="Update" Click="OnUpdateOneClick" Tag="{x:Bind}" />
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -49,13 +50,17 @@
             <ProgressRing x:Name="LoadingRing" IsActive="True" Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </ContentControl>
         <ContentControl x:Name="ContentHubHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-        <Grid x:Name="NowPlayingOverlay" Visibility="Collapsed" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid x:Name="NowPlayingOverlay" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5" Background="Transparent">
             <Grid.RenderTransform>
-                <TranslateTransform x:Name="NowPlayingOverlayTransform" />
+                <CompositeTransform x:Name="NowPlayingOverlayTransform" />
             </Grid.RenderTransform>
+            <SystemBackdropElement x:Name="NowPlayingBackdrop" />
             <ContentControl x:Name="NowPlayingHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         </Grid>
-        <Grid VerticalAlignment="Top">
+        <Grid x:Name="PlayerTitleBarHost" VerticalAlignment="Top">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="PlayerTitleBarTransform" />
+            </Grid.RenderTransform>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="auto"/>
                 <ColumnDefinition Width="auto"/>
@@ -117,10 +122,10 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" Foreground="{x:Bind TitleBrush}" Visibility="{x:Bind ShowGlyph, Mode=OneWay}" />
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" Foreground="{x:Bind TitleBrush, Mode=OneWay}" Visibility="{x:Bind ShowGlyph, Mode=OneWay}" />
                             <Image Source="{x:Bind Image, Mode=OneWay}" Width="16" Height="16" VerticalAlignment="Center" Visibility="{x:Bind ShowImage, Mode=OneWay}" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Title}" Visibility="{x:Bind ShowTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="{x:Bind TitleBrush}" />
+                                <TextBlock Text="{x:Bind Title}" Visibility="{x:Bind ShowTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="{x:Bind TitleBrush, Mode=OneWay}" />
                                 <TextBlock Text="{x:Bind Body}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

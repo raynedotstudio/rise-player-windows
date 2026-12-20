@@ -1,4 +1,5 @@
 <ResourceDictionary
+    x:Class="Rise.App.Player.LibraryHubStyles"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
@@ -212,6 +213,7 @@
 
     <DataTemplate x:Key="LibraryHubGroupHeaderTemplate">
         <TextBlock
+            x:SuppressXamlTrimWarnings="True"
             Text="{Binding Key}"
             FontSize="20"
             FontWeight="SemiBold"
@@ -285,7 +287,7 @@
     </Style>
 
     <!-- Zoomed-out letter tile, following Screenbox's GroupOverviewLetterItemTemplate: subtle button, disabled when the group is empty. -->
-    <DataTemplate x:Key="LibraryHubLetterTemplate">
+    <DataTemplate x:Key="LibraryHubLetterTemplate" x:DataType="local:LibraryHubGroup">
         <Button
             MinWidth="48"
             MinHeight="48"
@@ -293,23 +295,23 @@
             ClickMode="Hover"
             FontSize="20"
             FontWeight="SemiBold"
-            IsEnabled="{Binding IsEnabledLetter}"
+            IsEnabled="{x:Bind IsEnabledLetter}"
             Style="{StaticResource LibrarySubtleButtonStyle}">
-            <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{x:Bind Key}" TextTrimming="CharacterEllipsis" />
         </Button>
     </DataTemplate>
 
     <!-- Shared card templates for the Albums, Artists and artist details pages. The play button fades in on hover. -->
-    <DataTemplate x:Key="SharedAlbumCardTemplate">
-        <Grid Width="{Binding Card.CardWidth}" Padding="4" RowSpacing="4" Background="Transparent">
+    <DataTemplate x:Key="SharedAlbumCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.CardWidth, Mode=OneWay}" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="{Binding Card.ArtHeight}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                <FontIcon Glyph="&#xE8D6;" FontSize="{Binding Card.PlaceholderFontSize}" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}">
+            <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                <FontIcon Glyph="&#xE8D6;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -319,63 +321,63 @@
                     <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
                 </StackPanel>
                 <StackPanel Padding="4,0" Spacing="0">
-                    <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{Binding Card.TitleVisibility}" />
-                    <TextBlock Text="{Binding Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                    <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.TrackCountVisibility}" />
-                    <TextBlock Text="{Binding LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.RuntimeVisibility}" />
-                    <TextBlock Text="{Binding YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.YearVisibility}" />
-                    <RatingControl IsReadOnly="True" MaxRating="5" Value="{Binding RatingValue}" Visibility="{Binding Card.RatingVisibility}" />
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
+                    <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneWay}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Grid>
     </DataTemplate>
 
     <!-- Playlist card for the Playlists hub. Playlists have no cover, so a placeholder icon is shown. -->
-    <DataTemplate x:Key="SharedPlaylistCardTemplate">
+    <DataTemplate x:Key="SharedPlaylistCardTemplate" x:DataType="local:PlaylistCard">
         <Grid Width="168" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid Height="160" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <playerctl:PlaylistCoverView Playlist="{Binding Playlist}" PlaceholderSize="56" />
+                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneWay}" PlaceholderSize="56" />
             </Grid>
             <StackPanel Grid.Row="1" Padding="4,0" Spacing="0">
-                <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <TextBlock Text="{Binding RuntimeText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind RuntimeText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             </StackPanel>
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SharedHorizontalPlaylistCardTemplate">
+    <DataTemplate x:Key="SharedHorizontalPlaylistCardTemplate" x:DataType="local:PlaylistCard">
         <Grid Width="278" Padding="4" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid Width="80" Height="80" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <playerctl:PlaylistCoverView Playlist="{Binding Playlist}" PlaceholderSize="32" />
+                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneWay}" PlaceholderSize="32" />
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <TextBlock Text="{Binding RuntimeText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind RuntimeText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             </StackPanel>
         </Grid>
     </DataTemplate>
 
     <!-- Wide video card for the Videos hub. Thumbnails are set through Card.Cover. -->
-    <DataTemplate x:Key="SharedWideVideoCardTemplate">
-        <Grid Width="{Binding Card.VideoCardWidth}" Padding="4" RowSpacing="4" Background="Transparent">
+    <DataTemplate x:Key="SharedWideVideoCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.VideoCardWidth, Mode=OneWay}" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="{Binding Card.VideoArtHeight}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                <FontIcon Glyph="&#xE8B2;" FontSize="{Binding Card.VideoPlaceholderFontSize}" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}">
+            <Grid Height="{x:Bind Card.VideoArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -385,69 +387,69 @@
                     <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
                 </StackPanel>
                 <StackPanel Padding="4,0" Spacing="0">
-                    <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{Binding Card.TitleVisibility}" />
-                    <TextBlock Text="{Binding LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{Binding Card.RuntimeVisibility}" />
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SharedHorizontalVideoCardTemplate">
-        <Grid Width="{Binding Card.VideoHorizontalCardWidth}" Padding="4" ColumnSpacing="12" Background="Transparent">
+    <DataTemplate x:Key="SharedHorizontalVideoCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.VideoHorizontalCardWidth, Mode=OneWay}" Padding="4" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{Binding Card.VideoHorizontalArtWidth}" Height="{Binding Card.VideoHorizontalArtHeight}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                <FontIcon Glyph="&#xE8B2;" FontSize="{Binding Card.VideoHorizontalPlaceholderFontSize}" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}">
+            <Grid Width="{x:Bind Card.VideoHorizontalArtWidth, Mode=OneWay}" Height="{x:Bind Card.VideoHorizontalArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoHorizontalPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{Binding Card.TitleVisibility}" />
-                <TextBlock Text="{Binding LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{Binding Card.RuntimeVisibility}" />
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
             </StackPanel>
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SharedHorizontalAlbumCardTemplate">
-        <Grid Width="{Binding Card.HorizontalCardWidth}" Padding="4" ColumnSpacing="12" Background="Transparent">
+    <DataTemplate x:Key="SharedHorizontalAlbumCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.HorizontalCardWidth, Mode=OneWay}" Padding="4" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{Binding Card.HorizontalArtSize}" Height="{Binding Card.HorizontalArtSize}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}">
+            <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{Binding Card.TitleVisibility}" />
-                <TextBlock Text="{Binding Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.TrackCountVisibility}" />
-                <TextBlock Text="{Binding LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.RuntimeVisibility}" />
-                <TextBlock Text="{Binding YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.YearVisibility}" />
-                <RatingControl IsReadOnly="True" MaxRating="5" Value="{Binding RatingValue}" Visibility="{Binding Card.RatingVisibility}" />
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
+                <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneWay}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
             </StackPanel>
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SharedArtistCardTemplate">
-        <Grid Width="{Binding Card.CardWidth}" Padding="4" RowSpacing="4" Background="Transparent">
+    <DataTemplate x:Key="SharedArtistCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.CardWidth, Mode=OneWay}" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="{Binding Card.VerticalArtSize}">
-                <Grid x:Name="ArtRoot" Width="{Binding Card.VerticalArtSize}" Height="{Binding Card.VerticalArtSize}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{Binding Card.ArtContainerVisibility}">
-                    <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                    <FontIcon Glyph="&#xE77B;" FontSize="{Binding Card.PlaceholderFontSize}" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
+            <Grid Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}">
+                <Grid x:Name="ArtRoot" Width="{x:Bind Card.VerticalArtSize, Mode=OneWay}" Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
+                    <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                    <FontIcon Glyph="&#xE77B;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 </Grid>
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}" Visibility="{Binding Card.PlayButtonVisibility}">
+                <Button x:Name="PlayButton" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -457,31 +459,31 @@
                     <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
                 </StackPanel>
                 <StackPanel Padding="4,0" Spacing="0" HorizontalAlignment="Stretch">
-                    <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{Binding Card.TitleVisibility}" />
-                    <Image Source="{Binding Card.Logo}" Height="40" Margin="0,4,0,0" Stretch="Uniform" Visibility="{Binding Card.LogoVisibility}" />
-                    <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" Visibility="{Binding Card.TrackCountVisibility}" />
+                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                    <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="40" Margin="0,4,0,0" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SharedHorizontalArtistCardTemplate">
-        <Grid Width="{Binding Card.HorizontalCardWidth}" Padding="4" ColumnSpacing="12" Background="Transparent">
+    <DataTemplate x:Key="SharedHorizontalArtistCardTemplate" x:DataType="local:LibraryHubEntry">
+        <Grid Width="{x:Bind Card.HorizontalCardWidth, Mode=OneWay}" Padding="4" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{Binding Card.HorizontalArtSize}" Height="{Binding Card.HorizontalArtSize}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{Binding Card.ArtContainerVisibility}">
-                <Image Source="{Binding Card.Cover}" Stretch="UniformToFill" Visibility="{Binding Card.ArtVisibility}" />
-                <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{Binding Card.PlaceholderVisibility}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PlayCommand}">
+            <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
+                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{Binding Card.TitleVisibility}" />
-                <Image Source="{Binding Card.Logo}" Height="32" HorizontalAlignment="Left" Stretch="Uniform" Visibility="{Binding Card.LogoVisibility}" />
-                <TextBlock Text="{Binding TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{Binding Card.TrackCountVisibility}" />
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="32" HorizontalAlignment="Left" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
             </StackPanel>
         </Grid>
     </DataTemplate>

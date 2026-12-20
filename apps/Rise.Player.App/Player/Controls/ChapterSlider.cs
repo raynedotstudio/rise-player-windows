@@ -9,7 +9,7 @@ namespace Rise.App.Player.Controls;
 
 // Slider that snaps to chapter positions while dragging. Chapter gaps are drawn by a separate ChapterProgressBar-style row.
 // ChapterPositions are ratios (0..1) of the slider range; positions outside that range are ignored.
-internal sealed class ChapterSlider : Slider
+internal sealed partial class ChapterSlider : Slider
 {
     public static readonly DependencyProperty ChapterPositionsProperty = DependencyProperty.Register(
         nameof(ChapterPositions), typeof(double[]), typeof(ChapterSlider), new PropertyMetadata(Array.Empty<double>()));

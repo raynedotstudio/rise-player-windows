@@ -67,7 +67,7 @@ internal static class EqualiserBridge
             var json = File.ReadAllText(SharedStateFilePath);
             if (!string.IsNullOrWhiteSpace(json))
             {
-                var state = JsonSerializer.Deserialize<EqualiserState>(json);
+                var state = JsonSerializer.Deserialize(json, AppJsonContext.Default.EqualiserState);
                 if (state != null)
                 {
                     if (state.Bands == null || state.Bands.Length != 9) state.Bands = new double[9];
@@ -86,7 +86,7 @@ internal static class EqualiserBridge
         try
         {
             state.Revision = DateTimeOffset.UtcNow.Ticks;
-            var json = JsonSerializer.Serialize(state);
+            var json = JsonSerializer.Serialize(state, AppJsonContext.Default.EqualiserState);
             var temp = SharedStateFilePath + ".tmp";
             File.WriteAllText(temp, json);
             File.Move(temp, SharedStateFilePath, overwrite: true);

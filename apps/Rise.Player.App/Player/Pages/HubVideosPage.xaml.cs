@@ -91,7 +91,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
     // Thumbnails load as each card is realised, so only visible videos request one.
     private void OnVideoContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
+        if (args.InRecycleQueue || !LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
         ApplyCardState(entry);
         if (showThumbnail && !entry.Card.ArtLoaded) _ = LoadThumbnailAsync(entry);
     }

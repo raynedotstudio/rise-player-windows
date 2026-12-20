@@ -21,7 +21,7 @@ internal static class ExtensionSignature
     internal const string TrustedPublicKeyBase64 =
         "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApGYCU9MKkGKk8Qke2gYPJjAEXJO2a1jQ7tQR/b7QcnClRoCcihz/UwGE8D/s6DO9loqr5eAD2IrVDQmpaimEUVXRfempfixDXURXZ5BBijYsuLAVZFQUi71LBueClkoEdRhWvaxRtDPYu7lpMizaTlTvmfUc9U+j8yLqt25PDqZGbY+UFkEp9eHH/OGn8rDHnFQHUJXh6rJI9moKSuPYZ1itb35xTI7vYPaxiOiQLHFeGxzXCBuifE5+1+JzvOPMyFLKgzzl4Z4OiEzD0koNQsar1nG9xGAk4P1Klg3vlXrvuwt0fLuNlOBZOEobFCUs3W4VLxRLmo1HAx0HypleLQIDAQAB";
 
-    private sealed class Hashes
+    internal sealed class Hashes
     {
         [JsonPropertyName("files")]
         public Dictionary<string, string> Files { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -47,7 +47,7 @@ internal static class ExtensionSignature
             throw new InvalidDataException("The package signature is invalid.");
 
         // The signature covers manifest.json, so the file hashes it lists are trusted.
-        var hashes = JsonSerializer.Deserialize<Hashes>(manifestBytes)
+        var hashes = JsonSerializer.Deserialize(manifestBytes, AppJsonContext.Default.Hashes)
             ?? throw new InvalidDataException("The manifest is empty.");
         foreach (var entry in archive.Entries)
         {

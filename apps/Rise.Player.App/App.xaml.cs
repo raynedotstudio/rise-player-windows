@@ -74,8 +74,13 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
     private async Task LaunchAsync(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        _ = System.Threading.Tasks.Task.Run(DiscHelper.RegisterWindowsShellVerbs);
-        ExtensionLifecycle.RefreshShellMenuInBackground();
+        // Defer background shell registration so it never contends with cold-start or "Open with" I/O.
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(2000).ConfigureAwait(false);
+            DiscHelper.RegisterWindowsShellVerbs();
+            ExtensionLifecycle.RefreshShellMenuInBackground();
+        });
 
         var cmdArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
         var launchArgs = args.Arguments ?? string.Empty;
@@ -96,8 +101,6 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             }
         }
 
-        ExtensionStore.InstallBundled();
-
         // Captured here so extensions can build WinUI elements on the UI thread during the background load.
         ExtensionLoader.CaptureUiThread();
         AccentColourService.Initialize();
@@ -114,14 +117,37 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             Exit();
             return;
         }
-        // Create mpv in the background so an open-with launch does not pay for libmpv init on the first file.
-        if (!isSelfTest) window.ViewModel.WarmPlayback();
-        // Extensions load once, off the UI thread. Launch requests wait for them so an extension can take a cold-start request.
-        if (!isSelfTest) await window.ViewModel.LoadExtensionsInBackgroundAsync();
 
-        // A handled launch shows only the extension's own dialog, so the shell window is never activated.
-        if (!isSelfTest && await TryHandleExtensionLaunchAsync(cmdArgs)) return;
+        // Only extension-only launches (--amm-properties <path>, etc.) need extensions loaded before showing UI.
+        var needsExtensionsBeforeWindow = !isSelfTest && cmdArgs.Length >= 2
+            && cmdArgs[0].StartsWith("--", StringComparison.Ordinal)
+            && File.Exists(cmdArgs[1]);
+        if (needsExtensionsBeforeWindow)
+        {
+            ExtensionStore.InstallBundled();
+            await window.ViewModel.LoadExtensionsInBackgroundAsync();
+            if (await TryHandleExtensionLaunchAsync(cmdArgs)) return;
+        }
+
         if (!isSelfTest && await TryHandleSettingsLaunchAsync(cmdArgs)) return;
+
+        // Start warming mpv and opening any "Open with" media immediately before/alongside window activation.
+        if (!isSelfTest) window.ViewModel.WarmPlayback();
+        System.Threading.Tasks.Task? opening = null;
+        if (!isSelfTest)
+        {
+            try
+            {
+                var targets = ExtractActivationTargets(activation, cmdArgs);
+                if (targets.Count > 0)
+                    opening = window.ViewModel.OpenAsync(targets.Distinct(StringComparer.OrdinalIgnoreCase));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                window.ViewModel.Error = Strings.Get("Ui_Open_Media_Failed.Text");
+            }
+        }
 
         window.Activate();
         if (isSelfTest)
@@ -131,26 +157,14 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             return;
         }
 
-        // Start opening open-with media before completing startup, so the homepage is never shown first.
-        System.Threading.Tasks.Task? opening = null;
-        try
-        {
-            var targets = ExtractActivationTargets(AppInstance.GetCurrent().GetActivatedEventArgs(), cmdArgs);
-            if (targets.Count > 0)
-                opening = window.ViewModel.OpenAsync(targets.Distinct(StringComparer.OrdinalIgnoreCase));
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine(ex);
-            window.ViewModel.Error = Strings.Get("Ui_Open_Media_Failed.Text");
-        }
-
         window.CompleteStartup();
         if (opening == null)
         {
             // First run shows the welcome in the shell, so the content hub waits until onboarding is done.
             if (PlayerSettingsStore.Instance.LoadHasSeenWelcome() && PlayerSettingsStore.Instance.LoadStartInContentHub())
                 window.OpenContentHubAtStartup();
+
+            _ = LoadExtensionsDeferredAsync(window, delayMs: 250);
             return;
         }
         try
@@ -161,6 +175,21 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         {
             System.Diagnostics.Debug.WriteLine(ex);
             window.ViewModel.Error = Strings.Get("Ui_Open_Media_Failed.Text");
+        }
+        _ = LoadExtensionsDeferredAsync(window, delayMs: 0);
+    }
+
+    private static async Task LoadExtensionsDeferredAsync(ShellWindow window, int delayMs)
+    {
+        try
+        {
+            if (delayMs > 0) await Task.Delay(delayMs);
+            await Task.Run(ExtensionStore.InstallBundled);
+            await window.ViewModel.LoadExtensionsInBackgroundAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
         }
     }
 
@@ -250,7 +279,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
         var handled = await ExtensionRegistry.InvokeFirst(
             "launch.file",
-            System.Text.Json.JsonSerializer.SerializeToElement(new { mode, path = target }));
+            System.Text.Json.JsonSerializer.SerializeToElement(new LaunchFilePayload(mode, target), AppJsonContext.Default.LaunchFilePayload));
         return handled is { ValueKind: System.Text.Json.JsonValueKind.True };
     }
 }

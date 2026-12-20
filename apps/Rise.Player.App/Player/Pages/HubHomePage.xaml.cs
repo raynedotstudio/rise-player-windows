@@ -247,7 +247,11 @@ public sealed partial class HubHomePage : UserControl
 
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry entry) entry.OpenCommand?.Execute(null);
+        if (e.ClickedItem is LibraryHubEntry entry)
+        {
+            LibraryHubController.PrepareAlbumArt(sender as ListViewBase, entry);
+            entry.OpenCommand?.Execute(null);
+        }
     }
 
     private void OnRecentRightTapped(object sender, RightTappedRoutedEventArgs e)

@@ -554,12 +554,14 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             var musicTrack = stream && MediaSource.IsYouTubeMusic(path);
             AudioCdTrackMetadata? cdMetadata = null;
             if (audioCd) AudioCdRegistry.TryGetTrack(fullPath, out cdMetadata);
-            var artwork = audioCd
-                ? new EmbeddedArtwork.Result(false, cdMetadata?.Artwork, "")
-                : remote || disc ? new EmbeddedArtwork.Result(null, null, "") : EmbeddedArtwork.Read(fullPath);
+            var knownVideo = !remote && !audioCd && IsVideoPath(fullPath);
+            // Read embedded artwork in parallel with mpv initialization/loadfile so playback starts immediately.
+            Task<EmbeddedArtwork.Result>? artworkTask = !audioCd && !remote && !disc && !knownVideo
+                ? Task.Run(() => EmbeddedArtwork.Read(fullPath))
+                : null;
             var isVideo = disc
                 ? !audioCd
-                : !remote && (artwork.IsVideo ?? IsVideoPath(fullPath));
+                : knownVideo;
             TaskCompletionSource<bool> completion;
 
             lock (gate)
@@ -628,6 +630,14 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             if (stream) AppLog.Append("streaming.log", $"mpv file loaded for {displayName}");
             RenderDiagnostics.Write("file loaded");
 
+            var artwork = audioCd
+                ? new EmbeddedArtwork.Result(false, cdMetadata?.Artwork, "")
+                : artworkTask is not null
+                    ? artworkTask.GetAwaiter().GetResult()
+                    : new EmbeddedArtwork.Result(null, null, "");
+            if (!disc && !remote && !isVideo && artwork.IsVideo == true)
+                isVideo = true;
+
             lock (gate)
             {
                 ThrowIfDisposed();
@@ -671,8 +681,8 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         finally { openGate.Release(); }
     }
 
-    // Off until the GPU render path stops freezing on the first frame (mpv_render_context_render never returns on the UI thread).
-    private const bool GpuRenderingEnabled = false;
+    // Render directly to a D3D11 SwapChainPanel on a dedicated background render thread, falling back to CPU if unavailable.
+    private const bool GpuRenderingEnabled = true;
 
     internal bool RendersOnGpu => rendersOnGpu;
     internal GpuRenderDevice? GpuDevice => gpuDevice;
@@ -934,7 +944,7 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     private void SetLavfiGraph(AudioVisualisation visualisation)
     {
         var graph = visualisation != AudioVisualisation.AlbumArt
-            ? "[aid1]asplit=2[audio][viz];[audio]anull[ao];[viz]showfreqs=s=80x64:r=30:mode=bar:fscale=log:ascale=log:colors=white[vo]"
+            ? "[aid1]asplit=2[audio][viz];[audio]anull[ao];[viz]showfreqs=s=80x64:r=60:mode=bar:fscale=log:ascale=sqrt:colors=white,format=bgr0[vo]"
             : "";
         Check(MpvNative.mpv_set_property_string(player, "lavfi-complex", graph), "configure audio visualization");
     }

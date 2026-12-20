@@ -83,12 +83,13 @@ public static class SidebarLayout
         return ordered;
     }
 
-    public static string Serialise(List<SidebarSection> sections) => JsonSerializer.Serialize(sections);
+    public static string Serialise(List<SidebarSection> sections) =>
+        JsonSerializer.Serialize(sections, CoreJsonContext.Default.ListSidebarSection);
 
     public static List<SidebarSection>? Deserialise(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return JsonSerializer.Deserialize<List<SidebarSection>>(json); }
+        try { return JsonSerializer.Deserialize(json, CoreJsonContext.Default.ListSidebarSection); }
         catch (JsonException) { return null; }
     }
 }

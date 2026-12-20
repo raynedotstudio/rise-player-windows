@@ -42,7 +42,7 @@ public sealed partial class StreamingProviderHomeView : UserControl
     }
 }
 
-public sealed class StreamingSectionTemplateSelector : DataTemplateSelector
+public sealed partial class StreamingSectionTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? AlbumGridTemplate { get; set; }
     public DataTemplate? ArtistGridTemplate { get; set; }

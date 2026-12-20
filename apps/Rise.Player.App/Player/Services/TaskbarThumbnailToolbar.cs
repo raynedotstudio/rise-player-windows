@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Rise.App.Player.Services;
 
-internal sealed class TaskbarThumbnailToolbar : IDisposable
+internal sealed unsafe partial class TaskbarThumbnailToolbar : IDisposable
 {
     private const uint WM_COMMAND = 0x0111;
     private const uint THBN_CLICKED = 0x1800;
@@ -24,7 +24,7 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
     private readonly IntPtr hwnd;
     private readonly Action<TransportCommand> onCommand;
     private readonly SubclassProc subclassProc;
-    private ITaskbarList3? taskbar;
+    private IntPtr taskbar;
     private bool isPlaying;
     private bool hasMedia;
     private bool added;
@@ -37,14 +37,17 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
         this.onCommand = onCommand;
         subclassProc = WndProc;
         var clsid = new Guid("56FDF344-FD6D-11d0-958A-006097C9A090");
-        taskbar = (ITaskbarList3)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid)!)!;
-        taskbar.HrInit();
+        var iid = new Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");
+        if (CoCreateInstance(in clsid, IntPtr.Zero, 1, in iid, out taskbar) >= 0 && taskbar != IntPtr.Zero)
+        {
+            TaskbarHrInit(taskbar);
+        }
         SetWindowSubclass(hwnd, subclassProc, SubclassId, IntPtr.Zero);
     }
 
     public void SetPlaying(bool playing, bool mediaLoaded)
     {
-        if (disposed || taskbar == null) return;
+        if (disposed || taskbar == IntPtr.Zero) return;
         if (added && isPlaying == playing && hasMedia == mediaLoaded) return;
         isPlaying = playing;
         hasMedia = mediaLoaded;
@@ -59,12 +62,14 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
         };
         if (!added)
         {
-            taskbar.ThumbBarAddButtons(hwnd, (uint)buttons.Length, buttons);
+            fixed (THUMBBUTTON* pButtons = buttons)
+                TaskbarThumbBarAddButtons(taskbar, hwnd, (uint)buttons.Length, pButtons);
             added = true;
         }
         else
         {
-            taskbar.ThumbBarUpdateButtons(hwnd, (uint)buttons.Length, buttons);
+            fixed (THUMBBUTTON* pButtons = buttons)
+                TaskbarThumbBarUpdateButtons(taskbar, hwnd, (uint)buttons.Length, pButtons);
         }
     }
 
@@ -84,14 +89,17 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
             icon = TransportGlyphIcons.Create(glyph, rgb);
             iconCache[key] = icon;
         }
-        return new THUMBBUTTON
+        var button = new THUMBBUTTON
         {
             dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS,
             iId = (uint)id,
             hIcon = icon,
             dwFlags = hasMedia ? THBF_ENABLED : THBF_HIDDEN,
-            szTip = tip
         };
+        var len = Math.Min(tip.Length, 259);
+        for (var i = 0; i < len; i++) button.szTip[i] = tip[i];
+        button.szTip[len] = '\0';
+        return button;
     }
 
     private IntPtr WndProc(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam, IntPtr subclassId, IntPtr refData)
@@ -117,8 +125,11 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
         if (disposed) return;
         disposed = true;
         RemoveWindowSubclass(hwnd, subclassProc, SubclassId);
-        if (taskbar != null) Marshal.ReleaseComObject(taskbar);
-        taskbar = null;
+        if (taskbar != IntPtr.Zero)
+        {
+            ReleaseCom(taskbar);
+            taskbar = IntPtr.Zero;
+        }
         foreach (var icon in iconCache.Values) DestroyIcon(icon);
         iconCache.Clear();
     }
@@ -137,6 +148,33 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
     [DllImport("comctl32.dll")]
     private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
 
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(in Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, in Guid riid, out IntPtr ppv);
+
+    private static int TaskbarHrInit(IntPtr self)
+    {
+        var vtable = *(IntPtr**)self;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, int>)vtable[3])(self);
+    }
+
+    private static int TaskbarThumbBarAddButtons(IntPtr self, IntPtr hwnd, uint count, THUMBBUTTON* buttons)
+    {
+        var vtable = *(IntPtr**)self;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, THUMBBUTTON*, int>)vtable[15])(self, hwnd, count, buttons);
+    }
+
+    private static int TaskbarThumbBarUpdateButtons(IntPtr self, IntPtr hwnd, uint count, THUMBBUTTON* buttons)
+    {
+        var vtable = *(IntPtr**)self;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, THUMBBUTTON*, int>)vtable[16])(self, hwnd, count, buttons);
+    }
+
+    private static void ReleaseCom(IntPtr self)
+    {
+        var vtable = *(IntPtr**)self;
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint>)vtable[2])(self);
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct THUMBBUTTON
     {
@@ -144,29 +182,7 @@ internal sealed class TaskbarThumbnailToolbar : IDisposable
         public uint iId;
         public uint iBitmap;
         public IntPtr hIcon;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szTip;
+        public fixed char szTip[260];
         public uint dwFlags;
-    }
-
-    [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface ITaskbarList3
-    {
-        void HrInit();
-        void AddTab(IntPtr hwnd);
-        void DeleteTab(IntPtr hwnd);
-        void ActivateTab(IntPtr hwnd);
-        void SetActiveAlt(IntPtr hwnd);
-        void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fFullscreen);
-        void SetProgressValue(IntPtr hwnd, ulong ullCompleted, ulong ullTotal);
-        void SetProgressState(IntPtr hwnd, int tbpFlags);
-        void RegisterTab(IntPtr hwndTab, IntPtr hwndMDI);
-        void UnregisterTab(IntPtr hwndTab);
-        void SetTabOrder(IntPtr hwndTab, IntPtr hwndInsertBefore);
-        void SetTabActive(IntPtr hwndTab, IntPtr hwndMDI, uint dwReserved);
-        [PreserveSig]
-        int ThumbBarAddButtons(IntPtr hwnd, uint cButtons, [MarshalAs(UnmanagedType.LPArray)] THUMBBUTTON[] pButtons);
-        [PreserveSig]
-        int ThumbBarUpdateButtons(IntPtr hwnd, uint cButtons, [MarshalAs(UnmanagedType.LPArray)] THUMBBUTTON[] pButtons);
     }
 }

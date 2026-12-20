@@ -116,33 +116,22 @@ internal static class CdRipper
     {
         try
         {
-            using var file = TagLib.File.Create(path);
-            var tag = file.Tag;
-            tag.Title = track.Title;
-            tag.Performers = new[] { track.Artist };
-            tag.Album = disc.Title;
-            if (!string.IsNullOrWhiteSpace(disc.Artist)) tag.AlbumArtists = new[] { disc.Artist };
-            tag.Track = (uint)Math.Max(0, track.Number);
-            tag.TrackCount = (uint)disc.Tracks.Count;
-            if (disc.Year > 0) tag.Year = disc.Year;
-            if (!string.IsNullOrWhiteSpace(disc.Genre)) tag.Genres = new[] { disc.Genre };
-            if (disc.Artwork is { Length: > 0 } artwork) tag.Pictures = new TagLib.IPicture[] { CreatePicture(artwork) };
-            file.Save();
+            Rise.Library.Native.RiseCoreNative.WriteTags(
+                path,
+                track.Title,
+                track.Artist,
+                disc.Title,
+                disc.Artist,
+                disc.Genre,
+                (uint)Math.Max(0, track.Number),
+                (uint)disc.Tracks.Count,
+                disc.Year,
+                disc.Artwork);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Unable to tag ripped track '{path}': {ex.Message}");
         }
-    }
-
-    private static TagLib.IPicture CreatePicture(byte[] artwork)
-    {
-        var png = artwork.Length >= 4 && artwork[0] == 0x89 && artwork[1] == 0x50 && artwork[2] == 0x4E && artwork[3] == 0x47;
-        return new TagLib.Picture(new TagLib.ByteVector(artwork))
-        {
-            Type = TagLib.PictureType.FrontCover,
-            MimeType = png ? "image/png" : "image/jpeg",
-        };
     }
 
     private static void TryDelete(string path)

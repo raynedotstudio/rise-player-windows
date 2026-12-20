@@ -28,7 +28,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer hoverTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer overlayHideTimer;
     private readonly SidebarColumnController sidebarColumn;
-    private readonly QueueListAnimator queueAnimator;
+    private QueueListAnimator? queueAnimator;
     private double lastMusicShiftX;
     private double lastMusicShiftY = double.NaN;
     private MediaProperties? lastTrackProps;
@@ -75,7 +75,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             PanelColumn, SidebarHost, SidebarTransform, PanelSplitter, WindowLayout, Root,
             DispatcherQueue.CreateTimer());
         sidebarColumn.Finished += CollapseClosedPanels;
-        queueAnimator = new QueueListAnimator(QueueList, DispatcherQueue, () => ViewModel.PlayPauseGlyph);
         menus = new PlayerMenus(viewModel, owner, ToggleVideoPanel, ToggleSettingsPanelFromMenu, ShowBarFlyoutFromMenu);
         Transport.Menus = menus;
         Transport.SettingsRequested += OnSettingsPanelRequested;
@@ -94,8 +93,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         {
             UpdatePanelBackgrounds();
             UpdateControls();
+            UpdateArtworkPlayStateAnimation(animate: false);
         };
+        ActualThemeChanged += (_, _) => UpdatePanelBackgrounds();
         WindowLayout.ActualThemeChanged += (_, _) => UpdatePanelBackgrounds();
+        PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
         WindowLayout.SizeChanged += (_, _) => ApplyResponsiveLayout();
         WindowLayout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnWindowPointerPressed), true);
         SeekBar.ScrubTooltipRequested += (_, args) => OnScrubTooltipRequested(args);
@@ -181,7 +183,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var overlayMargin = new Thickness(metrics.HorizontalMargin, 0, metrics.HorizontalMargin, 0);
         if (PlayerOverlays.Margin != overlayMargin) PlayerOverlays.Margin = overlayMargin;
         var cardMargin = new Thickness(metrics.CardMargin);
-        if (CompactTrackCard.Margin != cardMargin) CompactTrackCard.Margin = cardMargin;
+        if (CompactTrackCard != null && CompactTrackCard.Margin != cardMargin) CompactTrackCard.Margin = cardMargin;
         var musicMargin = new Thickness(metrics.MusicMargin);
         if (MusicNowPlaying.Margin != musicMargin) MusicNowPlaying.Margin = musicMargin;
         var introMargin = new Thickness(0, 0, metrics.CompactLayout ? 8 : 24, 22);
@@ -203,15 +205,16 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia))
         {
-            if (ViewModel.HasMedia) { timer.Start(); hoverTimer.Start(); RecordInteraction(); } else { timer.Stop(); hoverTimer.Stop(); }
+            if (ViewModel.HasMedia) RecordInteraction();
             if (!ViewModel.HasMedia) { menus.Hide(); _ = ViewModel.RefreshDiscAvailabilityAsync(); }
+            SyncTimers();
             UpdateWaveformAnimation();
         }
         if (args.PropertyName is nameof(PlayerViewModel.IsImmersive) or nameof(PlayerViewModel.IsVisualising))
         {
             keyboardControls = false;
             touchControls = false;
-            if (ViewModel.HasMedia) hoverTimer.Start(); else hoverTimer.Stop();
+            SyncTimers();
             Root.RequestedTheme = (ViewModel.Properties?.IsVideo == true || ViewModel.IsVisualising) ? ElementTheme.Dark : ElementTheme.Default;
             Root.RowSpacing = 0;
             ControlsSurface.CornerRadius = new CornerRadius(12);
@@ -227,16 +230,17 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         {
             if (ViewModel.ShowQueue && ViewModel.HasMedia)
             {
-                if (QueuePanel.Tag is not true)
-        {
-            QueuePanel.Tag = true;
-            SidebarHoverHeader.Attach(QueuePanel, LegacyQueueGrid, Strings.Get("Transport_Queue.AutomationProperties.Name"), () => ViewModel.ToggleQueueCommand.Execute(null));
-        }
-        ShowSidebarPage(QueuePanel);
+                var queuePanel = EnsureQueuePanel();
+                if (queuePanel.Tag is not true)
+                {
+                    queuePanel.Tag = true;
+                    SidebarHoverHeader.Attach(queuePanel, LegacyQueueGrid, Strings.Get("Transport_Queue.AutomationProperties.Name"), () => ViewModel.ToggleQueueCommand.Execute(null));
+                }
+                ShowSidebarPage(queuePanel);
             }
-            else if (QueuePanel.Visibility == Visibility.Visible)
+            else if (QueuePanel is { Visibility: Visibility.Visible } queuePanel)
             {
-                HideSidebarPage(QueuePanel);
+                HideSidebarPage(queuePanel);
             }
             UpdateControls();
             UpdateMusicNowPlayingShift();
@@ -245,8 +249,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (args.PropertyName == nameof(PlayerViewModel.ShowLyrics))
         {
             var lyricsOpen = ViewModel.ShowLyrics && ViewModel.IsMusic;
-            if (lyricsOpen) ShowSidebarPage(LyricsPanel);
-            else HideSidebarPage(LyricsPanel);
+            if (lyricsOpen) ShowSidebarPage(EnsureLyricsPanel());
+            else if (LyricsPanel is { } lyricsPanel) HideSidebarPage(lyricsPanel);
             UpdateControls();
             UpdateMusicNowPlayingShift();
         }
@@ -256,7 +260,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             or nameof(PlayerViewModel.VisualiserMode) or nameof(PlayerViewModel.IsVisualising)
             or nameof(PlayerViewModel.IsPlaying))
         {
-            if (args.PropertyName == nameof(PlayerViewModel.IsPlaying)) UpdateWaveformAnimation();
+            if (args.PropertyName == nameof(PlayerViewModel.IsPlaying))
+            {
+                SyncTimers();
+                UpdateWaveformAnimation();
+                UpdateArtworkPlayStateAnimation(animate: true);
+            }
             UpdateControls();
             UpdatePanelBackgrounds();
             UpdateMusicNowPlayingShift();
@@ -267,15 +276,41 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void RecordInteraction() => lastInteraction = System.Diagnostics.Stopwatch.GetTimestamp();
 
+    private void OnAppThemeChanged(ElementTheme _)
+    {
+        if (DispatcherQueue.HasThreadAccess)
+        {
+            RequestedTheme = ElementTheme.Default;
+            UpdatePanelBackgrounds();
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                RequestedTheme = ElementTheme.Default;
+                UpdatePanelBackgrounds();
+            });
+        }
+    }
+
     private void UpdateOmbreTheme()
     {
         var light = WindowLayout.ActualTheme == ElementTheme.Light && ViewModel.Properties?.IsVideo != true && !ViewModel.IsVisualising;
         var palette = PlayerThemePalette.Ombre(light);
-        TopOmbreStart.Color = ToColor(palette.TopStart);
-        TopOmbreEnd.Color = ToColor(palette.TopEnd);
-        BottomOmbreStart.Color = ToColor(palette.BottomStart);
-        BottomOmbreEnd.Color = ToColor(palette.BottomEnd);
+        TopOmbreBorder.Background = CreateOmbreBrush(ToColor(palette.TopStart), ToColor(palette.TopEnd));
+        BottomOmbreBorder.Background = CreateOmbreBrush(ToColor(palette.BottomStart), ToColor(palette.BottomEnd));
     }
+
+    private static LinearGradientBrush CreateOmbreBrush(Windows.UI.Color start, Windows.UI.Color end) => new()
+    {
+        StartPoint = new Windows.Foundation.Point(0, 0),
+        EndPoint = new Windows.Foundation.Point(0, 1),
+        GradientStops =
+        {
+            new GradientStop { Color = start, Offset = 0 },
+            new GradientStop { Color = end, Offset = 1 },
+        },
+    };
 
     private static Windows.UI.Color ToColor(ArgbColor color) =>
         Windows.UI.Color.FromArgb(color.Alpha, color.Red, color.Green, color.Blue);
@@ -304,8 +339,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var darkCards = ViewModel.Properties?.IsVideo == true || (ViewModel.IsVisualising && !transparentVis);
         var cardTheme = darkCards ? ElementTheme.Dark : ElementTheme.Default;
 
-        QueuePanel.RequestedTheme = cardTheme;
-        LyricsPanel.RequestedTheme = cardTheme;
+        if (QueuePanel is not null) QueuePanel.RequestedTheme = cardTheme;
+        if (LyricsPanel is not null) LyricsPanel.RequestedTheme = cardTheme;
     }
 
     private void UpdateVideoBounds()
@@ -325,10 +360,10 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var columnWidth = Math.Max(0, WindowLayout.ColumnDefinitions[0].ActualWidth);
         var contentWidth = Math.Max(0, columnWidth - Root.Padding.Left - Root.Padding.Right);
         var sizes = PlayerArtworkSizing.Calculate(contentWidth, WindowLayout.ActualHeight);
-        SetSquareSize(CompactArtworkFrame, sizes.CompactArtwork);
-        SetSquareSize(CompactArtwork, sizes.CompactArtwork);
+        if (CompactArtworkFrame != null) SetSquareSize(CompactArtworkFrame, sizes.CompactArtwork);
+        if (CompactArtwork != null) SetSquareSize(CompactArtwork, sizes.CompactArtwork);
         var cardMargin = hasAppliedMetrics ? pageMetrics.CardMargin : 20;
-        CompactTrackCard.MaxWidth = Math.Max(140, Math.Min(sizes.CompactCardMaxWidth, columnWidth - cardMargin * 2));
+        if (CompactTrackCard != null) CompactTrackCard.MaxWidth = Math.Max(140, Math.Min(sizes.CompactCardMaxWidth, columnWidth - cardMargin * 2));
     }
 
     private void UpdateHover()
@@ -463,18 +498,19 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
         if (ViewModel.IsVisualising)
         {
-            var firstShow = CompactTrackCard.Visibility != Visibility.Visible;
-            CompactTrackCard.Visibility = Visibility.Visible;
+            var card = EnsureCompactTrackCard();
+            var firstShow = card.Visibility != Visibility.Visible;
+            card.Visibility = Visibility.Visible;
             var targetY = ControlsLiftOffsets.CompactCard(reveal, ControlsHeight, ControlsLiftGap);
             if (firstShow || ControlsLiftOffsets.ShouldAnimate(targetY, lastCompactTargetY))
             {
                 lastCompactTargetY = targetY;
-                HoverAnimation.AnimateY(CompactTrackCard, targetY);
+                HoverAnimation.AnimateY(card, targetY);
             }
         }
         else
         {
-            CompactTrackCard.Visibility = Visibility.Collapsed;
+            if (CompactTrackCard != null) CompactTrackCard.Visibility = Visibility.Collapsed;
             lastCompactTargetY = double.NaN;
         }
         if (ViewModel.ArtworkVisibility == Visibility.Visible)
@@ -527,14 +563,18 @@ public sealed partial class PlayerPage : UserControl, IDisposable
                 ViewModel.TogglePauseCommand.Execute(null);
                 args.Handled = true;
                 break;
+            case VirtualKey.P:
+                TogglePlayPauseWithOverlay();
+                args.Handled = true;
+                break;
             case VirtualKey.Left when focused is not Slider:
                 ViewModel.SeekByArrow(forward: false);
-                if (ViewModel.Properties?.IsVideo == true) ShowTransportOverlay(SeekBackOverlay);
+                ShowTransportOverlay(SeekBackOverlay);
                 args.Handled = true;
                 break;
             case VirtualKey.Right when focused is not Slider:
                 ViewModel.SeekByArrow(forward: true);
-                if (ViewModel.Properties?.IsVideo == true) ShowTransportOverlay(SeekForwardOverlay);
+                ShowTransportOverlay(SeekForwardOverlay);
                 args.Handled = true;
                 break;
             case VirtualKey.J:
@@ -585,6 +625,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             return true;
         }
         if (!ViewModel.TryHandleShortcut(args.Key, ctrl, shift)) return false;
+        if (args.Key == VirtualKey.P && !shift && ViewModel.HasMedia)
+        {
+            PlayPauseOverlayGlyph.Glyph = ViewModel.PlayPauseGlyph;
+            ShowTransportOverlay(PlayPauseOverlay);
+        }
         args.Handled = true;
         return true;
     }
@@ -663,6 +708,26 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void OnOpenFlyoutItemClick(object sender, RoutedEventArgs args) => OpenFilesFlyout.Hide();
 
+    private QueueItem? draggedQueueItem;
+
+    private void OnQueueDragItemsStarting(object sender, DragItemsStartingEventArgs args)
+    {
+        draggedQueueItem = !ViewModel.QueueAlbumTabSelected && args.Items.Count == 1 && args.Items[0] is QueueItem item
+            ? item
+            : null;
+    }
+
+    private void OnQueueDragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        var item = draggedQueueItem;
+        draggedQueueItem = null;
+        if (item is null || ViewModel.QueueAlbumTabSelected || args.DropResult != Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move)
+            return;
+        var newIndex = ViewModel.QueueItems.IndexOf(item);
+        if (newIndex >= 0 && newIndex != item.Index)
+            ViewModel.MoveQueueItemTo(item.Index, newIndex);
+    }
+
     private void OnQueueItemClick(object sender, ItemClickEventArgs args)
     {
         if (args.ClickedItem is QueueItem item) ViewModel.PlayQueueItemCommand.Execute(item);
@@ -678,7 +743,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void AnimateQueueShuffle()
     {
-        if (QueuePanel.Visibility != Visibility.Visible || QueueList == null)
+        if (QueuePanel is not { Visibility: Visibility.Visible } || QueueList == null)
         {
             queueAnimator?.CancelShuffle();
             return;
@@ -823,12 +888,68 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ShowTransportOverlay(PlayPauseOverlay);
     }
 
-    // Shows one transport overlay and restarts the auto-hide timer.
+    private readonly Dictionary<UIElement, Microsoft.UI.Xaml.Media.Animation.Storyboard> overlayAnimations = new();
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? artworkScaleStoryboard;
+
+    private void UpdateArtworkPlayStateAnimation(bool animate)
+    {
+        var target = ViewModel.IsPlaying ? 1.0 : 0.85;
+        MusicArtworkFrame.Translation = ViewModel.IsPlaying
+            ? new System.Numerics.Vector3(0, 0, 32)
+            : System.Numerics.Vector3.Zero;
+        MusicArtwork.SetAnimatedArtPlaying(ViewModel.IsPlaying);
+        CompactArtwork?.SetAnimatedArtPlaying(ViewModel.IsPlaying);
+
+        artworkScaleStoryboard?.Stop();
+        artworkScaleStoryboard = null;
+        centerTransitionStoryboard?.Stop();
+        centerTransitionStoryboard = null;
+
+        var fromX = MusicArtworkScale.ScaleX;
+        var fromY = MusicArtworkScale.ScaleY;
+        MusicArtworkScale.ScaleX = target;
+        MusicArtworkScale.ScaleY = target;
+        if (!animate || !IsLoaded) return;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(280));
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleX), fromX, target, duration, ease);
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleY), fromY, target, duration, ease);
+        artworkScaleStoryboard = sb;
+        sb.Completed += (_, _) => { if (artworkScaleStoryboard == sb) artworkScaleStoryboard = null; };
+        sb.Begin();
+    }
+
+    // Shows one transport overlay with a zoom-in animation and restarts the auto-hide timer.
     private void ShowTransportOverlay(UIElement overlay)
     {
         HideTransportOverlays(except: overlay);
+        if (overlayAnimations.TryGetValue(overlay, out var existing))
+        {
+            existing.Stop();
+            overlayAnimations.Remove(overlay);
+        }
+
+        var scale = OverlayScaleFor(overlay);
         overlay.Visibility = Visibility.Visible;
-        overlay.Opacity = 1;
+        var duration = new Duration(TimeSpan.FromMilliseconds(180));
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        AddOverlayAnimation(sb, overlay, nameof(UIElement.Opacity), 0.0, 1.0, duration, ease);
+        AddOverlayAnimation(sb, scale, nameof(ScaleTransform.ScaleX), 0.75, 1.0, duration, ease);
+        AddOverlayAnimation(sb, scale, nameof(ScaleTransform.ScaleY), 0.75, 1.0, duration, ease);
+        overlay.Opacity = 1.0;
+        scale.ScaleX = 1.0;
+        scale.ScaleY = 1.0;
+        overlayAnimations[overlay] = sb;
+        sb.Completed += (_, _) =>
+        {
+            if (overlayAnimations.TryGetValue(overlay, out var current) && current == sb)
+                overlayAnimations.Remove(overlay);
+        };
+        sb.Begin();
+
         overlayHideTimer.Stop();
         overlayHideTimer.Start();
     }
@@ -838,8 +959,146 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         foreach (var overlay in new UIElement[] { PlayPauseOverlay, SeekBackOverlay, SeekForwardOverlay })
         {
             if (overlay == except || overlay.Visibility != Visibility.Visible) continue;
-            HoverAnimation.FadeOut(overlay, () => overlay.Visibility = Visibility.Collapsed);
+            if (overlayAnimations.TryGetValue(overlay, out var existing))
+            {
+                existing.Stop();
+                overlayAnimations.Remove(overlay);
+            }
+
+            var scale = OverlayScaleFor(overlay);
+            var duration = new Duration(TimeSpan.FromMilliseconds(180));
+            var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseIn };
+            var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+            AddOverlayAnimation(sb, overlay, nameof(UIElement.Opacity), overlay.Opacity, 0.0, duration, ease);
+            AddOverlayAnimation(sb, scale, nameof(ScaleTransform.ScaleX), scale.ScaleX, 0.75, duration, ease);
+            AddOverlayAnimation(sb, scale, nameof(ScaleTransform.ScaleY), scale.ScaleY, 0.75, duration, ease);
+            overlay.Opacity = 0.0;
+            scale.ScaleX = 0.75;
+            scale.ScaleY = 0.75;
+            overlayAnimations[overlay] = sb;
+            sb.Completed += (_, _) =>
+            {
+                if (!overlayAnimations.TryGetValue(overlay, out var current) || current != sb) return;
+                overlayAnimations.Remove(overlay);
+                overlay.Visibility = Visibility.Collapsed;
+            };
+            sb.Begin();
         }
+    }
+
+    private ScaleTransform OverlayScaleFor(UIElement overlay) =>
+        ReferenceEquals(overlay, PlayPauseOverlay) ? PlayPauseOverlayScale
+        : ReferenceEquals(overlay, SeekBackOverlay) ? SeekBackOverlayScale
+        : SeekForwardOverlayScale;
+
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? centerTransitionStoryboard;
+
+    internal void AnimateCenterEntrance()
+    {
+        if (MusicNowPlaying.Visibility != Visibility.Visible) return;
+        centerTransitionStoryboard?.Stop();
+        artworkScaleStoryboard?.Stop();
+        artworkScaleStoryboard = null;
+
+        var targetScale = ViewModel.IsPlaying ? 1.0 : 0.85;
+        MusicArtworkFrame.Opacity = 0;
+        MusicArtworkScale.ScaleX = 0.82;
+        MusicArtworkScale.ScaleY = 0.82;
+        MusicInfoPanel.Opacity = 0;
+        MusicInfoTransform.TranslateY = 24;
+        MusicInfoTransform.ScaleX = 0.94;
+        MusicInfoTransform.ScaleY = 0.94;
+
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
+        var artDuration = new Duration(TimeSpan.FromMilliseconds(320));
+        var infoDuration = new Duration(TimeSpan.FromMilliseconds(320));
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+
+        AddOverlayAnimation(sb, MusicArtworkFrame, nameof(UIElement.Opacity), 0, 1, artDuration, ease);
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleX), 0.88, targetScale, artDuration, ease);
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleY), 0.88, targetScale, artDuration, ease);
+
+        AddOverlayAnimation(sb, MusicInfoPanel, nameof(UIElement.Opacity), 0, 1, infoDuration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.TranslateY), 16, 0, infoDuration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.ScaleX), 0.96, 1, infoDuration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.ScaleY), 0.96, 1, infoDuration, ease);
+
+        MusicArtworkFrame.Opacity = 1;
+        MusicArtworkScale.ScaleX = targetScale;
+        MusicArtworkScale.ScaleY = targetScale;
+        MusicInfoPanel.Opacity = 1;
+        MusicInfoTransform.TranslateY = 0;
+        MusicInfoTransform.ScaleX = 1;
+        MusicInfoTransform.ScaleY = 1;
+
+        centerTransitionStoryboard = sb;
+        sb.Completed += (_, _) => { if (centerTransitionStoryboard == sb) centerTransitionStoryboard = null; };
+        sb.Begin();
+    }
+
+    internal void AnimateCenterExit()
+    {
+        if (MusicNowPlaying.Visibility != Visibility.Visible) return;
+        centerTransitionStoryboard?.Stop();
+        artworkScaleStoryboard?.Stop();
+        artworkScaleStoryboard = null;
+
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseIn };
+        var duration = new Duration(TimeSpan.FromMilliseconds(220));
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+
+        AddOverlayAnimation(sb, MusicArtworkFrame, nameof(UIElement.Opacity), MusicArtworkFrame.Opacity, 0, duration, ease);
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleX), MusicArtworkScale.ScaleX, 0.88, duration, ease);
+        AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleY), MusicArtworkScale.ScaleY, 0.88, duration, ease);
+
+        AddOverlayAnimation(sb, MusicInfoPanel, nameof(UIElement.Opacity), MusicInfoPanel.Opacity, 0, duration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.TranslateY), MusicInfoTransform.TranslateY, 14, duration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.ScaleX), MusicInfoTransform.ScaleX, 0.96, duration, ease);
+        AddOverlayAnimation(sb, MusicInfoTransform, nameof(CompositeTransform.ScaleY), MusicInfoTransform.ScaleY, 0.96, duration, ease);
+
+        MusicArtworkFrame.Opacity = 0;
+        MusicInfoPanel.Opacity = 0;
+
+        centerTransitionStoryboard = sb;
+        sb.Completed += (_, _) => { if (centerTransitionStoryboard == sb) centerTransitionStoryboard = null; };
+        sb.Begin();
+    }
+
+    internal void ResetCenterVisual()
+    {
+        centerTransitionStoryboard?.Stop();
+        centerTransitionStoryboard = null;
+        MusicArtworkFrame.Opacity = 1;
+        MusicInfoPanel.Opacity = 1;
+        MusicInfoTransform.TranslateY = 0;
+        MusicInfoTransform.ScaleX = 1;
+        MusicInfoTransform.ScaleY = 1;
+        UpdateArtworkPlayStateAnimation(animate: false);
+    }
+
+    private static void AddOverlayAnimation(
+        Microsoft.UI.Xaml.Media.Animation.Storyboard storyboard,
+        DependencyObject target,
+        string property,
+        double from,
+        double to,
+        Duration duration,
+        Microsoft.UI.Xaml.Media.Animation.EasingFunctionBase ease,
+        int beginMs = 0)
+    {
+        var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = duration,
+            EnableDependentAnimation = true,
+            EasingFunction = ease,
+            FillBehavior = Microsoft.UI.Xaml.Media.Animation.FillBehavior.Stop,
+            BeginTime = beginMs > 0 ? TimeSpan.FromMilliseconds(beginMs) : null,
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, target);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, property);
+        storyboard.Children.Add(anim);
     }
 
     private void OnVideoRightTapped(object sender, RightTappedRoutedEventArgs args)
@@ -877,16 +1136,20 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             HideSeekToolTip();
             return;
         }
+        var tooltip = EnsureSeekToolTip();
         SeekToolTipText.Text = PlaybackTiming.FormatTime((long)Math.Round(milliseconds));
-        SeekToolTip.Visibility = Visibility.Visible;
-        SeekToolTip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        tooltip.Visibility = Visibility.Visible;
+        tooltip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var origin = SeekBar.TransformToVisual(WindowLayout).TransformPoint(new Windows.Foundation.Point(0, 0));
-        var position = SeekToolTipLayout.Place(origin.X, origin.Y, args.SliderX, SeekToolTip.DesiredSize.Width, SeekToolTip.DesiredSize.Height, WindowLayout.ActualWidth);
-        Canvas.SetLeft(SeekToolTip, position.Left);
-        Canvas.SetTop(SeekToolTip, position.Top);
+        var position = SeekToolTipLayout.Place(origin.X, origin.Y, args.SliderX, tooltip.DesiredSize.Width, tooltip.DesiredSize.Height, WindowLayout.ActualWidth);
+        Canvas.SetLeft(tooltip, position.Left);
+        Canvas.SetTop(tooltip, position.Top);
     }
 
-    private void HideSeekToolTip() => SeekToolTip.Visibility = Visibility.Collapsed;
+    private void HideSeekToolTip()
+    {
+        if (SeekToolTip is not null) SeekToolTip.Visibility = Visibility.Collapsed;
+    }
 
     private void AnimateTrackChange(MediaProperties? next)
     {
@@ -933,24 +1196,40 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private static void SlideInTrackPart(UIElement element, double fromX)
     {
-        var transform = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        element.RenderTransform = transform;
-        transform.X = fromX;
+        DependencyObject transformTarget;
+        string property;
+        if (element.RenderTransform is CompositeTransform composite)
+        {
+            composite.TranslateX = fromX;
+            transformTarget = composite;
+            property = nameof(CompositeTransform.TranslateX);
+        }
+        else
+        {
+            var translate = element.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            element.RenderTransform = translate;
+            translate.X = fromX;
+            transformTarget = translate;
+            property = nameof(TranslateTransform.X);
+        }
         element.Opacity = 0;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var duration = new Duration(TimeSpan.FromMilliseconds(240));
         var sb = new Storyboard();
 
-        var tx = new DoubleAnimation { From = fromX, To = 0, Duration = duration, EasingFunction = ease };
-        Storyboard.SetTarget(tx, transform);
-        Storyboard.SetTargetProperty(tx, "X");
+        var tx = new DoubleAnimation { From = fromX, To = 0, Duration = duration, EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        Storyboard.SetTarget(tx, transformTarget);
+        Storyboard.SetTargetProperty(tx, property);
         sb.Children.Add(tx);
+        if (transformTarget is CompositeTransform c) c.TranslateX = 0;
+        else if (transformTarget is TranslateTransform t) t.X = 0;
 
-        var op = new DoubleAnimation { From = 0, To = 1, Duration = duration, EasingFunction = ease };
+        var op = new DoubleAnimation { From = 0, To = 1, Duration = duration, EasingFunction = ease, FillBehavior = FillBehavior.Stop };
         Storyboard.SetTarget(op, element);
         Storyboard.SetTargetProperty(op, "Opacity");
         sb.Children.Add(op);
+        element.Opacity = 1;
 
         sb.Begin();
     }
@@ -1151,13 +1430,14 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void ShowSettingsPanelContent()
     {
         ShowSettingsPanel = true;
+        var panel = EnsureSettingsPanel();
         if (settingsPanelView is null)
         {
-            settingsPanelView = new SettingsView(ViewModel, theme => RequestedTheme = theme, compactSidebar: true, showTitle: false);
-            SettingsPanel.Children.Add(settingsPanelView);
-            SidebarHoverHeader.Attach(SettingsPanel, settingsPanelView, Strings.Get("Settings_Title.Text"), HideSettingsPanel);
+            settingsPanelView = new SettingsView(ViewModel, _ => OnAppThemeChanged(ElementTheme.Default), compactSidebar: true, showTitle: false);
+            panel.Children.Add(settingsPanelView);
+            SidebarHoverHeader.Attach(panel, settingsPanelView, Strings.Get("Settings_Title.Text"), HideSettingsPanel);
         }
-        ShowSidebarPage(SettingsPanel);
+        ShowSidebarPage(panel);
         Transport.SetSettingsChecked(true);
     }
 
@@ -1166,7 +1446,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (!ShowSettingsPanel) return;
         ShowSettingsPanel = false;
         Transport.SetSettingsChecked(false);
-        HideSidebarPage(SettingsPanel);
+        if (SettingsPanel is not null) HideSidebarPage(SettingsPanel);
     }
 
     internal bool ShowVideoPanel { get; private set; }
@@ -1179,20 +1459,21 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (ViewModel.ShowLyrics) ViewModel.ToggleSidebarCommand.Execute(null);
         HideSettingsPanel();
         ShowVideoPanel = true;
-        if (VideoPanel.Children.Count == 0)
+        var panel = EnsureVideoPanel();
+        if (panel.Children.Count == 0)
         {
             var content = VideoEnhancementsFlyout.CreateContent(ViewModel);
-            VideoPanel.Children.Add(content);
-            SidebarHoverHeader.Attach(VideoPanel, content, Strings.Get("Menu_Video_Settings.Text"), HideVideoPanel);
+            panel.Children.Add(content);
+            SidebarHoverHeader.Attach(panel, content, Strings.Get("Menu_Video_Settings.Text"), HideVideoPanel);
         }
-        ShowSidebarPage(VideoPanel);
+        ShowSidebarPage(panel);
     }
 
     private void HideVideoPanel()
     {
         if (!ShowVideoPanel) return;
         ShowVideoPanel = false;
-        HideSidebarPage(VideoPanel);
+        if (VideoPanel is not null) HideSidebarPage(VideoPanel);
     }
 
     private SettingsView? settingsPanelView;
@@ -1236,8 +1517,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void CollapseClosedPanels()
     {
-        if (!ViewModel.ShowLyrics && LyricsPanel.Visibility == Visibility.Visible) LyricsPanel.Visibility = Visibility.Collapsed;
-        if (!ViewModel.ShowQueue && QueuePanel.Visibility == Visibility.Visible) QueuePanel.Visibility = Visibility.Collapsed;
+        if (!ViewModel.ShowLyrics && LyricsPanel is { Visibility: Visibility.Visible } lyrics) lyrics.Visibility = Visibility.Collapsed;
+        if (!ViewModel.ShowQueue && QueuePanel is { Visibility: Visibility.Visible } queue) queue.Visibility = Visibility.Collapsed;
         if (!ShowSettingsPanel && !ShowVideoPanel && activeSidebarPage == null) SidebarHost.Visibility = Visibility.Collapsed;
     }
 
@@ -1247,11 +1528,85 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     // Mounts the element an extension attached to the sidebar slot. The panel stays empty until an extension provides one.
     private void OnSidebarElementChanged(UIElement? element)
     {
-        LyricsPanel.Children.Clear();
-        if (element == null) return;
-        LyricsPanel.Children.Add(element);
+        if (element == null)
+        {
+            LyricsPanel?.Children.Clear();
+            return;
+        }
+        var panel = EnsureLyricsPanel();
+        panel.Children.Clear();
+        panel.Children.Add(element);
         // The element can arrive after the panel is already open, so it must be measured against the visible panel.
-        if (LyricsPanel.Visibility == Visibility.Visible) element.InvalidateMeasure();
+        if (panel.Visibility == Visibility.Visible) element.InvalidateMeasure();
+    }
+
+    private Border EnsureCompactTrackCard()
+    {
+        if (CompactTrackCard is not null) return CompactTrackCard;
+        var card = (Border)FindName(nameof(CompactTrackCard));
+        UpdateVideoBounds();
+        return card;
+    }
+
+    private Border EnsureSeekToolTip() => SeekToolTip ?? (Border)FindName(nameof(SeekToolTip));
+
+    private Grid EnsureLyricsPanel()
+    {
+        if (LyricsPanel is not null) return LyricsPanel;
+        var panel = (Grid)FindName(nameof(LyricsPanel));
+        UpdatePanelBackgrounds();
+        return panel;
+    }
+
+    private Grid EnsureSettingsPanel() => SettingsPanel ?? (Grid)FindName(nameof(SettingsPanel));
+
+    private Grid EnsureVideoPanel() => VideoPanel ?? (Grid)FindName(nameof(VideoPanel));
+
+    private Grid EnsureQueuePanel()
+    {
+        if (QueuePanel is not null) return QueuePanel;
+        var panel = (Grid)FindName(nameof(QueuePanel));
+        queueAnimator ??= new QueueListAnimator(QueueList, DispatcherQueue, () => ViewModel.PlayPauseGlyph);
+        UpdatePanelBackgrounds();
+        return panel;
+    }
+
+    private bool hostVisible = true;
+
+    internal void SetHostVisible(bool visible)
+    {
+        if (hostVisible == visible) return;
+        hostVisible = visible;
+        SyncTimers();
+        if (ViewModel.ShowLyrics && ViewModel.IsMusic)
+            ViewModel.RaiseSidebarVisibility(visible);
+        if (visible)
+        {
+            UpdatePanelBackgrounds();
+            if (ViewModel.HasMedia) ViewModel.Refresh();
+        }
+    }
+
+    private void SyncTimers()
+    {
+        var active = hostVisible && ViewModel.HasMedia;
+        if (active && ViewModel.IsPlaying)
+        {
+            if (!timer.IsRunning) timer.Start();
+        }
+        else if (timer.IsRunning)
+        {
+            timer.Stop();
+        }
+
+        if (active)
+        {
+            if (!hoverTimer.IsRunning) hoverTimer.Start();
+        }
+        else if (hoverTimer.IsRunning)
+        {
+            hoverTimer.Stop();
+        }
     }
 
     private static Thickness PinnedLyricsMargin(bool revealed) => new(0, revealed ? 48 : 24, 0, 0);
@@ -1268,6 +1623,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         StopWaveformAnimation();
         ViewModel.AdvancedConsoleRequested -= OnAdvancedConsoleRequested;
         ViewModel.PlaybackEnded -= OnPlaybackEnded;
+        PlayerSettingsStore.Instance.AppThemeChanged -= OnAppThemeChanged;
         menus.Hide();
         advancedConsoleWindow?.Close();
         Transport.HideFlyouts();

@@ -63,7 +63,7 @@ internal static class LyricsFontMenu
 
             var fontInfo = await ExtensionRegistry.InvokeFirst(
                 LyricsSettingsRequests.Fonts,
-                JsonSerializer.SerializeToElement(new { family }));
+                JsonSerializer.SerializeToElement(new FamilyPayload(family), AppJsonContext.Default.FamilyPayload));
             PopulateFontsMenu(fontMenu, fontInfo, family);
             PopulateWeightsMenu(weightMenu, fontInfo, weight);
         };
@@ -139,7 +139,7 @@ internal static class LyricsFontMenu
         _ = ErrorDialog.Guard(((FrameworkElement)sender).XamlRoot, () => SavePatch(patch));
 
     private static Task SavePatch(JsonObject patch) =>
-        ExtensionRegistry.InvokeFirst(LyricsSettingsRequests.Set, JsonSerializer.SerializeToElement(patch));
+        ExtensionRegistry.InvokeFirst(LyricsSettingsRequests.Set, JsonSerializer.SerializeToElement(patch, AppJsonContext.Default.JsonObject));
 
     private static string ReadString(JsonElement? values, string name, string fallback) =>
         values is { } v && v.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? fallback : fallback;

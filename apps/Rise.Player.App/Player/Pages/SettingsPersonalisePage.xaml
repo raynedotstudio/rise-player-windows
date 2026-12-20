@@ -80,9 +80,7 @@
                         <ComboBoxItem x:Uid="Settings_AccentColour_System" Tag="System" />
                         <ComboBoxItem x:Uid="Settings_AccentColour_Custom" Tag="Custom" />
                     </ComboBox>
-                    <Button x:Name="CustomAccentColourButton" x:FieldModifier="internal" Padding="4" Visibility="Collapsed" Click="OnCustomAccentColourClick">
-                        <Border x:Name="CustomAccentColourSwatch" x:FieldModifier="internal" Width="28" Height="20" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" />
-                    </Button>
+                    <controls:ColorPickerButton x:Name="CustomAccentColourButton" x:FieldModifier="internal" Visibility="Collapsed" />
                 </StackPanel>
             </controls:SettingsCard>
 
@@ -346,9 +344,7 @@
                 <controls:SettingsCard x:Uid="Settings_SubtitleTextColour">
                     <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <ComboBox x:Name="SubtitleTextColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <Button x:Name="SubtitleTextColourPickButton" x:Uid="Settings_SubtitleCustomColour" Click="OnSubtitleTextColourPickClick">
-                            <FontIcon Glyph="&#xE790;" FontSize="14" />
-                        </Button>
+                        <controls:ColorPickerButton x:Name="SubtitleTextColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
                     </playerctl:WrapPanel>
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="Settings_SubtitleOutline">
@@ -357,9 +353,7 @@
                 <controls:SettingsCard x:Uid="Settings_SubtitleOutlineColour">
                     <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <ComboBox x:Name="SubtitleOutlineColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <Button x:Name="SubtitleOutlineColourPickButton" x:Uid="Settings_SubtitleCustomColour" Click="OnSubtitleOutlineColourPickClick">
-                            <FontIcon Glyph="&#xE790;" FontSize="14" />
-                        </Button>
+                        <controls:ColorPickerButton x:Name="SubtitleOutlineColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
                     </playerctl:WrapPanel>
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="Settings_SubtitleShadow">
@@ -379,9 +373,7 @@
                 <controls:SettingsCard x:Uid="Settings_SubtitleBackgroundColour">
                     <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <ComboBox x:Name="SubtitleBackgroundColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <Button x:Name="SubtitleBackgroundColourPickButton" x:Uid="Settings_SubtitleCustomColour" Click="OnSubtitleBackgroundColourPickClick">
-                            <FontIcon Glyph="&#xE790;" FontSize="14" />
-                        </Button>
+                        <controls:ColorPickerButton x:Name="SubtitleBackgroundColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
                     </playerctl:WrapPanel>
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="Settings_SubtitleBackgroundOpacity">

@@ -136,9 +136,10 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
     // Covers load for each album as its card is realised, so only visible albums decode art.
     private void OnAlbumContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
+        if (args.InRecycleQueue || !LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
 
         Attach(entry);
+        if (entry.Card.ArtLoaded) return;
         loadCts ??= new CancellationTokenSource();
         viewModel.Run(() => LoadAlbumCoverAsync(entry, loadCts.Token));
     }
@@ -166,9 +167,16 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
 
     private void OnAddFolderClick(object sender, RoutedEventArgs e) => viewModel.AddFolderCommand.Execute(null);
 
+    internal bool TryStartBackAlbumArt(LibraryHubEntry album) =>
+        LibraryHubController.TryStartBackAlbumArt(ZoomedInList, album);
+
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry entry) AlbumOpened?.Invoke(this, entry);
+        if (e.ClickedItem is LibraryHubEntry entry)
+        {
+            LibraryHubController.PrepareAlbumArt(sender as ListViewBase, entry);
+            AlbumOpened?.Invoke(this, entry);
+        }
     }
 
     private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)

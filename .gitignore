@@ -364,3 +364,7 @@ FodyWeavers.xsd
 
 # LastFM constants
 LastFM.cs
+native/rise-core/target/aarch64-pc-windows-msvc/CACHEDIR.TAG
+native/rise-core/target/CACHEDIR.TAG
+native/rise-core/target/x86_64-pc-windows-msvc/CACHEDIR.TAG
+apps/Rise.Player.App/BundledExtensions/risems-ex-device-support.rmpx

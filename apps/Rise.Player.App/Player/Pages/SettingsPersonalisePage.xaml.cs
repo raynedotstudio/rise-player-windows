@@ -28,6 +28,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
     {
         InitializeComponent();
         InitializeNowPlayingSettings();
+        WireColorPickerButtons();
         SizeChanged += (_, e) => ApplyResponsiveWidths(e.NewSize.Width);
     }
 
@@ -360,10 +361,27 @@ public sealed partial class SettingsPersonalisePage : UserControl
                        !string.Equals(savedSetting, PlayerSettings.AccentColourSystem, StringComparison.Ordinal);
         if (isCustom) customAccentHex = savedSetting;
 
-        CustomAccentColourButton.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
-        CustomAccentColourSwatch.Background = new SolidColorBrush(SubtitleStyling.ParseColour(customAccentHex));
+        var wasInitializing = initializing;
+        initializing = true;
+        try
+        {
+            CustomAccentColourButton.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+            CustomAccentColourButton.SelectedColor = SubtitleStyling.ParseColour(customAccentHex);
+        }
+        finally
+        {
+            initializing = wasInitializing;
+        }
         ToolTipService.SetToolTip(CustomAccentColourButton, Strings.Get("Settings_CustomAccentColour.Header"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CustomAccentColourButton, Strings.Get("Settings_CustomAccentColour.Header"));
+    }
+
+    private void WireColorPickerButtons()
+    {
+        CustomAccentColourButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, OnCustomAccentColorChanged);
+        SubtitleTextColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleTextColourCombo, SubtitleTextColourPickButton));
+        SubtitleOutlineColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleOutlineColourCombo, SubtitleOutlineColourPickButton));
+        SubtitleBackgroundColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleBackgroundColourCombo, SubtitleBackgroundColourPickButton));
     }
 
     private void OnAccentColourSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -380,13 +398,15 @@ public sealed partial class SettingsPersonalisePage : UserControl
         UpdateAccentColourUi(next);
     }
 
-    private void OnCustomAccentColourClick(object sender, RoutedEventArgs e) =>
-        HexColourPicker.Show(CustomAccentColourButton, customAccentHex, hex =>
-        {
-            customAccentHex = hex;
-            Preferences.AccentColour = hex;
-            UpdateAccentColourUi(hex);
-        });
+    private void OnCustomAccentColorChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (initializing) return;
+        var c = CustomAccentColourButton.SelectedColor;
+        var hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        if (string.Equals(customAccentHex, hex, StringComparison.OrdinalIgnoreCase)) return;
+        customAccentHex = hex;
+        Preferences.AccentColour = hex;
+    }
 
     private void OnWindowBackgroundSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -495,19 +515,19 @@ public sealed partial class SettingsPersonalisePage : UserControl
         for (var i = 0; i < colours.Count; i++)
         {
             var index = i;
-            var colour = new SolidColorBrush(SubtitleStyling.ParseColour(colours[i]));
-            var swatch = new Button
+            var swatch = new ColorPickerButton
             {
                 Padding = new Thickness(0),
                 Width = 36,
                 Height = 36,
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x80, 0x80, 0x80)),
-                Background = colour,
-                Content = null,
+                SelectedColor = SubtitleStyling.ParseColour(colours[i]),
             };
-            swatch.Click += (_, _) => OpenCustomColourPicker(index, swatch);
+            swatch.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) =>
+            {
+                if (initializing) return;
+                var c = swatch.SelectedColor;
+                Settings.SetCustomColour(index, $"#{c.R:X2}{c.G:X2}{c.B:X2}");
+            });
 
             var removeItem = new MenuFlyoutItem { Text = "Remove", Icon = MenuIcons.Create(Icons.Delete), IsEnabled = Settings.CanRemoveCustomColour };
             removeItem.Click += (_, _) => Settings.RemoveCustomColourCommand.Execute(index);
@@ -536,24 +556,17 @@ public sealed partial class SettingsPersonalisePage : UserControl
         }
     }
 
-    private void OpenCustomColourPicker(int index, Button anchor) =>
-        HexColourPicker.Show(anchor, Settings.CustomVisualiserColours[index], hex => Settings.SetCustomColour(index, hex));
-
-    private void PickSubtitleColour(ComboBox combo, object sender) =>
-        HexColourPicker.Show((FrameworkElement)sender, (combo.SelectedItem as ComboBoxItem)?.Tag as string ?? "#FFFFFF", hex =>
-        {
-            var wasInitializing = initializing;
-            initializing = true;
-            try { FillColourCombo(combo, hex); }
-            finally { initializing = wasInitializing; }
-            SaveSubtitleFromControls();
-        });
-
-    private void OnSubtitleTextColourPickClick(object sender, RoutedEventArgs e) => PickSubtitleColour(SubtitleTextColourCombo, sender);
-
-    private void OnSubtitleOutlineColourPickClick(object sender, RoutedEventArgs e) => PickSubtitleColour(SubtitleOutlineColourCombo, sender);
-
-    private void OnSubtitleBackgroundColourPickClick(object sender, RoutedEventArgs e) => PickSubtitleColour(SubtitleBackgroundColourCombo, sender);
+    private void OnSubtitleColorPicked(ComboBox combo, ColorPickerButton picker)
+    {
+        if (initializing) return;
+        var c = picker.SelectedColor;
+        var hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        var wasInitializing = initializing;
+        initializing = true;
+        try { FillColourCombo(combo, hex); }
+        finally { initializing = wasInitializing; }
+        SaveSubtitleFromControls();
+    }
 
     private static readonly (string Name, string Hex)[] SubtitleColours =
     [
@@ -584,6 +597,9 @@ public sealed partial class SettingsPersonalisePage : UserControl
         FillColourCombo(SubtitleTextColourCombo, style.TextColour);
         FillColourCombo(SubtitleOutlineColourCombo, style.OutlineColour);
         FillColourCombo(SubtitleBackgroundColourCombo, style.BackgroundColour);
+        SubtitleTextColourPickButton.SelectedColor = SubtitleStyling.ParseColour(style.TextColour);
+        SubtitleOutlineColourPickButton.SelectedColor = SubtitleStyling.ParseColour(style.OutlineColour);
+        SubtitleBackgroundColourPickButton.SelectedColor = SubtitleStyling.ParseColour(style.BackgroundColour);
         RefreshSubtitlePreview(style);
     }
 

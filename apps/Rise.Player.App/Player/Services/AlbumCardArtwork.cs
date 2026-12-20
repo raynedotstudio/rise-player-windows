@@ -89,19 +89,10 @@ internal static class AlbumCardArtwork
         }
     }
 
-    private static byte[]? ReadEmbeddedArtwork(string mediaPath)
-    {
-        try
-        {
-            using var file = TagLib.File.Create(mediaPath);
-            var picture = file.Tag.Pictures.FirstOrDefault(p => p.Data.Count > 0);
-            return picture?.Data.Data;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+    private static byte[]? ReadEmbeddedArtwork(string mediaPath) =>
+        Rise.Library.Native.RiseCoreNative.TryReadTags(mediaPath, includeArtwork: true, out var tags)
+            ? tags.Artwork
+            : null;
 
     private static byte[]? ReadSiblingArtwork(string mediaPath)
     {
