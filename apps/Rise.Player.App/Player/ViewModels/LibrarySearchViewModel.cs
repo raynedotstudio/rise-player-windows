@@ -34,9 +34,6 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     public partial bool Descending { get; set; }
 
     [ObservableProperty]
-    public partial bool IsGridView { get; set; }
-
-    [ObservableProperty]
     public partial IReadOnlyList<LibrarySearchSection> Sections { get; set; } = Array.Empty<LibrarySearchSection>();
 
     [ObservableProperty]

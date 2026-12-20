@@ -12,14 +12,14 @@ public static class Icons
     public const string Play = "\uE768";
     public const string Pause = "\uE769";
     public const string Shuffle = "\uE8B1";
-    public const string Add = "\uE710";
+    public const string Add = "\uECC8";
     public const string Queue = "\uE8FD";
     public const string PlayNext = "\uF5EB";
     public const string Info = "\uE946";
     public const string Artist = "\uE77B";
     public const string Album = "\uE93C";
     public const string Playlist = "\uE93F";
-    public const string Properties = "\uE946";
+    public const string Properties = "\uF0E3";
     public const string Share = "\uE72D";
     public const string Eye = "\uE7B3";
     public const string Library = "\uF2CE";
@@ -29,7 +29,7 @@ public static class Icons
     public const string OpenFiles = "\uEA69";
     public const string OpenFolder = "\uE838";
     public const string OpenUrl = "\uE774";
-    public const string OpenWith = "\uE8E5";
+    public const string OpenWith = "\uE7AC";
     public const string OpenFileLocation = "\uEC50";
     public const string AudioCd = "\uF414";
     public const string Dvd = "\uE958";
@@ -68,9 +68,9 @@ public static class MenuIcons
         return icon;
     }
 
-    public static MenuFlyoutItem Item(string text, string glyph, Action onClick)
+    public static MenuFlyoutItem Item(string text, string? glyph, Action onClick)
     {
-        var item = new MenuFlyoutItem { Text = text, Icon = Create(glyph) };
+        var item = new MenuFlyoutItem { Text = text, Icon = glyph is null ? null : Create(glyph) };
         item.Click += (_, _) => onClick();
         return item;
     }

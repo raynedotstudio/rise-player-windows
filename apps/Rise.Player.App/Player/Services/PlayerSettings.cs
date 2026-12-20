@@ -31,6 +31,7 @@ internal static class PlayerSettings
     private const string KeyEmbedExternalSubtitles = "Player.Subtitles.EmbedExternal";
     private const string KeyCrossfadeEnabled = "Player.Crossfade.Enabled";
     private const string KeyAdaptiveAppTheme = "Player.AdaptiveAppTheme";
+    private const string KeyAccentColour = "Player.AccentColour";
     private const string KeyCrossfadeSeconds = "Player.Crossfade.Seconds";
     private const string KeyWindowWidth = "Window.Width";
     private const string KeyWindowHeight = "Window.Height";
@@ -81,6 +82,8 @@ internal static class PlayerSettings
     private const string KeyWindowGlazeEnabled = "Hub.WindowGlaze.Enabled";
     private const string KeyWindowGlazeOpacity = "Hub.WindowGlaze.Opacity";
     private const string KeyHubMaterial = "Hub.Material";
+    private const string KeyAcrylicOpacity = "Hub.Acrylic.Opacity";
+    internal const int DefaultAcrylicOpacity = 80;
     internal const int DefaultWindowGlazeOpacity = 75;
     internal const int MaxWindowGlazeOpacity = 75;
     internal const string DefaultHubMaterial = "Mica";
@@ -274,6 +277,18 @@ internal static class PlayerSettings
         HubMaterialChanged?.Invoke(material);
     }
 
+    internal static int LoadAcrylicOpacity() =>
+        Read(KeyAcrylicOpacity, DefaultAcrylicOpacity, v => Math.Clamp(v, 0, 100));
+
+    internal static event Action<int>? AcrylicOpacityChanged;
+
+    internal static void SaveAcrylicOpacity(int percent)
+    {
+        var clamped = Math.Clamp(percent, 0, 100);
+        Write(KeyAcrylicOpacity, clamped);
+        AcrylicOpacityChanged?.Invoke(clamped);
+    }
+
     internal static void SaveTheme(ElementTheme theme)
     {
         Write(KeyAppTheme, theme.ToString());
@@ -281,6 +296,21 @@ internal static class PlayerSettings
     }
 
     // When on, artist and album pages switch the whole app theme to match their artwork colour, instead of only recolouring the page.
+    internal const string AccentColourAdaptive = "Adaptive";
+    internal const string AccentColourAlbumArt = "AlbumArt";
+    internal const string AccentColourSystem = "System";
+
+    internal static string LoadAccentColour() => Read(KeyAccentColour, AccentColourAdaptive);
+
+    internal static event Action<string>? AccentColourChanged;
+
+    internal static void SaveAccentColour(string value)
+    {
+        var normalized = string.IsNullOrWhiteSpace(value) ? AccentColourSystem : value.Trim();
+        Write(KeyAccentColour, normalized);
+        AccentColourChanged?.Invoke(normalized);
+    }
+
     internal static bool LoadAdaptiveAppTheme() => Read(KeyAdaptiveAppTheme, false);
 
     internal static event Action<bool>? AdaptiveAppThemeChanged;

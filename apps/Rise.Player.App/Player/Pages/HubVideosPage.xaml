@@ -57,7 +57,12 @@
                 <FontIcon Glyph="&#xE8B2;" FontSize="72" />
             </local:ContentUnavailableView.Content>
             <local:ContentUnavailableView.ActionContent>
-                <Button x:Name="AddFolderButton" x:Uid="HubEmpty_AddFolder" Click="OnAddFolderClick" />
+                <Button x:Name="AddFolderButton" Style="{ThemeResource AccentButtonStyle}" Click="OnAddFolderClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE8F4;" />
+                        <TextBlock x:Uid="Settings_AddFolderText" />
+                    </StackPanel>
+                </Button>
             </local:ContentUnavailableView.ActionContent>
         </local:ContentUnavailableView>
 

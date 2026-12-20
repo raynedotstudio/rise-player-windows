@@ -4,32 +4,27 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App.Player">
 
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid" Margin="0,56,0,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Spacing="12">
-            <TextBlock x:Name="SettingsTitle" FontSize="32" FontWeight="SemiBold" OpticalMarginAlignment="TrimSideBearings" x:Uid="Settings_Title" />
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
-                <controls:TokenView
+            <controls:TokenView
                     x:Name="SettingsTokenView"
                     SelectionMode="Single"
                     SelectionChanged="OnSettingsTokenViewSelectionChanged">
-                    <controls:TokenView.ItemTemplate>
-                        <DataTemplate x:DataType="local:SettingsSegment">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind IconVisibility}" />
-                                <TextBlock Text="{x:Bind Label}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </controls:TokenView.ItemTemplate>
-                </controls:TokenView>
-            </ScrollViewer>
-        </StackPanel>
+                <controls:TokenView.ItemTemplate>
+                    <DataTemplate x:DataType="local:SettingsSegment">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind IconVisibility}" />
+                            <TextBlock Text="{x:Bind Label}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </controls:TokenView.ItemTemplate>
+            </controls:TokenView>
 
-        <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Padding="0" Margin="0,12,-56,0" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+            <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Padding="0" Margin="0,12,-56,0" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Top">
             <StackPanel Spacing="2" HorizontalAlignment="Stretch">
                 <StackPanel.ChildrenTransitions>

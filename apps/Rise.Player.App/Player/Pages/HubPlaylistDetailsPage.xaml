@@ -49,7 +49,7 @@
                                 </Button>
                                 <DropDownButton x:Name="AddToButton">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE710;" />
+                                        <FontIcon FontSize="16" Glyph="&#xECC8;" />
                                         <TextBlock x:Uid="Hub_AddTo" />
                                     </StackPanel>
                                 </DropDownButton>

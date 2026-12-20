@@ -331,7 +331,7 @@ public sealed class ConvertWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Children = { new FontIcon { FontSize = 15, Glyph = "\uE197" }, new TextBlock { Text = ResourceStrings.Get("Common_Open_File_Location") } }
+            Children = { new FontIcon { FontSize = 15, Glyph = "\uEC50" }, new TextBlock { Text = ResourceStrings.Get("Common_Open_File_Location") } }
         };
 
         var card = Card(new StackPanel

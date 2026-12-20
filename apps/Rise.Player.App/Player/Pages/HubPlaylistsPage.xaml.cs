@@ -26,12 +26,16 @@ public sealed record PlaylistCard(PlaylistSummary Summary)
     public string RuntimeText => LibraryHubRules.RuntimeLabel(Summary.Duration);
 }
 
-public sealed partial class HubPlaylistsPage : UserControl
+public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
 {
     private readonly IContentHubHost viewModel;
     private bool sortDescending;
+    private bool isEmpty = true;
     private RadioMenuFlyoutItem? ascendingSortItem;
     private RadioMenuFlyoutItem? descendingSortItem;
+
+    public bool IsLibraryEmpty => isEmpty;
+    public event EventHandler? EmptyStateChanged;
 
     public HubPlaylistsPage(IContentHubHost viewModel)
     {
@@ -54,7 +58,15 @@ public sealed partial class HubPlaylistsPage : UserControl
             : summaries.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
         var cards = sorted.Select(s => new PlaylistCard(s)).ToList();
         PlaylistGrid.ItemsSource = cards;
-        EmptyView.IsOpen = cards.Count == 0;
+        var empty = cards.Count == 0;
+        CommandBar.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        PlaylistGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        EmptyView.IsOpen = empty;
+        if (isEmpty != empty)
+        {
+            isEmpty = empty;
+            EmptyStateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void OnNewPlaylistClick(object sender, RoutedEventArgs e) => viewModel.Run(async () =>

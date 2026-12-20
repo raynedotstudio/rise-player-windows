@@ -37,6 +37,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
         if (width <= 0) return;
         var comboBudget = Math.Clamp(width - 96, 96, 200);
         SetResponsiveMinWidth(ThemeCombo, 180, comboBudget);
+        SetResponsiveMinWidth(AccentColourCombo, 180, comboBudget);
         SetResponsiveMinWidth(WindowBackgroundCombo, 180, comboBudget);
         SetResponsiveMinWidth(VisualisationCombo, 180, comboBudget);
         SetResponsiveMinWidth(VisualiserColourSourceCombo, 180, comboBudget);
@@ -105,7 +106,19 @@ public sealed partial class SettingsPersonalisePage : UserControl
         {
             ComboBoxTagHelper.SelectByTag(ThemeCombo, Preferences.Theme.ToString(), selectFirstWhenMissing: true);
             AdaptiveThemeToggle.IsOn = Preferences.AdaptiveAppTheme;
+            var accentSetting = Preferences.AccentColour;
+            var accentTag = accentSetting switch
+            {
+                PlayerSettings.AccentColourAdaptive => "Adaptive",
+                PlayerSettings.AccentColourAlbumArt => "AlbumArt",
+                "" or PlayerSettings.AccentColourSystem => "System",
+                _ => "Custom",
+            };
+            ComboBoxTagHelper.SelectByTag(AccentColourCombo, accentTag, selectFirstWhenMissing: true);
+            UpdateAccentColourUi(accentSetting);
             ComboBoxTagHelper.SelectByTag(WindowBackgroundCombo, Preferences.HubMaterial, selectFirstWhenMissing: true);
+            AcrylicOpacitySlider.Value = Preferences.AcrylicOpacity;
+            UpdateAcrylicOpacityVisibility();
             WindowGlazeToggle.IsOn = Preferences.WindowGlazeEnabled;
             NoticePositionCard.IsAtBottom = Preferences.NoticeAtBottom;
             NoticeTimeoutBox.Value = Preferences.NoticeTimeoutSeconds;
@@ -337,12 +350,60 @@ public sealed partial class SettingsPersonalisePage : UserControl
 
     internal event Action<ElementTheme>? ThemeChanged;
 
+    private string customAccentHex = PlayerSettings.DefaultCustomColour;
+
+    private void UpdateAccentColourUi(string savedSetting)
+    {
+        var isCustom = !string.IsNullOrEmpty(savedSetting) &&
+                       !string.Equals(savedSetting, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) &&
+                       !string.Equals(savedSetting, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) &&
+                       !string.Equals(savedSetting, PlayerSettings.AccentColourSystem, StringComparison.Ordinal);
+        if (isCustom) customAccentHex = savedSetting;
+
+        CustomAccentColourButton.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+        CustomAccentColourSwatch.Background = new SolidColorBrush(SubtitleStyling.ParseColour(customAccentHex));
+        ToolTipService.SetToolTip(CustomAccentColourButton, Strings.Get("Settings_CustomAccentColour.Header"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CustomAccentColourButton, Strings.Get("Settings_CustomAccentColour.Header"));
+    }
+
+    private void OnAccentColourSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (initializing || AccentColourCombo.SelectedItem is not ComboBoxItem item) return;
+        var next = item.Tag?.ToString() switch
+        {
+            "Custom" => customAccentHex,
+            "Adaptive" => PlayerSettings.AccentColourAdaptive,
+            "AlbumArt" => PlayerSettings.AccentColourAlbumArt,
+            _ => PlayerSettings.AccentColourSystem,
+        };
+        Preferences.AccentColour = next;
+        UpdateAccentColourUi(next);
+    }
+
+    private void OnCustomAccentColourClick(object sender, RoutedEventArgs e) =>
+        HexColourPicker.Show(CustomAccentColourButton, customAccentHex, hex =>
+        {
+            customAccentHex = hex;
+            Preferences.AccentColour = hex;
+            UpdateAccentColourUi(hex);
+        });
+
     private void OnWindowBackgroundSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (initializing || WindowBackgroundCombo.SelectedItem is not ComboBoxItem item) return;
         var tag = item.Tag?.ToString();
         if (string.IsNullOrEmpty(tag)) return;
         Preferences.HubMaterial = tag;
+        UpdateAcrylicOpacityVisibility();
+    }
+
+    private void UpdateAcrylicOpacityVisibility() =>
+        AcrylicOpacityCard.Visibility = Preferences.HubMaterial == "Acrylic" ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnAcrylicOpacityChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (initializing) return;
+        Preferences.AcrylicOpacity = (int)Math.Round(e.NewValue);
     }
 
     private void OnWindowGlazeToggled(object sender, RoutedEventArgs e)

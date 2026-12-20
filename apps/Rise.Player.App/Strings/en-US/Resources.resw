@@ -133,7 +133,7 @@
     <value>App</value>
   </data>
   <data name="Settings_Theme.Header" xml:space="preserve">
-    <value>Choose your color</value>
+    <value>Choose your mode</value>
   </data>
   <data name="Settings_Theme_Default.Content" xml:space="preserve">
     <value>Use system setting</value>
@@ -170,6 +170,27 @@
   </data>
   <data name="Settings_WindowBackground.Header" xml:space="preserve">
     <value>Window background</value>
+  </data>
+  <data name="Settings_AccentColour.Header" xml:space="preserve">
+    <value>Accent colour</value>
+  </data>
+  <data name="Settings_AccentColour_Adaptive.Content" xml:space="preserve">
+    <value>Adaptive</value>
+  </data>
+  <data name="Settings_AccentColour_AlbumArt.Content" xml:space="preserve">
+    <value>Album art</value>
+  </data>
+  <data name="Settings_AccentColour_System.Content" xml:space="preserve">
+    <value>Windows default</value>
+  </data>
+  <data name="Settings_AccentColour_Custom.Content" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Settings_CustomAccentColour.Header" xml:space="preserve">
+    <value>Custom colour</value>
+  </data>
+  <data name="Settings_AcrylicOpacity.Header" xml:space="preserve">
+    <value>Opacity</value>
   </data>
   <data name="Settings_WindowBackground.Description" xml:space="preserve">
     <value>Backdrop used by the content hub, now playing and every other window</value>
@@ -496,7 +517,7 @@
     <value>Rise Extensions</value>
   </data>
   <data name="Settings_SectionMpvPlugins.Text" xml:space="preserve">
-    <value>MPV Plugins</value>
+    <value>mpv</value>
   </data>
   <data name="Settings_Extensions.Header" xml:space="preserve">
     <value>Installed extensions</value>
@@ -576,20 +597,11 @@
   <data name="Settings_LyricsUnison.Header" xml:space="preserve">
     <value>Unison</value>
   </data>
-  <data name="Settings_LyricsUnison.Description" xml:space="preserve">
-    <value>Community-synced lyrics from unison.betterlyrics.org</value>
-  </data>
   <data name="Settings_LyricsLrcmux.Header" xml:space="preserve">
     <value>lrcmux</value>
   </data>
-  <data name="Settings_LyricsLrcmux.Description" xml:space="preserve">
-    <value>Aggregated synced lyrics from api.lrcmux.dev</value>
-  </data>
   <data name="Settings_LyricsLrclib.Header" xml:space="preserve">
     <value>LRCLIB</value>
-  </data>
-  <data name="Settings_LyricsLrclib.Description" xml:space="preserve">
-    <value>Synced lyrics from lrclib.net</value>
   </data>
   <data name="Settings_LyricsProviders.Header" xml:space="preserve">
     <value>Lyrics providers</value>
@@ -613,7 +625,7 @@
     <value>Save lyrics into the file's tags when the format supports it (MP3, FLAC, OGG, Opus, M4A, MP4). Files with existing lyrics are not changed</value>
   </data>
   <data name="Settings_LyricsAppearance.Header" xml:space="preserve">
-    <value>Appearance &amp; timing</value>
+    <value>Lyrics</value>
   </data>
   <data name="Settings_LyricsAppearance.Description" xml:space="preserve">
     <value>Customise font, alignment, highlighting, credits, and sync offset</value>
@@ -621,32 +633,17 @@
   <data name="Settings_LyricsFontFamily.Header" xml:space="preserve">
     <value>Font</value>
   </data>
-  <data name="Settings_LyricsFontFamily.Description" xml:space="preserve">
-    <value>Choose any installed font for lyrics</value>
-  </data>
   <data name="Settings_LyricsFontSize.Header" xml:space="preserve">
     <value>Font size</value>
-  </data>
-  <data name="Settings_LyricsFontSize.Description" xml:space="preserve">
-    <value>Adjust the size of lyric text</value>
   </data>
   <data name="Settings_LyricsFontWeight.Header" xml:space="preserve">
     <value>Font weight</value>
   </data>
-  <data name="Settings_LyricsFontWeight.Description" xml:space="preserve">
-    <value>Weights supported by the selected font</value>
-  </data>
   <data name="Settings_LyricsLineSpacing.Header" xml:space="preserve">
     <value>Line spacing</value>
   </data>
-  <data name="Settings_LyricsLineSpacing.Description" xml:space="preserve">
-    <value>Space between lyric lines</value>
-  </data>
   <data name="Settings_LyricsAlignment.Header" xml:space="preserve">
     <value>Text alignment</value>
-  </data>
-  <data name="Settings_LyricsAlignment.Description" xml:space="preserve">
-    <value>Choose how lyrics lines are aligned in the panel</value>
   </data>
   <data name="Settings_LyricsAlignment_Left.Content" xml:space="preserve">
     <value>Left</value>
@@ -660,26 +657,14 @@
   <data name="Settings_LyricsWordSync.Header" xml:space="preserve">
     <value>Word-by-word highlight</value>
   </data>
-  <data name="Settings_LyricsWordSync.Description" xml:space="preserve">
-    <value>Animate individual words when word timing is available</value>
-  </data>
   <data name="Settings_LyricsFadeInactive.Header" xml:space="preserve">
     <value>Fade inactive lines</value>
-  </data>
-  <data name="Settings_LyricsFadeInactive.Description" xml:space="preserve">
-    <value>Dim lines further from the current lyric</value>
   </data>
   <data name="Settings_LyricsShowCredits.Header" xml:space="preserve">
     <value>Show track credits</value>
   </data>
-  <data name="Settings_LyricsShowCredits.Description" xml:space="preserve">
-    <value>Display title, artist, album, and composer at the end of lyrics</value>
-  </data>
   <data name="Settings_LyricsSyncOffset.Header" xml:space="preserve">
     <value>Timing offset (ms)</value>
-  </data>
-  <data name="Settings_LyricsSyncOffset.Description" xml:space="preserve">
-    <value>Shift lyrics earlier or later to match your audio output</value>
   </data>
   <data name="Settings_SectionAmm.Text" xml:space="preserve">
     <value>Rise Metadata Manager</value>
@@ -1048,10 +1033,10 @@
     <value>Open</value>
   </data>
   <data name="Transport_OpenFileLocation.AutomationProperties.Name" xml:space="preserve">
-    <value>Open file location</value>
+    <value>Show in File Explorer</value>
   </data>
   <data name="Transport_OpenFileLocation.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Open file location</value>
+    <value>Show in File Explorer</value>
   </data>
   <data name="Transport_NowPlayingOptions.AutomationProperties.Name" xml:space="preserve">
     <value>More options</value>
@@ -1294,16 +1279,16 @@
     <value>Music streaming services</value>
   </data>
   <data name="HubSongs_Empty.Title" xml:space="preserve">
-    <value>We couldn't find any music</value>
+    <value>We couldn't find any music.</value>
   </data>
   <data name="HubSongs_Empty.Message" xml:space="preserve">
-    <value>Your music library doesn't contain any music content.</value>
+    <value>Add folders to your music library to organise and play your collection</value>
   </data>
   <data name="HubVideos_Empty.Title" xml:space="preserve">
-    <value>We couldn't find any videos</value>
+    <value>We couldn't find any videos.</value>
   </data>
   <data name="HubVideos_Empty.Message" xml:space="preserve">
-    <value>Your video library doesn't contain any video content.</value>
+    <value>Add folders to your video library to organise and play your collection</value>
   </data>
   <data name="HubAlbums_Empty.Title" xml:space="preserve">
     <value>We couldn't find any albums</value>
@@ -1357,9 +1342,6 @@
     <value>Play</value>
   </data>
   <data name="Hub_Info.Text" xml:space="preserve">
-    <value>Info</value>
-  </data>
-  <data name="Hub_ArtistInfo.Content" xml:space="preserve">
     <value>Info</value>
   </data>
   <data name="Hub_ArtistInfo.ToolTipService.ToolTip" xml:space="preserve">
@@ -1600,10 +1582,10 @@
     <value>Export queue</value>
   </data>
   <data name="Playlists_Empty.Title" xml:space="preserve">
-    <value>No playlists</value>
+    <value>No playlists.</value>
   </data>
   <data name="Playlists_Empty.Message" xml:space="preserve">
-    <value>Import an M3U, M3U8, PLS or XSPF file, or export your queue as a playlist.</value>
+    <value>Import an M3U, M3U8, PLS or XSPF file, or export your queue as a playlist</value>
   </data>
   <data name="Playlists_QueueFileName.Text" xml:space="preserve">
     <value>Queue</value>
@@ -1680,6 +1662,9 @@
   <data name="Menu_ShareAllFiles.Text" xml:space="preserve">
     <value>Share all files</value>
   </data>
+  <data name="Menu_ShareFile.Text" xml:space="preserve">
+    <value>Share file</value>
+  </data>
   <data name="Menu_ShareAppleMusicLink.Text" xml:space="preserve">
     <value>Apple Music</value>
   </data>
@@ -1692,6 +1677,10 @@ Album by {1}</value>
   </data>
   <data name="Share_ArtistInfo.Text" xml:space="preserve">
     <value>{0}</value>
+  </data>
+  <data name="Share_SongInfo.Text" xml:space="preserve">
+    <value>{0}
+Song by {1}</value>
   </data>
   <data name="Menu_ShowAlbum.Text" xml:space="preserve">
     <value>Show album</value>
@@ -2270,7 +2259,7 @@ Album by {1}</value>
     <value>Cast</value>
   </data>
   <data name="Menu_Open_File_Location.Text" xml:space="preserve">
-    <value>Open file location</value>
+    <value>Show in File Explorer</value>
   </data>
   <data name="Menu_Properties.Text" xml:space="preserve">
     <value>Properties</value>
@@ -3129,10 +3118,10 @@ Album by {1}</value>
     <value>CD ripped</value>
   </data>
   <data name="Devices_Empty.Title" xml:space="preserve">
-    <value>No media devices connected</value>
+    <value>No media devices connected.</value>
   </data>
   <data name="Devices_Empty.Message" xml:space="preserve">
-    <value>Plug in an iPod, Zune, phone, or portable media player to see it here.</value>
+    <value>Plug in an iPod, Zune, phone, or portable media player to see it here</value>
   </data>
   <data name="Devices_Refresh.Text" xml:space="preserve">
     <value>Refresh</value>

@@ -51,29 +51,15 @@
                     </DataTemplate>
                 </controls:TokenView.ItemTemplate>
             </controls:TokenView>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <DropDownButton x:Name="SortButton" Background="Transparent" BorderBrush="Transparent">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8CB;" FontSize="16" />
-                        <TextBlock>
-                            <Run x:Uid="Hub_SortBy" />
-                            <Run x:Name="SortByText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        </TextBlock>
-                    </StackPanel>
-                </DropDownButton>
-                <controls:Segmented x:Name="ViewSegments" SelectedIndex="0">
-                    <controls:SegmentedItem x:Name="ListViewSegment" Tag="List">
-                        <controls:SegmentedItem.Icon>
-                            <FontIcon Glyph="&#xE8FD;" FontSize="16" />
-                        </controls:SegmentedItem.Icon>
-                    </controls:SegmentedItem>
-                    <controls:SegmentedItem x:Name="GridViewSegment" Tag="Grid">
-                        <controls:SegmentedItem.Icon>
-                            <FontIcon Glyph="&#xF0E2;" FontSize="16" />
-                        </controls:SegmentedItem.Icon>
-                    </controls:SegmentedItem>
-                </controls:Segmented>
-            </StackPanel>
+            <DropDownButton x:Name="SortButton" Background="Transparent" BorderBrush="Transparent">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8CB;" FontSize="16" />
+                    <TextBlock>
+                        <Run x:Uid="Hub_SortBy" />
+                        <Run x:Name="SortByText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </TextBlock>
+                </StackPanel>
+            </DropDownButton>
         </playerctl:WrapPanel>
 
         <local:ContentUnavailableView
@@ -97,33 +83,13 @@
         </local:ContentUnavailableView>
 
         <ScrollViewer
-            x:Name="ResultsGridHost"
+            x:Name="ResultsHost"
             Grid.Row="3"
             Margin="-52,0,-52,0"
             Padding="52,0"
             Visibility="Collapsed"
             ScrollViewer.IsVerticalScrollChainingEnabled="False">
-            <StackPanel x:Name="ResultsGridSections" Spacing="12" />
+            <StackPanel x:Name="ResultsSections" Spacing="12" Padding="0,0,0,24" />
         </ScrollViewer>
-
-        <ListView
-            x:Name="ResultsList"
-            Grid.Row="3"
-            Margin="-52,0,-52,0"
-            Padding="52,0"
-            ScrollViewer.IsVerticalScrollChainingEnabled="False"
-            IsItemClickEnabled="True"
-            ItemClick="OnItemClick"
-            RightTapped="OnItemRightTapped"
-            ItemTemplate="{StaticResource SearchSongRowTemplate}"
-            SelectionMode="None"
-            Style="{StaticResource MediaListViewStyle}">
-            <ListView.GroupStyle>
-                <GroupStyle HeaderContainerStyle="{StaticResource LibraryHubListViewHeaderItemStyle}" HeaderTemplate="{StaticResource LibraryHubGroupHeaderTemplate}" HidesIfEmpty="True" />
-            </ListView.GroupStyle>
-            <ListView.Footer>
-                <Border Height="24" />
-            </ListView.Footer>
-        </ListView>
     </Grid>
 </UserControl>

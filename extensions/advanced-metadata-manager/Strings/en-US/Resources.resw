@@ -59,7 +59,7 @@
 	<value>Save changes</value>
   </data>
   <data name="Common_Open_File_Location" xml:space="preserve">
-	<value>Open file location</value>
+	<value>Show in File Explorer</value>
   </data>
   <data name="Common_Open_File" xml:space="preserve">
 	<value>Open file</value>

@@ -18,7 +18,7 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
     public partial bool IsInternetFallbackEnabled { get; set; }
 
     [ObservableProperty]
-    public partial bool IsInternetUntimedEnabled { get; set; }
+    public partial bool IsInternetUntimedEnabled { get; set; } = true;
 
     [ObservableProperty]
     public partial bool IsUnisonEnabled { get; set; }
@@ -79,7 +79,7 @@ public sealed partial class LyricsSettingsViewModel : ObservableObject
         try
         {
             IsInternetFallbackEnabled = ReadBool(values, "internetFallback");
-            IsInternetUntimedEnabled = ReadBool(values, "internetUntimed");
+            IsInternetUntimedEnabled = ReadBool(values, "internetUntimed", fallback: true);
             IsUnisonEnabled = ReadBool(values, "unison");
             IsLrcmuxEnabled = ReadBool(values, "lrcmux", fallback: true);
             IsLrclibEnabled = ReadBool(values, "lrclib");

@@ -672,7 +672,8 @@ internal sealed class LyricsView
 
             if (!canAnimate || distance > AnimatedWindow) continue;
 
-            AddTransition(storyboard, container, nameof(UIElement.Opacity), fromOpacity, targetOpacity, duration, ease);
+            if (!isCurrent)
+                AddTransition(storyboard, container, nameof(UIElement.Opacity), fromOpacity, targetOpacity, duration, ease);
             AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleX), fromScaleX, targetScale, duration, ease);
             AddTransition(storyboard, scale, nameof(ScaleTransform.ScaleY), fromScaleY, targetScale, duration, ease);
 
@@ -693,6 +694,8 @@ internal sealed class LyricsView
             storyboard.Completed += (_, _) =>
             {
                 if (activeStoryboard == storyboard) activeStoryboard = null;
+                if (activeIndex >= 0 && activeIndex < visuals.Count)
+                    visuals[activeIndex].Container.Opacity = 1.0;
             };
             storyboard.Begin();
         }
@@ -723,7 +726,6 @@ internal sealed class LyricsView
             To = to,
             Duration = duration,
             EnableDependentAnimation = true,
-            FillBehavior = FillBehavior.Stop,
             EasingFunction = ease,
         };
         Storyboard.SetTarget(anim, target);

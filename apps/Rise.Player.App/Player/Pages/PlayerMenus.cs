@@ -255,7 +255,7 @@ internal sealed class PlayerMenus : IDisposable
         var moreSub = Submenu(items, Strings.Get("Menu_Show_More.Text"), "\uE712", () => true);
         Add(moreSub.Items, Strings.Get("Menu_Video_Settings.Text"), "\uE714", new RelayCommand(ShowVideoSettingsFlyout),
             enabled: () => model.CanUseAdvanced);
-        Add(moreSub.Items, Strings.Get("Menu_Open_With.Text"), "\uE8E5", new RelayCommand(OpenCurrentWith),
+        Add(moreSub.Items, Strings.Get("Menu_Open_With.Text"), Icons.OpenWith, new RelayCommand(OpenCurrentWith),
             enabled: () => model.CanOpenFileLocation);
         moreSub.Items.Add(new MenuFlyoutSeparator());
 

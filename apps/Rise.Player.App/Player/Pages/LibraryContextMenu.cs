@@ -64,8 +64,8 @@ public static class LibraryContextMenu
 
         flyout.Items.Add(PlayNextItem(() => viewModel.EnqueuePaths(entry.Paths, playNext: true)));
         flyout.Items.Add(AddToSubMenu(entry.Title, entry.Paths, viewModel));
-        if (isSong || isVideo) flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
-        else flyout.Items.Add(ShareSubMenu(entry, isAlbum, viewModel));
+        if (isVideo) flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
+        else flyout.Items.Add(ShareSubMenu(entry, kind, viewModel));
         flyout.Items.Add(new MenuFlyoutSeparator());
 
         if (isSong)
@@ -80,18 +80,18 @@ public static class LibraryContextMenu
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
 
-        flyout.Items.Add(Item(Strings.Get("Menu_ShowInFileExplorer.Text"), "\uED25", () => viewModel.RevealInExplorer(entry.Paths[0])));
+        flyout.Items.Add(Item(Strings.Get("Menu_ShowInFileExplorer.Text"), Icons.OpenFileLocation, () => viewModel.RevealInExplorer(entry.Paths[0])));
         if (isSong || isVideo)
         {
             // Only offered when RiseMM is installed, since it provides the properties window.
             if (viewModel.CanOpenProperties)
                 flyout.Items.Add(Item(Strings.Get(isSong ? "Menu_SongProperties.Text" : "Menu_VideoProperties.Text"), Icons.Properties, () => viewModel.Run(() => viewModel.OpenPropertiesAsync(entry.Paths[0]))));
         }
-        else if (isAlbum) flyout.Items.Add(Disabled(Strings.Get("Menu_AlbumProperties.Text"), "\uE946"));
+        else if (isAlbum) flyout.Items.Add(Disabled(Strings.Get("Menu_AlbumProperties.Text"), Icons.Properties));
         else if (showArtist is not null) flyout.Items.Add(Item(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info, () => showArtist(entry.Title)));
-        else flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistInfo.Text"), "\uE946"));
+        else flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info));
 
-        if (isArtist) flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistProperties.Text"), "\uE946"));
+        if (isArtist) flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistProperties.Text"), Icons.Properties));
         flyout.Items.Add(new MenuFlyoutSeparator());
         if (isSong || isVideo) flyout.Items.Add(MoreOptionsSubMenu(entry, viewModel));
         flyout.Items.Add(RemoveSubMenu(entry, viewModel, xamlRoot, removeFromRecent));
@@ -129,41 +129,52 @@ public static class LibraryContextMenu
         items.Add(Item(Strings.Get("Menu_NewPlaylist.Text"), Icons.Playlist, () => viewModel.Run(() => viewModel.CreatePlaylistAsync(title, paths))));
     }
 
-    // Album and artist sharing: info text, every file in the group, and an Apple Music link when online.
-    private static MenuFlyoutSubItem ShareSubMenu(LibraryHubEntry entry, bool isAlbum, IContentHubHost viewModel)
+    // Song, album and artist sharing: info text, file(s), and streaming service links.
+    private static MenuFlyoutSubItem ShareSubMenu(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel)
     {
         var share = new MenuFlyoutSubItem { Text = Strings.Get("Menu_Share.Text"), Icon = MenuIcons.Create(Icons.Share) };
-        AddShareItems(share.Items, entry, isAlbum, viewModel);
+        AddShareItems(share.Items, entry, kind, viewModel);
         return share;
     }
 
     // Shared by the library submenu and the artist/album page Share buttons.
-    public static void AddShareItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, bool isAlbum, IContentHubHost viewModel)
+    public static void AddShareItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel)
     {
-        var infoText = isAlbum ? Strings.Format("Share_AlbumInfo.Text", entry.Title, entry.Artist) : Strings.Format("Share_ArtistInfo.Text", entry.Title);
-        items.Add(Item(Strings.Get("Menu_ShareInfo.Text"), Icons.Info, () => viewModel.Run(() => viewModel.ShareTextAsync(infoText, entry.Title))));
-        items.Add(Item(Strings.Get("Menu_ShareAllFiles.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths, entry.Title))));
+        var infoText = kind switch
+        {
+            LibraryHubKind.Albums => Strings.Format("Share_AlbumInfo.Text", entry.Title, entry.Artist),
+            LibraryHubKind.Songs => Strings.Format("Share_SongInfo.Text", entry.Title, entry.Artist),
+            _ => Strings.Format("Share_ArtistInfo.Text", entry.Title),
+        };
+        items.Add(Item(Strings.Get("Menu_ShareInfo.Text"), null, () => viewModel.Run(() => viewModel.ShareTextAsync(infoText, entry.Title))));
+        if (kind == LibraryHubKind.Songs)
+            items.Add(Item(Strings.Get("Menu_ShareFile.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
+        else
+            items.Add(Item(Strings.Get("Menu_ShareAllFiles.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths, entry.Title))));
         items.Add(new MenuFlyoutSeparator());
 
         // Share link > offers a link for each supported music service.
-        var links = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShareLink.Text"), Icon = MenuIcons.Create(Icons.Share) };
+        var links = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShareLink.Text") };
         var online = NetworkStatus.HasInternetAccess();
         links.IsEnabled = online;
-        links.Items.Add(Item(Strings.Get("Menu_ShareAppleMusicLink.Text"), Icons.Artist, () => viewModel.Run(() => ShareMusicLinkAsync(entry, isAlbum, MusicLinkService.AppleMusic, viewModel))));
-        links.Items.Add(Item(Strings.Get("Menu_ShareSpotifyLink.Text"), "\uE8D6", () => viewModel.Run(() => ShareMusicLinkAsync(entry, isAlbum, MusicLinkService.Spotify, viewModel))));
-        links.Items.Add(Item(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), Icons.Play, () => viewModel.Run(() => ShareMusicLinkAsync(entry, isAlbum, MusicLinkService.YouTubeMusic, viewModel))));
+        links.Items.Add(Item(Strings.Get("Menu_ShareAppleMusicLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
+        links.Items.Add(Item(Strings.Get("Menu_ShareSpotifyLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));
+        links.Items.Add(Item(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
         items.Add(links);
     }
 
-    private static async Task ShareMusicLinkAsync(LibraryHubEntry entry, bool isAlbum, MusicLinkService service, IContentHubHost viewModel)
+    private static async Task ShareMusicLinkAsync(LibraryHubEntry entry, LibraryHubKind kind, MusicLinkService service, IContentHubHost viewModel)
     {
-        var query = isAlbum ? $"{entry.Title} {entry.Artist}".Trim() : entry.Title.Trim();
+        var query = kind is LibraryHubKind.Albums or LibraryHubKind.Songs ? $"{entry.Title} {entry.Artist}".Trim() : entry.Title.Trim();
         string? url;
         if (service == MusicLinkService.AppleMusic)
         {
-            url = isAlbum
-                ? await viewModel.FindAppleMusicAlbumUrlAsync(entry.Title, entry.Artist)
-                : await viewModel.FindAppleMusicArtistUrlAsync(entry.Title);
+            url = kind switch
+            {
+                LibraryHubKind.Albums => await viewModel.FindAppleMusicAlbumUrlAsync(entry.Title, entry.Artist),
+                LibraryHubKind.Artists => await viewModel.FindAppleMusicArtistUrlAsync(entry.Title),
+                _ => null,
+            };
             // Fall back to Apple Music search when no exact artist or album page was found.
             url ??= $"https://music.apple.com/us/search?term={Uri.EscapeDataString(query)}";
         }
@@ -189,7 +200,7 @@ public static class LibraryContextMenu
     private static MenuFlyoutSubItem MoreOptionsSubMenu(LibraryHubEntry entry, IContentHubHost viewModel)
     {
         var more = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShowMoreOptions.Text"), Icon = MenuIcons.Create(Icons.Options) };
-        more.Items.Add(Item(Strings.Get("Menu_Open_With.Text"), "\uE8E5", () => viewModel.OpenWithDialog(entry.Paths[0])));
+        more.Items.Add(Item(Strings.Get("Menu_Open_With.Text"), Icons.OpenWith, () => viewModel.OpenWithDialog(entry.Paths[0])));
         if (viewModel.CanOpenProperties)
             more.Items.Add(Item(Strings.Get("Menu_Convert.Text"), "\uE8AB", () => viewModel.OpenConvert(entry.Paths[0])));
         return more;
@@ -238,12 +249,7 @@ public static class LibraryContextMenu
         await viewModel.DeletePermanentlyAsync(blocked);
     }
 
-    private static MenuFlyoutItem Item(string text, string glyph, Action onClick)
-    {
-        var item = new MenuFlyoutItem { Text = text, Icon = MenuIcons.Create(glyph) };
-        item.Click += (_, _) => onClick();
-        return item;
-    }
+    private static MenuFlyoutItem Item(string text, string? glyph, Action onClick) => MenuIcons.Item(text, glyph, onClick);
 
     // Play next uses a glyph from the Media Player Fluent Icons font, so it is set on the icon.
     public static MenuFlyoutItem PlaylistItem(string text, string glyph, bool enabled, Action onClick)

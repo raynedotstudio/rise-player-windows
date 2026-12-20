@@ -1,6 +1,10 @@
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using Windows.Foundation;
 
 namespace Rise.App.Player.Controls;
@@ -11,6 +15,14 @@ namespace Rise.App.Player.Controls;
 /// </summary>
 public sealed class WrapPanel : Panel
 {
+    private readonly HashSet<UIElement> arrangedChildren = new();
+    private readonly Dictionary<UIElement, long> visibilityCallbacks = new();
+
+    public WrapPanel()
+    {
+        Unloaded += OnUnloaded;
+    }
+
     public static readonly DependencyProperty HorizontalSpacingProperty = DependencyProperty.Register(
         nameof(HorizontalSpacing), typeof(double), typeof(WrapPanel), new PropertyMetadata(0d, OnLayoutPropertyChanged));
 
@@ -32,6 +44,44 @@ public sealed class WrapPanel : Panel
     private static void OnLayoutPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
         ((WrapPanel)sender).InvalidateMeasure();
 
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        arrangedChildren.Clear();
+        foreach (var (child, token) in visibilityCallbacks)
+        {
+            child.UnregisterPropertyChangedCallback(VisibilityProperty, token);
+            ElementCompositionPreview.GetElementVisual(child).ImplicitAnimations = null;
+        }
+        visibilityCallbacks.Clear();
+    }
+
+    private void TrackChild(UIElement child)
+    {
+        if (visibilityCallbacks.ContainsKey(child)) return;
+        visibilityCallbacks[child] = child.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+        {
+            InvalidateMeasure();
+            InvalidateArrange();
+        });
+    }
+
+    private static void EnsureOffsetAnimation(UIElement child)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(child);
+        if (visual.ImplicitAnimations is not null) return;
+
+        var compositor = visual.Compositor;
+        var animation = compositor.CreateVector3KeyFrameAnimation();
+        animation.Target = "Offset";
+        animation.InsertExpressionKeyFrame(1.0f, "this.FinalValue",
+            compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f)));
+        animation.Duration = TimeSpan.FromMilliseconds(220);
+
+        var implicitAnimations = compositor.CreateImplicitAnimationCollection();
+        implicitAnimations["Offset"] = animation;
+        visual.ImplicitAnimations = implicitAnimations;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var maxWidth = double.IsInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width);
@@ -43,6 +93,7 @@ public sealed class WrapPanel : Panel
 
         foreach (var child in Children)
         {
+            TrackChild(child);
             if (child.Visibility == Visibility.Collapsed) continue;
             child.Measure(new Size(maxWidth, double.PositiveInfinity));
             var size = child.DesiredSize;
@@ -76,7 +127,15 @@ public sealed class WrapPanel : Panel
 
         foreach (var child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed) continue;
+            if (child.Visibility == Visibility.Collapsed)
+            {
+                arrangedChildren.Remove(child);
+                continue;
+            }
+
+            if (arrangedChildren.Contains(child))
+                EnsureOffsetAnimation(child);
+
             var size = child.DesiredSize;
             var gap = hasChild ? HorizontalSpacing : 0;
             if (x > 0 && x + gap + size.Width > maxWidth + 0.01)
@@ -88,6 +147,7 @@ public sealed class WrapPanel : Panel
             }
             if (x > 0) x += gap;
             child.Arrange(new Rect(x, y, size.Width, size.Height));
+            arrangedChildren.Add(child);
             x += size.Width;
             lineHeight = Math.Max(lineHeight, size.Height);
             hasChild = true;

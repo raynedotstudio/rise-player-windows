@@ -35,7 +35,7 @@ public sealed class LibraryHubController
     private LibrarySortField sortField;
     private bool isIndexing;
     private bool descending;
-    private bool grouped = true;
+    private bool grouped;
     private bool isEmpty = true;
     private Dictionary<LibrarySortField, string> sortLabels = new();
     private readonly Dictionary<LibrarySortField, RadioMenuFlyoutItem> sortItems = new();
@@ -62,11 +62,13 @@ public sealed class LibraryHubController
         ProgressRing indexingRing,
         Run? sortByText = null,
         FrameworkElement? header = null,
-        ContentUnavailableView? emptyView = null)
+        ContentUnavailableView? emptyView = null,
+        bool defaultGrouped = true)
     {
         this.viewModel = viewModel;
         this.kind = kind;
         sortField = defaultSort;
+        grouped = defaultGrouped;
         this.zoom = zoom;
         this.zoomedIn = zoomedIn;
         this.zoomedOut = zoomedOut;

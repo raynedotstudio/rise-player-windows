@@ -205,6 +205,15 @@ public sealed partial class ContentHubView : UserControl
             case "devices.navigateBack":
                 DispatcherQueue.TryEnqueue(GoBack);
                 break;
+            case "devices.empty":
+            case "devices.nonEmpty":
+                var empty = eventName == "devices.empty";
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    devicesPageEmpty = empty;
+                    UpdateHubTitleVisibility();
+                });
+                break;
         }
     }
 
@@ -692,6 +701,7 @@ public sealed partial class ContentHubView : UserControl
 
     private object? emptyAwareContent;
     private bool hubTitleAllowed = true;
+    private bool devicesPageEmpty;
 
     private void ShowHome()
     {
@@ -709,6 +719,7 @@ public sealed partial class ContentHubView : UserControl
         ComingSoonContent.Visibility = Visibility.Collapsed;
         ShowChrome(homeVisible: true);
         UpdateBackButton();
+        ApplyCurrentPageBottomInset(CurrentMediaBarInset());
         PlayPageTransition(hubHomePage, forward: false);
     }
 
@@ -723,7 +734,8 @@ public sealed partial class ContentHubView : UserControl
 
     private void UpdateHubTitleVisibility()
     {
-        var empty = emptyAwareContent is IHubEmptyAware page && page.IsLibraryEmpty;
+        var empty = (emptyAwareContent is IHubEmptyAware page && page.IsLibraryEmpty) ||
+                    (ReferenceEquals(HubFrame.Content, ExtensionRegistry.ViewOf(ExtensionRegistry.DevicesExtensionId, "devices.page")) && devicesPageEmpty);
         HubTitle.Visibility = (hubTitleAllowed && !empty).ToVisibility();
     }
 
@@ -740,21 +752,47 @@ public sealed partial class ContentHubView : UserControl
         if (visible)
         {
             HubMediaBarHost.Visibility = Visibility.Visible;
+            UpdateHubPagesBottomMargin();
             hubMediaBar.PlayEnterAnimation();
             return;
         }
+        ApplyCurrentPageBottomInset(0);
         hubMediaBar.PlayExitAnimation(() => HubMediaBarHost.Visibility = Visibility.Collapsed);
+    }
+
+    private void OnHubMediaBarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (HubMediaBarHost.Visibility == Visibility.Visible)
+            UpdateHubPagesBottomMargin();
+    }
+
+    private double CurrentMediaBarInset()
+    {
+        if (HubMediaBarHost.Visibility != Visibility.Visible) return 0;
+        var height = HubMediaBarHost.ActualHeight > 0 ? HubMediaBarHost.ActualHeight : hubMediaBar.ActualHeight;
+        return height > 0 ? height + 16 : 0;
+    }
+
+    private void UpdateHubPagesBottomMargin() => ApplyCurrentPageBottomInset(CurrentMediaBarInset());
+
+    private void ApplyCurrentPageBottomInset(double inset)
+    {
+        var page = HomeContent.Visibility == Visibility.Visible ? HomeHost.Content : HubFrame.Content;
+        Rise.App.Player.Controls.HubScrollInset.Apply(page, inset);
     }
 
     private void ShowSettings()
     {
         SetEmptyAwareContent(null);
-        hubTitleAllowed = false;
-        settingsView ??= new SettingsView(playerViewModel, onThemeChanged, compactSidebar: false);
+        hubTitleAllowed = true;
+        HubTitle.Text = Strings.Get("Settings_Title.Text");
+        settingsView ??= new SettingsView(playerViewModel, onThemeChanged, compactSidebar: false, showTitle: false);
         HubFrame.Content = settingsView;
         HomeContent.Visibility = Visibility.Collapsed;
         HubFrame.Visibility = Visibility.Visible;
-        HubTitle.Visibility = Visibility.Collapsed;
+        HubTitle.Visibility = Visibility.Visible;
+        UpdateBackButton();
+        ApplyCurrentPageBottomInset(CurrentMediaBarInset());
         PlayPageTransition(settingsView, forward: true);
     }
 
@@ -789,6 +827,7 @@ public sealed partial class ContentHubView : UserControl
     private async System.Threading.Tasks.Task OpenDevicesPageAsync()
     {
         if (!ExtensionRegistry.HasDevices) return;
+        devicesPageEmpty = sidebarDevices.Count == 0;
         await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openPage");
         if (ExtensionRegistry.ViewOf(ExtensionRegistry.DevicesExtensionId, "devices.page") is UserControl view)
             ShowHubContent(view);
@@ -886,6 +925,7 @@ public sealed partial class ContentHubView : UserControl
         ShowChrome(homeVisible: false, showHubTitle: hubTitleAllowed);
         UpdateHubTitleVisibility();
         UpdateBackButton();
+        ApplyCurrentPageBottomInset(CurrentMediaBarInset());
         PlayPageTransition(content, forward);
     }
 
@@ -945,10 +985,15 @@ public sealed partial class ContentHubView : UserControl
     {
         ArtistTintLayer.Fill = new SolidColorBrush(color);
         FadeArtistTint(to: GlazeTargetOpacity());
+        AccentColourService.UpdateFromPage(color);
     }
 
     // Fades the tint back out so the window returns to its normal material.
-    private void ClearArtistTint() => FadeArtistTint(to: 0);
+    private void ClearArtistTint()
+    {
+        FadeArtistTint(to: 0);
+        AccentColourService.UpdateFromPage(null);
+    }
 
     private double GlazeTargetOpacity() =>
         hubSettings.WindowGlazeEnabled ? hubSettings.WindowGlazeOpacity / 100.0 : 0;

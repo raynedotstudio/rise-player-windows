@@ -100,6 +100,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
         // Captured here so extensions can build WinUI elements on the UI thread during the background load.
         ExtensionLoader.CaptureUiThread();
+        AccentColourService.Initialize();
 
         // The window must exist before extension launches: extension dialogs take its handle as their owner.
         try

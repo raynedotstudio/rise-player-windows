@@ -30,7 +30,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     private bool showArt = true;
     private bool showLogo;
     private bool showTitle = true;
-    private bool showTrackCount;
+    private bool showTrackCount = true;
     private bool horizontalCards;
     private LibraryCardSize cardSize = LibraryCardSize.Medium;
 
@@ -53,7 +53,8 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
             CommandBar,
             IndexingRing,
             SortByText,
-            emptyView: EmptyView);
+            emptyView: EmptyView,
+            defaultGrouped: false);
         hub.EntriesRefreshed += OnEntriesRefreshed;
         ZoomedInList.ContainerContentChanging += OnArtistContainerContentChanging;
         settings.InternetArtistArtChanged += OnInternetArtistArtChanged;

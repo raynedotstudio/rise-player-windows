@@ -11,7 +11,7 @@ internal sealed class LyricsSettings
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public bool InternetFallback { get; set; } = true;
-    public bool InternetUntimed { get; set; }
+    public bool InternetUntimed { get; set; } = true;
     public bool Unison { get; set; } = true;
     public bool Lrcmux { get; set; } = true;
     public bool Lrclib { get; set; } = true;
@@ -68,7 +68,7 @@ internal sealed class LyricsSettings
     public void ResetToDefaults()
     {
         InternetFallback = true;
-        InternetUntimed = false;
+        InternetUntimed = true;
         Unison = true;
         Lrcmux = true;
         Lrclib = true;

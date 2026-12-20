@@ -85,7 +85,6 @@ public sealed partial class PlaybackTransport
         if (definition.Control == TransportControl.Time)
         {
             text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-            ApplySecondaryTextBrush(text);
             ((Button)element).Content = text;
         }
         else if (definition.Control is TransportControl.Shuffle or TransportControl.Repeat)
@@ -400,12 +399,6 @@ public sealed partial class PlaybackTransport
     private static FontFamily IconFont(bool mediaIcon) => mediaIcon
         ? (FontFamily)Application.Current.Resources["MediaPlayerIcons"]
         : new FontFamily(TransportControlCatalog.SegoeIcons);
-
-    private static void ApplySecondaryTextBrush(TextBlock text)
-    {
-        if (Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var brush) && brush is Brush value)
-            text.Foreground = value;
-    }
 
     private static void ApplySecondaryStrokeBrush(Line line)
     {

@@ -56,13 +56,18 @@
         <local:ContentUnavailableView
             x:Name="EmptyView"
             Grid.Row="3"
-            x:Uid="HubArtists_Empty"
+            x:Uid="HubSongs_Empty"
             IsOpen="False">
             <local:ContentUnavailableView.Content>
-                <FontIcon Glyph="&#xE77B;" FontSize="72" />
+                <FontIcon Glyph="&#xE8D6;" FontSize="72" />
             </local:ContentUnavailableView.Content>
             <local:ContentUnavailableView.ActionContent>
-                <Button x:Name="AddFolderButton" x:Uid="HubEmpty_AddFolder" Click="OnAddFolderClick" />
+                <Button x:Name="AddFolderButton" Style="{ThemeResource AccentButtonStyle}" Click="OnAddFolderClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE8F4;" />
+                        <TextBlock x:Uid="Settings_AddFolderText" />
+                    </StackPanel>
+                </Button>
             </local:ContentUnavailableView.ActionContent>
         </local:ContentUnavailableView>
 

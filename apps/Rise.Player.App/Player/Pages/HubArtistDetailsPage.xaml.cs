@@ -136,6 +136,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
         }
 
         HeroInfoButton.Visibility = Visibility.Visible;
+        CommandBar.InvalidateMeasure();
+        CommandBar.UpdateLayout();
         var bio = await ArtistCardArtwork.LoadBioAsync(artistName, ct);
         ArtistInfoText.Blocks.Clear();
         ArtistInfoText.Blocks.Add(BioParser.ToParagraph(bio ?? Strings.Get("Hub_Artist_NoBio.Text")));
@@ -197,11 +199,12 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // Artists in the library can be played. Artists outside it have no library files, so their play button is hidden.
     private LibraryHubEntry CreateRelatedArtist(string name, IReadOnlyDictionary<string, IReadOnlyList<string>> libraryPaths)
     {
-        var entry = new LibraryHubEntry { Title = name, Artist = name };
+        var hasPaths = libraryPaths.TryGetValue(name, out var paths);
+        var entry = new LibraryHubEntry { Title = name, Artist = name, Paths = hasPaths ? paths! : Array.Empty<string>() };
         // Related artists sit in a compact shelf, so they always use the small card size.
         entry.Card.SetSize(LibraryCardSize.Small);
-        if (libraryPaths.TryGetValue(name, out var paths))
-            LibraryHubController.AttachCommands(entry, _ => PlayPaths(paths), _ => ArtistOpened?.Invoke(this, name));
+        if (hasPaths)
+            LibraryHubController.AttachCommands(entry, _ => PlayPaths(paths!), _ => ArtistOpened?.Invoke(this, name));
         else
             entry.Card.PlayButtonVisibility = Visibility.Collapsed;
         return entry;
@@ -435,6 +438,14 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnAlbumRightTapped(object sender, RightTappedRoutedEventArgs e) =>
         ShowMenu(e, LibraryHubKind.Albums, AlbumsList);
 
+    private void OnRelatedArtistRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { Paths.Count: > 0 }) return;
+        LibraryContextMenu.Show(e.OriginalSource, RelatedArtistsList, e.GetPosition(RelatedArtistsList), LibraryHubKind.Artists, viewModel,
+            showAlbum: null,
+            showArtist: name => ArtistOpened?.Invoke(this, name));
+    }
+
     private void ShowMenu(RightTappedRoutedEventArgs e, LibraryHubKind kind, UIElement anchor) =>
         LibraryContextMenu.Show(e.OriginalSource, anchor, e.GetPosition(anchor), kind, viewModel,
             showAlbum: null,
@@ -444,7 +455,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         var flyout = new MenuFlyout();
         var entry = new LibraryHubEntry { Title = artistName, Artist = artistName, Paths = artistPaths };
-        LibraryContextMenu.AddShareItems(flyout.Items, entry, isAlbum: false, viewModel);
+        LibraryContextMenu.AddShareItems(flyout.Items, entry, LibraryHubKind.Artists, viewModel);
         return flyout;
     }
 

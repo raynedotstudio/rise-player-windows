@@ -26,6 +26,7 @@ internal interface IPlayerSettings
     List<string> CustomVisualiserColours { get; set; }
     string Language { get; }
     bool AdaptiveAppTheme { get; set; }
+    string AccentColour { get; set; }
     bool AnimatedArt { get; set; }
     bool ArtistInfo { get; set; }
     bool AlbumInfo { get; set; }
@@ -45,6 +46,7 @@ internal interface IPlayerSettings
     int VolumeBoostPercent { get; set; }
     bool WindowGlazeEnabled { get; set; }
     int WindowGlazeOpacity { get; set; }
+    int AcrylicOpacity { get; set; }
     string AutoResize { get; set; }
     (string AudioLanguages, string SubtitleLanguages) PreferredTrackLanguages { get; set; }
     List<SidebarSection> SidebarLayout { get; set; }

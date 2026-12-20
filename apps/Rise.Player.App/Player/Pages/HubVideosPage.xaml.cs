@@ -19,7 +19,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
     private bool showTitle = true;
     private bool showDuration = true;
     private bool horizontalCards;
-    private LibraryCardSize cardSize = LibraryCardSize.Medium;
+    private LibraryCardSize cardSize = LibraryCardSize.Small;
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
@@ -40,7 +40,8 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
             CommandBar,
             IndexingRing,
             SortByText,
-            emptyView: EmptyView);
+            emptyView: EmptyView,
+            defaultGrouped: false);
         SortButton.Flyout = hub.BuildSortMenu(
             (Strings.Get("Hub_Sort_Name"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_DateCreated"), LibrarySortField.Created),

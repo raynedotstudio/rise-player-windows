@@ -60,6 +60,9 @@ public sealed partial class SettingsPlaybackPage : UserControl
     internal void SyncFromState()
     {
         OpenEqualiserCard.Command = ViewModel.OpenEqualiserCommand;
+        var ytDlpMissing = !YtDlp.IsInstalled();
+        StreamingYtDlpInfo.IsOpen = ytDlpMissing;
+        StreamingYtDlpInfo.Visibility = ytDlpMissing.ToVisibility();
         initializing = true;
         try
         {
@@ -259,7 +262,7 @@ internal sealed record TransportChip(TransportControl Control, string Glyph, Fon
             TransportControl.Share => new(control, "\uE72D", Segoe, "Share"),
             TransportControl.Cast => new(control, "\uEC15", Segoe, "Cast"),
             TransportControl.Open => new(control, "\uE8E5", Segoe, "Open"),
-            TransportControl.OpenFileLocation => new(control, "\uEC50", Segoe, "Open file location"),
+            TransportControl.OpenFileLocation => new(control, "\uEC50", Segoe, "Show in File Explorer"),
             TransportControl.Shuffle => new(control, "\uE8B1", Segoe, "Shuffle"),
             TransportControl.Repeat => new(control, "\uE8EE", Segoe, "Repeat"),
             _ => new(control, "\uE713", Segoe, "Settings")

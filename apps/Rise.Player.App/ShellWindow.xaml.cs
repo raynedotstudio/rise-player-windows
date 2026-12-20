@@ -33,7 +33,7 @@ public sealed partial class ShellWindow : Window
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer captionTimer;
     private readonly MicaBackdrop micaBackdrop = new() { Kind = MicaKind.Base };
     private readonly MicaBackdrop tabbedBackdrop = new() { Kind = MicaKind.BaseAlt };
-    private readonly DesktopAcrylicBackdrop acrylicBackdrop = new();
+    private readonly SystemBackdrop acrylicBackdrop = WindowBackdropService.Create("Acrylic");
     private bool titleHidden;
     private AppWindowPresenter? windowedPresenter;
     private bool streamDialogOpen;

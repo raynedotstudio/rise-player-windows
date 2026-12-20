@@ -53,7 +53,8 @@ public sealed class DeviceSupportExtension : IRiseExtension
 
         host.Handle("devices.openPage", _ => OnUiAsync(() =>
         {
-            devicesPage ??= new DevicesPage(devicesViewModel);
+            devicesPage ??= new DevicesPage(devicesViewModel, empty =>
+                bridge.Raise(empty ? "devices.empty" : "devices.nonEmpty"));
             bridge.AttachView(PageSlot, devicesPage);
         }));
 

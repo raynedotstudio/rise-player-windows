@@ -13,6 +13,7 @@
                 <ControlTemplate TargetType="local:ContentUnavailableView">
                     <Grid
                         x:Name="RootGrid"
+                        Margin="0,-108,0,0"
                         Padding="{TemplateBinding Padding}"
                         HorizontalAlignment="{TemplateBinding HorizontalAlignment}"
                         VerticalAlignment="{TemplateBinding VerticalAlignment}"
@@ -21,52 +22,42 @@
                         BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="{TemplateBinding BorderThickness}"
                         CornerRadius="{TemplateBinding CornerRadius}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.ChildrenTransitions>
-                            <TransitionCollection>
-                                <EntranceThemeTransition />
-                            </TransitionCollection>
-                        </Grid.ChildrenTransitions>
-
-                        <ContentPresenter
-                            x:Name="ContentPresenter"
-                            Grid.Column="0"
-                            Margin="{StaticResource ContentUnavailableViewContentMargin}"
-                            x:DeferLoadStrategy="Lazy"
-                            Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}"
-                            Visibility="Collapsed" />
-
-                        <Grid Grid.Column="1" VerticalAlignment="Center">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ContentPresenter
+                                x:Name="ContentPresenter"
+                                HorizontalAlignment="Center"
+                                Opacity="0.6"
+                                Margin="{StaticResource ContentUnavailableViewContentMargin}"
+                                x:DeferLoadStrategy="Lazy"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Visibility="Collapsed" />
 
                             <TextBlock
                                 x:Name="TitleTextBlock"
-                                Grid.Row="0"
+                                HorizontalAlignment="Center"
+                                TextAlignment="Center"
                                 Margin="{ThemeResource ContentUnavailableViewTitleMargin}"
-                                Style="{StaticResource TitleTextBlockStyle}"
+                                Style="{StaticResource SubtitleTextBlockStyle}"
                                 Text="{TemplateBinding Title}"
                                 Visibility="Collapsed" />
 
                             <TextBlock
                                 x:Name="MessageTextBlock"
-                                Grid.Row="1"
+                                HorizontalAlignment="Center"
+                                TextAlignment="Center"
+                                TextWrapping="Wrap"
+                                MaxWidth="360"
+                                Opacity="0.7"
                                 Margin="{ThemeResource ContentUnavailableViewMessageMargin}"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource BodyTextBlockStyle}"
                                 Text="{TemplateBinding Message}"
                                 Visibility="Collapsed" />
 
                             <ContentPresenter
                                 x:Name="ActionContentPresenter"
-                                Grid.Row="2"
+                                HorizontalAlignment="Center"
+                                Margin="0,4,0,0"
                                 x:DeferLoadStrategy="Lazy"
                                 Content="{TemplateBinding ActionContent}"
                                 Visibility="Collapsed">
@@ -78,7 +69,7 @@
                                     </Style>
                                 </ContentPresenter.Resources>
                             </ContentPresenter>
-                        </Grid>
+                        </StackPanel>
 
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="VisibilityGroup">

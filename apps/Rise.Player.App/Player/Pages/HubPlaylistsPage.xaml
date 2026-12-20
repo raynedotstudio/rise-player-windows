@@ -55,6 +55,14 @@
             <local:ContentUnavailableView.Content>
                 <FontIcon Glyph="&#xE93F;" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="72" />
             </local:ContentUnavailableView.Content>
+            <local:ContentUnavailableView.ActionContent>
+                <Button Style="{ThemeResource AccentButtonStyle}" Click="OnNewPlaylistClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE710;" />
+                        <TextBlock x:Uid="Playlists_New" />
+                    </StackPanel>
+                </Button>
+            </local:ContentUnavailableView.ActionContent>
         </local:ContentUnavailableView>
 
         <GridView

@@ -55,7 +55,8 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
             CommandBar,
             IndexingRing,
             SortByText,
-            emptyView: EmptyView);
+            emptyView: EmptyView,
+            defaultGrouped: false);
         hub.EntriesRefreshed += OnEntriesRefreshed;
         ZoomedInList.ContainerContentChanging += OnAlbumContainerContentChanging;
         Unloaded += (_, _) => CancelLoads();

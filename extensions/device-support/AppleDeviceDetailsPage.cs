@@ -220,7 +220,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
             Icon = new FontIcon { Glyph = "\uE8AC" },
         };
         renameMenuItem.Click += async (_, _) => await OnRenameClickAsync();
-        var showInExplorerItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_ShowInExplorer"), "\uE8E5", viewModel.OpenInExplorerCommand);
+        var showInExplorerItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_ShowInExplorer"), "\uEC50", viewModel.OpenInExplorerCommand);
         playMenuItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_Play"), "\uE768", viewModel.PlayAllMusicCommand);
         shuffleMenuItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_Shuffle"), "\uE8B1", viewModel.ShuffleMusicCommand);
 

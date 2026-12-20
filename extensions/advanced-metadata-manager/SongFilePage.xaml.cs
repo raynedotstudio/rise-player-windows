@@ -92,7 +92,7 @@ public sealed class SongFilePage : Page
 			Spacing = 8,
 			Children =
 			{
-				FullWidthButton(openLocationButton, '\uE197', ResourceStrings.Get("Common_Open_File_Location"), 16),
+				FullWidthButton(openLocationButton, '\uEC50', ResourceStrings.Get("Common_Open_File_Location"), 16),
 				FullWidthButton(windowsPropertiesButton, null, ResourceStrings.Get("File_Windows_Properties"), 14, pathIcon: true)
 			}
 		};

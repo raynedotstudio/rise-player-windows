@@ -32,9 +32,41 @@ internal static class ArtistArtColor
         (byte)(from.G + (to.G - from.G) * amount),
         (byte)(from.B + (to.B - from.B) * amount));
 
-    public static async Task<Color> DominantAsync(Uri image)
+    // Flips accent theory for backgrounds: light tint in light mode (dark text), dark tint in dark mode (light text).
+    public static Color BackgroundTint(Color? source, bool lightTheme)
+    {
+        if (source is not { } color)
+            return lightTheme ? Color.FromArgb(255, 240, 240, 240) : Color.FromArgb(255, 32, 32, 32);
+
+        var (l, a, b) = SrgbToOklab(color);
+        var targetL = lightTheme
+            ? Math.Clamp(Math.Max(l + 0.22, 0.78), 0.78, 0.88)
+            : Math.Clamp(Math.Min(l - 0.08, 0.36), 0.22, 0.36);
+        return OklabToSrgb(targetL, a, b);
+    }
+
+    public static async Task<Color> DominantAsync(byte[] bytes)
     {
         var fallback = Color.FromArgb(255, 32, 32, 32);
+        if (bytes.Length == 0) return fallback;
+        return await DominantFromStreamAsync(new MemoryStream(bytes), clampBrightness: true, fallback).ConfigureAwait(false) ?? fallback;
+    }
+
+    public static Task<Color?> VibrantAccentAsync(byte[] bytes)
+    {
+        if (bytes.Length == 0) return Task.FromResult<Color?>(null);
+        return DominantFromStreamAsync(new MemoryStream(bytes), clampBrightness: false, fallback: null);
+    }
+
+    public static Task<Color?> VibrantAccentAsync(Uri image) =>
+        LoadUriAndSampleAsync(image, clampBrightness: false, fallback: null);
+
+    public static async Task<Color> DominantAsync(Uri image) =>
+        await LoadUriAndSampleAsync(image, clampBrightness: true, fallback: Color.FromArgb(255, 32, 32, 32)).ConfigureAwait(false)
+        ?? Color.FromArgb(255, 32, 32, 32);
+
+    private static async Task<Color?> LoadUriAndSampleAsync(Uri image, bool clampBrightness, Color? fallback)
+    {
         try
         {
             Stream rawStream;
@@ -53,6 +85,19 @@ internal static class ArtistArtColor
                 return fallback;
             }
 
+            return await DominantFromStreamAsync(rawStream, clampBrightness, fallback).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            return fallback;
+        }
+    }
+
+    private static async Task<Color?> DominantFromStreamAsync(Stream rawStream, bool clampBrightness, Color? fallback)
+    {
+        try
+        {
             using var owned = rawStream;
             using var input = owned.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(input);
@@ -85,13 +130,12 @@ internal static class ArtistArtColor
 
             if (count == 0) return fallback;
 
-            // Scale down so the background stays dark enough for the text and controls.
-            var scale = Math.Min(1.0, MaxBrightness * 255 / Math.Max(1.0, Math.Max(r, Math.Max(g, b)) / (double)count));
-            return Color.FromArgb(
-                255,
-                (byte)(r / count * scale),
-                (byte)(g / count * scale),
-                (byte)(b / count * scale));
+            var avg = Color.FromArgb(255, (byte)(r / count), (byte)(g / count), (byte)(b / count));
+            if (!clampBrightness) return avg;
+
+            // Map to a rich, dark perceptual Oklab shade so background surfaces stay readable without washing out colour.
+            var (l, a, bChroma) = SrgbToOklab(avg);
+            return OklabToSrgb(Math.Clamp(l * 0.45 + 0.16, 0.22, 0.38), a, bChroma);
         }
         catch (Exception ex)
         {
@@ -99,4 +143,64 @@ internal static class ArtistArtColor
             return fallback;
         }
     }
+
+    internal static (double L, double A, double B) SrgbToOklab(Color c)
+    {
+        double r = SrgbToLinear(c.R / 255.0);
+        double g = SrgbToLinear(c.G / 255.0);
+        double b = SrgbToLinear(c.B / 255.0);
+
+        double l = Math.Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        double m = Math.Cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        double s = Math.Cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+
+        return (
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+    }
+
+    internal static Color OklabToSrgb(double targetL, double a, double b)
+    {
+        // Binary-search chroma scale so out-of-gamut colours stay saturated without clipping to white/pastel.
+        double lo = 0.0, hi = 1.0;
+        for (var i = 0; i < 12; i++)
+        {
+            var mid = (lo + hi) * 0.5;
+            var (r, g, bl) = OklabToLinearRgb(targetL, a * mid, b * mid);
+            if (r >= -0.001 && r <= 1.001 && g >= -0.001 && g <= 1.001 && bl >= -0.001 && bl <= 1.001)
+                lo = mid;
+            else
+                hi = mid;
+        }
+
+        var (lr, lg, lb) = OklabToLinearRgb(targetL, a * lo, b * lo);
+        return Color.FromArgb(
+            255,
+            (byte)Math.Round(LinearToSrgb(Math.Clamp(lr, 0, 1)) * 255),
+            (byte)Math.Round(LinearToSrgb(Math.Clamp(lg, 0, 1)) * 255),
+            (byte)Math.Round(LinearToSrgb(Math.Clamp(lb, 0, 1)) * 255));
+    }
+
+    private static (double R, double G, double B) OklabToLinearRgb(double L, double a, double b)
+    {
+        double l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+        double m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+        double s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+        double l = l_ * l_ * l_;
+        double m = m_ * m_ * m_;
+        double s = s_ * s_ * s_;
+
+        return (
+            +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+    }
+
+    private static double SrgbToLinear(double c) =>
+        c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+
+    private static double LinearToSrgb(double c) =>
+        c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1.0 / 2.4) - 0.055;
 }

@@ -53,11 +53,6 @@ internal sealed partial class HubSearchPage : UserControl
         FilterTokens.SelectedItem = filterTokens[0];
         FilterTokens.SelectionChanged += OnFilterSelectionChanged;
         FilterTokens.Loaded += (_, _) => UpdateFilterAvailability();
-        ViewSegments.SelectionChanged += OnViewSelectionChanged;
-        ToolTipService.SetToolTip(ListViewSegment, Strings.Get("Search_View_List.Content"));
-        AutomationProperties.SetName(ListViewSegment, Strings.Get("Search_View_List.Content"));
-        ToolTipService.SetToolTip(GridViewSegment, Strings.Get("Search_View_Grid.Content"));
-        AutomationProperties.SetName(GridViewSegment, Strings.Get("Search_View_Grid.Content"));
         SortButton.Flyout = BuildSortMenu();
         UpdateSortLabel();
         UpdateSearchState();
@@ -155,13 +150,6 @@ internal sealed partial class HubSearchPage : UserControl
 
     private void UpdateSortLabel() => SortByText.Text = viewModel.SortField.ToString();
 
-    private void OnViewSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ViewSegments.SelectedItem is not SegmentedItem { Tag: string tag }) return;
-        viewModel.IsGridView = tag == "Grid";
-        ApplyResults();
-    }
-
     // Slides the filter bar down when a query starts and back up when it is cleared. Collapses it once the slide-up finishes.
     private void SetFilterBarShown(bool shown)
     {
@@ -203,29 +191,21 @@ internal sealed partial class HubSearchPage : UserControl
         SetFilterBarShown(hasQuery);
         StartView.IsOpen = !hasQuery;
         if (!hasQuery) NoResultsView.IsOpen = false;
-        ResultsList.Visibility = showResults && !viewModel.IsGridView ? Visibility.Visible : Visibility.Collapsed;
-        ResultsGridHost.Visibility = showResults && viewModel.IsGridView ? Visibility.Visible : Visibility.Collapsed;
+        ResultsHost.Visibility = showResults ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyResults()
     {
-        var groups = viewModel.Sections
-            .Select(section => new LibraryHubGroup(Strings.Get(SectionKey(section.Kind)), section.Entries))
-            .ToList();
-        ResultsList.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = groups }.View;
-        ResultsGridSections.Children.Clear();
+        ResultsSections.Children.Clear();
         CancelCovers();
-        if (viewModel.IsGridView)
-        {
-            foreach (var section in viewModel.Sections) ResultsGridSections.Children.Add(BuildGridSection(section));
-        }
+        foreach (var section in viewModel.Sections) ResultsSections.Children.Add(BuildSection(section));
         UpdateSearchState();
         // Only a completed search can report no results, so this is not set while the debounce is pending.
         NoResultsView.IsOpen = !string.IsNullOrWhiteSpace(viewModel.Query) && !viewModel.HasResults;
     }
 
-    // One grid per section, so each section can show its own card style.
-    private UIElement BuildGridSection(LibrarySearchSection section)
+    // Each section uses its own default presentation: Songs as a list, Albums/Artists/Videos as cards.
+    private UIElement BuildSection(LibrarySearchSection section)
     {
         var panel = new StackPanel { Spacing = 4 };
         panel.Children.Add(new TextBlock
@@ -235,6 +215,24 @@ internal sealed partial class HubSearchPage : UserControl
             Margin = new Thickness(0, 8, 0, 0),
         });
 
+        var hubKind = HubKindFor(section.Kind);
+        if (section.Kind == LibrarySearchFilter.Songs)
+        {
+            var list = new ListView
+            {
+                SelectionMode = ListViewSelectionMode.None,
+                IsItemClickEnabled = true,
+                ItemTemplate = (DataTemplate)Resources["SearchSongRowTemplate"],
+                Style = (Style)Application.Current.Resources["MediaListViewStyle"],
+                ItemsSource = section.Entries,
+            };
+            ScrollViewer.SetIsVerticalScrollChainingEnabled(list, false);
+            list.ItemClick += OnItemClick;
+            list.RightTapped += (_, args) => OnSectionItemRightTapped(args, list, hubKind);
+            panel.Children.Add(list);
+            return panel;
+        }
+
         var grid = new GridView
         {
             SelectionMode = ListViewSelectionMode.None,
@@ -243,9 +241,10 @@ internal sealed partial class HubSearchPage : UserControl
             ItemContainerStyle = (Style)Application.Current.Resources["GridViewItemMediaCardStyle"],
             ItemsSource = section.Entries,
         };
+        ScrollViewer.SetIsVerticalScrollChainingEnabled(grid, false);
         grid.ItemClick += OnItemClick;
-        grid.RightTapped += OnItemRightTapped;
-        grid.ContainerContentChanging += (sender, args) => OnGridContainerContentChanging(args, section.Kind);
+        grid.RightTapped += (_, args) => OnSectionItemRightTapped(args, grid, hubKind);
+        grid.ContainerContentChanging += (_, args) => OnGridContainerContentChanging(args, section.Kind);
         panel.Children.Add(grid);
         return panel;
     }
@@ -263,8 +262,15 @@ internal sealed partial class HubSearchPage : UserControl
         if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
 
         LibraryHubController.AttachCommands(entry, Play, _ => { });
-        // Search uses the shared video card template, whose duration is hidden by default for other media kinds.
-        if (kind == LibrarySearchFilter.Videos) entry.Card.RuntimeVisibility = Visibility.Visible;
+        if (kind == LibrarySearchFilter.Videos)
+        {
+            entry.Card.SetSize(LibraryCardSize.Small);
+            entry.Card.RuntimeVisibility = Visibility.Visible;
+        }
+        else if (kind == LibrarySearchFilter.Artists)
+        {
+            entry.Card.TrackCountVisibility = Visibility.Visible;
+        }
         coverCts ??= new CancellationTokenSource();
         host.Run(() => LoadCoverAsync(entry, kind, coverCts.Token));
     }
@@ -302,13 +308,21 @@ internal sealed partial class HubSearchPage : UserControl
         _ => "Search_Section_Videos",
     };
 
+    private static LibraryHubKind HubKindFor(LibrarySearchFilter kind) => kind switch
+    {
+        LibrarySearchFilter.Albums => LibraryHubKind.Albums,
+        LibrarySearchFilter.Artists => LibraryHubKind.Artists,
+        LibrarySearchFilter.Videos => LibraryHubKind.Videos,
+        _ => LibraryHubKind.Songs,
+    };
+
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is LibraryHubEntry entry) Play(entry);
     }
 
-    private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)
+    private void OnSectionItemRightTapped(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind kind)
     {
-        LibraryContextMenu.Show(e.OriginalSource, ResultsList, e.GetPosition(ResultsList), LibraryHubKind.Songs, host, null, null);
+        LibraryContextMenu.Show(e.OriginalSource, anchor, e.GetPosition(anchor), kind, host, null, null);
     }
 }

@@ -153,6 +153,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public int MaxCrossfadeSeconds => PlayerSettings.MaxCrossfadeSeconds;
 
     public bool AdaptiveAppTheme { get => PlayerSettings.LoadAdaptiveAppTheme(); set => PlayerSettings.SaveAdaptiveAppTheme(value); }
+    public string AccentColour { get => PlayerSettings.LoadAccentColour(); set => PlayerSettings.SaveAccentColour(value); }
     public bool AnimatedArt { get => PlayerSettings.LoadAnimatedArt(); set => PlayerSettings.SaveAnimatedArt(value); }
     public bool ArtistInfo { get => PlayerSettings.LoadArtistInfo(); set => PlayerSettings.SaveArtistInfo(value); }
     public bool AlbumInfo { get => PlayerSettings.LoadAlbumInfo(); set => PlayerSettings.SaveAlbumInfo(value); }
@@ -172,6 +173,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public int VolumeBoostPercent { get => PlayerSettings.LoadVolumeBoostPercent(); set => PlayerSettings.SaveVolumeBoostPercent(value); }
     public bool WindowGlazeEnabled { get => PlayerSettings.LoadWindowGlazeEnabled(); set => PlayerSettings.SaveWindowGlazeEnabled(value); }
     public int WindowGlazeOpacity { get => PlayerSettings.LoadWindowGlazeOpacity(); set => PlayerSettings.SaveWindowGlazeOpacity(value); }
+    public int AcrylicOpacity { get => PlayerSettings.LoadAcrylicOpacity(); set => PlayerSettings.SaveAcrylicOpacity(value); }
     public string AutoResize { get => PlayerSettings.LoadAutoResize(); set => PlayerSettings.SaveAutoResize(value); }
     public (string AudioLanguages, string SubtitleLanguages) PreferredTrackLanguages
     {

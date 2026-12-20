@@ -34,6 +34,7 @@ internal sealed partial class HubMediaBar : UserControl
         InitializeComponent();
         Transport.Menus = menus;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ActualThemeChanged += (_, _) => RefreshArtworkTint();
         Transport.SettingsRequested += OnTransportSettingsRequested;
         Transport.LyricsRequested += OnTransportLyricsRequested;
         Transport.QueueRequested += OnTransportQueueRequested;
@@ -47,7 +48,12 @@ internal sealed partial class HubMediaBar : UserControl
 
     internal void Suspend() => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
-    internal void Resume() => ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+    internal void Resume()
+    {
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        RefreshArtworkTint();
+    }
 
     private void OnNowPlayingClick(object sender, RoutedEventArgs e) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
 
@@ -87,6 +93,11 @@ internal sealed partial class HubMediaBar : UserControl
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(PlayerViewModel.Properties)) return;
+        RefreshArtworkTint();
+    }
+
+    private void RefreshArtworkTint()
+    {
         var version = ++trackVersion;
         _ = UpdateTrackArtworkAsync(ViewModel.Properties, version);
     }
@@ -94,23 +105,33 @@ internal sealed partial class HubMediaBar : UserControl
     // Video has no embedded art, so the bar shows the video library thumbnail. The tint is sampled from whichever image is shown.
     private async Task UpdateTrackArtworkAsync(MediaProperties? properties, int version)
     {
-        var uri = await LoadArtworkUriAsync(properties);
+        Uri? uri = null;
+        Color? rawColor = null;
+        if (properties?.IsVideo == true)
+        {
+            uri = await VideoThumbnailArtwork.LoadAsync(properties.Path, settings.CacheVideoThumbnails);
+            if (version != trackVersion) return;
+            if (uri is not null) rawColor = await ArtistArtColor.VibrantAccentAsync(uri);
+        }
+        else if (properties?.AlbumArt is { Length: > 0 } albumArt)
+        {
+            rawColor = await ArtistArtColor.VibrantAccentAsync(albumArt);
+        }
+        else if (properties is not null)
+        {
+            uri = await AlbumCardArtwork.LoadForPathAsync(properties.Path, settings.CacheAlbumArt);
+            if (version != trackVersion) return;
+            if (uri is not null) rawColor = await ArtistArtColor.VibrantAccentAsync(uri);
+        }
+
         if (version != trackVersion) return;
-        var tint = uri is null ? DefaultTint : await ArtistArtColor.DominantAsync(uri);
         DispatcherQueue.TryEnqueue(() =>
         {
             if (version != trackVersion) return;
+            var tint = ArtistArtColor.BackgroundTint(rawColor, ActualTheme == ElementTheme.Light);
             VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri);
             FadeTint(tint);
         });
-    }
-
-    private async Task<Uri?> LoadArtworkUriAsync(MediaProperties? properties)
-    {
-        if (properties is null) return null;
-        return properties.IsVideo
-            ? await VideoThumbnailArtwork.LoadAsync(properties.Path, settings.CacheVideoThumbnails)
-            : await AlbumCardArtwork.LoadForPathAsync(properties.Path, settings.CacheAlbumArt);
     }
 
     // Fades the acrylic tint to the new colour, like the album page does, rather than snapping.

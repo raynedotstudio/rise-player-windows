@@ -53,7 +53,7 @@
 
             <controls:SettingsExpander x:Uid="Settings_Theme">
                 <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE790;" />
+                    <FontIcon Glyph="&#xE771;" />
                 </controls:SettingsExpander.HeaderIcon>
                 <ComboBox x:Name="ThemeCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnThemeSelectionChanged">
                     <ComboBoxItem x:Uid="Settings_Theme_Default" Tag="Default" />
@@ -69,6 +69,23 @@
 
 
 
+            <controls:SettingsCard x:Uid="Settings_AccentColour">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                </controls:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="AccentColourCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnAccentColourSelectionChanged">
+                        <ComboBoxItem x:Uid="Settings_AccentColour_Adaptive" Tag="Adaptive" />
+                        <ComboBoxItem x:Uid="Settings_AccentColour_AlbumArt" Tag="AlbumArt" />
+                        <ComboBoxItem x:Uid="Settings_AccentColour_System" Tag="System" />
+                        <ComboBoxItem x:Uid="Settings_AccentColour_Custom" Tag="Custom" />
+                    </ComboBox>
+                    <Button x:Name="CustomAccentColourButton" x:FieldModifier="internal" Padding="4" Visibility="Collapsed" Click="OnCustomAccentColourClick">
+                        <Border x:Name="CustomAccentColourSwatch" x:FieldModifier="internal" Width="28" Height="20" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" />
+                    </Button>
+                </StackPanel>
+            </controls:SettingsCard>
+
             <controls:SettingsExpander x:Uid="Settings_WindowBackground">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xEF1F;" />
@@ -79,6 +96,9 @@
                     <ComboBoxItem x:Uid="Settings_WindowBackground_Acrylic" Tag="Acrylic" />
                 </ComboBox>
                 <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Name="AcrylicOpacityCard" x:FieldModifier="internal" x:Uid="Settings_AcrylicOpacity" Visibility="Collapsed">
+                        <Slider x:Name="AcrylicOpacitySlider" x:FieldModifier="internal" Width="180" Minimum="0" Maximum="100" StepFrequency="5" ValueChanged="OnAcrylicOpacityChanged" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_WindowGlaze">
                         <ToggleSwitch x:Name="WindowGlazeToggle" x:FieldModifier="internal" Toggled="OnWindowGlazeToggled" />
                     </controls:SettingsCard>
@@ -284,7 +304,7 @@
                 <ColumnDefinition Width="auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="SubtitlePreviewHeader" x:FieldModifier="internal" Style="{StaticResource SubtitleTextBlockStyle}" Opacity="0.6" VerticalAlignment="Center" Text="Preview" />
-            <controls:Segmented x:Name="SubtitlePreviewBackgroundSegments" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" SelectedIndex="0" SelectionChanged="OnSubtitlePreviewBackgroundChanged">
+            <controls:Segmented Grid.Column="1" x:Name="SubtitlePreviewBackgroundSegments" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" SelectedIndex="0" SelectionChanged="OnSubtitlePreviewBackgroundChanged">
                 <controls:SegmentedItem x:Name="SubtitlePreviewAccentSegment" Tag="Accent">
                     <controls:SegmentedItem.Icon>
                         <FontIcon Glyph="&#xE790;"/>

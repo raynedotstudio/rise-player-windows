@@ -234,6 +234,8 @@ public sealed partial class AlbumDetailsPage : UserControl
             AlbumInfoText.Blocks.Clear();
             AlbumInfoText.Blocks.Add(BioParser.ToParagraph(notes));
             AlbumInfoButton.Visibility = Visibility.Visible;
+            CommandBar.InvalidateMeasure();
+            CommandBar.UpdateLayout();
         });
     }
 
@@ -477,7 +479,7 @@ public sealed partial class AlbumDetailsPage : UserControl
     private MenuFlyout BuildShareMenu()
     {
         var flyout = new MenuFlyout();
-        LibraryContextMenu.AddShareItems(flyout.Items, album, isAlbum: true, viewModel);
+        LibraryContextMenu.AddShareItems(flyout.Items, album, LibraryHubKind.Albums, viewModel);
         return flyout;
     }
 

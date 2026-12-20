@@ -586,7 +586,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         _ => Strings.Get("Vm_Repeat_Off.Text")
     };
     public bool CanSelectAudioTracks => CanUseAdvanced && !IsVisualising && AudioTracks.Count > 0;
-    public bool CanSelectSubtitleTracks => CanUseAdvanced && SubtitleTracks.Count > 0;
+    public bool CanSelectSubtitleTracks => CanUseAdvanced && Properties?.IsVideo == true && SubtitleTracks.Count > 0;
     public bool CanSelectVideoTracks => CanUseAdvanced && VideoTracks.Count > 1;
     public bool CanSetVideoFit => CanControl && Properties?.IsVideo == true;
     public bool CanFullScreen => CanControl;
@@ -1048,8 +1048,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
     }
 
-    public Visibility SubtitleVisibility => (SubtitleText.Length > 0 || SecondarySubtitleText.Length > 0).ToVisibility();
-    public Visibility SecondarySubtitleVisibility => (SecondarySubtitleText.Length > 0).ToVisibility();
+    public Visibility SubtitleVisibility => (Properties?.IsVideo == true && (SubtitleText.Length > 0 || SecondarySubtitleText.Length > 0)).ToVisibility();
+    public Visibility SecondarySubtitleVisibility => (Properties?.IsVideo == true && SecondarySubtitleText.Length > 0).ToVisibility();
 
     public Visibility VideoVisibility => (HasMedia && (Properties?.IsVideo == true || UsesVisualisation)).ToVisibility();
     public Visibility ArtworkVisibility => (HasMedia && Properties?.IsVideo != true && (!UsesVisualisation || !VisualiserMode)).ToVisibility();
@@ -2314,8 +2314,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 }
                 if (CanUseAdvanced)
                 {
-                    SubtitleText = ReadOptionalProperty(advanced, "sub-text").Trim();
-                    SecondarySubtitleText = ReadOptionalProperty(advanced, "secondary-sub-text").Trim();
+                    if (Properties?.IsVideo == true)
+                    {
+                        SubtitleText = ReadOptionalProperty(advanced, "sub-text").Trim();
+                        SecondarySubtitleText = ReadOptionalProperty(advanced, "secondary-sub-text").Trim();
+                    }
+                    else
+                    {
+                        SubtitleText = "";
+                        SecondarySubtitleText = "";
+                    }
                     IsMuted = MpvValues.IsEnabled(advanced.ReadProperty("mute"));
                     if (double.TryParse(advanced.ReadProperty("speed"), NumberStyles.Float, CultureInfo.InvariantCulture, out var spd))
                         PlaybackSpeed = spd;
@@ -2392,6 +2400,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     partial void OnPropertiesChanged(MediaProperties? value)
     {
+        AccentColourService.UpdateFromMedia(value);
         AudioTracks = Array.Empty<PlaybackTrack>();
         SubtitleTracks = Array.Empty<PlaybackTrack>();
         SecondarySubtitleText = "";

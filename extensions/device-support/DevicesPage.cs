@@ -10,14 +10,17 @@ namespace Rise.DeviceSupport;
 internal sealed class DevicesPage : UserControl
 {
     private readonly DevicesViewModel viewModel;
+    private readonly Action<bool>? onEmptyChanged;
     private readonly ProgressRing scanningRing;
     private readonly TextBlock countText;
+    private readonly StackPanel commandBar;
     private readonly Grid emptyView;
     private readonly GridView devicesGrid;
 
-    public DevicesPage(DevicesViewModel viewModel)
+    public DevicesPage(DevicesViewModel viewModel, Action<bool>? onEmptyChanged = null)
     {
         this.viewModel = viewModel;
+        this.onEmptyChanged = onEmptyChanged;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
 
@@ -32,6 +35,8 @@ internal sealed class DevicesPage : UserControl
         var refreshBtn = new Button
         {
             Command = viewModel.RefreshCommand,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 0),
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -43,6 +48,8 @@ internal sealed class DevicesPage : UserControl
                 },
             },
         };
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentStyle) && accentStyle is Style accent)
+            refreshBtn.Style = accent;
 
         scanningRing = new ProgressRing
         {
@@ -58,16 +65,16 @@ internal sealed class DevicesPage : UserControl
             Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
         };
 
-        var commandBar = new StackPanel
+        commandBar = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 12,
-            Children = { refreshBtn, scanningRing, countText },
+            Children = { scanningRing, countText },
         };
         Grid.SetRow(commandBar, 0);
         root.Children.Add(commandBar);
 
-        emptyView = BuildEmptyState("\uE88E", ResourceStrings.Get("Devices_Empty_Title"), ResourceStrings.Get("Devices_Empty_Message"));
+        emptyView = BuildEmptyState("\uE88E", ResourceStrings.Get("Devices_Empty_Title"), ResourceStrings.Get("Devices_Empty_Message"), refreshBtn);
         Grid.SetRow(emptyView, 1);
         root.Children.Add(emptyView);
 
@@ -105,10 +112,15 @@ internal sealed class DevicesPage : UserControl
 
     private void SyncState()
     {
+        var empty = viewModel.IsEmpty;
+        var showEmpty = empty && !viewModel.IsScanning;
         scanningRing.IsActive = viewModel.IsScanning;
         countText.Text = viewModel.DeviceCountText;
         countText.Visibility = viewModel.HasDevices ? Visibility.Visible : Visibility.Collapsed;
-        emptyView.Visibility = viewModel.IsEmpty && !viewModel.IsScanning ? Visibility.Visible : Visibility.Collapsed;
+        commandBar.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        devicesGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        emptyView.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
+        onEmptyChanged?.Invoke(empty);
     }
 
     private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -154,7 +166,7 @@ internal sealed class DevicesPage : UserControl
         var openItem = new MenuFlyoutItem
         {
             Text = ResourceStrings.Get("Devices_OpenInExplorer"),
-            Icon = new FontIcon { Glyph = "\uE8E5" },
+            Icon = new FontIcon { Glyph = "\uEC50" },
         };
         openItem.Click += (_, _) => _ = DevicesViewModel.OpenDeviceInExplorerAsync(device);
 
@@ -204,26 +216,25 @@ internal sealed class DevicesPage : UserControl
         return null;
     }
 
-    private static Grid BuildEmptyState(string glyph, string title, string message)
+    private static Grid BuildEmptyState(string glyph, string title, string message, UIElement? action = null)
     {
+        var stack = new StackPanel
+        {
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                new FontIcon { Glyph = glyph, FontSize = 64, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) },
+                new TextBlock { Text = title, Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center },
+                new TextBlock { Text = message, Style = Application.Current.Resources["BodyTextBlockStyle"] as Style, Opacity = 0.7, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Center },
+            },
+        };
+        if (action is not null) stack.Children.Add(action);
         return new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new StackPanel
-                {
-                    Spacing = 8,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Children =
-                    {
-                        new FontIcon { Glyph = glyph, FontSize = 64, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = title, Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style, HorizontalAlignment = HorizontalAlignment.Center },
-                        new TextBlock { Text = message, Style = Application.Current.Resources["BodyTextBlockStyle"] as Style, Opacity = 0.7, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 360 },
-                    },
-                },
-            },
+            Children = { stack },
         };
     }
 

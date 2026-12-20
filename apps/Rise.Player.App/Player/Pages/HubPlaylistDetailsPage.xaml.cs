@@ -106,10 +106,10 @@ public sealed partial class HubPlaylistDetailsPage : UserControl
     private MenuFlyout BuildShareMenu()
     {
         var flyout = new MenuFlyout();
-        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistInfo.Text"), Icons.Info, () => viewModel.Run(ShareInfoAsync)));
-        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistFile.Text"), Icons.Share, () => viewModel.Run(SharePlaylistFileAsync)));
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistInfo.Text"), null, () => viewModel.Run(ShareInfoAsync)));
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistFile.Text"), null, () => viewModel.Run(SharePlaylistFileAsync)));
         if (paths.Count > 0)
-            flyout.Items.Add(MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(paths, playlist.Name))));
+            flyout.Items.Add(MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(paths, playlist.Name))));
         return flyout;
     }
 
@@ -181,7 +181,7 @@ public sealed partial class HubPlaylistDetailsPage : UserControl
         TitleText.Text = name;
     }
 
-    private static MenuFlyoutItem MenuItem(string text, string glyph, Action onClick) => MenuIcons.Item(text, glyph, onClick);
+    private static MenuFlyoutItem MenuItem(string text, string? glyph, Action onClick) => MenuIcons.Item(text, glyph, onClick);
 
     private void OnTrackClick(object sender, ItemClickEventArgs e)
     {

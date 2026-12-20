@@ -227,7 +227,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         {
             if (ViewModel.ShowQueue && ViewModel.HasMedia)
             {
-                ShowSidebarPage(QueuePanel);
+                if (QueuePanel.Tag is not true)
+        {
+            QueuePanel.Tag = true;
+            SidebarHoverHeader.Attach(QueuePanel, LegacyQueueGrid, Strings.Get("Transport_Queue.AutomationProperties.Name"), () => ViewModel.ToggleQueueCommand.Execute(null));
+        }
+        ShowSidebarPage(QueuePanel);
             }
             else if (QueuePanel.Visibility == Visibility.Visible)
             {
@@ -1146,8 +1151,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void ShowSettingsPanelContent()
     {
         ShowSettingsPanel = true;
-        settingsPanelView ??= new SettingsView(ViewModel, theme => RequestedTheme = theme, compactSidebar: true);
-        if (!SettingsPanel.Children.Contains(settingsPanelView)) SettingsPanel.Children.Add(settingsPanelView);
+        if (settingsPanelView is null)
+        {
+            settingsPanelView = new SettingsView(ViewModel, theme => RequestedTheme = theme, compactSidebar: true, showTitle: false);
+            SettingsPanel.Children.Add(settingsPanelView);
+            SidebarHoverHeader.Attach(SettingsPanel, settingsPanelView, Strings.Get("Settings_Title.Text"), HideSettingsPanel);
+        }
         ShowSidebarPage(SettingsPanel);
         Transport.SetSettingsChecked(true);
     }
@@ -1170,7 +1179,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (ViewModel.ShowLyrics) ViewModel.ToggleSidebarCommand.Execute(null);
         HideSettingsPanel();
         ShowVideoPanel = true;
-        if (VideoPanel.Children.Count == 0) VideoPanel.Children.Add(VideoEnhancementsFlyout.CreateContent(ViewModel));
+        if (VideoPanel.Children.Count == 0)
+        {
+            var content = VideoEnhancementsFlyout.CreateContent(ViewModel);
+            VideoPanel.Children.Add(content);
+            SidebarHoverHeader.Attach(VideoPanel, content, Strings.Get("Menu_Video_Settings.Text"), HideVideoPanel);
+        }
         ShowSidebarPage(VideoPanel);
     }
 

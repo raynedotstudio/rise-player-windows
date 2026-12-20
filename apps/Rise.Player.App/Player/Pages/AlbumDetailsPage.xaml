@@ -98,7 +98,7 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
-                            <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <playerctl:WrapPanel x:Name="CommandBar" HorizontalSpacing="8" VerticalSpacing="8">
                                 <SplitButton x:Name="PlayButton">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon FontSize="16" Glyph="&#xE768;" />
@@ -113,7 +113,7 @@
                                 </Button>
                                 <DropDownButton x:Name="AddToButton">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE710;" />
+                                        <FontIcon FontSize="16" Glyph="&#xECC8;" />
                                         <TextBlock x:Uid="Hub_AddTo" />
                                     </StackPanel>
                                 </DropDownButton>

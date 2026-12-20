@@ -94,7 +94,7 @@
     HorizontalAlignment="Stretch"
     OpticalMarginAlignment="TrimSideBearings"
     AutomationProperties.HeadingLevel="Level1" />
-                        <Grid>
+                        <Grid x:Name="HubPagesContainer">
 
                             <Grid x:Name="HomeContent" Visibility="Visible" ctAnimations:Implicit.ShowAnimations="{StaticResource HubFadeInAnimation}" ctAnimations:Implicit.HideAnimations="{StaticResource HubFadeOutAnimation}">
                                 <ContentControl x:Name="HomeHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
@@ -116,6 +116,7 @@
                     <ContentControl
 x:Name="HubMediaBarHost"
 Visibility="Collapsed"
+SizeChanged="OnHubMediaBarSizeChanged"
 VerticalAlignment="Bottom"
                         HorizontalAlignment="Stretch"
                         MaxWidth="800"

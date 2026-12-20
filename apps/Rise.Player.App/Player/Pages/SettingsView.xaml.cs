@@ -29,7 +29,9 @@ public sealed partial class SettingsView : UserControl
 
     public PlayerViewModel ViewModel { get; }
 
-    public SettingsView(PlayerViewModel viewModel, Action<ElementTheme> onThemeChanged, bool compactSidebar = false)
+    internal Frame ContentFrame => SettingsFrame;
+
+    public SettingsView(PlayerViewModel viewModel, Action<ElementTheme> onThemeChanged, bool compactSidebar = false, bool showTitle = true)
     {
         ViewModel = viewModel;
         this.onThemeChanged = onThemeChanged;
@@ -37,7 +39,6 @@ public sealed partial class SettingsView : UserControl
 
         if (compactSidebar)
         {
-            SettingsTitle.FontSize = 26;
             SettingsScroll.Margin = new Thickness(0, 8, 0, 0);
             SettingsFrame.Margin = new Thickness(0, -8, 0, 56);
         }
