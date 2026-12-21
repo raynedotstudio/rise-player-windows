@@ -535,6 +535,16 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
     }
 
+    internal void HandleSpaceKey(KeyRoutedEventArgs args)
+    {
+        if (!ViewModel.HasMedia) return;
+        keyboardControls = true;
+        RecordInteraction();
+        UpdateControls();
+        TogglePlayPauseWithOverlay();
+        args.Handled = true;
+    }
+
     internal void HandleKeyDown(KeyRoutedEventArgs args)
     {
         if (FocusedElement() is TextBox) return;
@@ -555,7 +565,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var focused = FocusedElement();
         switch (args.Key)
         {
-            case VirtualKey.Space when focused is not Button and not Microsoft.UI.Xaml.Controls.Primitives.ToggleButton:
+            case VirtualKey.Space:
                 TogglePlayPauseWithOverlay();
                 args.Handled = true;
                 break;

@@ -16,40 +16,14 @@ public sealed record MusicTrack(string Title, string Artist, string Album, strin
 public static class AppleMusicLinkParser
 {
     public static bool IsAppleMusicUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        uri.Host.Equals("music.apple.com", StringComparison.OrdinalIgnoreCase);
+        Rise.Library.Native.RiseCoreNative.IsAppleMusicUrl(url);
 
     /// <summary>
     /// Returns the iTunes lookup ID for a link. A track link (<c>?i=</c>) takes priority;
     /// otherwise the trailing numeric path segment is used, which is the album ID.
     /// </summary>
-    public static bool TryGetLookupId(string url, out string lookupId)
-    {
-        lookupId = string.Empty;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return false;
-
-        var trackId = uri.Query.TrimStart('?')
-            .Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => pair.Split('=', 2))
-            .Where(pair => pair.Length == 2 && pair[0] == "i")
-            .Select(pair => pair[1])
-            .FirstOrDefault();
-        if (IsDigits(trackId))
-        {
-            lookupId = trackId!;
-            return true;
-        }
-
-        var lastSegment = uri.AbsolutePath.TrimEnd('/').Split('/').LastOrDefault();
-        if (IsDigits(lastSegment))
-        {
-            lookupId = lastSegment!;
-            return true;
-        }
-
-        return false;
-    }
+    public static bool TryGetLookupId(string url, out string lookupId) =>
+        Rise.Library.Native.RiseCoreNative.TryGetAppleMusicLookupId(url, out lookupId);
 
     /// <summary>
     /// Reads the tracks in an iTunes Lookup response. Tracks without a title or artist are skipped.

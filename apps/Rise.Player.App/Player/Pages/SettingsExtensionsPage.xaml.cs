@@ -88,7 +88,7 @@ public sealed partial class SettingsExtensionsPage : UserControl
 
     private void OnImportLocalClick(object sender, RoutedEventArgs e)
     {
-        viewModel.Run(() => viewModel.Catalog.ImportLocalAsync(XamlRoot));
+        viewModel.Run(() => viewModel.Catalog.ImportLocalAsync((name, version) => ExtensionDialogs.ConfirmInstallAsync(XamlRoot, name, version)));
     }
 
     private void OnInstallRequested(object? sender, ExtensionListItem item)

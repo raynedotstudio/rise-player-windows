@@ -133,24 +133,10 @@ internal sealed partial class HubMediaBar : UserControl
     // Video has no embedded art, so the bar shows the video library thumbnail. The tint is sampled from whichever image is shown.
     private async Task UpdateTrackArtworkAsync(MediaProperties? properties, int version)
     {
-        Uri? uri = null;
-        Color? rawColor = null;
-        if (properties?.IsVideo == true)
-        {
-            uri = await VideoThumbnailArtwork.LoadAsync(properties.Path, settings.CacheVideoThumbnails);
-            if (version != trackVersion) return;
-            if (uri is not null) rawColor = await ArtistArtColor.VibrantAccentAsync(uri);
-        }
-        else if (properties?.AlbumArt is { Length: > 0 } albumArt)
-        {
-            rawColor = await ArtistArtColor.VibrantAccentAsync(albumArt);
-        }
-        else if (properties is not null)
-        {
-            uri = await AlbumCardArtwork.LoadForPathAsync(properties.Path, settings.CacheAlbumArt);
-            if (version != trackVersion) return;
-            if (uri is not null) rawColor = await ArtistArtColor.VibrantAccentAsync(uri);
-        }
+        var (rawColor, uri) = await ArtistArtColor.ExtractMediaAccentAsync(
+            properties,
+            settings.CacheVideoThumbnails,
+            settings.CacheAlbumArt);
 
         if (version != trackVersion) return;
         DispatcherQueue.TryEnqueue(() =>

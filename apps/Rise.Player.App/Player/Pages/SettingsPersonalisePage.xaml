@@ -272,9 +272,6 @@
                     <controls:SettingsCard x:Name="SidebarArtistsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Artists">
                         <ToggleSwitch x:Name="SidebarArtistsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Name="SidebarGenresCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Genres">
-                        <ToggleSwitch x:Name="SidebarGenresToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
-                    </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 

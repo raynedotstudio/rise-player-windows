@@ -28,8 +28,8 @@ public sealed class MediaDeviceClassifierTests
             Name: "SANDISK (E:)",
             Manufacturer: "SanDisk",
             Model: "Cruzer Blade",
-            HardwareIds: [@"USBSTOR\DiskSanDisk_Cruzer"],
-            CompatibleIds: [],
+            HardwareIds: (string[])[@"USBSTOR\DiskSanDisk_Cruzer"],
+            CompatibleIds: (string[])[],
             IsMassStorage: true);
 
         Assert.IsFalse(MediaDeviceClassifier.IsMediaDevice(probe));
@@ -43,8 +43,8 @@ public sealed class MediaDeviceClassifierTests
             Name: "IPOD (F:)",
             Manufacturer: "Apple",
             Model: "iPod",
-            HardwareIds: [@"USBSTOR\DiskApple___iPod"],
-            CompatibleIds: [],
+            HardwareIds: (string[])[@"USBSTOR\DiskApple___iPod"],
+            CompatibleIds: (string[])[],
             IsMassStorage: true,
             HasIpodControl: true);
 
@@ -60,8 +60,8 @@ public sealed class MediaDeviceClassifierTests
             Name: "Zune HD",
             Manufacturer: "Microsoft",
             Model: "Zune",
-            HardwareIds: [@"USB\VID_045E&PID_0710"],
-            CompatibleIds: [@"USB\MS_COMP_MTP"],
+            HardwareIds: (string[])[@"USB\VID_045E&PID_0710"],
+            CompatibleIds: (string[])[@"USB\MS_COMP_MTP"],
             WpdDeviceType: 2);
 
         Assert.IsTrue(MediaDeviceClassifier.IsMediaDevice(probe));
@@ -76,8 +76,8 @@ public sealed class MediaDeviceClassifierTests
             Name: "Apple iPhone",
             Manufacturer: "Apple Inc.",
             Model: "Apple iPhone",
-            HardwareIds: [@"USB\VID_05AC&PID_12A8"],
-            CompatibleIds: [@"USB\Class_06&SubClass_01"],
+            HardwareIds: (string[])[@"USB\VID_05AC&PID_12A8"],
+            CompatibleIds: (string[])[@"USB\Class_06&SubClass_01"],
             WpdDeviceType: 1);
 
         Assert.IsTrue(MediaDeviceClassifier.IsMediaDevice(probe));
@@ -92,8 +92,8 @@ public sealed class MediaDeviceClassifierTests
             Name: "Galaxy S24",
             Manufacturer: "Samsung",
             Model: "SM-S921B",
-            HardwareIds: [@"USB\VID_04E8&PID_6860"],
-            CompatibleIds: [@"USB\MS_COMP_MTP"],
+            HardwareIds: (string[])[@"USB\VID_04E8&PID_6860"],
+            CompatibleIds: (string[])[@"USB\MS_COMP_MTP"],
             WpdDeviceType: 3);
 
         Assert.IsTrue(MediaDeviceClassifier.IsMediaDevice(probe));

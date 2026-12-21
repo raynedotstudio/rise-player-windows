@@ -1,0 +1,10 @@
+namespace Rise.App.Cpp
+{
+    [default_interface]
+    runtimeclass SeekBar : Microsoft.UI.Xaml.Controls.UserControl
+    {
+        SeekBar();
+        Double PositionSeconds;
+        Double DurationSeconds;
+    }
+}

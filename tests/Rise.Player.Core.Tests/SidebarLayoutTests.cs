@@ -24,14 +24,14 @@ public sealed class SidebarLayoutTests
             new()
             {
                 Id = SidebarLayout.SectionMusic,
-                Items = new List<SidebarItem> { new() { Id = "genres" }, new() { Id = "bogus" } },
+                Items = new List<SidebarItem> { new() { Id = "artists" }, new() { Id = "bogus" } },
             },
         };
 
         var layout = SidebarLayout.Normalise(stored);
         var music = layout.First(s => s.Id == SidebarLayout.SectionMusic);
 
-        CollectionAssert.AreEqual(new[] { "genres", "songs", "albums", "artists" }, music.Items.Select(i => i.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "artists", "songs", "albums" }, music.Items.Select(i => i.Id).ToArray());
     }
 
     [TestMethod]

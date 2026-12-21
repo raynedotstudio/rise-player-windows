@@ -100,7 +100,9 @@ public sealed partial class AlbumDetailsPage : UserControl
         ItemList.RightTapped += OnSongRightTapped;
         AlbumArtImage.ImageOpened += async (_, _) =>
         {
-            var sampled = await ArtistArtColor.SampleVibrantAccentAsync(AlbumArtImage);
+            var sampled = AlbumArtImage.Source is BitmapImage { UriSource: { } uri }
+                ? await ArtistArtColor.VibrantAccentAsync(uri)
+                : await ArtistArtColor.SampleVibrantAccentAsync(AlbumArtImage);
             if (sampled is { } color && IsLoaded)
                 SetPageBackground(color);
         };
@@ -540,14 +542,7 @@ public sealed partial class AlbumDetailsPage : UserControl
             var trackIndex = Array.IndexOf(tracks, song);
             if (trackIndex >= 0 && trackIndex < remoteTracks.Count)
             {
-                var track = remoteTracks[trackIndex];
-                viewModel.Run(async () =>
-                {
-                    var playable = await StreamingService.Instance.ResolvePlayableUrlAsync(track);
-                    if (string.IsNullOrWhiteSpace(playable)) return;
-                    StreamingService.Instance.Register(playable, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl));
-                    await viewModel.OpenAsync(new[] { playable }, scanFolder: false);
-                });
+                viewModel.Run(() => viewModel.OpenRemoteTracksAsync(remoteTracks, trackIndex));
                 return;
             }
         }
@@ -609,6 +604,7 @@ public sealed partial class AlbumDetailsPage : UserControl
             foreach (var entry in moreInLibraryAlbums)
             {
                 entry.Card.SetSize(LibraryCardSize.Small);
+                entry.Card.ArtistVisibility = Visibility.Collapsed;
                 LibraryHubController.AttachCommands(entry, _ => PlayPaths(entry.Paths), _ => AlbumOpened?.Invoke(this, entry));
             }
 
@@ -624,6 +620,7 @@ public sealed partial class AlbumDetailsPage : UserControl
                     Paths = new[] { remote.Url },
                 };
                 entry.Card.SetSize(LibraryCardSize.Small);
+                entry.Card.ArtistVisibility = Visibility.Collapsed;
                 LibraryHubController.AttachCommands(entry, _ => PlayRemoteAlbum(remote.Url), _ => AlbumOpened?.Invoke(this, entry));
                 moreRemoteAlbums.Add(entry);
                 if (!string.IsNullOrWhiteSpace(remote.ArtworkUrl) && Uri.TryCreate(remote.ArtworkUrl, UriKind.Absolute, out var artUri))

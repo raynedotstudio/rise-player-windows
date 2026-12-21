@@ -79,6 +79,57 @@ public sealed partial class PlayerViewModel
         }
     }
 
+    public async Task OpenRemoteTracksAsync(IReadOnlyList<MusicTrack> tracks, int startIndex)
+    {
+        if (disposed || tracks.Count == 0) return;
+        CancelCollectionResolution();
+        if (!PlayerSettingsStore.Instance.StreamingEnabled)
+        {
+            Error = Strings.Get("Vm_Streaming_Disabled.Text");
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        collectionResolutionCts = cts;
+        var token = cts.Token;
+        var targetIndex = Math.Clamp(startIndex, 0, tracks.Count - 1);
+        IsBusy = true;
+        try
+        {
+            var firstPath = await ResolvePlayableSafeAsync(tracks[targetIndex], token);
+            var firstIndex = targetIndex;
+            if (firstPath is null)
+            {
+                for (var i = 0; i < tracks.Count && firstPath is null; i++)
+                {
+                    if (i == targetIndex) continue;
+                    firstPath = await ResolvePlayableSafeAsync(tracks[i], token);
+                    if (firstPath is not null) firstIndex = i;
+                    if (disposed || token.IsCancellationRequested) return;
+                }
+            }
+            if (firstPath is null)
+            {
+                Error = "No playable tracks were found for this album.";
+                return;
+            }
+
+            RegisterResolvedTrack(tracks[firstIndex], firstPath);
+            folderScanVersion++;
+            queue.Replace(new[] { firstPath }, 0);
+            ApplyQueueReplacement();
+            RebuildQueueItems();
+            await OpenCurrentAsync();
+            if (!disposed && !token.IsCancellationRequested && tracks.Count > 1)
+                _ = ExpandCollectionQueueAsync(tracks, firstIndex, firstPath, cts);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Report(ex); }
+        finally
+        {
+            if (IsBusy) IsBusy = false;
+        }
+    }
+
     // Resolves the remaining tracks sequentially, starting with the one after the current track so Next lights up first.
     private async Task ExpandCollectionQueueAsync(IReadOnlyList<MusicTrack> tracks, int firstIndex, string firstPath, CancellationTokenSource cts)
     {
@@ -106,6 +157,7 @@ public sealed partial class PlayerViewModel
                     if (path is null) continue;
 
                     RegisterResolvedTrack(tracks[index], path);
+                    StreamResolver.Preload(path);
                     var previousMax = resolved.Keys.DefaultIfEmpty(-1).Max();
                     resolved[index] = path;
 
@@ -246,6 +298,7 @@ public sealed partial class PlayerViewModel
                 else
                     StartStreamMetadataResolution(path, openVersion);
             }
+            var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
             var props = playback is IVisualisationPlaybackService visualPlayback
                 ? await visualPlayback.OpenAsync(path, EffectiveVisualisation)
                 : await playback.OpenAsync(path);
@@ -268,12 +321,12 @@ public sealed partial class PlayerViewModel
             if (CanSetVolume) ApplyVolumeBoost();
             if (CanSetVolume) playback.Volume = Volume;
             ApplySubtitleStyle();
-            if (CanUseAdvanced)
+            if (CanUseAdvanced && eqTask is not null)
             {
-                // The equaliser state file is read off the UI thread; only the profile is applied here.
+                // The equaliser state file is read in parallel with open; only the profile is applied here.
                 var advanced = (IAdvancedPlaybackService)playback;
                 var repeatOne = RepeatMode == RepeatMode.One;
-                var eqState = await Task.Run(EqualiserBridge.ReadState);
+                var eqState = await eqTask;
                 lastEqualiserRevision = eqState.Revision;
                 if (Enum.TryParse<SoundProfile>(eqState.Profile, out var syncedProfile) && Enum.IsDefined(syncedProfile))
                     SoundProfile = syncedProfile;
@@ -285,6 +338,10 @@ public sealed partial class PlayerViewModel
                 });
             }
             BroadcastCurrentMediaToExtensions();
+        }
+        catch (OperationCanceledException) when (openVersion != currentOpenVersion || disposed)
+        {
+            // Superseded by a newer track selection or shutdown.
         }
         catch (Exception ex)
         {

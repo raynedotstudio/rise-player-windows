@@ -2,9 +2,9 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Rise.App.Player.Hub;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -27,12 +27,12 @@ public sealed partial class HomeStreamingViewModel : ObservableObject
     private static readonly HomeSourceToken AppleMusicToken = new(HomeSourceKind.AppleMusic, "\uE8D6", "Apple Music");
 
     private readonly IStreamingAuthService authService;
-    private readonly DispatcherQueue dispatcher;
+    private readonly IUiDispatcher dispatcher;
     private bool subscribed;
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
 
-    internal HomeStreamingViewModel(IContentHubHost host, IStreamingAuthService authService, DispatcherQueue dispatcher)
+    internal HomeStreamingViewModel(IContentHubHost host, IStreamingAuthService authService, IUiDispatcher dispatcher)
     {
         this.authService = authService;
         this.dispatcher = dispatcher;
@@ -139,7 +139,7 @@ public sealed partial class HomeStreamingViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StreamingProvider provider)
     {
-        dispatcher.TryEnqueue(() =>
+        dispatcher.Enqueue(() =>
         {
             RefreshTokens();
 

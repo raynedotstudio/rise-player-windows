@@ -1,8 +1,7 @@
-using System;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-// Decides whether the video transport controls should be shown, from plain playback and input state.
 public readonly record struct ControlsRevealInput(
     bool HasMedia,
     bool IsPlaying,
@@ -21,14 +20,22 @@ public readonly record struct ControlsRevealInput(
 
 public static class ControlsRevealPolicy
 {
-    public static bool ShouldReveal(ControlsRevealInput input)
-    {
-        if (!input.HasMedia) return true;
-        if (input.ControlsShowWhenPaused && !input.IsPlaying) return true;
-        if (input.Active && input.PointerInside) return true;
-        if (input.Leaving) return true;
-        if (input.Active && (input.KeyboardControls || input.TouchControls)) return true;
-        return input.KeyboardFocus || input.OpenFlyouts > 0 || input.Scrubbing
-            || input.ShowProperties || input.IsBusy || input.HasError;
-    }
+    public static bool ShouldReveal(ControlsRevealInput input) =>
+        RiseCoreNative.ShouldRevealControls(new RiseCoreNative.RiseControlsRevealInputStruct
+        {
+            HasMedia = input.HasMedia ? (byte)1 : (byte)0,
+            IsPlaying = input.IsPlaying ? (byte)1 : (byte)0,
+            ControlsShowWhenPaused = input.ControlsShowWhenPaused ? (byte)1 : (byte)0,
+            PointerInside = input.PointerInside ? (byte)1 : (byte)0,
+            Leaving = input.Leaving ? (byte)1 : (byte)0,
+            Active = input.Active ? (byte)1 : (byte)0,
+            KeyboardControls = input.KeyboardControls ? (byte)1 : (byte)0,
+            TouchControls = input.TouchControls ? (byte)1 : (byte)0,
+            KeyboardFocus = input.KeyboardFocus ? (byte)1 : (byte)0,
+            OpenFlyouts = input.OpenFlyouts,
+            Scrubbing = input.Scrubbing ? (byte)1 : (byte)0,
+            ShowProperties = input.ShowProperties ? (byte)1 : (byte)0,
+            IsBusy = input.IsBusy ? (byte)1 : (byte)0,
+            HasError = input.HasError ? (byte)1 : (byte)0,
+        });
 }

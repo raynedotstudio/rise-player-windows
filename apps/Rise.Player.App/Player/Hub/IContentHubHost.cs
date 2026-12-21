@@ -52,6 +52,7 @@ public interface IContentHubHost : INotifyPropertyChanged
     Task OpenShuffledAsync(IEnumerable<string> paths);
     Task OpenRecentAsync(RecentlyPlayedItem item);
     Task SetQueuePathsAsync(IReadOnlyList<string> paths, int startIndex);
+    Task OpenRemoteTracksAsync(IReadOnlyList<MusicTrack> tracks, int startIndex);
     void EnqueuePaths(IReadOnlyList<string> paths, bool playNext);
     void RefreshRecentlyPlayed();
     void ClearRecentlyPlayed();

@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Helpers;
 using Microsoft.UI.Xaml;
+using Rise.App.Player.Services;
 using Windows.Graphics.Imaging;
 using Windows.UI;
 
@@ -63,6 +64,31 @@ internal static class ArtistArtColor
 
     public static Task<Color?> VibrantAccentAsync(Uri image) =>
         LoadUriAndSampleAsync(image, clampBrightness: false, fallback: null);
+
+    // Shared media colour extraction used by HubMediaBar and AccentColourService so adaptive/album-art
+    // accent colours match the media bar's tint source everywhere in the app.
+    public static async Task<(Color? Color, Uri? ArtworkUri)> ExtractMediaAccentAsync(
+        MediaProperties? properties,
+        bool cacheVideoThumbnails,
+        bool cacheAlbumArt)
+    {
+        if (properties is null) return (null, null);
+        if (properties.IsVideo)
+        {
+            var uri = await VideoThumbnailArtwork.LoadAsync(properties.Path, cacheVideoThumbnails).ConfigureAwait(false);
+            return (uri is not null ? await VibrantAccentAsync(uri).ConfigureAwait(false) : null, uri);
+        }
+        if (properties.AlbumArt is { Length: > 0 } albumArt)
+        {
+            return (await VibrantAccentAsync(albumArt).ConfigureAwait(false), null);
+        }
+        if (!string.IsNullOrWhiteSpace(properties.Path))
+        {
+            var uri = await AlbumCardArtwork.LoadForPathAsync(properties.Path, cacheAlbumArt).ConfigureAwait(false);
+            return (uri is not null ? await VibrantAccentAsync(uri).ConfigureAwait(false) : null, uri);
+        }
+        return (null, null);
+    }
 
     // Uses CommunityToolkit Labs ColorPaletteSampler + AccentColorPaletteSelector on a live UIElement.
     public static async Task<Color?> SampleVibrantAccentAsync(UIElement source)

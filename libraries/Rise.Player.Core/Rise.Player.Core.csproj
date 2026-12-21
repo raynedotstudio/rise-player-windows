@@ -9,6 +9,9 @@
 	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Rise.Library\Rise.Library.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Rise.Player.Core.Tests" />
     <InternalsVisibleTo Include="Rise Media Player" />
   </ItemGroup>

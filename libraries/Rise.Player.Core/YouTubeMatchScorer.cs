@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -11,49 +12,30 @@ public sealed record YouTubeCandidate(string VideoId, string Title, TimeSpan Dur
 
 /// <summary>
 /// Picks the search hit that is most likely the studio recording of an Apple track.
-/// Live, remix, cover and karaoke versions are rejected unless the Apple title names the same variant.
+/// Delegates scoring to the native Rust core (`rise_core`).
 /// </summary>
 public static class YouTubeMatchScorer
 {
-    // Only a title with these words is a real variant; anything else is a reject.
-    private static readonly string[] VariantWords = ["live", "remix", "cover", "karaoke", "instrumental", "acoustic", "slowed", "sped up", "nightcore", "reverb", "tribute", "edit"];
-
-    // Apple durations are exact to the millisecond, so a studio upload of the same recording is within a couple of seconds.
-    private static readonly TimeSpan DurationTolerance = TimeSpan.FromSeconds(3);
-
     public static string? PickBest(MusicTrack track, IEnumerable<YouTubeCandidate> candidates)
     {
-        var best = candidates
-            .Select(candidate => (candidate, score: Score(track, candidate)))
-            .Where(scored => scored.score > int.MinValue)
-            .OrderByDescending(scored => scored.score)
-            .FirstOrDefault();
+        var trackDurationMs = (long)track.Duration.TotalMilliseconds;
+        YouTubeCandidate? best = null;
+        var bestScore = int.MinValue;
 
-        return best.candidate?.VideoId;
-    }
-
-    private static int Score(MusicTrack track, YouTubeCandidate candidate)
-    {
-        var title = candidate.Title.ToLowerInvariant();
-        var wanted = track.Title.ToLowerInvariant();
-        if (!title.Contains(wanted, StringComparison.Ordinal)) return int.MinValue;
-
-        var score = 0;
-        foreach (var variant in VariantWords)
+        foreach (var candidate in candidates)
         {
-            var inCandidate = title.Contains(variant, StringComparison.Ordinal);
-            var inTrack = wanted.Contains(variant, StringComparison.Ordinal);
-            if (inCandidate && !inTrack) return int.MinValue;
-            if (inCandidate && inTrack) score += 10;
+            var score = RiseCoreNative.ScoreYouTubeCandidate(
+                track.Title,
+                trackDurationMs,
+                candidate.Title,
+                (long)candidate.Duration.TotalMilliseconds);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = candidate;
+            }
         }
 
-        if (track.Duration > TimeSpan.Zero && candidate.Duration > TimeSpan.Zero)
-        {
-            var gap = (candidate.Duration - track.Duration).Duration();
-            if (gap > DurationTolerance) return int.MinValue;
-            score += 100 - (int)gap.TotalSeconds;
-        }
-
-        return score;
+        return best?.VideoId;
     }
 }

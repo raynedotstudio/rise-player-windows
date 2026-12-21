@@ -1,0 +1,8 @@
+namespace Rise.App.Cpp
+{
+    [default_interface]
+    runtimeclass ContentHubView : Microsoft.UI.Xaml.Controls.UserControl
+    {
+        ContentHubView();
+    }
+}

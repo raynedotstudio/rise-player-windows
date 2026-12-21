@@ -1,16 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
 /// <summary>
 /// Matches an Apple album and track to the official YouTube Music album, so the studio upload is picked instead of a live or cover version.
+/// Delegates normalization and album matching to the native Rust core (`rise_core`).
 /// </summary>
 public static class YouTubeAlbumMatcher
 {
-    // Album titles on YouTube Music are prefixed with "Album - " in yt-dlp output.
     private const string AlbumPrefix = "Album - ";
 
     /// <summary>
@@ -23,7 +23,7 @@ public static class YouTubeAlbumMatcher
     /// True when a YouTube Music album title is the Apple album name, ignoring case, punctuation and edition suffixes such as "(Deluxe Edition)".
     /// </summary>
     public static bool IsSameAlbum(string appleAlbum, string youTubeAlbum) =>
-        Key(StripEdition(appleAlbum)) == Key(StripEdition(youTubeAlbum));
+        RiseCoreNative.IsSameAlbum(appleAlbum, youTubeAlbum);
 
     // Removes a trailing "(...)" edition marker, for example "Southpaw (Deluxe Edition)".
     internal static string StripEdition(string title)
@@ -42,11 +42,5 @@ public static class YouTubeAlbumMatcher
     }
 
     // Lowercase letters and digits only, so "Alone Again (Naturally)" and "alone again naturally" compare equal.
-    public static string Key(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var c in text)
-            if (char.IsLetterOrDigit(c)) builder.Append(char.ToLowerInvariant(c));
-        return builder.ToString();
-    }
+    public static string Key(string text) => RiseCoreNative.AlbumMatchKey(text);
 }

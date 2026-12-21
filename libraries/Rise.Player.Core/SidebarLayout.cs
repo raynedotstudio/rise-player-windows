@@ -32,12 +32,12 @@ public static class SidebarLayout
     private static readonly Dictionary<string, string[]> DefaultItems = new()
     {
         [SectionGeneral] = new[] { "home", "playlists", "devices", "network", "cd", "search" },
-        [SectionMusic] = new[] { "songs", "albums", "artists", "genres" },
+        [SectionMusic] = new[] { "songs", "albums", "artists" },
         [SectionVideos] = new[] { "videos" },
     };
 
     // Items that start hidden; the user can turn them back on in the sidebar settings.
-    private static readonly HashSet<string> DefaultHiddenItems = new() { "network", "genres" };
+    private static readonly HashSet<string> DefaultHiddenItems = new() { "network" };
 
     public static List<SidebarSection> Default()
     {

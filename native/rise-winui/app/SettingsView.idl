@@ -1,0 +1,8 @@
+namespace Rise.App.Cpp
+{
+    [default_interface]
+    runtimeclass SettingsView : Microsoft.UI.Xaml.Controls.UserControl
+    {
+        SettingsView();
+    }
+}

@@ -1459,7 +1459,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             var selected = await folderPicker.PickFolderPathAsync();
             if (disposed || string.IsNullOrWhiteSpace(selected)) return;
-            await AddLibraryFoldersCoreAsync([selected]);
+            await AddLibraryFoldersCoreAsync((string[])[selected]);
         }
         catch (Exception ex)
         {
@@ -2162,7 +2162,26 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (playback is not MpvPlaybackService mpv) return;
         var next = RepeatMode == RepeatMode.One ? -1 : queue.NextIndex(RepeatMode == RepeatMode.All, IsShuffling);
-        mpv.SetNextPath(next >= 0 ? queue.Files[next] : null);
+        var nextPath = next >= 0 ? queue.Files[next] : null;
+        mpv.SetNextPath(nextPath);
+
+        if (queue.Count > 1 && queue.Index > 0)
+            mpv.PreloadTrack(queue.Files[queue.Index - 1]);
+
+        if (!string.IsNullOrEmpty(nextPath) && MediaSource.IsStream(nextPath) && !streaming.TryGet(nextPath, out _))
+            _ = PreloadStreamMetadataAsync(nextPath);
+    }
+
+    private async Task PreloadStreamMetadataAsync(string path)
+    {
+        try
+        {
+            var info = await streaming.GetMetadataAsync(path).ConfigureAwait(false);
+            if (info is null || disposed) return;
+            streaming.Register(path, info);
+            _ = await GetArtworkSafeAsync(path).ConfigureAwait(false);
+        }
+        catch { /* Preload is best-effort. */ }
     }
 
     private async Task AdvanceQueueAsync()

@@ -368,3 +368,8 @@ native/rise-core/target/aarch64-pc-windows-msvc/CACHEDIR.TAG
 native/rise-core/target/CACHEDIR.TAG
 native/rise-core/target/x86_64-pc-windows-msvc/CACHEDIR.TAG
 apps/Rise.Player.App/BundledExtensions/risems-ex-device-support.rmpx
+
+# Native C++ build artifacts and external toolkit checkout
+native/rise-winui/build/
+native/external/
+extensions/device-support/dist/risems-ex-device-support.rmpx

@@ -1,3 +1,5 @@
+using Rise.Library.Native;
+
 namespace Rise.App.Player;
 
 public enum RepeatMode
@@ -9,18 +11,12 @@ public enum RepeatMode
 
 public enum VideoFitMode { Fit, Fill, Height, Width, Stretch, Original }
 
-// The rules for cycling repeat and video fit, kept apart from the view model so they can be tested.
+// The rules for cycling repeat and video fit, delegated to the native Rust core (`rise_core`).
 public static class PlaybackModes
 {
-    // Off goes to All when the queue has more than one track, otherwise straight to One.
-    public static RepeatMode NextRepeat(RepeatMode current, bool queueHasMultiple) => current switch
-    {
-        RepeatMode.Off => queueHasMultiple ? RepeatMode.All : RepeatMode.One,
-        RepeatMode.All => RepeatMode.One,
-        _ => RepeatMode.Off
-    };
+    public static RepeatMode NextRepeat(RepeatMode current, bool queueHasMultiple) =>
+        (RepeatMode)RiseCoreNative.NextRepeatMode((byte)current, queueHasMultiple);
 
-    // Fill and Fit are the two modes the toggle switches between.
     public static VideoFitMode ToggledFit(VideoFitMode current) =>
-        current == VideoFitMode.Fill ? VideoFitMode.Fit : VideoFitMode.Fill;
+        (VideoFitMode)RiseCoreNative.ToggledFitMode((byte)current);
 }

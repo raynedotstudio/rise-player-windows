@@ -5,7 +5,6 @@ public enum LibraryHubKind
     Songs,
     Albums,
     Artists,
-    Genres,
     Videos,
 }
 

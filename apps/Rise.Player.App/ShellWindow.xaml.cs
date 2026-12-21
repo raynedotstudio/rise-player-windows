@@ -1085,13 +1085,34 @@ public sealed partial class ShellWindow : Window
         finally { deferral.Complete(); }
     }
 
+    private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == Windows.System.VirtualKey.Space && nowPlayingOpen && ViewModel.HasMedia)
+        {
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(WindowLayout.XamlRoot);
+            if (focused is not TextBox and not RichEditBox and not PasswordBox and not AutoSuggestBox)
+            {
+                playerPage.HandleSpaceKey(args);
+            }
+        }
+    }
+
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == Windows.System.VirtualKey.Escape && ViewModel.IsFullScreen)
+        if (args.Key == Windows.System.VirtualKey.Escape)
         {
-            SetFullScreen(false);
-            args.Handled = true;
-            return;
+            if (ViewModel.IsFullScreen)
+            {
+                SetFullScreen(false);
+                args.Handled = true;
+                return;
+            }
+            if (nowPlayingOpen)
+            {
+                HideNowPlaying();
+                args.Handled = true;
+                return;
+            }
         }
         if (args.Key == Windows.System.VirtualKey.F11 && ViewModel.HasMedia)
         {

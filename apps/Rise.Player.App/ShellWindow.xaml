@@ -6,7 +6,7 @@
     xmlns:local="using:Rise.App"
     xmlns:vm="using:Rise.App.Player.ViewModels"
     Title="Rise Player">
-    <Grid x:Name="WindowLayout" KeyDown="OnKeyDown">
+    <Grid x:Name="WindowLayout" KeyDown="OnKeyDown" PreviewKeyDown="OnPreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>

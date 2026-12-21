@@ -1,0 +1,21 @@
+<UserControl
+    x:Class="Rise.App.Cpp.SeekBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid ColumnSpacing="10">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="ElapsedText" Text="0:00" VerticalAlignment="Center" />
+        <Slider
+            x:Name="SeekSlider"
+            Grid.Column="1"
+            Minimum="0"
+            Maximum="100"
+            Value="0"
+            ValueChanged="OnSliderValueChanged" />
+        <TextBlock x:Name="DurationText" Grid.Column="2" Text="0:00" VerticalAlignment="Center" />
+    </Grid>
+</UserControl>

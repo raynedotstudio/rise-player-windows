@@ -56,7 +56,7 @@ public sealed class LibraryHubEntry
     private static string FormatDate(DateTimeOffset date) => date == default ? string.Empty : date.ToLocalTime().ToString("g");
 }
 
-// Builds the rows for each Hub page. Songs and videos are one row per file; albums, artists and genres aggregate files.
+// Builds the rows for each Hub page. Songs and videos are one row per file; albums and artists aggregate files.
 public static class LibraryHubEntries
 {
     public static List<LibraryHubEntry> Build(LibraryHubKind kind, IEnumerable<IndexedMediaItem> items, IReadOnlySet<string> hiddenPaths)
@@ -68,7 +68,6 @@ public static class LibraryHubEntries
             LibraryHubKind.Videos => visible.Where(LibraryHubRules.IsVideo).Select(i => FromFile(i, Path.GetFileName(i.Path))).ToList(),
             LibraryHubKind.Albums => Aggregate(Music(visible).Where(i => !string.IsNullOrWhiteSpace(i.Album)), i => i.Album!),
             LibraryHubKind.Artists => Aggregate(Music(visible).Where(i => !string.IsNullOrWhiteSpace(i.Artist)), i => i.Artist!),
-            LibraryHubKind.Genres => Aggregate(Music(visible).Where(i => !string.IsNullOrWhiteSpace(i.Genre)), i => i.Genre!),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }

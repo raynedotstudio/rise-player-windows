@@ -42,7 +42,6 @@ public sealed partial class ContentHubView : UserControl
     private Thickness paddingTo;
     private DateTime paddingStarted;
     private readonly HubMediaBar hubMediaBar;
-    private HubGenresPage? hubGenresPage;
     private HubVideosPage? hubVideosPage;
     private HubPlaylistsPage? hubPlaylistsPage;
     private List<SidebarSection> layout = new();
@@ -167,7 +166,6 @@ public sealed partial class ContentHubView : UserControl
         "albums" => "\uED3B",
         "artists" => "\uE716",
         "playlists" => "\uE93F",
-        "genres" => "\uE8F1",
         "videos" => "\uE8B2",
         _ => "\uE8B7",
     };
@@ -616,9 +614,6 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "artists":
                 ShowHubPage(ref hubArtistsPage, CreateArtistsPage);
-                break;
-            case "genres":
-                ShowHubPage(ref hubGenresPage, () => new HubGenresPage(viewModel));
                 break;
             case "videos":
                 ShowHubPage(ref hubVideosPage, () => new HubVideosPage(viewModel, hubSettings));

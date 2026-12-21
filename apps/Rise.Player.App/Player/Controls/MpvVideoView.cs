@@ -303,14 +303,7 @@ public partial class MpvVideoView : UserControl, IDisposable
             }
             else
             {
-                for (var row = 0; row < height; row++)
-                    Buffer.BlockCopy(nativeFrame, row * stride, bitmapFrame, row * width * 4, width * 4);
-                var pixels = MemoryMarshal.Cast<byte, uint>(bitmapFrame.AsSpan());
-                var opaque = new System.Numerics.Vector<uint>(0xff000000u);
-                var index = 0;
-                for (; index <= pixels.Length - System.Numerics.Vector<uint>.Count; index += System.Numerics.Vector<uint>.Count)
-                    (new System.Numerics.Vector<uint>(pixels.Slice(index)) | opaque).CopyTo(pixels.Slice(index));
-                for (; index < pixels.Length; index++) pixels[index] |= 0xff000000u;
+                Rise.Library.Native.RiseCoreNative.BgraCopyOpaque(nativeFrame, stride, bitmapFrame, width, height);
                 frame = bitmapFrame;
             }
 
@@ -366,28 +359,12 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         // Video on the GPU is not read back, so the caption is treated as sitting on dark footage.
         if (presentingOnGpu || bitmap == null || bitmapFrame.Length != width * height * 4 || image.Width <= 0 || image.Height <= 0) return true;
-        double luminance = 0;
-        const int samples = 8;
-        for (var row = 0; row < samples; row++)
-        {
-            for (var column = 0; column < samples; column++)
-            {
-                var x = (left ?? ActualWidth - captionWidth) + captionWidth * (column + 0.5) / samples;
-                var y = captionHeight * (row + 0.5) / samples;
-                var sourceX = (int)Math.Floor((x - Canvas.GetLeft(image)) * width / image.Width);
-                var sourceY = (int)Math.Floor((y - Canvas.GetTop(image)) * height / image.Height);
-                if (sourceX < 0 || sourceX >= width || sourceY < 0 || sourceY >= height) continue;
-                var offset = (sourceY * width + sourceX) * 4;
-                var tint = overlayVisible ? 127d / 255 : 1;
-                luminance += 0.2126 * Linear(bitmapFrame[offset + 2] * tint / 255)
-                    + 0.7152 * Linear(bitmapFrame[offset + 1] * tint / 255)
-                    + 0.0722 * Linear(bitmapFrame[offset] * tint / 255);
-            }
-        }
-        return luminance / (samples * samples) < 0.179;
+        var tint = overlayVisible ? 127d / 255 : 1;
+        return Rise.Library.Native.RiseCoreNative.SampleCaptionNeedsLightForeground(
+            bitmapFrame, width, height,
+            left ?? ActualWidth - captionWidth, captionWidth, captionHeight,
+            image.Width, image.Height, Canvas.GetLeft(image), Canvas.GetTop(image), tint);
     }
-
-    private static double Linear(double channel) => channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
 
     // Host-owned output buffer for the visualiser. Pinned so the extension can write to it by address.
     private void EnsureClassicFrame(int length)

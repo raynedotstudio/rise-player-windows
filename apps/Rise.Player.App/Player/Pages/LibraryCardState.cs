@@ -22,6 +22,7 @@ public sealed class LibraryCardState : INotifyPropertyChanged
     private Visibility placeholderVisibility = Visibility.Visible;
     private Visibility artContainerVisibility = Visibility.Visible;
     private Visibility titleVisibility = Visibility.Visible;
+    private Visibility artistVisibility = Visibility.Visible;
     private Visibility logoVisibility = Visibility.Collapsed;
     private Visibility trackCountVisibility = Visibility.Collapsed;
     private Visibility runtimeVisibility = Visibility.Collapsed;
@@ -112,6 +113,12 @@ public sealed class LibraryCardState : INotifyPropertyChanged
     {
         get => titleVisibility;
         set => Set(ref titleVisibility, value);
+    }
+
+    public Visibility ArtistVisibility
+    {
+        get => artistVisibility;
+        set => Set(ref artistVisibility, value);
     }
 
     public Visibility LogoVisibility

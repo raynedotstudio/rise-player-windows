@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -13,10 +13,10 @@ namespace Rise.App.Player.ViewModels;
 /// </summary>
 public sealed partial class StreamingServicesSettingsViewModel : ObservableObject
 {
-    private readonly DispatcherQueue dispatcher;
+    private readonly IUiDispatcher dispatcher;
     private bool subscribed;
 
-    internal StreamingServicesSettingsViewModel(IStreamingAuthService authService, DispatcherQueue dispatcher)
+    internal StreamingServicesSettingsViewModel(IStreamingAuthService authService, IUiDispatcher dispatcher)
     {
         this.dispatcher = dispatcher;
         Providers = new[]
@@ -71,7 +71,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     private void OnSessionChanged(object? sender, StreamingProvider provider)
     {
-        dispatcher.TryEnqueue(() =>
+        dispatcher.Enqueue(() =>
         {
             foreach (var item in Providers)
             {

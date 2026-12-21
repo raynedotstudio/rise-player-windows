@@ -31,21 +31,39 @@
                     Glyph="&#xE768;"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Visibility="Collapsed" />
+                    Opacity="0"
+                    RenderTransformOrigin="0.5,0.5"
+                    IsHitTestVisible="False">
+                    <FontIcon.RenderTransform>
+                        <ScaleTransform x:Name="PlayIndicatorScale" ScaleX="0.5" ScaleY="0.5" />
+                    </FontIcon.RenderTransform>
+                </FontIcon>
             </Grid>
         </Border>
 
-        <TextBlock
-            x:Name="TrackNumberText"
-            Grid.Column="1"
-            Padding="0,0,8,0"
-            HorizontalAlignment="Right"
-            VerticalAlignment="Center"
-            IsHitTestVisible="False"
-            Opacity="0.7"
-            Style="{StaticResource CaptionTextBlockStyle}"
-            
-            TextWrapping="NoWrap" />
+        <Grid Grid.Column="1" Padding="0,0,8,0">
+            <TextBlock
+                x:Name="TrackNumberText"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                IsHitTestVisible="False"
+                Opacity="0.7"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="NoWrap" />
+            <FontIcon
+                x:Name="TrackPlayIcon"
+                FontSize="12"
+                Glyph="&#xE768;"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Opacity="0"
+                RenderTransformOrigin="0.5,0.5"
+                IsHitTestVisible="False">
+                <FontIcon.RenderTransform>
+                    <ScaleTransform x:Name="TrackPlayScale" ScaleX="0.5" ScaleY="0.5" />
+                </FontIcon.RenderTransform>
+            </FontIcon>
+        </Grid>
 
         <TextBlock
             x:Name="TitleText"

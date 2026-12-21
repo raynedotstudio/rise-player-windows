@@ -54,17 +54,22 @@ public sealed partial class SettingsPersonalisePage : UserControl
         SetResponsiveMinWidth(LyricsAlignmentCombo, 140, comboBudget);
 
         var sliderWidth = Math.Clamp(width - 96, 96, 200);
-        foreach (var (slider, normalWidth) in new (Slider Slider, double NormalWidth)[]
-        {
-            (SubtitleSizeSlider, 160), (SubtitleShadowSlider, 200), (SubtitleBackgroundOpacitySlider, 200),
-            (SubtitlePaddingSlider, 200), (SubtitleCornerRadiusSlider, 200), (SubtitleBlurSlider, 200),
-            (SubtitleBottomMarginSlider, 200), (LyricsFontSizeSlider, 180), (LyricsLineSpacingSlider, 180),
-            (LyricsSyncOffsetSlider, 180)
-        })
-        {
-            var target = Math.Min(normalWidth, sliderWidth);
-            if (Math.Abs(slider.Width - target) > 0.5) slider.Width = target;
-        }
+        SetResponsiveSliderWidth(SubtitleSizeSlider, 160, sliderWidth);
+        SetResponsiveSliderWidth(SubtitleShadowSlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(SubtitleBackgroundOpacitySlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(SubtitlePaddingSlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(SubtitleCornerRadiusSlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(SubtitleBlurSlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(SubtitleBottomMarginSlider, 200, sliderWidth);
+        SetResponsiveSliderWidth(LyricsFontSizeSlider, 180, sliderWidth);
+        SetResponsiveSliderWidth(LyricsLineSpacingSlider, 180, sliderWidth);
+        SetResponsiveSliderWidth(LyricsSyncOffsetSlider, 180, sliderWidth);
+    }
+
+    private static void SetResponsiveSliderWidth(Slider slider, double normalWidth, double budget)
+    {
+        var target = Math.Min(normalWidth, budget);
+        if (Math.Abs(slider.Width - target) > 0.5) slider.Width = target;
     }
 
     private static void SetResponsiveMinWidth(FrameworkElement element, double normalMinimum, double budget)
@@ -174,8 +179,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
         SetSidebarSection(layout, SidebarLayout.SectionMusic, SidebarMusicToggle, SidebarMusicExpander, SidebarMusicHeaderToggle,
             (SidebarSongsToggle, SidebarSongsCard, "songs"),
             (SidebarAlbumsToggle, SidebarAlbumsCard, "albums"),
-            (SidebarArtistsToggle, SidebarArtistsCard, "artists"),
-            (SidebarGenresToggle, SidebarGenresCard, "genres"));
+            (SidebarArtistsToggle, SidebarArtistsCard, "artists"));
         SetSidebarSection(layout, SidebarLayout.SectionVideos, SidebarVideosToggle, SidebarVideosExpander, SidebarVideosHeaderToggle,
             (SidebarAllVideosToggle, SidebarAllVideosCard, "videos"));
     }
@@ -240,7 +244,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
         "songs" => SidebarSongsToggle,
         "albums" => SidebarAlbumsToggle,
         "artists" => SidebarArtistsToggle,
-        "genres" => SidebarGenresToggle,
         "videos" => SidebarAllVideosToggle,
         _ => null,
     };

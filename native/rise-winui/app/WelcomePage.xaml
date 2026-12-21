@@ -1,0 +1,15 @@
+<UserControl
+    x:Class="Rise.App.Cpp.WelcomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:XamlToolkit.WinUI.Controls">
+    <ScrollViewer>
+        <StackPanel Spacing="16" MaxWidth="720" HorizontalAlignment="Center" Padding="24">
+            <TextBlock Text="Welcome to Rise Media Player" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" />
+            <TextBlock Text="Cross-platform Rust core with native C++/WinRT WinUI 3 UI." Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+            <toolkit:SettingsCard Header="Local Media Library" Description="Fast SQLite indexing and tag reading powered by Rust" />
+            <toolkit:SettingsCard Header="Streaming &amp; Hardware Playback" Description="libmpv engine with Apple Music and Spotify link resolution" />
+            <Button x:Name="GetStartedButton" Content="Get Started" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnGetStartedClick" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

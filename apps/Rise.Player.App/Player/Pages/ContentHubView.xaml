@@ -147,6 +147,7 @@ HorizontalContentAlignment="Stretch" />
             <local:ContentUnavailableView
                 x:Name="FolderDropView"
                 IsOpen="True"
+                Margin="0,108,0,0"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 RenderTransformOrigin="0.5,0.5">

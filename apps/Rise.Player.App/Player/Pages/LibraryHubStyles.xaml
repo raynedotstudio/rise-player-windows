@@ -322,11 +322,11 @@
                 </StackPanel>
                 <StackPanel Padding="4,0" Spacing="0">
                     <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.ArtistVisibility, Mode=OneWay}" />
                     <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
                     <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
                     <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
-                    <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneWay}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
+                    <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Grid>
@@ -340,7 +340,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid Height="160" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneWay}" PlaceholderSize="56" />
+                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="56" />
             </Grid>
             <StackPanel Grid.Row="1" Padding="4,0" Spacing="0">
                 <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
@@ -357,7 +357,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid Width="80" Height="80" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
-                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneWay}" PlaceholderSize="32" />
+                <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="32" />
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
@@ -433,7 +433,7 @@
                 <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
-                <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneWay}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
+                <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
             </StackPanel>
         </Grid>
     </DataTemplate>

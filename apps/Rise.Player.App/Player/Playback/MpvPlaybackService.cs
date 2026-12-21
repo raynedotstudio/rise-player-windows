@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -71,6 +72,12 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     private bool queuedPending;
     private bool gaplessEofPending;
     private Timer? gaplessFallbackTimer;
+    private readonly ConcurrentDictionary<string, EmbeddedArtwork.Result> artworkCache = new(StringComparer.OrdinalIgnoreCase);
+    private string lastReferrer = "";
+    private string lastAudioBuffer = "0.05";
+    private string lastAlang = "";
+    private string lastSlang = "";
+    private AudioVisualisation? lastVisualisation;
 
     internal MpvPlaybackService(IStreamingService? streaming = null) =>
         this.streaming = streaming ?? StreamingService.Instance;
@@ -193,6 +200,7 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
 
     public void SetNextPath(string? path)
     {
+        PreloadTrack(path);
         // File-system checks run before taking the lock so playback callbacks are not held up.
         var candidate = !string.IsNullOrEmpty(path) && IsGaplessCandidate(path);
         lock (gate)
@@ -203,6 +211,29 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             if (queuedPending && player != IntPtr.Zero && !IsTrue(MpvNative.GetProperty(player, "idle-active")))
                 QueueGaplessNext();
         }
+    }
+
+    public void PreloadTrack(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        if (MediaSource.IsStream(path))
+        {
+            StreamResolver.Preload(path);
+            return;
+        }
+        if (MediaSource.IsDisc(path) || MediaSource.IsMidi(path) || IsVideoPath(path) || artworkCache.ContainsKey(path))
+            return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                if (artworkCache.Count >= 12) artworkCache.Clear();
+                artworkCache[path] = EmbeddedArtwork.Read(path);
+            }
+            catch { /* Preload is best-effort. */ }
+        });
     }
 
     private static bool IsGaplessCandidate(string path) =>
@@ -488,6 +519,11 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         if (!Enum.IsDefined(visualisation)) throw new ArgumentOutOfRangeException(nameof(visualisation));
         if (!MediaSource.IsSupported(path)) throw new NotSupportedException("Unsupported media source.");
         if (MediaSource.IsStream(path)) path = MediaSource.ValidateStream(path);
+        lock (gate)
+        {
+            loadCompletion?.TrySetCanceled();
+            loadCompletion = null;
+        }
         var (props, error) = await Task.Run(() => TryOpenCore(path, visualisation, position, paused)).ConfigureAwait(false);
         if (error != null) throw error;
         return props!;
@@ -512,7 +548,6 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             {
                 file = new FileInfo(path);
                 if (!file.Exists) throw new FileNotFoundException("The media file no longer exists.", path);
-                using (file.OpenRead()) { }
             }
             var fullPath = file?.FullName ?? path;
             var displayName = MediaSource.DisplayName(fullPath);
@@ -555,10 +590,16 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             AudioCdTrackMetadata? cdMetadata = null;
             if (audioCd) AudioCdRegistry.TryGetTrack(fullPath, out cdMetadata);
             var knownVideo = !remote && !audioCd && IsVideoPath(fullPath);
-            // Read embedded artwork in parallel with mpv initialization/loadfile so playback starts immediately.
-            Task<EmbeddedArtwork.Result>? artworkTask = !audioCd && !remote && !disc && !knownVideo
-                ? Task.Run(() => EmbeddedArtwork.Read(fullPath))
-                : null;
+            // Read embedded artwork in parallel with mpv initialization/loadfile (or hit preloaded cache).
+            EmbeddedArtwork.Result? cachedArtwork = null;
+            Task<EmbeddedArtwork.Result>? artworkTask = null;
+            if (!audioCd && !remote && !disc && !knownVideo)
+            {
+                if (artworkCache.TryGetValue(fullPath, out var hit))
+                    cachedArtwork = hit;
+                else
+                    artworkTask = Task.Run(() => EmbeddedArtwork.Read(fullPath));
+            }
             var isVideo = disc
                 ? !audioCd
                 : knownVideo;
@@ -582,10 +623,12 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 currentPath = fullPath;
 
                 EnsurePlayer();
-                if (!string.IsNullOrEmpty(referer))
-                    MpvNative.mpv_set_property_string(player, "referrer", referer);
-                else
-                    MpvNative.mpv_set_property_string(player, "referrer", "");
+                var nextReferrer = referer ?? "";
+                if (nextReferrer != lastReferrer)
+                {
+                    MpvNative.mpv_set_property_string(player, "referrer", nextReferrer);
+                    lastReferrer = nextReferrer;
+                }
                 if (disc && !audioCd && !string.IsNullOrEmpty(discDevice))
                 {
                     var deviceProperty = mediaUrl.StartsWith("bd", StringComparison.OrdinalIgnoreCase) ? "bluray-device"
@@ -595,9 +638,18 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 }
                 var effect = (stream && !musicTrack) || isVideo ? AudioVisualisation.AlbumArt : visualisation;
                 RenderVisualisation = effect;
-                SetLavfiGraph(effect);
+                if (lastVisualisation != effect)
+                {
+                    SetLavfiGraph(effect);
+                    lastVisualisation = effect;
+                }
                 // Optical reads can briefly stall on scratched media, so audio CDs get a larger output buffer.
-                MpvNative.mpv_set_property_string(player, "audio-buffer", audioCd ? "0.5" : "0.05");
+                var targetAudioBuffer = audioCd ? "0.5" : "0.05";
+                if (targetAudioBuffer != lastAudioBuffer)
+                {
+                    MpvNative.mpv_set_property_string(player, "audio-buffer", targetAudioBuffer);
+                    lastAudioBuffer = targetAudioBuffer;
+                }
                 Check(MpvNative.mpv_set_property_string(player, "pause", paused ? "yes" : "no"), "set pause state");
                 completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 loadCompletion = completion;
@@ -605,17 +657,37 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 fadeGain = 1;
                 fadeOutStarted = false;
                 ApplyEffectiveVolume();
-                ClearGapless();
+                var switchPreloaded = !remote && !disc && !audioCd && !paused && position == 0 && crossfadeSeconds <= 0
+                    && string.Equals(queuedPath, fullPath, StringComparison.OrdinalIgnoreCase);
+                if (!switchPreloaded)
+                    ClearGapless();
                 if (!remote && !disc)
                 {
                     // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
                     var (audioLangs, subLangs) = PlayerSettingsStore.Instance.LoadPreferredTrackLanguages();
-                    MpvNative.mpv_set_property_string(player, "alang", audioLangs);
-                    MpvNative.mpv_set_property_string(player, "slang", subLangs);
+                    if (audioLangs != lastAlang)
+                    {
+                        MpvNative.mpv_set_property_string(player, "alang", audioLangs);
+                        lastAlang = audioLangs;
+                    }
+                    if (subLangs != lastSlang)
+                    {
+                        MpvNative.mpv_set_property_string(player, "slang", subLangs);
+                        lastSlang = subLangs;
+                    }
                 }
-                Check(musicTrack
-                    ? MpvNative.Command(player, "loadfile", mediaUrl, "replace", "-1", "ytdl-format=bestaudio/best")
-                    : MpvNative.Command(player, "loadfile", mediaUrl, "replace"), "load media");
+                if (switchPreloaded)
+                {
+                    queuedPath = "";
+                    Check(MpvNative.Command(player, "playlist-next"), "switch to preloaded track");
+                }
+                else
+                {
+                    var needsYtdl = musicTrack && MediaSource.IsYouTube(mediaUrl);
+                    Check(needsYtdl
+                        ? MpvNative.Command(player, "loadfile", mediaUrl, "replace", "-1", "ytdl-format=bestaudio/best")
+                        : MpvNative.Command(player, "loadfile", mediaUrl, "replace"), "load media");
+                }
                 if (stream) AppLog.Append("streaming.log", $"mpv loadfile sent for {displayName}");
                 RenderDiagnostics.Write("loadfile sent");
                 if (crossfadeSeconds > 0 && !remote && !disc) StartFade(0, 1, crossfadeSeconds * 1000);
@@ -626,15 +698,17 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 if (stream) AppLog.Append("streaming.log", $"mpv loadfile TIMEOUT after 45s for {displayName}");
                 throw new TimeoutException($"mpv did not finish loading '{displayName}' within 45 seconds.");
             }
+            if (completion.Task.IsCanceled)
+                throw new OperationCanceledException("Playback load was superseded.");
             completion.Task.GetAwaiter().GetResult();
             if (stream) AppLog.Append("streaming.log", $"mpv file loaded for {displayName}");
             RenderDiagnostics.Write("file loaded");
 
             var artwork = audioCd
                 ? new EmbeddedArtwork.Result(false, cdMetadata?.Artwork, "")
-                : artworkTask is not null
+                : cachedArtwork ?? (artworkTask is not null
                     ? artworkTask.GetAwaiter().GetResult()
-                    : new EmbeddedArtwork.Result(null, null, "");
+                    : new EmbeddedArtwork.Result(null, null, ""));
             if (!disc && !remote && !isVideo && artwork.IsVideo == true)
                 isVideo = true;
 
@@ -704,12 +778,15 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             SetOption("input-default-bindings", "no");
             SetOption("input-vo-keyboard", "no");
             SetOption("osc", "no");
-            SetOption("network-timeout", "15");
+            SetOption("network-timeout", "10");
+            SetOption("cache", "yes");
+            SetOption("demuxer-readahead-secs", "10");
             SetOption("video-timing-offset", "0");
             SetOption("hls-bitrate", "max");
             SetOption("demuxer-max-bytes", "67108864");
             SetOption("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0");
             SetOption("ytdl", "yes");
+            SetOption("ytdl-raw-options", "no-config=,no-cache-dir=,no-playlist=");
             SetOption("volume-max", MaxVolumeCeiling.ToString(CultureInfo.InvariantCulture));
             // The WinUI subtitle overlay is the only renderer, so mpv's own subtitle drawing stays off from the start.
             SetOption("sub-visibility", PlayerSettings.SubtitleStyle.MpvVisibility);

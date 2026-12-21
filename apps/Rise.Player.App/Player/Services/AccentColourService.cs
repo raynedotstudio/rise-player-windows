@@ -47,16 +47,15 @@ internal static class AccentColourService
             Apply(PlayerSettings.AccentColourAdaptive);
     }
 
-    internal static async Task UpdateFromAlbumArtElementAsync(UIElement element)
+    internal static Task UpdateFromAlbumArtElementAsync(UIElement element)
     {
         var mode = PlayerSettings.LoadAccentColour();
         if (!string.Equals(mode, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) &&
             !(string.Equals(mode, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) && lastPageColor is null))
-            return;
+            return Task.CompletedTask;
 
-        var sampled = await ArtistArtColor.SampleVibrantAccentAsync(element);
-        if (sampled is { } color)
-            ApplyPalette(FromBaseColor(color));
+        // Re-use the same media accent extraction as HubMediaBar so Adaptive/AlbumArt stay identical.
+        return ApplyFromMediaAsync(lastMedia, ++mediaVersion);
     }
 
     internal static void UpdateFromMedia(MediaProperties? properties)
@@ -112,19 +111,11 @@ internal static class AccentColourService
         Color? extracted = null;
         try
         {
-            if (properties is { IsVideo: false })
-            {
-                if (properties.AlbumArt is { Length: > 0 } bytes)
-                {
-                    extracted = await ArtistArtColor.VibrantAccentAsync(bytes).ConfigureAwait(false);
-                }
-                else if (!string.IsNullOrWhiteSpace(properties.Path))
-                {
-                    var uri = await AlbumCardArtwork.LoadForPathAsync(properties.Path, PlayerSettingsStore.Instance.CacheAlbumArt).ConfigureAwait(false);
-                    if (uri is not null)
-                        extracted = await ArtistArtColor.VibrantAccentAsync(uri).ConfigureAwait(false);
-                }
-            }
+            var (rawColor, _) = await ArtistArtColor.ExtractMediaAccentAsync(
+                properties,
+                PlayerSettingsStore.Instance.CacheVideoThumbnails,
+                PlayerSettingsStore.Instance.CacheAlbumArt).ConfigureAwait(false);
+            extracted = rawColor;
         }
         catch (Exception ex)
         {

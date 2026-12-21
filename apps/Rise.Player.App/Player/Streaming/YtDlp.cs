@@ -16,10 +16,11 @@ namespace Rise.App.Player;
 internal static class YtDlp
 {
     private static readonly Lazy<string?> Executable = new(FindOnPath);
-    private static readonly SemaphoreSlim ProcessSlots = new(4, 4);
+    private static readonly SemaphoreSlim ProcessSlots = new(6, 6);
     private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> TrackCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<AlbumEntry>>>> AlbumCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, (string AudioUrl, DateTimeOffset ExpiresAt)> DirectAudioCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Task<string?>> DirectAudioInFlight = new(StringComparer.Ordinal);
 
     internal static bool IsInstalled() => Executable.Value is not null;
 
@@ -53,11 +54,28 @@ internal static class YtDlp
         // One search process gets titles, channels and durations for the top hits. The scorer picks the studio recording.
         var candidates = await SearchCandidatesAsync(track).ConfigureAwait(false);
         var bestId = YouTubeMatchScorer.PickBest(track, candidates);
-        if (bestId is not null) return YouTubeMusicSearch.WatchUrl(bestId);
+        if (bestId is not null)
+        {
+            var watchUrl = YouTubeMusicSearch.WatchUrl(bestId);
+            PreloadDirectAudioUrl(watchUrl);
+            return watchUrl;
+        }
 
         // Search missed or all durations were outside tolerance; try the official album as a slower fallback.
         var albumId = await FindInOfficialAlbumAsync(track).ConfigureAwait(false);
-        return albumId is null ? null : YouTubeMusicSearch.WatchUrl(albumId);
+        if (albumId is null) return null;
+        var albumWatchUrl = YouTubeMusicSearch.WatchUrl(albumId);
+        PreloadDirectAudioUrl(albumWatchUrl);
+        return albumWatchUrl;
+    }
+
+    private static void PreloadDirectAudioUrl(string watchUrl)
+    {
+        _ = Task.Run(async () =>
+        {
+            try { await ResolveDirectAudioUrlAsync(watchUrl).ConfigureAwait(false); }
+            catch { /* Preload is best-effort. */ }
+        });
     }
 
     private static async Task<IReadOnlyList<YouTubeCandidate>> SearchCandidatesAsync(MusicTrack track)
@@ -126,7 +144,20 @@ internal static class YtDlp
         if (DirectAudioCache.TryGetValue(watchUrl, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
             return cached.AudioUrl;
 
-        var output = await RunAsync(new[] { "--no-warnings", "-f", "bestaudio/best", "-g", watchUrl }, cancellationToken).ConfigureAwait(false);
+        var task = DirectAudioInFlight.GetOrAdd(watchUrl, static url => ResolveDirectAudioUncachedAsync(url));
+        try
+        {
+            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            DirectAudioInFlight.TryRemove(new KeyValuePair<string, Task<string?>>(watchUrl, task));
+        }
+    }
+
+    private static async Task<string?> ResolveDirectAudioUncachedAsync(string watchUrl)
+    {
+        var output = await RunAsync(new[] { "--no-warnings", "--no-playlist", "-f", "bestaudio/best", "-g", watchUrl }).ConfigureAwait(false);
         var directUrl = output?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
         if (string.IsNullOrWhiteSpace(directUrl) || !Uri.TryCreate(directUrl, UriKind.Absolute, out _))
             return null;

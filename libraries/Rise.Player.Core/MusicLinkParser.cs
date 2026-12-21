@@ -27,30 +27,9 @@ public static class SpotifyLinkParser
     public static bool TryParseUrl(string url, out SpotifyLink link)
     {
         link = default;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            !uri.Host.Equals("open.spotify.com", StringComparison.OrdinalIgnoreCase))
+        if (!Rise.Library.Native.RiseCoreNative.TryParseSpotifyUrl(url, out var kindByte, out var id))
             return false;
-
-        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var index = 0;
-        if (segments.Length > 0 && segments[0].Equals("embed", StringComparison.OrdinalIgnoreCase)) index++;
-        // Locale links look like /intl-de/track/{id}.
-        if (segments.Length > index && segments[index].StartsWith("intl-", StringComparison.OrdinalIgnoreCase)) index++;
-        if (segments.Length < index + 2) return false;
-
-        SpotifyLinkKind kind;
-        switch (segments[index].ToLowerInvariant())
-        {
-            case "track": kind = SpotifyLinkKind.Track; break;
-            case "album": kind = SpotifyLinkKind.Album; break;
-            case "artist": kind = SpotifyLinkKind.Artist; break;
-            case "playlist": kind = SpotifyLinkKind.Playlist; break;
-            default: return false;
-        }
-
-        var id = segments[index + 1];
-        if (id.Length == 0) return false;
-        link = new SpotifyLink(kind, id);
+        link = new SpotifyLink((SpotifyLinkKind)kindByte, id);
         return true;
     }
 

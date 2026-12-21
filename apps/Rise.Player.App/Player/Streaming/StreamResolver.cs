@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -10,15 +11,58 @@ namespace Rise.App.Player;
 internal static partial class StreamResolver
 {
     private static HttpClient Http => StreamingHttp.Shared;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(10);
+    private const int MaxCacheEntries = 256;
+
+    private readonly record struct CacheEntry(ResolvedStream Value, DateTime ExpiresAtUtc);
+    private static readonly ConcurrentDictionary<string, CacheEntry> ResolutionCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Task<ResolvedStream>> InFlight = new(StringComparer.OrdinalIgnoreCase);
 
     internal readonly record struct ResolvedStream(string MediaUrl, string? RefererUrl, string? Error = null);
 
+    internal static void Preload(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !MediaSource.IsStream(url)) return;
+        _ = Task.Run(async () =>
+        {
+            try { await ResolveAsync(url).ConfigureAwait(false); }
+            catch { /* Preload is best-effort. */ }
+        });
+    }
+
     internal static async Task<ResolvedStream> ResolveAsync(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return new ResolvedStream(url, null);
+
+        if (ResolutionCache.TryGetValue(url, out var cached) && cached.ExpiresAtUtc > DateTime.UtcNow)
+            return cached.Value;
+
+        var task = InFlight.GetOrAdd(url, static key => ResolveUncachedAsync(key));
+        try
+        {
+            var result = await task.ConfigureAwait(false);
+            if (result.Error is null)
+            {
+                if (ResolutionCache.Count >= MaxCacheEntries)
+                    ResolutionCache.Clear();
+                ResolutionCache[url] = new CacheEntry(result, DateTime.UtcNow + CacheTtl);
+            }
+            return result;
+        }
+        finally
+        {
+            InFlight.TryRemove(new KeyValuePair<string, Task<ResolvedStream>>(url, task));
+        }
+    }
+
+    private static async Task<ResolvedStream> ResolveUncachedAsync(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             return new ResolvedStream(url, null);
 
-        // YouTube pages and direct googlevideo.com media URLs should not be probed by StreamResolver.
+        // YouTube watch URLs and direct googlevideo.com URLs should be passed straight to libmpv/ytdl_hook
+        // so yt-dlp's exact client headers and fallback formats are preserved.
         if (MediaSource.IsYouTube(url) || uri.Host.EndsWith("googlevideo.com", StringComparison.OrdinalIgnoreCase))
             return new ResolvedStream(url, null);
 

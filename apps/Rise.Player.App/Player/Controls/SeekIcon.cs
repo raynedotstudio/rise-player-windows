@@ -2,14 +2,15 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 
 namespace Rise.App.Player;
 
 /// <summary>
 /// Vector rewind/fast-forward circular arrow icon displaying the configured seek duration.
+/// Uses <see cref="PathIcon"/> and <see cref="TextBlock"/> inside a <see cref="Grid"/> so both
+/// inherit <c>Foreground</c> natively from parent buttons and theme resources.
 /// </summary>
-public sealed class SeekIcon : UserControl
+public sealed class SeekIcon : Grid
 {
     public static readonly DependencyProperty ForwardProperty = DependencyProperty.Register(
         nameof(Forward), typeof(bool), typeof(SeekIcon),
@@ -23,22 +24,24 @@ public sealed class SeekIcon : UserControl
         nameof(Size), typeof(double), typeof(SeekIcon),
         new PropertyMetadata(16.0, (d, _) => ((SeekIcon)d).UpdateSize()));
 
+    public static readonly DependencyProperty ForegroundProperty = DependencyProperty.Register(
+        nameof(Foreground), typeof(Brush), typeof(SeekIcon),
+        new PropertyMetadata(null, (d, e) => ((SeekIcon)d).ApplyExplicitForeground(e.NewValue as Brush)));
+
     private readonly Viewbox viewbox;
-    private readonly Path arrowPath;
+    private readonly PathIcon arrowIcon;
     private readonly ScaleTransform directionScale;
     private readonly TextBlock label;
 
     public SeekIcon()
     {
         directionScale = new ScaleTransform { CenterX = 8, CenterY = 8, ScaleX = -1, ScaleY = 1 };
-        arrowPath = new Path
+        arrowIcon = new PathIcon
         {
-            StrokeThickness = 1.25,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
+            Width = 16,
+            Height = 16,
             RenderTransform = directionScale,
-            Data = CreateArrowGeometry()
+            Data = CreateArrowFillGeometry()
         };
 
         label = new TextBlock
@@ -53,7 +56,7 @@ public sealed class SeekIcon : UserControl
         };
 
         var canvas = new Grid { Width = 16, Height = 16 };
-        canvas.Children.Add(arrowPath);
+        canvas.Children.Add(arrowIcon);
         canvas.Children.Add(label);
 
         viewbox = new Viewbox
@@ -64,13 +67,11 @@ public sealed class SeekIcon : UserControl
             Child = canvas
         };
 
-        Content = viewbox;
+        Children.Add(viewbox);
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
         IsHitTestVisible = false;
 
-        RegisterPropertyChangedCallback(ForegroundProperty, (_, _) => SyncForeground());
-        SyncForeground();
         UpdateDirection();
         UpdateSeconds();
         UpdateSize();
@@ -94,6 +95,12 @@ public sealed class SeekIcon : UserControl
         set => SetValue(SizeProperty, value);
     }
 
+    public Brush? Foreground
+    {
+        get => (Brush?)GetValue(ForegroundProperty);
+        set => SetValue(ForegroundProperty, value);
+    }
+
     private void UpdateDirection() => directionScale.ScaleX = Forward ? 1 : -1;
 
     private void UpdateSeconds() => label.Text = Seconds.ToString();
@@ -105,38 +112,65 @@ public sealed class SeekIcon : UserControl
         viewbox.Height = size;
     }
 
-    private void SyncForeground()
+    private void ApplyExplicitForeground(Brush? brush)
     {
-        var brush = Foreground ?? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
-        arrowPath.Stroke = brush;
-        label.Foreground = brush;
+        if (brush is null)
+        {
+            arrowIcon.ClearValue(IconElement.ForegroundProperty);
+            label.ClearValue(TextBlock.ForegroundProperty);
+        }
+        else
+        {
+            arrowIcon.Foreground = brush;
+            label.Foreground = brush;
+        }
     }
 
-    private static PathGeometry CreateArrowGeometry()
+    private static PathGeometry CreateArrowFillGeometry()
     {
-        // Clockwise sweep from 1:30 around to 12:00 with a right-pointing chevron; mirrored for rewind.
+        // Filled outline of a 1.25px circular arc (1:30 clockwise to 12:00) + right-pointing chevron; mirrored for rewind.
         var arcFigure = new PathFigure
         {
-            StartPoint = new Windows.Foundation.Point(11.6, 4.7),
-            IsClosed = false
+            StartPoint = new Windows.Foundation.Point(11.11, 5.14),
+            IsClosed = true,
+            IsFilled = true
         };
         arcFigure.Segments.Add(new ArcSegment
         {
-            Point = new Windows.Foundation.Point(8.0, 3.2),
-            Size = new Windows.Foundation.Size(5.3, 5.3),
+            Point = new Windows.Foundation.Point(12.04, 4.30),
+            Size = new Windows.Foundation.Size(0.625, 0.625),
             SweepDirection = SweepDirection.Clockwise,
+            IsLargeArc = false
+        });
+        arcFigure.Segments.Add(new ArcSegment
+        {
+            Point = new Windows.Foundation.Point(8.0, 2.525),
+            Size = new Windows.Foundation.Size(5.475, 5.475),
+            SweepDirection = SweepDirection.Clockwise,
+            IsLargeArc = true
+        });
+        arcFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(8.0, 3.775) });
+        arcFigure.Segments.Add(new ArcSegment
+        {
+            Point = new Windows.Foundation.Point(11.11, 5.14),
+            Size = new Windows.Foundation.Size(4.225, 4.225),
+            SweepDirection = SweepDirection.Counterclockwise,
             IsLargeArc = true
         });
 
         var headFigure = new PathFigure
         {
-            StartPoint = new Windows.Foundation.Point(6.4, 1.5),
-            IsClosed = false
+            StartPoint = new Windows.Foundation.Point(6.6, 1.15),
+            IsClosed = true,
+            IsFilled = true
         };
-        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(8.3, 3.2) });
-        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(6.4, 4.9) });
+        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(8.9, 3.2) });
+        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(6.6, 5.25) });
+        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(5.95, 4.55) });
+        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(7.45, 3.2) });
+        headFigure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(5.95, 1.85) });
 
-        var geometry = new PathGeometry();
+        var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
         geometry.Figures.Add(arcFigure);
         geometry.Figures.Add(headFigure);
         return geometry;

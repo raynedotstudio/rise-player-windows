@@ -43,7 +43,7 @@ public sealed partial class HubHomePage : UserControl
     {
         this.viewModel = viewModel;
         this.settings = settings;
-        Streaming = new HomeStreamingViewModel(viewModel, new StreamingAuthService(() => XamlRoot), DispatcherQueue);
+        Streaming = new HomeStreamingViewModel(viewModel, new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
         Streaming.AlbumOpened += (_, album) => AlbumOpened?.Invoke(this, album);
         Streaming.PropertyChanged += OnStreamingPropertyChanged;
         InitializeComponent();

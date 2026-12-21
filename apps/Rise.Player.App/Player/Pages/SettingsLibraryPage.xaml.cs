@@ -19,7 +19,7 @@ public sealed partial class SettingsLibraryPage : UserControl
 
     public SettingsLibraryPage()
     {
-        StreamingServices = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), DispatcherQueue);
+        StreamingServices = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
         InitializeComponent();
         Loaded += (_, _) => StreamingServices.Subscribe();
         Unloaded += (_, _) => StreamingServices.Unsubscribe();

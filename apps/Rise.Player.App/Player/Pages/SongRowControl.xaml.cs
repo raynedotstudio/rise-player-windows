@@ -93,6 +93,8 @@ public sealed partial class SongRowControl : UserControl
         if (d is not SongRowControl row || e.NewValue is not Brush brush) return;
         row.TitleText.Foreground = brush;
         row.TrackNumberText.Foreground = brush;
+        row.TrackPlayIcon.Foreground = brush;
+        row.PlayIndicatorIcon.Foreground = brush;
         row.DurationText.Foreground = brush;
         row.GenreText.Foreground = brush;
         row.ArtistText.Foreground = brush;
@@ -128,19 +130,73 @@ public sealed partial class SongRowControl : UserControl
 
     private void OnRowPointerReleased(object sender, PointerRoutedEventArgs e) => RootGridTranslateTransform.Y = 0;
 
-    // Hovering shows the play glyph over the art, replacing the art itself.
+    // Hovering animates in the play glyph (zoom + fade), replacing either the art or the track number.
     private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        ArtImage.Opacity = 0;
-        ArtPlaceholderIcon.Opacity = 0;
-        PlayIndicatorIcon.Visibility = Visibility.Visible;
+        if (ShowArt)
+        {
+            ArtImage.Opacity = 0;
+            ArtPlaceholderIcon.Opacity = 0;
+            AnimatePlayGlyph(PlayIndicatorIcon, PlayIndicatorScale, show: true);
+        }
+        else
+        {
+            TrackNumberText.Opacity = 0;
+            AnimatePlayGlyph(TrackPlayIcon, TrackPlayScale, show: true);
+        }
     }
 
     private void OnRowPointerExited(object sender, PointerRoutedEventArgs e)
     {
-        ArtImage.Opacity = 1;
-        ArtPlaceholderIcon.Opacity = 0.6;
-        PlayIndicatorIcon.Visibility = Visibility.Collapsed;
+        if (ShowArt)
+        {
+            ArtImage.Opacity = 1;
+            ArtPlaceholderIcon.Opacity = 0.6;
+            AnimatePlayGlyph(PlayIndicatorIcon, PlayIndicatorScale, show: false);
+        }
+        else
+        {
+            TrackNumberText.Opacity = 0.7;
+            AnimatePlayGlyph(TrackPlayIcon, TrackPlayScale, show: false);
+        }
+    }
+
+    private static void AnimatePlayGlyph(FrameworkElement glyph, ScaleTransform scale, bool show)
+    {
+        var duration = new Duration(TimeSpan.FromMilliseconds(140));
+        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase
+        {
+            EasingMode = show
+                ? Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut
+                : Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseIn
+        };
+        var targetScale = show ? 1.0 : 0.5;
+        var targetOpacity = show ? 1.0 : 0.0;
+
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        AddAnimation(sb, glyph, "Opacity", targetOpacity, duration, ease);
+        AddAnimation(sb, scale, "ScaleX", targetScale, duration, ease);
+        AddAnimation(sb, scale, "ScaleY", targetScale, duration, ease);
+        sb.Begin();
+    }
+
+    private static void AddAnimation(
+        Microsoft.UI.Xaml.Media.Animation.Storyboard sb,
+        DependencyObject target,
+        string property,
+        double to,
+        Duration duration,
+        Microsoft.UI.Xaml.Media.Animation.EasingFunctionBase ease)
+    {
+        var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            To = to,
+            Duration = duration,
+            EasingFunction = ease,
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, target);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, property);
+        sb.Children.Add(anim);
     }
 
     private void OnArtistClick(object sender, RoutedEventArgs e)
