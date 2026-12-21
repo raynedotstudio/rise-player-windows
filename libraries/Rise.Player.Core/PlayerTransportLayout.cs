@@ -34,20 +34,31 @@ public static class PlayerTransportLayout
     private static readonly TransportControl ShuffleAndRepeat = TransportControl.Repeat | TransportControl.Shuffle;
 
     // widths: the measured outer width of each bar control. fixedRightWidth: controls that always sit at the right end.
+    // pinned: controls that must stay on the bar (an open panel's toggle), so they can always be dismissed. They are never
+    // dropped, even when the user keeps them in the overflow row; those sit at the right end while pinned.
     public static TransportControl Calculate(double availableWidth, IReadOnlyDictionary<TransportControl, double> widths,
-        double fixedRightWidth, bool video, TransportLayoutModel layout, bool timeOnSeekBar, bool shuffleRepeatInQueue)
+        double fixedRightWidth, bool video, TransportLayoutModel layout, bool timeOnSeekBar, bool shuffleRepeatInQueue,
+        TransportControl pinned = TransportControl.None)
     {
         var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.FullScreen | TransportControl.Settings;
-        if (shuffleRepeatInQueue) controls |= ShuffleAndRepeat;
+        if (!shuffleRepeatInQueue) controls |= ShuffleAndRepeat;
         if (!timeOnSeekBar) controls |= TransportControl.Time;
         controls |= video
             ? TransportControl.Tracks | TransportControl.Chapters | TransportControl.SkipBack | TransportControl.SkipForward | TransportControl.Fit
             : TransportControl.Lyrics;
         controls |= BarControls(layout, shuffleRepeatInQueue);
         controls &= ~OverflowOnly(layout);
-        while (!Fits(controls, availableWidth, widths, fixedRightWidth, layout) && TryDropNext(ref controls)) { }
+        // The seek bar already shows the time, whatever section the layout puts it in.
+        if (timeOnSeekBar) controls &= ~TransportControl.Time;
+        controls |= pinned;
+        var rightWidth = fixedRightWidth + TotalWidth(PinnedOffBar(layout, pinned, shuffleRepeatInQueue), widths);
+        while (!Fits(controls, availableWidth, widths, rightWidth, layout) && TryDropNext(ref controls, pinned)) { }
         return controls;
     }
+
+    // Pinned controls that have no place in a bar section. The view puts them at the right end while they are pinned.
+    public static TransportControl PinnedOffBar(TransportLayoutModel layout, TransportControl pinned, bool shuffleRepeatInQueue) =>
+        pinned & ~BarControls(layout, shuffleRepeatInQueue);
 
     // A control is visible when the bar layout (or the queue header) selects it and the media state allows it.
     public static TransportControl VisibleControls(TransportControl bar, TransportControl available, TransportControl inQueueHeader) =>
@@ -89,11 +100,11 @@ public static class PlayerTransportLayout
         return total;
     }
 
-    private static bool TryDropNext(ref TransportControl controls)
+    private static bool TryDropNext(ref TransportControl controls, TransportControl pinned)
     {
         foreach (var control in OverflowOrder)
         {
-            if ((controls & control) == 0) continue;
+            if ((controls & control) == 0 || (pinned & control) != 0) continue;
             controls &= ~control;
             return true;
         }
@@ -102,4 +113,14 @@ public static class PlayerTransportLayout
 
     private static double WidthOf(TransportControl control, IReadOnlyDictionary<TransportControl, double> widths) =>
         widths.TryGetValue(control, out var width) ? width : DefaultWidth;
+
+    // Total width of a set of controls, each followed by the item spacing.
+    private static double TotalWidth(TransportControl controls, IReadOnlyDictionary<TransportControl, double> widths)
+    {
+        double total = 0;
+        foreach (var control in Enum.GetValues<TransportControl>())
+            if (control != TransportControl.None && (controls & control) == control)
+                total += WidthOf(control, widths) + ItemSpacing;
+        return total;
+    }
 }

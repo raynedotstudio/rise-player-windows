@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -11,11 +10,18 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player.Controls;
 
+// Builds the transport buttons from TransportControlCatalog and sizes them from TransportMetrics.
 public sealed partial class PlaybackTransport
 {
+    private const string ButtonStyleKey = "PlayerControlButtonStyle";
+    private const string ToggleButtonStyleKey = "PlayerControlToggleButtonStyle";
+    private const string PrimaryStyleKey = "AccentButtonStyle";
+
     private Button PreviousButtonForGesture => (Button)slots[TransportControl.Previous].Element;
 
     private Button NextButtonForGesture => (Button)slots[TransportControl.Next].Element;
+
+    private TransportMetrics Metrics => Mode == TransportMode.Mini ? TransportMetrics.Mini : TransportMetrics.Full;
 
     private void BuildControls()
     {
@@ -30,146 +36,104 @@ public sealed partial class PlaybackTransport
         playButton.PointerExited += OnPlayPauseHoverChanged;
         playButton.PointerCanceled += OnPlayPauseHoverChanged;
 
-        volumeButton = (AppBarButton)slots[TransportControl.Volume].Element;
+        volumeButton = (Button)slots[TransportControl.Volume].Element;
         chaptersButton = (Button)slots[TransportControl.Chapters].Element;
         videoFitButton = (ToggleButton)slots[TransportControl.Fit].Element;
-        settingsButton = (AppBarToggleButton)slots[TransportControl.Settings].Element;
-        tracksButton = (AppBarButton)slots[TransportControl.Tracks].Element;
+        settingsButton = (ToggleButton)slots[TransportControl.Settings].Element;
+        tracksButton = (Button)slots[TransportControl.Tracks].Element;
 
-        ((AppBarToggleButton)slots[TransportControl.Queue].Element).Click += OnQueueButtonClick;
+        slots[TransportControl.Queue].Element.Click += OnQueueButtonClick;
+        slots[TransportControl.Lyrics].Element.Click += OnLyricsButtonClick;
+        slots[TransportControl.Lyrics].Element.ContextFlyout = LyricsFontMenu.Create();
+        slots[TransportControl.Share].Element.Click += OnShareButtonClick;
+        slots[TransportControl.Cast].Element.Click += OnCastButtonClick;
+        slots[TransportControl.Open].Element.Click += OnOpenButtonClick;
         settingsButton.Click += OnSettingsPanelButtonClick;
-        ((AppBarToggleButton)slots[TransportControl.Lyrics].Element).Click += OnLyricsButtonClick;
-        ((AppBarToggleButton)slots[TransportControl.Lyrics].Element).ContextFlyout = LyricsFontMenu.Create();
-        ((AppBarButton)slots[TransportControl.Share].Element).Click += OnShareButtonClick;
-        ((AppBarButton)slots[TransportControl.Cast].Element).Click += OnCastButtonClick;
-        ((AppBarButton)slots[TransportControl.Open].Element).Click += OnOpenButtonClick;
         videoFitButton.Click += OnVideoFitClick;
         videoFitButton.RightTapped += OnVideoFitRightTapped;
         videoFitButton.Holding += OnVideoFitHolding;
 
-        optionsButton = new AppBarButton
-        {
-            Style = StyleFor("SecondaryControlButtonStyle"),
-            IsCompact = true,
-            Content = new FontIcon { Glyph = "\uE712" },
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var optionsLabel = Strings.Get("Transport_NowPlayingOptions.AutomationProperties.Name");
-        AutomationProperties.SetName(optionsButton, optionsLabel);
+        optionsIcon = new FontIcon { Glyph = "\uE712" };
+        optionsButton = new Button { Style = StyleFor(ButtonStyleKey), Content = optionsIcon, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(optionsButton, Strings.Get("Transport_NowPlayingOptions.AutomationProperties.Name"));
         ToolTipService.SetToolTip(optionsButton, Strings.Get("Transport_NowPlayingOptions.ToolTipService.ToolTip"));
     }
 
-    private TransportControlSlot CreateSlot(TransportControlDefinition definition)
+    private static TransportControlSlot CreateSlot(TransportControlDefinition definition)
     {
-        FrameworkElement element;
-        FontIcon? icon = null;
-        SeekIcon? seekIcon = null;
-        TextBlock? text = null;
-        Line? strikeLine = null;
-
-        if (definition.Kind == TransportControlElementKind.AppBarToggleButton)
+        ButtonBase element = definition.Kind switch
         {
-            var toggle = new AppBarToggleButton { IsCompact = true, Style = StyleFor("SecondaryControlToggleButtonStyle") };
-            element = toggle;
-        }
-        else if (definition.Kind == TransportControlElementKind.AppBarButton)
-        {
-            var button = new AppBarButton { IsCompact = true, Style = StyleFor("SecondaryControlButtonStyle") };
-            element = button;
-        }
-        else
-        {
-            var button = new Button { Style = StyleFor(definition.Kind == TransportControlElementKind.AccentButton ? "AccentButtonStyle" : "PlayerControlButtonStyle") };
-            element = button;
-        }
-
-        if (definition.Control == TransportControl.Time)
-        {
-            text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-            ((Button)element).Content = text;
-        }
-        else if (definition.Control is TransportControl.Shuffle or TransportControl.Repeat)
-        {
-            var grid = new Grid { Width = 24, Height = 24 };
-            var iconFont = new FontFamily(TransportControlCatalog.SegoeIcons);
-            icon = new FontIcon
-            {
-                FontFamily = iconFont,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Glyph = definition.StaticGlyph ?? ""
-            };
-            strikeLine = new Line
-            {
-                X1 = 3, Y1 = 21, X2 = 21, Y2 = 3,
-                StrokeThickness = 1.8,
-                Visibility = Visibility.Collapsed
-            };
-            ApplySecondaryStrokeBrush(strikeLine);
-            grid.Children.Add(icon);
-            grid.Children.Add(strikeLine);
-            if (element is ContentControl contentControl) contentControl.Content = grid;
-        }
-        else if (definition.Control is TransportControl.SkipBack or TransportControl.SkipForward)
-        {
-            var forward = definition.Control == TransportControl.SkipForward;
-            seekIcon = new SeekIcon
-            {
-                Forward = forward,
-                Seconds = forward ? PlayerSettings.DefaultSeekForwardSeconds : PlayerSettings.DefaultSeekBackSeconds,
-                Size = 16
-            };
-            if (element is ContentControl contentControl) contentControl.Content = seekIcon;
-        }
-        else
-        {
-            icon = new FontIcon
-            {
-                FontFamily = IconFont(definition.MediaIcon),
-                Glyph = definition.StaticGlyph ?? ""
-            };
-            if (element is ContentControl contentControl) contentControl.Content = icon;
-        }
-
-        var slot = new TransportControlSlot
-        {
-            Control = definition.Control,
-            Element = element,
-            Icon = icon,
-            SeekIcon = seekIcon,
-            Text = text,
-            StrikeLine = strikeLine,
-            Update = _ => { }
+            TransportButtonKind.Primary => new Button { Style = StyleFor(PrimaryStyleKey) },
+            TransportButtonKind.Toggle => new ToggleButton { Style = StyleFor(ToggleButtonStyleKey) },
+            _ => new Button { Style = StyleFor(ButtonStyleKey) }
         };
-        slot = new TransportControlSlot
+        element.VerticalAlignment = VerticalAlignment.Center;
+        element.Padding = new Thickness(0);
+
+        switch (definition.Content)
         {
-            Control = definition.Control,
-            Element = element,
-            Icon = icon,
-            SeekIcon = seekIcon,
-            Text = text,
-            StrikeLine = strikeLine,
-            Update = model => UpdateSlot(slot, definition, model)
-        };
-        return slot;
+            case TransportContentKind.Time:
+            {
+                var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+                element.Content = text;
+                return new TransportControlSlot { Definition = definition, Element = element, Text = text };
+            }
+            case TransportContentKind.Seek:
+            {
+                var forward = definition.Control == TransportControl.SkipForward;
+                var seekIcon = new SeekIcon
+                {
+                    Forward = forward,
+                    Seconds = forward ? PlayerSettings.DefaultSeekForwardSeconds : PlayerSettings.DefaultSeekBackSeconds
+                };
+                element.Content = seekIcon;
+                return new TransportControlSlot { Definition = definition, Element = element, SeekIcon = seekIcon };
+            }
+            case TransportContentKind.SlashedGlyph:
+            {
+                var icon = CreateIcon(definition);
+                // Drawn corner to corner of the icon, so it scales with the icon size.
+                var slash = new Line
+                {
+                    X1 = 0, Y1 = 1, X2 = 1, Y2 = 0,
+                    Stretch = Stretch.Fill,
+                    StrokeThickness = 1.8,
+                    Visibility = Visibility.Collapsed
+                };
+                ApplySecondaryStrokeBrush(slash);
+                var host = new Grid { Children = { icon, slash } };
+                element.Content = host;
+                return new TransportControlSlot { Definition = definition, Element = element, Icon = icon, IconHost = host, Slash = slash };
+            }
+            default:
+            {
+                var icon = CreateIcon(definition);
+                element.Content = icon;
+                return new TransportControlSlot { Definition = definition, Element = element, Icon = icon };
+            }
+        }
     }
 
-    private static void UpdateSlot(TransportControlSlot slot, TransportControlDefinition definition, PlayerViewModel? model)
+    private static FontIcon CreateIcon(TransportControlDefinition definition) => new()
     {
-        if (model is null) return;
-        if (slot.Element is Control control) control.IsEnabled = definition.Enabled?.Invoke(model) ?? true;
+        FontFamily = IconFont(definition.MediaFont),
+        Glyph = definition.Glyph ?? "",
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static void UpdateSlot(TransportControlSlot slot, PlayerViewModel model)
+    {
+        var definition = slot.Definition;
+        slot.Element.IsEnabled = definition.Enabled?.Invoke(model) ?? true;
         if (slot.Element is ToggleButton toggle && definition.Checked is not null)
             toggle.IsChecked = definition.Checked(model);
-        if (definition.Command is not null && slot.Element is ButtonBase buttonBase)
-            buttonBase.Command = definition.Command(model);
+        if (definition.Command is not null)
+            slot.Element.Command = definition.Command(model);
 
         var label = definition.DynamicLabel?.Invoke(model)
             ?? (definition.LabelKey is null ? null : Strings.Get(definition.LabelKey));
-        if (definition.Control == TransportControl.Time)
-        {
-            AutomationProperties.SetName(slot.Element, "Toggle elapsed or remaining time");
-        }
-        else if (label is { Length: > 0 })
+        if (label is { Length: > 0 })
         {
             AutomationProperties.SetName(slot.Element, label);
             var tooltip = definition.DynamicLabel is not null ? label : ToolTipLabel(definition.LabelKey!);
@@ -178,20 +142,16 @@ public sealed partial class PlaybackTransport
 
         if (slot.Icon is not null)
         {
-            var glyph = definition.DynamicGlyph?.Invoke(model) ?? definition.StaticGlyph;
+            var glyph = definition.DynamicGlyph?.Invoke(model) ?? definition.Glyph;
             if (!string.IsNullOrEmpty(glyph)) slot.Icon.Glyph = glyph;
         }
         if (slot.SeekIcon is not null)
-        {
-            slot.SeekIcon.Seconds = definition.Control == TransportControl.SkipForward
-                ? model.SeekForwardSeconds
-                : model.SeekBackSeconds;
-        }
+            slot.SeekIcon.Seconds = slot.Control == TransportControl.SkipForward ? model.SeekForwardSeconds : model.SeekBackSeconds;
         if (slot.Text is not null) slot.Text.Text = model.Elapsed;
-        if (slot.StrikeLine is not null)
+        if (slot.Slash is not null)
         {
-            var show = definition.Control == TransportControl.Shuffle ? model.ShowShuffleOffSlash : model.ShowRepeatOffSlash;
-            slot.StrikeLine.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            var off = slot.Control == TransportControl.Shuffle ? model.ShowShuffleOffSlash : model.ShowRepeatOffSlash;
+            slot.Slash.Visibility = off.ToVisibility();
         }
     }
 
@@ -202,95 +162,56 @@ public sealed partial class PlaybackTransport
 
     private void UpdateSlotStates(PlayerViewModel model)
     {
-        foreach (var slot in slots.Values) slot.Update(model);
+        foreach (var slot in slots.Values) UpdateSlot(slot, model);
         SyncVolumeFlyout(model);
         SyncChaptersFlyout(model);
     }
 
-    private void ApplySlotMode(TransportControlSlot slot, bool mini)
+    // Applies the mode's metrics. Every control but play gets the same button size, icon size and corners.
+    private void ApplyMetrics()
     {
-        var definition = Array.Find(TransportControlCatalog.Definitions, item => item.Control == slot.Control)!;
-        switch (definition.Kind)
-        {
-            case TransportControlElementKind.AccentButton:
-                slot.Element.Style = StyleFor(mini ? "SmallPlayerButtonStyle" : "AccentButtonStyle");
-                slot.Element.Width = mini ? 36 : 56;
-                slot.Element.Height = mini ? 36 : 56;
-                slot.Element.Margin = mini ? new Thickness(4, 0, 0, 0) : new Thickness(0, 0, 4, 0);
-                if (slot.Element is Button accent) accent.Padding = new Thickness(0, 0, 0, 0);
-                if (slot.Element is Control accentControl) accentControl.CornerRadius = new CornerRadius(mini ? 6 : 28);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 16 : 22;
-                break;
-            case TransportControlElementKind.Button:
-                slot.Element.Style = StyleFor(slot.Control == TransportControl.Time
-                    ? "PlayerControlButtonStyle"
-                    : mini ? "SmallPlayerButtonStyle" : "PlayerControlButtonStyle");
-                ApplyButtonMode(slot, mini);
-                break;
-            default:
-                var toggle = definition.Kind == TransportControlElementKind.AppBarToggleButton;
-                slot.Element.Style = StyleFor(mini
-                    ? (toggle ? "SmallSecondaryControlToggleButtonStyle" : "SmallSecondaryControlButtonStyle")
-                    : (toggle ? "SecondaryControlToggleButtonStyle" : "SecondaryControlButtonStyle"));
-                slot.Element.Width = mini ? 36 : 40;
-                slot.Element.Height = mini ? 36 : 40;
-                slot.Element.Margin = mini ? new Thickness(0, 0, 0, 0) : new Thickness(0, 0, 4, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = 16;
-                break;
-        }
+        var metrics = Metrics;
+        TransportRow.ColumnSpacing = metrics.ColumnSpacing;
+        foreach (var panel in sections.Values) panel.Spacing = metrics.ItemSpacing;
+        foreach (var slot in slots.Values) ApplySlotMetrics(slot, metrics);
+        SizeButton(optionsButton, metrics.ButtonSize, metrics.ButtonCornerRadius);
+        optionsIcon.FontSize = metrics.IconSize;
     }
 
-    private static void ApplyButtonMode(TransportControlSlot slot, bool mini)
+    private static void ApplySlotMetrics(TransportControlSlot slot, TransportMetrics metrics)
     {
         var element = slot.Element;
-        switch (slot.Control)
+        switch (slot.Definition)
         {
-            case TransportControl.SkipBack:
-            case TransportControl.SkipForward:
-            case TransportControl.Chapters:
-                element.Width = mini ? 36 : 40;
-                element.Height = mini ? 36 : 40;
-                if (element is Control control) control.CornerRadius = new CornerRadius(mini ? 6 : 20);
-                element.Margin = new Thickness(0, 0, 4, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = 16;
-                if (slot.SeekIcon is not null) slot.SeekIcon.Size = 16;
+            case { Kind: TransportButtonKind.Primary }:
+                SizeButton(element, metrics.PlaySize, metrics.PlayCornerRadius);
+                if (slot.Icon is not null) slot.Icon.FontSize = metrics.PlayIconSize;
                 break;
-            case TransportControl.Previous:
-                element.Width = mini ? 36 : 48;
-                element.Height = mini ? 36 : 48;
-                if (element is Control previous) previous.CornerRadius = new CornerRadius(mini ? 6 : 24);
-                element.Margin = new Thickness(0, 0, 0, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 14 : 18;
-                break;
-            case TransportControl.Next:
-                element.Width = mini ? 36 : 48;
-                element.Height = mini ? 36 : 48;
-                if (element is Control next) next.CornerRadius = new CornerRadius(mini ? 6 : 24);
-                element.Margin = new Thickness(0, 0, 4, 0);
-                if (slot.Icon is not null) slot.Icon.FontSize = mini ? 14 : 18;
-                break;
-            case TransportControl.Time:
+            case { Content: TransportContentKind.Time }:
+                // Time is text, so it sizes to its content at the shared height.
                 element.Width = double.NaN;
-                element.Height = double.NaN;
-                element.Margin = mini ? new Thickness(4, 0, 0, 0) : new Thickness(8, 0, 0, 0);
-                if (element is Button time) time.Padding = mini ? new Thickness(0, 0, 0, 0) : new Thickness(6, 2, 6, 2);
-                if (slot.Text is not null) slot.Text.FontSize = mini ? CaptionFontSize() : 14;
+                element.MinWidth = 0;
+                element.Height = metrics.ButtonSize;
+                element.CornerRadius = new CornerRadius(metrics.ButtonCornerRadius);
+                element.Padding = metrics.TimePadding;
+                slot.Text!.FontSize = metrics.TimeFontSize;
+                break;
+            default:
+                SizeButton(element, metrics.ButtonSize, metrics.ButtonCornerRadius);
+                if (slot.Icon is not null) slot.Icon.FontSize = metrics.IconSize;
+                if (slot.IconHost is not null) slot.IconHost.Width = slot.IconHost.Height = metrics.IconSize + 4;
+                if (slot.SeekIcon is not null) slot.SeekIcon.Size = metrics.IconSize;
                 break;
         }
     }
 
-    private static double CaptionFontSize()
+    private static void SizeButton(Control button, double size, double cornerRadius)
     {
-        if (Application.Current.Resources.TryGetValue("CaptionTextBlockFontSize", out var value))
-        {
-            return value switch
-            {
-                double d => d,
-                float f => f,
-                _ => 12
-            };
-        }
-        return 12;
+        button.Width = size;
+        button.Height = size;
+        button.MinWidth = size;
+        button.Margin = new Thickness(0);
+        button.CornerRadius = new CornerRadius(cornerRadius);
     }
 
     private void BuildFlyouts()
@@ -306,22 +227,15 @@ public sealed partial class PlaybackTransport
             Value = 100,
             VerticalAlignment = VerticalAlignment.Center
         };
-        AutomationProperties.SetName(volumeSlider, "Volume");
+        AutomationProperties.SetName(volumeSlider, Strings.Get("Transport_Volume.AutomationProperties.Name"));
         volumeSlider.ValueChanged += (_, args) =>
         {
             if (syncingVolume || ViewModel is null) return;
             ViewModel.Volume = (int)Math.Round(args.NewValue);
         };
-        muteIcon = new FontIcon { Glyph = "\uE995" };
-        muteButton = new Button
-        {
-            Padding = new Thickness(0, 0, 0, 0),
-            Width = 36,
-            Height = 36,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0, 0, 0, 0),
-            Content = muteIcon
-        };
+        muteIcon = new FontIcon { Glyph = "\uE995", FontSize = TransportMetrics.Full.IconSize };
+        muteButton = new Button { Style = StyleFor(ButtonStyleKey), Content = muteIcon };
+        SizeButton(muteButton, TransportMetrics.Mini.ButtonSize, TransportMetrics.Mini.ButtonCornerRadius);
         muteButton.Click += (_, _) => ViewModel?.ToggleMuteCommand.Execute(null);
         volumeValue = new TextBlock { MinWidth = 28, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         var volumeGrid = new Grid { Width = 248, ColumnSpacing = 12 };
@@ -420,7 +334,7 @@ public sealed partial class PlaybackTransport
         return null;
     }
 
-    private static FontFamily IconFont(bool mediaIcon) => mediaIcon
+    private static FontFamily IconFont(bool mediaFont) => mediaFont
         ? (FontFamily)Application.Current.Resources["MediaPlayerIcons"]
         : new FontFamily(TransportControlCatalog.SegoeIcons);
 

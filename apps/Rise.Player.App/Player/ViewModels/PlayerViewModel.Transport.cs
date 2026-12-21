@@ -63,12 +63,13 @@ public sealed partial class PlayerViewModel
         RaiseTransportLayoutChanged();
     }
 
-    internal bool ShuffleRepeatInQueue { get; private set; } = PlayerSettingsStore.Instance.LoadShuffleRepeatInQueue();
+    public bool ShuffleRepeatInQueue { get; private set; } = PlayerSettingsStore.Instance.LoadShuffleRepeatInQueue();
 
     internal void SetShuffleRepeatInQueue(bool enabled)
     {
         if (enabled == ShuffleRepeatInQueue) return;
         ShuffleRepeatInQueue = enabled;
+        OnPropertyChanged(nameof(ShuffleRepeatInQueue));
         PlayerSettingsStore.Instance.SaveShuffleRepeatInQueue(enabled);
         RaiseTransportLayoutChanged();
     }

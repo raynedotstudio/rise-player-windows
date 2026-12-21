@@ -90,6 +90,7 @@ public sealed partial class ContentHubView : UserControl
         viewModel.SavedPlaylistsChanged += OnSavedPlaylistsChanged;
         playerViewModel.ExtensionsReloaded += OnExtensionsReloaded;
         ExtensionRegistry.EventRaised += OnExtensionEventRaised;
+        ExtensionHost.Services[PlayerEvents.ArtworkPageColourService] = ApplyArtworkPageColourAsync;
         _ = RefreshDevicesSidebarAsync();
         SongRowControl.ArtistRequested += OnSongRowArtistRequested;
         SongRowControl.AlbumRequested += OnSongRowAlbumRequested;
@@ -152,6 +153,7 @@ public sealed partial class ContentHubView : UserControl
         HubNav.SizeChanged -= OnHubNavSizeChanged;
         playerViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
         ExtensionRegistry.EventRaised -= OnExtensionEventRaised;
+        ExtensionHost.Services.Remove(PlayerEvents.ArtworkPageColourService);
         SavePaneWidth();
     }
 
@@ -1086,6 +1088,26 @@ public sealed partial class ContentHubView : UserControl
         ArtistTintLayer.Fill = new SolidColorBrush(color);
         FadeArtistTint(to: GlazeTargetOpacity());
         AccentColourService.UpdateFromPage(color);
+    }
+
+    // An extension's page (a device's details) takes colours from its artwork like an album page: the window is tinted and
+    // the adaptive theme follows the artwork. The page colour for the current theme is returned for the page to paint.
+    private async System.Threading.Tasks.Task<JsonElement?> ApplyArtworkPageColourAsync(JsonElement? payload)
+    {
+        var path = payload is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty("path", out var p) ? p.GetString() : null;
+        if (HubFrame.Content is not FrameworkElement page || !System.IO.File.Exists(path)) return null;
+
+        var sampled = await ArtistArtColor.VibrantAccentAsync(new Uri(path));
+        // The page may have been left while the artwork was sampled.
+        if (sampled is not { } source || !ReferenceEquals(page, HubFrame.Content)) return null;
+
+        // Adaptive theme shows the artwork's own colour, as album pages do.
+        var pageColour = hubSettings.AdaptiveAppTheme
+            ? source
+            : ArtistArtColor.ForTheme(source, page.ActualTheme == ElementTheme.Light).Background;
+        SetArtistTint(pageColour);
+        OnAdaptiveAppThemeRequested(ArtistArtColor.IsLight(source) ? ElementTheme.Light : ElementTheme.Dark);
+        return JsonSerializer.SerializeToElement($"#{pageColour.R:X2}{pageColour.G:X2}{pageColour.B:X2}", AppJsonContext.Default.String);
     }
 
     // Fades the tint back out so the window returns to its normal material.

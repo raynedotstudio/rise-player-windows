@@ -39,30 +39,39 @@ internal static class CoverCollage
         return covers;
     }
 
+    private const double Spacing = 2;
+
     /// <summary>
     /// Lays the covers out <paramref name="columns"/> wide over <paramref name="cellCount"/> cells. With more cells than
-    /// covers, the covers repeat so the grid has no gaps.
+    /// covers, the covers repeat so the grid has no gaps. Cells share the grid's size, or are squares of
+    /// <paramref name="cellSize"/> pixels when it is given. Returns one decoded picture per cover, in cover order, which
+    /// the cells share.
     /// </summary>
-    internal static void Fill(Grid grid, IReadOnlyList<Uri> covers, int columns, int cellCount, int decodePixelWidth)
+    internal static IReadOnlyList<ImageSource> Fill(Grid grid, IReadOnlyList<Uri> covers, int columns, int cellCount, int decodePixelWidth, double? cellSize = null)
     {
         grid.Children.Clear();
         grid.RowDefinitions.Clear();
         grid.ColumnDefinitions.Clear();
-        if (covers.Count == 0 || columns < 1 || cellCount < 1) return;
+        if (covers.Count == 0 || columns < 1 || cellCount < 1) return Array.Empty<ImageSource>();
 
         var rows = (cellCount + columns - 1) / columns;
-        grid.ColumnSpacing = columns > 1 ? 2 : 0;
-        grid.RowSpacing = rows > 1 ? 2 : 0;
+        var length = cellSize is { } size ? new GridLength(size) : new GridLength(1, GridUnitType.Star);
+        grid.ColumnSpacing = columns > 1 ? Spacing : 0;
+        grid.RowSpacing = rows > 1 ? Spacing : 0;
         for (var c = 0; c < columns; c++)
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = length });
         for (var r = 0; r < rows; r++)
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = length });
+
+        var pictures = new ImageSource[covers.Count];
+        for (var i = 0; i < covers.Count; i++)
+            pictures[i] = new BitmapImage(covers[i]) { DecodePixelWidth = decodePixelWidth };
 
         for (var i = 0; i < cellCount; i++)
         {
             var image = new Image
             {
-                Source = new BitmapImage(covers[i % covers.Count]) { DecodePixelWidth = decodePixelWidth },
+                Source = pictures[i % pictures.Length],
                 Stretch = Stretch.UniformToFill,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
@@ -71,6 +80,22 @@ internal static class CoverCollage
             Grid.SetRow(image, i / columns);
             grid.Children.Add(image);
         }
+        return pictures;
+    }
+
+    /// <summary>The size of square cells that fill <paramref name="width"/> with <paramref name="columns"/> of them.</summary>
+    internal static double SquareCellSize(double width, int columns) =>
+        Math.Max(1, (width - (columns - 1) * Spacing) / columns);
+
+    /// <summary>How many rows of square cells it takes to cover <paramref name="height"/>.</summary>
+    internal static int RowsToFill(double height, double cellSize) =>
+        Math.Max(1, (int)Math.Ceiling((height + Spacing) / (cellSize + Spacing)));
+
+    /// <summary>Resizes the square cells of a grid made by <see cref="Fill"/>, without rebuilding its images.</summary>
+    internal static void ResizeCells(Grid grid, double cellSize)
+    {
+        foreach (var column in grid.ColumnDefinitions) column.Width = new GridLength(cellSize);
+        foreach (var row in grid.RowDefinitions) row.Height = new GridLength(cellSize);
     }
 
     private static Task<Uri?> LoadAsync(CoverSource source, bool cacheToDisk)

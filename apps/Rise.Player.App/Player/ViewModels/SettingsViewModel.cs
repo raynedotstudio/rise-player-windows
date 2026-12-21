@@ -38,6 +38,9 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public partial bool BrowserCookies { get; set; }
 
     [ObservableProperty]
+    public partial bool SmartQueue { get; set; }
+
+    [ObservableProperty]
     public partial PlayerSettings.SubtitleStyle SubtitleStyle { get; set; } = PlayerSettings.SubtitleStyle.Default;
 
     [ObservableProperty]
@@ -72,6 +75,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         CustomVisualiserColours = settings.CustomVisualiserColours;
         AudioDevice = settings.AudioDevice;
         StreamQuality = settings.StreamQuality;
+        SmartQueue = settings.SmartQueue;
         loading = false;
     }
 
@@ -117,6 +121,14 @@ internal sealed partial class SettingsViewModel : ObservableObject
     partial void OnBrowserCookiesChanged(bool value)
     {
         if (!loading) settings.BrowserCookies = value;
+    }
+
+    // Turned on during the last song, it adds songs at once.
+    partial void OnSmartQueueChanged(bool value)
+    {
+        if (loading) return;
+        settings.SmartQueue = value;
+        if (value) player.ExtendQueueIfRunningOut();
     }
 
     partial void OnSubtitleStyleChanged(PlayerSettings.SubtitleStyle value)

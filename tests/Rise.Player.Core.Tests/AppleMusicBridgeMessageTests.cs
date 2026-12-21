@@ -6,6 +6,15 @@ namespace Rise.App.Player.Tests;
 public sealed class AppleMusicBridgeMessageTests
 {
     [TestMethod]
+    public void TryParse_ReadsWarmUpReport()
+    {
+        Assert.IsTrue(AppleMusicBridgeMessage.TryParse("""{"type":"warmedUp","startMs":812.4,"message":"played and paused song 1"}""", out var message));
+        Assert.AreEqual(AppleMusicBridgeMessageKind.WarmedUp, message.Kind);
+        Assert.AreEqual(812, message.StartMs);
+        Assert.AreEqual("played and paused song 1", message.Message);
+    }
+
+    [TestMethod]
     public void TryParse_ReadsStateMessages()
     {
         Assert.IsTrue(AppleMusicBridgeMessage.TryParse("""{"type":"state","playing":true,"positionMs":1234.6,"durationMs":250051}""", out var message));

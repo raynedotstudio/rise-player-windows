@@ -1,11 +1,13 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Services;
 using System;
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Windows.Storage.Streams;
 
@@ -15,7 +17,6 @@ public sealed partial class AlbumArtView : UserControl
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, MaxWidth = 640, MaxHeight = 640 };
     private readonly MediaPlayerElement video = new() { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, MaxWidth = 640, MaxHeight = 640, Visibility = Visibility.Collapsed };
-    private bool animatedArtPlaying = true;
     private readonly StackPanel placeholder = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -24,6 +25,11 @@ public sealed partial class AlbumArtView : UserControl
     // Same fallback glyph as the library album cards.
     private const string AlbumArtGlyph = "\uE8D6";
     private int request;
+    private bool videoOpened;
+    private bool videoHasPlayed;
+    // A stream that drops out is opened again a few times, with a growing pause, before the still cover returns.
+    private static readonly TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8) };
+    private int failures;
     private byte[]? lastArtworkData;
 
     public static readonly DependencyProperty ArtworkProperty = DependencyProperty.Register(
@@ -49,6 +55,26 @@ public sealed partial class AlbumArtView : UserControl
         set => SetValue(CompactProperty, value);
     }
 
+    public static readonly DependencyProperty AnimatedArtProperty = DependencyProperty.Register(
+        nameof(AnimatedArt), typeof(Uri), typeof(AlbumArtView), new PropertyMetadata(null, (sender, _) => ((AlbumArtView)sender).ApplyAnimatedArt()));
+
+    /// <summary>Animated art (Apple Music motion art) played over the cover; null shows the still cover.</summary>
+    public Uri? AnimatedArt
+    {
+        get => (Uri?)GetValue(AnimatedArtProperty);
+        set => SetValue(AnimatedArtProperty, value);
+    }
+
+    public static readonly DependencyProperty IsAnimatingProperty = DependencyProperty.Register(
+        nameof(IsAnimating), typeof(bool), typeof(AlbumArtView), new PropertyMetadata(true, (sender, _) => ((AlbumArtView)sender).ApplyAnimating()));
+
+    /// <summary>True while the media plays; paused media holds the animated art still on its current frame.</summary>
+    public bool IsAnimating
+    {
+        get => (bool)GetValue(IsAnimatingProperty);
+        set => SetValue(IsAnimatingProperty, value);
+    }
+
     public AlbumArtView()
     {
         AutomationProperties.SetName(image, Strings.Get("Ui_Album_Art_Name.Text"));
@@ -58,11 +84,58 @@ public sealed partial class AlbumArtView : UserControl
         grid.Children.Add(video);
         grid.Children.Add(placeholder);
         Content = grid;
+        // The video decoder is released while the view is off screen and started again when it returns.
+        Loaded += (_, _) => ApplyAnimatedArt();
         Unloaded += (_, _) => StopAnimatedArt();
+        video.SizeChanged += (_, _) => UpdateVideoClip();
+        RegisterPropertyChangedCallback(CornerRadiusProperty, (_, _) => UpdateVideoClip());
     }
 
-    // Plays Apple Music animated art over the still cover. The still stays underneath until the first frame is ready.
-    public void StartAnimatedArt(Uri source)
+    // Video draws on its own swap chain, which a parent Border's rounded corners do not clip, so it is given a rounded
+    // clip of its own, matching CornerRadius.
+    private void UpdateVideoClip()
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(video);
+        var radius = (float)CornerRadius.TopLeft;
+        if (radius <= 0)
+        {
+            visual.Clip = null;
+            return;
+        }
+        var compositor = visual.Compositor;
+        var geometry = compositor.CreateRoundedRectangleGeometry();
+        geometry.Size = new Vector2((float)video.ActualWidth, (float)video.ActualHeight);
+        geometry.CornerRadius = new Vector2(radius);
+        visual.Clip = compositor.CreateGeometricClip(geometry);
+    }
+
+    private void ApplyAnimatedArt()
+    {
+        failures = 0;
+        if (AnimatedArt is { } source && IsLoaded) StartAnimatedArt(source);
+        else StopAnimatedArt();
+    }
+
+    private void ApplyAnimating()
+    {
+        var player = video.MediaPlayer;
+        if (player is null) return;
+        if (IsAnimating) player.Play();
+        else player.Pause();
+        ShowVideoWhenReady();
+    }
+
+    // The video covers the still once it has a frame to show, which it only has once it has played.
+    private void ShowVideoWhenReady()
+    {
+        var showVideo = videoOpened && (IsAnimating || videoHasPlayed);
+        videoHasPlayed |= showVideo;
+        image.Visibility = showVideo ? Visibility.Collapsed : Visibility.Visible;
+        video.Visibility = showVideo ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Plays animated art over the still cover. The still stays underneath until the first frame is ready.
+    private void StartAnimatedArt(Uri source)
     {
         StopAnimatedArt();
         var mediaPlayer = new Windows.Media.Playback.MediaPlayer
@@ -74,32 +147,43 @@ public sealed partial class AlbumArtView : UserControl
         mediaPlayer.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (mediaPlayer != video.MediaPlayer) return;
-            image.Visibility = Visibility.Collapsed;
-            video.Visibility = Visibility.Visible;
+            videoOpened = true;
+            ShowVideoWhenReady();
         });
-        mediaPlayer.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        mediaPlayer.MediaFailed += (failedPlayer, args) => DispatcherQueue.TryEnqueue(() =>
         {
-            if (mediaPlayer == video.MediaPlayer) StopAnimatedArt();
+            if (failedPlayer == video.MediaPlayer) _ = RetryAnimatedArtAsync(source, $"{args.Error}: {args.ErrorMessage}");
+        });
+        // Apple's streams do not always loop by themselves, so the end starts them again.
+        mediaPlayer.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (mediaPlayer != video.MediaPlayer) return;
+            mediaPlayer.PlaybackSession.Position = TimeSpan.Zero;
+            if (IsAnimating) mediaPlayer.Play();
         });
 
         video.SetMediaPlayer(mediaPlayer);
         mediaPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(source);
-        if (animatedArtPlaying) mediaPlayer.Play();
+        // Paused media keeps the still cover until playback starts; after that, pausing holds the current frame.
+        if (IsAnimating) mediaPlayer.Play();
     }
 
-    public void SetAnimatedArtPlaying(bool playing)
+    // The still cover shows while waiting; the art comes back if the same source is still wanted and still on screen.
+    private async System.Threading.Tasks.Task RetryAnimatedArtAsync(Uri source, string error)
     {
-        animatedArtPlaying = playing;
-        var player = video.MediaPlayer;
-        if (player is null) return;
-        if (playing) player.Play();
-        else player.Pause();
+        AppLog.Append("render.log", $"Animated art failed ({error}); attempt {failures + 1} of {RetryDelays.Length}.");
+        StopAnimatedArt();
+        if (failures >= RetryDelays.Length) return;
+        await System.Threading.Tasks.Task.Delay(RetryDelays[failures++]);
+        if (IsLoaded && AnimatedArt == source && video.MediaPlayer is null) StartAnimatedArt(source);
     }
 
     // Stops and releases any animated video so it does not keep decoding in the background.
-    public void StopAnimatedArt()
+    private void StopAnimatedArt()
     {
         var player = video.MediaPlayer;
+        videoOpened = false;
+        videoHasPlayed = false;
         video.Visibility = Visibility.Collapsed;
         image.Visibility = Visibility.Visible;
         if (player is null) return;

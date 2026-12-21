@@ -20,12 +20,18 @@ public static class LibraryContextMenu
     // Shows the menu for the item under the pointer. The item's container carries the entry as its DataContext.
     public static void Show(object? originalSource, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, Action<string>? showAlbum, Action<string>? showArtist, Action? removeFromRecent = null, params MenuFlyoutItemBase[] extraItems)
     {
-        if (FindEntry(originalSource) is not { } entry) return;
-        var flyout = Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent);
+        if (FindEntry(originalSource) is not { Paths.Count: > 0 } entry) return;
+        var flyout = Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent, MediaActions.All);
         for (var i = 0; i < extraItems.Length; i++) flyout.Items.Insert(i, extraItems[i]);
         if (extraItems.Length > 0) flyout.Items.Insert(extraItems.Length, new MenuFlyoutSeparator());
         flyout.ShowAt(anchor, new FlyoutShowOptions { Position = position });
     }
+
+    // For an entry the caller already holds (a streaming card or song row). limit narrows what its media allows,
+    // for items that can only be played and shared, such as an artist or a radio station.
+    internal static void ShowEntry(LibraryHubEntry entry, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, MediaActions limit) =>
+        Build(entry, kind, viewModel, showAlbum: null, showArtist: null, anchor.XamlRoot, removeFromRecent: null, limit)
+            .ShowAt(anchor, new FlyoutShowOptions { Position = position });
 
     public static LibraryHubEntry? FindEntry(object? source)
     {
@@ -36,36 +42,42 @@ public static class LibraryContextMenu
         return null;
     }
 
-    private static MenuFlyout Build(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, Action<string>? showAlbum, Action<string>? showArtist, XamlRoot xamlRoot, Action? removeFromRecent)
+    // Every item is offered only when the entry's media allows it (MediaSource.ActionsFor): a streamed or disc
+    // item simply has fewer actions, with no special cases here.
+    private static MenuFlyout Build(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, Action<string>? showAlbum, Action<string>? showArtist, XamlRoot xamlRoot, Action? removeFromRecent, MediaActions limit)
     {
         var flyout = new MenuFlyout();
+        var actions = MediaSource.ActionsFor(entry.Paths) & limit;
+        bool Allows(MediaActions action) => (actions & action) == action;
         var isVideo = kind == LibraryHubKind.Videos;
         var isSong = kind == LibraryHubKind.Songs;
         var isAlbum = kind == LibraryHubKind.Albums;
         var isArtist = kind == LibraryHubKind.Artists;
+        var isSingle = isSong || isVideo;
 
-        // Optical disc tracks only support playback and queue actions; they are not files on disk.
-        if (entry.Paths.Count > 0 && MediaSource.IsDisc(entry.Paths[0]))
+        if (Allows(MediaActions.Play))
         {
-            flyout.Items.Add(Item(Strings.Get(isSong || isVideo ? "Menu_Play.Text" : "Menu_PlayAll.Text"), Icons.Play,
-                () => viewModel.Run(() => viewModel.OpenAsync(entry.Paths, scanFolder: false))));
-            flyout.Items.Add(PlayNextItem(() => viewModel.EnqueuePaths(entry.Paths, playNext: true)));
-            if (isSong && showArtist is not null)
-            {
-                flyout.Items.Add(new MenuFlyoutSeparator());
-                flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
-            }
-            return flyout;
+            flyout.Items.Add(Item(Strings.Get(isSingle ? "Menu_Play.Text" : "Menu_PlayAll.Text"), Icons.Play, () => viewModel.Run(() => viewModel.OpenAsync(entry.Paths, scanFolder: false))));
+            if (!isSingle) flyout.Items.Add(Item(Strings.Get("Menu_Shuffle.Text"), Icons.Shuffle, () => viewModel.Run(() => viewModel.OpenShuffledAsync(entry.Paths))));
+            flyout.Items.Add(new MenuFlyoutSeparator());
         }
 
-        flyout.Items.Add(Item(Strings.Get(isSong || isVideo ? "Menu_Play.Text" : "Menu_PlayAll.Text"), Icons.Play, () => viewModel.Run(() => viewModel.OpenAsync(entry.Paths, scanFolder: false))));
-        if (!isSong && !isVideo) flyout.Items.Add(Item(Strings.Get("Menu_Shuffle.Text"), Icons.Shuffle, () => viewModel.Run(() => viewModel.OpenShuffledAsync(entry.Paths))));
-        flyout.Items.Add(new MenuFlyoutSeparator());
-
-        flyout.Items.Add(PlayNextItem(() => viewModel.EnqueuePaths(entry.Paths, playNext: true)));
-        flyout.Items.Add(AddToSubMenu(entry.Title, entry.Paths, viewModel));
-        if (isVideo) flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
-        else flyout.Items.Add(ShareSubMenu(entry, kind, viewModel));
+        if (Allows(MediaActions.Queue))
+        {
+            flyout.Items.Add(PlayNextItem(() => viewModel.EnqueuePaths(entry.Paths, playNext: true)));
+            flyout.Items.Add(Allows(MediaActions.AddToPlaylist)
+                ? AddToSubMenu(entry.Title, entry.Paths, viewModel)
+                : Item(Strings.Get("Menu_AddToQueue.Text"), Icons.Queue, () => viewModel.EnqueuePaths(entry.Paths, playNext: false)));
+        }
+        if (isVideo)
+        {
+            if (Allows(MediaActions.ShareFile))
+                flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
+        }
+        else if ((actions & (MediaActions.ShareInfo | MediaActions.ShareLink | MediaActions.ShareFile)) != 0)
+        {
+            flyout.Items.Add(ShareSubMenu(entry, kind, viewModel, actions));
+        }
         flyout.Items.Add(new MenuFlyoutSeparator());
 
         if (isSong)
@@ -74,39 +86,41 @@ public static class LibraryContextMenu
             if (showArtist is not null) flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
-        else if (isAlbum)
+        else if (isAlbum && showArtist is not null)
         {
-            if (showArtist is not null) flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
+            flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
 
-        flyout.Items.Add(Item(Strings.Get("Menu_ShowInFileExplorer.Text"), Icons.OpenFileLocation, () => viewModel.RevealInExplorer(entry.Paths[0])));
-        if (isSong || isVideo)
+        if (Allows(MediaActions.ShowInExplorer))
+            flyout.Items.Add(Item(Strings.Get("Menu_ShowInFileExplorer.Text"), Icons.OpenFileLocation, () => viewModel.RevealInExplorer(entry.Paths[0])));
+        // Properties come from RiseMM, so they are offered only while it is installed.
+        if (isSingle && Allows(MediaActions.Properties) && viewModel.CanOpenProperties)
+            flyout.Items.Add(Item(Strings.Get(isSong ? "Menu_SongProperties.Text" : "Menu_VideoProperties.Text"), Icons.Properties, () => viewModel.Run(() => viewModel.OpenPropertiesAsync(entry.Paths[0]))));
+        if (isAlbum && Allows(MediaActions.Properties)) flyout.Items.Add(Disabled(Strings.Get("Menu_AlbumProperties.Text"), Icons.Properties));
+        if (isArtist && Allows(MediaActions.Details))
         {
-            // Only offered when RiseMM is installed, since it provides the properties window.
-            if (viewModel.CanOpenProperties)
-                flyout.Items.Add(Item(Strings.Get(isSong ? "Menu_SongProperties.Text" : "Menu_VideoProperties.Text"), Icons.Properties, () => viewModel.Run(() => viewModel.OpenPropertiesAsync(entry.Paths[0]))));
+            flyout.Items.Add(showArtist is not null
+                ? Item(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info, () => showArtist(entry.Title))
+                : Disabled(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info));
+            if (Allows(MediaActions.Properties)) flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistProperties.Text"), Icons.Properties));
         }
-        else if (isAlbum) flyout.Items.Add(Disabled(Strings.Get("Menu_AlbumProperties.Text"), Icons.Properties));
-        else if (showArtist is not null) flyout.Items.Add(Item(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info, () => showArtist(entry.Title)));
-        else flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info));
-
-        if (isArtist) flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistProperties.Text"), Icons.Properties));
         flyout.Items.Add(new MenuFlyoutSeparator());
-        if (isSong || isVideo) flyout.Items.Add(MoreOptionsSubMenu(entry, viewModel));
-        flyout.Items.Add(RemoveSubMenu(entry, viewModel, xamlRoot, removeFromRecent));
+
+        if (isSingle && Allows(MediaActions.FileTools)) flyout.Items.Add(MoreOptionsSubMenu(entry, viewModel));
+        if (RemoveSubMenu(entry, actions, viewModel, xamlRoot, removeFromRecent) is { } remove) flyout.Items.Add(remove);
         RemoveRedundantSeparators(flyout);
         return flyout;
     }
 
-    // Drops separators that lead the menu or follow another separator, which can happen when optional items are skipped.
+    // Drops separators that lead or end the menu or follow another separator, left where optional items were skipped.
     private static void RemoveRedundantSeparators(MenuFlyout flyout)
     {
         var items = flyout.Items;
         for (var i = items.Count - 1; i >= 0; i--)
         {
             if (items[i] is not MenuFlyoutSeparator) continue;
-            if (i == 0 || items[i - 1] is MenuFlyoutSeparator) items.RemoveAt(i);
+            if (i == 0 || i == items.Count - 1 || items[i - 1] is MenuFlyoutSeparator) items.RemoveAt(i);
         }
     }
 
@@ -117,10 +131,12 @@ public static class LibraryContextMenu
         return addTo;
     }
 
-    // Queue, then every saved playlist, then New playlist. Used by the Add to submenu and the album page's Add to button.
+    // Queue, then (for local files, which playlists can hold) every saved playlist and New playlist. Used by the Add to
+    // submenu and the album page's Add to button.
     public static void AddToItems(IList<MenuFlyoutItemBase> items, string title, IReadOnlyList<string> paths, IContentHubHost viewModel)
     {
         items.Add(Item(Strings.Get("Menu_Queue.Text"), Icons.Queue, () => viewModel.EnqueuePaths(paths, playNext: false)));
+        if ((MediaSource.ActionsFor(paths) & MediaActions.AddToPlaylist) == 0) return;
         items.Add(new MenuFlyoutSeparator());
         foreach (var playlist in viewModel.SavedPlaylists)
         {
@@ -130,15 +146,18 @@ public static class LibraryContextMenu
     }
 
     // Song, album and artist sharing: info text, file(s), and streaming service links.
-    private static MenuFlyoutSubItem ShareSubMenu(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel)
+    private static MenuFlyoutSubItem ShareSubMenu(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, MediaActions actions)
     {
         var share = new MenuFlyoutSubItem { Text = Strings.Get("Menu_Share.Text"), Icon = MenuIcons.Create(Icons.Share) };
-        AddShareItems(share.Items, entry, kind, viewModel);
+        AddShareItems(share.Items, entry, kind, viewModel, actions);
         return share;
     }
 
     // Shared by the library submenu and the artist/album page Share buttons.
-    public static void AddShareItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel)
+    public static void AddShareItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel) =>
+        AddShareItems(items, entry, kind, viewModel, MediaSource.ActionsFor(entry.Paths));
+
+    private static void AddShareItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, MediaActions actions)
     {
         var infoText = kind switch
         {
@@ -146,11 +165,16 @@ public static class LibraryContextMenu
             LibraryHubKind.Songs => Strings.Format("Share_SongInfo.Text", entry.Title, entry.Artist),
             _ => Strings.Format("Share_ArtistInfo.Text", entry.Title),
         };
-        items.Add(Item(Strings.Get("Menu_ShareInfo.Text"), null, () => viewModel.Run(() => viewModel.ShareTextAsync(infoText, entry.Title))));
-        if (kind == LibraryHubKind.Songs)
-            items.Add(Item(Strings.Get("Menu_ShareFile.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
-        else
-            items.Add(Item(Strings.Get("Menu_ShareAllFiles.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths, entry.Title))));
+        if ((actions & MediaActions.ShareInfo) != 0)
+            items.Add(Item(Strings.Get("Menu_ShareInfo.Text"), null, () => viewModel.Run(() => viewModel.ShareTextAsync(infoText, entry.Title))));
+        if ((actions & MediaActions.ShareFile) != 0)
+        {
+            if (kind == LibraryHubKind.Songs)
+                items.Add(Item(Strings.Get("Menu_ShareFile.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
+            else
+                items.Add(Item(Strings.Get("Menu_ShareAllFiles.Text"), null, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths, entry.Title))));
+        }
+        if ((actions & MediaActions.ShareLink) == 0) return;
         items.Add(new MenuFlyoutSeparator());
 
         // Share link > offers a link for each supported music service.
@@ -167,7 +191,15 @@ public static class LibraryContextMenu
     {
         var query = kind is LibraryHubKind.Albums or LibraryHubKind.Songs ? $"{entry.Title} {entry.Artist}".Trim() : entry.Title.Trim();
         string? url;
-        if (service == MusicLinkService.AppleMusic)
+        var own = entry.Paths.Count > 0 ? MediaSource.PublicLinkFor(entry.Paths[0]) : null;
+        // An Apple Music or Spotify item is its own link on its own service.
+        if (own is not null &&
+            (service == MusicLinkService.AppleMusic && AppleMusicLinkParser.IsAppleMusicUrl(own) ||
+             service == MusicLinkService.Spotify && SpotifyLinkParser.IsSpotifyUrl(own)))
+        {
+            url = own;
+        }
+        else if (service == MusicLinkService.AppleMusic)
         {
             url = kind switch
             {
@@ -206,8 +238,9 @@ public static class LibraryContextMenu
         return more;
     }
 
-    // Hide keeps the files on disk and only removes them from the library. Delete sends them to the Recycle Bin after confirmation.
-    private static MenuFlyoutSubItem RemoveSubMenu(LibraryHubEntry entry, IContentHubHost viewModel, XamlRoot xamlRoot, Action? removeFromRecent)
+    // Hide keeps the files on disk and only removes them from the library. Delete sends them to the Recycle Bin after
+    // confirmation. Null when the entry allows none of these.
+    private static MenuFlyoutSubItem? RemoveSubMenu(LibraryHubEntry entry, MediaActions actions, IContentHubHost viewModel, XamlRoot xamlRoot, Action? removeFromRecent)
     {
         var remove = new MenuFlyoutSubItem { Text = Strings.Get("Menu_Remove.Text"), Icon = MenuIcons.Create(Icons.Delete) };
         if (removeFromRecent is not null)
@@ -215,9 +248,12 @@ public static class LibraryContextMenu
             remove.Items.Add(Item(Strings.Get("Menu_RemoveFromRecent.Text"), "\uE74D", removeFromRecent));
             remove.Items.Add(new MenuFlyoutSeparator());
         }
-        remove.Items.Add(Item(Strings.Get("Menu_HideFromLibrary.Text"), "\uED1A", () => viewModel.HideFiles(entry.Paths)));
-        remove.Items.Add(Item(Strings.Get("Menu_DeleteFiles.Text"), "\uE74D", () => viewModel.Run(() => ConfirmAndDeleteAsync(entry, viewModel, xamlRoot))));
-        return remove;
+        if ((actions & MediaActions.HideFromLibrary) != 0)
+            remove.Items.Add(Item(Strings.Get("Menu_HideFromLibrary.Text"), "\uED1A", () => viewModel.HideFiles(entry.Paths)));
+        if ((actions & MediaActions.Delete) != 0)
+            remove.Items.Add(Item(Strings.Get("Menu_DeleteFiles.Text"), "\uE74D", () => viewModel.Run(() => ConfirmAndDeleteAsync(entry, viewModel, xamlRoot))));
+        if (remove.Items.Count > 0 && remove.Items[^1] is MenuFlyoutSeparator) remove.Items.RemoveAt(remove.Items.Count - 1);
+        return remove.Items.Count == 0 ? null : remove;
     }
 
     private static async Task ConfirmAndDeleteAsync(LibraryHubEntry entry, IContentHubHost viewModel, XamlRoot xamlRoot)

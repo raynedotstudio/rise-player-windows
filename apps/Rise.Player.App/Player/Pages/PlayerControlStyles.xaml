@@ -148,43 +148,19 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <Style x:Key="PlayerAppBarButtonStyle" TargetType="AppBarButton" BasedOn="{StaticResource PlayerControlButtonStyle}">
-        <Setter Property="MinWidth" Value="40" />
-        <Setter Property="Width" Value="40" />
-        <Setter Property="Height" Value="40" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="IsCompact" Value="True" />
-    </Style>
-    <Style x:Key="SecondaryControlButtonStyle" TargetType="AppBarButton" BasedOn="{StaticResource PlayerAppBarButtonStyle}">
-        <Setter Property="Margin" Value="0,0,4,0" />
-    </Style>
-    <Style x:Key="PlayerAppBarToggleButtonStyle" TargetType="AppBarToggleButton" BasedOn="{StaticResource PlayerControlToggleButtonStyle}">
-        <Setter Property="MinWidth" Value="40" />
-        <Setter Property="Width" Value="40" />
-        <Setter Property="Height" Value="40" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="IsCompact" Value="True" />
-    </Style>
-    <Style x:Key="SecondaryControlToggleButtonStyle" TargetType="AppBarToggleButton" BasedOn="{StaticResource PlayerAppBarToggleButtonStyle}">
-        <Setter Property="Margin" Value="0,0,4,0" />
-    </Style>
-    <Style x:Key="SmallPlayerButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
+    <!-- Queue header commands: the same size as the mini transport buttons. -->
+    <Style x:Key="QueueHeaderButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="36" />
-        <Setter Property="Padding" Value="0" />
     </Style>
-    <Style x:Key="SmallSecondaryControlButtonStyle" TargetType="AppBarButton" BasedOn="{StaticResource PlayerControlButtonStyle}">
-        <Setter Property="MinWidth" Value="36" />
+    <Style x:Key="QueueHeaderToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource PlayerControlToggleButtonStyle}">
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="36" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="IsCompact" Value="True" />
     </Style>
-    <Style x:Key="SmallSecondaryControlToggleButtonStyle" TargetType="AppBarToggleButton" BasedOn="{StaticResource PlayerControlToggleButtonStyle}">
-        <Setter Property="MinWidth" Value="36" />
-        <Setter Property="Width" Value="36" />
-        <Setter Property="Height" Value="36" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="IsCompact" Value="True" />
+    <!-- Row actions in the queue list. -->
+    <Style x:Key="QueueRowButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="CornerRadius" Value="4" />
     </Style>
 </ResourceDictionary>

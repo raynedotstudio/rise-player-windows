@@ -8,13 +8,15 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Pickers;
 using Windows.System;
 using Windows.UI.Core;
-using WinRT.Interop;
 
 namespace Rise.DeviceSupport;
 
@@ -32,13 +34,20 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         public bool IsBinding { get; set; }
     }
 
+    // The wallpaper behind the hero, like an album page's cover: 2.5 times the hero's height, faded into the page colour.
+    private const double HeroMinHeight = 240;
+    private const double HeroBackdropScale = 2.5;
+    private const int WallpaperDecodeWidth = 1920;
+    private const double StorageBarHeight = 16;
+    private const double StorageBarCornerRadius = 4;
+
     private readonly AppleDeviceDetailsViewModel viewModel;
     private readonly ProgressRing loadingRing;
     private readonly Grid contentRoot;
     private readonly Grid heroWallpaperGrid;
-    private readonly Microsoft.UI.Xaml.Shapes.Rectangle heroDefaultBackdrop;
     private readonly Image heroWallpaperImage;
     private readonly Microsoft.UI.Xaml.Shapes.Rectangle heroFadeRect;
+    private readonly SolidColorBrush pageTint = new(Colors.Transparent);
     private readonly Image heroImage;
     private readonly FontIcon heroGlyph;
     private readonly Border artFrame;
@@ -46,24 +55,32 @@ internal sealed class AppleDeviceDetailsPage : UserControl
     private readonly Brush? cardBorderBrush;
     private readonly TextBlock titleText;
     private readonly TextBlock typeText;
-    private readonly StackPanel batteryPanel;
+    private readonly Button versionButton;
+    private readonly TextBlock versionText;
+    private readonly Border batteryBadge;
     private readonly FontIcon batteryGlyph;
     private readonly TextBlock batteryText;
-    private readonly StackPanel storagePanel;
-    private readonly TextBlock storageTextBlock;
-    private readonly Grid storageSegmentsGrid;
     private readonly Button checkUpdatesBtn;
     private readonly Button restoreBtn;
-    private readonly Button ejectBtn;
+    private readonly TextBlock restoreLabel;
     private readonly MenuFlyoutItem playMenuItem;
     private readonly MenuFlyoutItem shuffleMenuItem;
     private readonly StackPanel firmwarePanel;
     private readonly TextBlock firmwareStatusText;
     private readonly ProgressBar firmwareProgressBar;
+    private readonly Border storageCard;
+    private readonly TextBlock storageSummaryText;
+    private readonly Grid storageBar;
+    private readonly FlowWrapPanel storageLegend;
     private readonly Segmented categorySwitch;
     private readonly SegmentedItem appsSegmentItem;
     private readonly TabViewState[] tabs;
+    private readonly TabViewState appsTab;
+    private AppleAppFilesViewModel? appFiles;
+    private AppleAppFilesView? appFilesView;
     private bool tabsNeedRebind = true;
+    private Windows.UI.Color? pageColour;
+    private string? shownWallpaperPath;
 
     public AppleDeviceDetailsPage(AppleDeviceDetailsViewModel viewModel)
     {
@@ -71,7 +88,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
 
-        var root = new Grid { Margin = new Thickness(-56, -56, -56, 0) };
+        var root = new Grid { Margin = new Thickness(-56, -56, -56, 0), Background = pageTint };
 
         loadingRing = new ProgressRing
         {
@@ -87,26 +104,24 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         contentRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        heroDefaultBackdrop = new Microsoft.UI.Xaml.Shapes.Rectangle { Opacity = 0.35, Visibility = Visibility.Collapsed };
-        heroWallpaperImage = new Image { Opacity = 0.28, Stretch = Stretch.UniformToFill };
+        heroWallpaperImage = new Image { Opacity = 0.3, Stretch = Stretch.UniformToFill };
         heroFadeRect = new Microsoft.UI.Xaml.Shapes.Rectangle();
         UpdateWallpaperFade();
         heroWallpaperGrid = new Grid
         {
             VerticalAlignment = VerticalAlignment.Top,
-            Height = 440,
+            Height = HeroMinHeight * HeroBackdropScale,
             IsHitTestVisible = false,
             Visibility = Visibility.Collapsed,
-            Children = { heroDefaultBackdrop, heroWallpaperImage, heroFadeRect },
+            Children = { heroWallpaperImage, heroFadeRect },
         };
         Grid.SetRowSpan(heroWallpaperGrid, 2);
         contentRoot.Children.Add(heroWallpaperGrid);
-        ActualThemeChanged += (_, _) => UpdateWallpaperFade();
+        ActualThemeChanged += (_, _) => _ = ApplyWallpaperColoursAsync();
 
-        var headerStack = new StackPanel { Spacing = 16 };
-
-        // Hero header matching AlbumDetailsPage
-        var hero = new Grid { MinHeight = 240 };
+        // The hero follows CollectionDetailsPage: artwork, then title, subtitle, a stats line with badges, and commands.
+        var hero = new Grid { MinHeight = HeroMinHeight };
+        hero.SizeChanged += (_, e) => heroWallpaperGrid.Height = Math.Max(HeroMinHeight, e.NewSize.Height) * HeroBackdropScale;
         var heroGrid = new Grid
         {
             VerticalAlignment = VerticalAlignment.Bottom,
@@ -118,8 +133,8 @@ internal sealed class AppleDeviceDetailsPage : UserControl
 
         heroImage = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         heroGlyph = new FontIcon { FontSize = 64, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        cardBackgroundBrush = Application.Current.Resources["SolidBackgroundFillColorSecondaryBrush"] as Brush;
-        cardBorderBrush = Application.Current.Resources["ControlStrokeColorSecondaryBrush"] as Brush;
+        cardBackgroundBrush = Resource<Brush>("SolidBackgroundFillColorSecondaryBrush");
+        cardBorderBrush = Resource<Brush>("ControlStrokeColorSecondaryBrush");
         artFrame = new Border
         {
             Width = 180,
@@ -132,23 +147,16 @@ internal sealed class AppleDeviceDetailsPage : UserControl
             BorderThickness = new Thickness(1),
             Child = new Grid { Children = { heroGlyph, heroImage } },
         };
-        Grid.SetColumn(artFrame, 0);
         heroGrid.Children.Add(artFrame);
 
-        var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 10 };
-        titleText = new TextBlock
-        {
-            Style = Application.Current.Resources["TitleLargeTextBlockStyle"] as Style,
-            TextWrapping = TextWrapping.NoWrap,
-        };
-        var renameInlineBtn = new Button
+        var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 12 };
+        titleText = new TextBlock { Style = Resource<Style>("TitleLargeTextBlockStyle"), TextWrapping = TextWrapping.NoWrap };
+        var renameInlineBtn = WithStyle(new Button
         {
             Content = new FontIcon { FontSize = 14, Glyph = "\uE8AC" },
             Padding = new Thickness(6),
             VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var subtleObj) && subtleObj is Style subtleStyle)
-            renameInlineBtn.Style = subtleStyle;
+        }, "SubtleButtonStyle");
         ToolTipService.SetToolTip(renameInlineBtn, ResourceStrings.Get("AppleDevice_Rename"));
         renameInlineBtn.Click += async (_, _) => await OnRenameClickAsync();
         infoStack.Children.Add(new StackPanel
@@ -162,128 +170,103 @@ internal sealed class AppleDeviceDetailsPage : UserControl
             },
         });
 
-        typeText = new TextBlock
+        typeText = new TextBlock { Style = Resource<Style>("SubtitleTextBlockStyle"), TextTrimming = TextTrimming.CharacterEllipsis };
+        infoStack.Children.Add(typeText);
+
+        // The stats line: the software version, which shows its build number when clicked as in iOS Settings, and the battery.
+        versionText = new TextBlock { Style = Resource<Style>("BodyTextBlockStyle") };
+        versionButton = WithStyle(new Button
         {
-            Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        batteryGlyph = new FontIcon { FontSize = 14, Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush };
-        batteryText = new TextBlock
-        {
-            Style = Application.Current.Resources["CaptionTextBlockStyle"] as Style,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
+            Content = versionText,
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(-6, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-        };
-        batteryPanel = new StackPanel
+        }, "SubtleButtonStyle");
+        ToolTipService.SetToolTip(versionButton, ResourceStrings.Get("AppleDevice_ShowBuildNumber"));
+        versionButton.Click += (_, _) => viewModel.ToggleBuildNumber();
+        batteryGlyph = new FontIcon { FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        batteryText = new TextBlock { Style = Resource<Style>("CaptionTextBlockStyle"), VerticalAlignment = VerticalAlignment.Center };
+        batteryBadge = new Border
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Height = 24,
+            Padding = new Thickness(10, 0, 10, 0),
+            CornerRadius = new CornerRadius(12),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Resource<Brush>("SubtleFillColorSecondaryBrush"),
+            BorderBrush = Resource<Brush>("ControlStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
             Visibility = Visibility.Collapsed,
-            Children = { batteryGlyph, batteryText },
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { batteryGlyph, batteryText },
+            },
         };
-        infoStack.Children.Add(new FlowWrapPanel(12, 4)
-        {
-            Children = { typeText, batteryPanel },
-        });
+        infoStack.Children.Add(new FlowWrapPanel(10, 6) { Children = { versionButton, batteryBadge } });
 
-        storageTextBlock = new TextBlock
-        {
-            Text = viewModel.StorageText,
-            Style = Application.Current.Resources["CaptionTextBlockStyle"] as Style,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
-        };
-        storageSegmentsGrid = new Grid
-        {
-            ColumnSpacing = 2,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        storagePanel = new StackPanel
-        {
-            Spacing = 4,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Visibility = viewModel.HasStorage ? Visibility.Visible : Visibility.Collapsed,
-            Children = { storageTextBlock, storageSegmentsGrid },
-        };
-        infoStack.Children.Add(storagePanel);
-
-        checkUpdatesBtn = CreateTextActionButton(ResourceStrings.Get("AppleDevice_CheckForUpdates"), accent: true);
-        restoreBtn = CreateTextActionButton(viewModel.RestoreButtonLabel, accent: false);
+        checkUpdatesBtn = CreateActionButton("\uE895", ResourceStrings.Get("AppleDevice_CheckForUpdates"), out _, accent: true);
+        restoreBtn = CreateActionButton("\uE777", viewModel.RestoreButtonLabel, out restoreLabel);
+        var ejectBtn = CreateActionButton("\uF847", ResourceStrings.Get("Devices_Eject"), out _);
         checkUpdatesBtn.Click += async (_, _) => await OnCheckUpdatesClickAsync();
         restoreBtn.Click += async (_, _) => await OnRestoreClickAsync();
+        ejectBtn.Command = viewModel.EjectCommand;
 
-        ejectBtn = CreateIconActionButton("\uF847", ResourceStrings.Get("Devices_Eject"), viewModel.EjectCommand, subtle: false);
-
-        var renameMenuItem = new MenuFlyoutItem
-        {
-            Text = ResourceStrings.Get("AppleDevice_Rename"),
-            Icon = new FontIcon { Glyph = "\uE8AC" },
-        };
+        var renameMenuItem = new MenuFlyoutItem { Text = ResourceStrings.Get("AppleDevice_Rename"), Icon = new FontIcon { Glyph = "\uE8AC" } };
         renameMenuItem.Click += async (_, _) => await OnRenameClickAsync();
-        var showInExplorerItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_ShowInExplorer"), "\uEC50", viewModel.OpenInExplorerCommand);
         playMenuItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_Play"), "\uE768", viewModel.PlayAllMusicCommand);
         shuffleMenuItem = CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_Shuffle"), "\uE8B1", viewModel.ShuffleMusicCommand);
-
-        var moreFlyout = new MenuFlyout
+        var moreBtn = new DropDownButton
         {
-            Items = { renameMenuItem, showInExplorerItem, playMenuItem, shuffleMenuItem },
+            Content = new FontIcon { Glyph = "\uE712", FontSize = 16 },
+            Flyout = new MenuFlyout
+            {
+                Items =
+                {
+                    playMenuItem,
+                    shuffleMenuItem,
+                    new MenuFlyoutSeparator(),
+                    renameMenuItem,
+                    CreateMenuFlyoutItem(ResourceStrings.Get("AppleDevice_ShowInExplorer"), "\uEC50", viewModel.OpenInExplorerCommand),
+                },
+            },
         };
-        var moreBtn = CreateIconActionButton("\uE712", ResourceStrings.Get("AppleDevice_More"), command: null, subtle: true);
-        moreBtn.Flyout = moreFlyout;
+        ToolTipService.SetToolTip(moreBtn, ResourceStrings.Get("AppleDevice_More"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(moreBtn, ResourceStrings.Get("AppleDevice_More"));
+        infoStack.Children.Add(new FlowWrapPanel(8, 8) { Children = { checkUpdatesBtn, restoreBtn, ejectBtn, moreBtn } });
 
-        var actionsBar = new FlowWrapPanel(8, 8)
-        {
-            Margin = new Thickness(0, 4, 0, 0),
-            Children = { checkUpdatesBtn, restoreBtn, ejectBtn, moreBtn },
-        };
-        infoStack.Children.Add(actionsBar);
-
+        // Firmware progress sits under the commands, as a CD rip's does on an album page.
+        firmwareProgressBar = new ProgressBar { Width = 220, Minimum = 0, Maximum = 100, VerticalAlignment = VerticalAlignment.Center };
         firmwareStatusText = new TextBlock
         {
-            Style = Application.Current.Resources["CaptionTextBlockStyle"] as Style,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush,
+            Style = Resource<Style>("BodyTextBlockStyle"),
+            VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        firmwareProgressBar = new ProgressBar { Height = 4, Minimum = 0, Maximum = 100 };
-        var cancelFirmwareBtn = new Button
+        var cancelFirmwareBtn = new HyperlinkButton
         {
             Content = ResourceStrings.Get("AppleDevice_Cancel"),
             Command = viewModel.CancelFirmwareOperationCommand,
-            Padding = new Thickness(10, 4, 10, 4),
+            VerticalAlignment = VerticalAlignment.Center,
         };
         firmwarePanel = new StackPanel
         {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
             Visibility = Visibility.Collapsed,
-            Spacing = 4,
-            MaxWidth = 420,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Children =
-            {
-                new Grid
-                {
-                    ColumnSpacing = 12,
-                    ColumnDefinitions =
-                    {
-                        new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                        new ColumnDefinition { Width = GridLength.Auto },
-                    },
-                    Children = { firmwareStatusText, SetColumn(cancelFirmwareBtn, 1) },
-                },
-                firmwareProgressBar,
-            },
+            Children = { firmwareProgressBar, firmwareStatusText, cancelFirmwareBtn },
         };
         infoStack.Children.Add(firmwarePanel);
         Grid.SetColumn(infoStack, 1);
         heroGrid.Children.Add(infoStack);
         hero.Children.Add(heroGrid);
-        headerStack.Children.Add(hero);
 
-        // Content & Segmented tabs
         categorySwitch = new Segmented
         {
             SelectedIndex = 0,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(56, 0, 56, 12),
+            Margin = new Thickness(56, 16, 56, 12),
         };
         categorySwitch.Items.Add(new SegmentedItem { Content = ResourceStrings.Get("AppleDevice_Tab_General"), Tag = "General" });
         categorySwitch.Items.Add(new SegmentedItem { Content = ResourceStrings.Get("AppleDevice_Tab_Music"), Tag = "Music" });
@@ -293,10 +276,51 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         appsSegmentItem = new SegmentedItem { Content = ResourceStrings.Get("AppleDevice_Tab_Apps"), Tag = "Apps" };
         categorySwitch.Items.Add(appsSegmentItem);
         categorySwitch.SelectionChanged += (_, _) => UpdateTabVisibility();
-        headerStack.Children.Add(categorySwitch);
 
-        Grid.SetRow(headerStack, 0);
+        var headerStack = new StackPanel { Spacing = 16, Children = { hero, categorySwitch } };
         contentRoot.Children.Add(headerStack);
+
+        // Storage gets its own card at the top of General: a full-height bar with a legend, as Windows Settings shows it.
+        storageSummaryText = new TextBlock
+        {
+            Style = Resource<Style>("BodyTextBlockStyle"),
+            Foreground = Resource<Brush>("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        storageBar = new Grid { Height = StorageBarHeight, ColumnSpacing = 2 };
+        storageLegend = new FlowWrapPanel(24, 8);
+        storageCard = new Border
+        {
+            Margin = new Thickness(0, 0, 0, 12),
+            Padding = new Thickness(16),
+            CornerRadius = new CornerRadius(8),
+            Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush"),
+            BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new Grid
+                    {
+                        ColumnSpacing = 12,
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                            new ColumnDefinition { Width = GridLength.Auto },
+                        },
+                        Children =
+                        {
+                            new TextBlock { Text = ResourceStrings.Get("AppleDevice_Detail_Storage"), Style = Resource<Style>("BodyStrongTextBlockStyle") },
+                            SetColumn(storageSummaryText, 1),
+                        },
+                    },
+                    storageBar,
+                    storageLegend,
+                },
+            },
+        };
 
         tabs =
         [
@@ -305,8 +329,13 @@ internal sealed class AppleDeviceDetailsPage : UserControl
             BuildListTab(() => viewModel.MovieItems, () => viewModel.MovieItems.Count, CreateMediaRowTemplate(), "\uE8B2", ResourceStrings.Get("AppleDevice_Empty_Movies_Title"), ResourceStrings.Get("AppleDevice_Empty_Movies_Message"), OnMediaItemClick),
             BuildListTab(() => viewModel.TvShowItems, () => viewModel.TvShowItems.Count, CreateMediaRowTemplate(), "\uE7F4", ResourceStrings.Get("AppleDevice_Empty_TvShows_Title"), ResourceStrings.Get("AppleDevice_Empty_TvShows_Message"), OnMediaItemClick),
             BuildPhotosTab(),
-            BuildListTab(() => viewModel.AppItems, () => viewModel.AppItems.Count, CreateAppRowTemplate(), "\uE74C", ResourceStrings.Get("AppleDevice_Empty_Apps_Title"), ResourceStrings.Get("AppleDevice_Empty_Apps_Message"), null),
+            BuildListTab(() => viewModel.AppItems, () => viewModel.AppItems.Count, CreateAppRowTemplate(), "\uE74C", ResourceStrings.Get("AppleDevice_Empty_Apps_Title"), ResourceStrings.Get("AppleDevice_Empty_Apps_Message"), OnAppItemClick),
         ];
+        appsTab = tabs[5];
+        appsTab.List.ContainerContentChanging += OnAppContainerContentChanging;
+        var detailsList = (ListView)tabs[0].List;
+        detailsList.Header = storageCard;
+        detailsList.AddHandler(TappedEvent, new TappedEventHandler(OnDetailsTapped), handledEventsToo: true);
 
         var tabHost = new Grid { Margin = new Thickness(56, 0, 56, 24) };
         foreach (var tab in tabs)
@@ -318,8 +347,17 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         Content = root;
 
         viewModel.StateChanged += (_, _) => SyncState();
-        Loaded += (_, _) => _ = viewModel.LoadAsync();
-        Unloaded += (_, _) => viewModel.Dispose();
+        Loaded += (_, _) =>
+        {
+            _ = viewModel.LoadAsync();
+            // The hub clears the window tint when another page is shown, so a return to this page takes it again.
+            _ = ApplyWallpaperColoursAsync();
+        };
+        Unloaded += (_, _) =>
+        {
+            CloseAppFiles();
+            viewModel.Dispose();
+        };
     }
 
     private void SyncState()
@@ -332,12 +370,15 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         typeText.Text = viewModel.DeviceType;
         UpdateWallpaperBackdrop();
 
-        batteryPanel.Visibility = viewModel.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        versionText.Text = viewModel.SoftwareVersionText;
+        versionButton.Visibility = viewModel.SoftwareVersionText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        versionButton.IsHitTestVisible = viewModel.HasBuildNumber;
+        batteryBadge.Visibility = viewModel.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         batteryGlyph.Glyph = viewModel.BatteryGlyph;
         batteryText.Text = viewModel.BatteryText;
 
-        storagePanel.Visibility = viewModel.HasStorage ? Visibility.Visible : Visibility.Collapsed;
-        storageTextBlock.Text = viewModel.StorageText;
+        storageCard.Visibility = viewModel.HasStorage ? Visibility.Visible : Visibility.Collapsed;
+        storageSummaryText.Text = viewModel.StorageSummary;
         RebuildStorageBar(viewModel.StorageSegments);
 
         var hasImage = viewModel.DeviceIconBitmap is not null;
@@ -351,7 +392,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         artFrame.BorderThickness = hasImage ? new Thickness(0) : new Thickness(1);
         artFrame.Padding = hasImage ? new Thickness(0) : new Thickness(16);
 
-        restoreBtn.Content = viewModel.RestoreButtonLabel;
+        restoreLabel.Text = viewModel.RestoreButtonLabel;
         checkUpdatesBtn.IsEnabled = !viewModel.IsFirmwareBusy;
         restoreBtn.IsEnabled = !viewModel.IsFirmwareBusy;
         playMenuItem.IsEnabled = viewModel.HasMusic;
@@ -372,6 +413,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         else if (tabsNeedRebind)
         {
             tabsNeedRebind = false;
+            CloseAppFiles();
             foreach (var tab in tabs)
             {
                 tab.IsPopulated = false;
@@ -380,6 +422,43 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         }
 
         UpdateTabVisibility();
+    }
+
+    private void OnDetailsTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is AppleDeviceDetailRow { IsSoftwareVersion: true })
+            viewModel.ToggleBuildNumber();
+    }
+
+    // Only apps that share files with computers can be opened, as in iTunes File Sharing; the rest are shown dimmed.
+    private static void OnAppContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (!args.InRecycleQueue && args.ItemContainer is ListViewItem item && args.Item is AppleDeviceAppItem app)
+            item.IsEnabled = app.SharesFiles;
+    }
+
+    // An app that shares files opens its Documents folder in place of the list.
+    private void OnAppItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not AppleDeviceAppItem { SharesFiles: true } app) return;
+
+        CloseAppFiles();
+        appFiles = viewModel.CreateAppFiles(app);
+        appFilesView = new AppleAppFilesView(appFiles);
+        appFilesView.CloseRequested += (_, _) => CloseAppFiles();
+        appsTab.List.Visibility = Visibility.Collapsed;
+        appsTab.Container.Children.Add(appFilesView);
+        _ = appFiles.RefreshAsync();
+    }
+
+    private void CloseAppFiles()
+    {
+        if (appFilesView is not null)
+            appsTab.Container.Children.Remove(appFilesView);
+        appFiles?.Dispose();
+        appFiles = null;
+        appFilesView = null;
+        appsTab.List.Visibility = Visibility.Visible;
     }
 
     private async Task OnRenameClickAsync()
@@ -407,62 +486,49 @@ internal sealed class AppleDeviceDetailsPage : UserControl
 
     private void UpdateWallpaperBackdrop()
     {
-        if (viewModel.HasWallpaper)
-        {
-            heroWallpaperImage.Source = viewModel.WallpaperBitmap;
-            heroWallpaperImage.Visibility = Visibility.Visible;
-            heroDefaultBackdrop.Visibility = Visibility.Collapsed;
-            heroWallpaperGrid.Visibility = Visibility.Visible;
-            return;
-        }
+        var path = viewModel.WallpaperPath;
+        if (path == shownWallpaperPath) return;
+        shownWallpaperPath = path;
 
-        heroWallpaperImage.Source = null;
-        heroWallpaperImage.Visibility = Visibility.Collapsed;
-
-        if (!viewModel.IsIosDevice)
-        {
-            heroDefaultBackdrop.Visibility = Visibility.Collapsed;
-            heroWallpaperGrid.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var major = ParseIosMajor(viewModel.CurrentSoftwareVersion);
-        var (c1, c2, c3) = major switch
-        {
-            16 => (Windows.UI.Color.FromArgb(255, 59, 130, 246), Windows.UI.Color.FromArgb(255, 139, 92, 246), Windows.UI.Color.FromArgb(255, 30, 58, 138)),
-            17 => (Windows.UI.Color.FromArgb(255, 249, 115, 22), Windows.UI.Color.FromArgb(255, 217, 70, 239), Windows.UI.Color.FromArgb(255, 37, 99, 235)),
-            18 => (Windows.UI.Color.FromArgb(255, 20, 184, 166), Windows.UI.Color.FromArgb(255, 99, 102, 241), Windows.UI.Color.FromArgb(255, 168, 85, 247)),
-            >= 26 => (Windows.UI.Color.FromArgb(255, 56, 189, 248), Windows.UI.Color.FromArgb(255, 129, 140, 248), Windows.UI.Color.FromArgb(255, 14, 165, 233)),
-            _ => (Windows.UI.Color.FromArgb(255, 59, 130, 246), Windows.UI.Color.FromArgb(255, 14, 165, 233), Windows.UI.Color.FromArgb(255, 99, 102, 241)),
-        };
-        heroDefaultBackdrop.Fill = new LinearGradientBrush
-        {
-            StartPoint = new Windows.Foundation.Point(0, 0),
-            EndPoint = new Windows.Foundation.Point(1, 0.8),
-            GradientStops =
-            {
-                new GradientStop { Color = c1, Offset = 0.0 },
-                new GradientStop { Color = c2, Offset = 0.5 },
-                new GradientStop { Color = c3, Offset = 1.0 },
-            },
-        };
-        heroDefaultBackdrop.Visibility = Visibility.Visible;
-        heroWallpaperGrid.Visibility = Visibility.Visible;
+        heroWallpaperImage.Source = path is null ? null : new BitmapImage(new Uri(path)) { DecodePixelWidth = WallpaperDecodeWidth };
+        heroWallpaperGrid.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
+        _ = ApplyWallpaperColoursAsync();
     }
 
-    private static int ParseIosMajor(string? version)
+    // Takes the wallpaper's colour for the page and window, as an album page takes its cover's. The player picks the
+    // shade for the current theme, so this runs again when the theme changes.
+    private async Task ApplyWallpaperColoursAsync()
     {
-        if (string.IsNullOrWhiteSpace(version)) return 0;
-        var dot = version.IndexOf('.');
-        var part = dot > 0 ? version[..dot] : version;
-        return int.TryParse(part, out var m) ? m : 0;
+        var path = viewModel.WallpaperPath;
+        var colour = await viewModel.ApplyWallpaperPageColourAsync();
+        if (!IsLoaded || path != viewModel.WallpaperPath) return;
+
+        pageColour = colour;
+        FadePageTint(colour ?? Colors.Transparent);
+        UpdateWallpaperFade();
     }
 
+    private void FadePageTint(Windows.UI.Color to)
+    {
+        var animation = new ColorAnimation
+        {
+            From = pageTint.Color,
+            To = to,
+            Duration = new Duration(TimeSpan.FromMilliseconds(400)),
+            EnableDependentAnimation = true,
+        };
+        Storyboard.SetTarget(animation, pageTint);
+        Storyboard.SetTargetProperty(animation, "Color");
+        new Storyboard { Children = { animation } }.Begin();
+    }
+
+    // Fades the wallpaper into the page colour so the title stays readable, or into the theme background without one.
     private void UpdateWallpaperFade()
     {
-        var bgColor = Application.Current.Resources["SolidBackgroundFillColorBaseBrush"] is SolidColorBrush scb
-            ? scb.Color
-            : (ActualTheme == ElementTheme.Light ? Colors.White : Windows.UI.Color.FromArgb(255, 32, 32, 32));
+        var bgColor = pageColour
+            ?? (Application.Current.Resources["SolidBackgroundFillColorBaseBrush"] is SolidColorBrush scb
+                ? scb.Color
+                : (ActualTheme == ElementTheme.Light ? Colors.White : Windows.UI.Color.FromArgb(255, 32, 32, 32)));
         heroFadeRect.Fill = new LinearGradientBrush
         {
             StartPoint = new Windows.Foundation.Point(0, 0),
@@ -476,30 +542,48 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         };
     }
 
+    // Each category is a slice of a full-height bar with rounded outer ends, and an entry in the legend below it.
     private void RebuildStorageBar(IReadOnlyList<AppleDeviceStorageSegment> segments)
     {
-        storageSegmentsGrid.Children.Clear();
-        storageSegmentsGrid.ColumnDefinitions.Clear();
+        storageBar.Children.Clear();
+        storageBar.ColumnDefinitions.Clear();
+        storageLegend.Children.Clear();
+        var freeBrush = Resource<Brush>("ControlStrongFillColorDisabledBrush");
 
         for (var i = 0; i < segments.Count; i++)
         {
-            var seg = segments[i];
-            storageSegmentsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(seg.Weight, GridUnitType.Star) });
-
-            var bar = new ProgressBar
+            var segment = segments[i];
+            var fill = segment.IsFree ? freeBrush : new SolidColorBrush(segment.FillColor);
+            storageBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(segment.Weight, GridUnitType.Star) });
+            var slice = new Border
             {
-                Minimum = 0,
-                Maximum = 100,
-                Value = seg.IsFree ? 0 : 100,
-                MinWidth = 0,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Center,
+                Background = fill,
+                CornerRadius = new CornerRadius(
+                    i == 0 ? StorageBarCornerRadius : 0,
+                    i == segments.Count - 1 ? StorageBarCornerRadius : 0,
+                    i == segments.Count - 1 ? StorageBarCornerRadius : 0,
+                    i == 0 ? StorageBarCornerRadius : 0),
             };
-            if (!seg.IsFree)
-                bar.Foreground = new SolidColorBrush(seg.FillColor);
-            ToolTipService.SetToolTip(bar, seg.Tooltip);
-            Grid.SetColumn(bar, i);
-            storageSegmentsGrid.Children.Add(bar);
+            ToolTipService.SetToolTip(slice, segment.Tooltip);
+            storageBar.Children.Add(SetColumn(slice, i));
+
+            storageLegend.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 10, Height = 10, Fill = fill, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = segment.Label, Style = Resource<Style>("BodyTextBlockStyle"), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock
+                    {
+                        Text = segment.SizeText,
+                        Style = Resource<Style>("BodyTextBlockStyle"),
+                        Foreground = Resource<Brush>("TextFillColorSecondaryBrush"),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            });
         }
     }
 
@@ -513,6 +597,9 @@ internal sealed class AppleDeviceDetailsPage : UserControl
             if (isSelected && !viewModel.IsLoading)
                 EnsureTabPopulated(tabs[i]);
         }
+        // The switch briefly has no selection (-1) while its template is applied.
+        if (idx == Array.IndexOf(tabs, appsTab) && !viewModel.IsLoading)
+            _ = viewModel.LoadAppIconsAsync();
     }
 
     private void EnsureTabPopulated(TabViewState tab)
@@ -770,16 +857,12 @@ internal sealed class AppleDeviceDetailsPage : UserControl
 
     private async Task<string?> PickIpswFileAsync()
     {
-        if (XamlRoot?.ContentIslandEnvironment is null)
-            return null;
-
-        var hwnd = Win32Interop.GetWindowFromWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId);
         var picker = new FileOpenPicker
         {
             SuggestedStartLocation = PickerLocationId.Downloads,
             FileTypeFilter = { ".ipsw" },
         };
-        InitializeWithWindow.Initialize(picker, hwnd);
+        if (!WindowPickers.Initialize(picker, XamlRoot)) return null;
         var file = await picker.PickSingleFileAsync();
         return file?.Path;
     }
@@ -818,27 +901,33 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         return element;
     }
 
-    private static Button CreateTextActionButton(string label, bool accent)
+    // A command with an icon and a label, as the album page's commands are.
+    private static Button CreateActionButton(string glyph, string label, out TextBlock labelText, bool accent = false)
     {
-        var btn = new Button { Content = label };
-        if (accent && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var styleObj) && styleObj is Style style)
-            btn.Style = style;
-        return btn;
+        labelText = new TextBlock { Text = label };
+        var button = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { new FontIcon { Glyph = glyph, FontSize = 16 }, labelText },
+            },
+        };
+        return accent ? WithStyle(button, "AccentButtonStyle") : button;
     }
 
-    private static Button CreateIconActionButton(string glyph, string tooltip, System.Windows.Input.ICommand? command, bool subtle)
+    // Applies one of WinUI's named styles. A button is never given a null Style: that would replace the implicit
+    // Fluent style with the framework's legacy template.
+    private static T WithStyle<T>(T control, string styleKey) where T : Control
     {
-        var btn = new Button
-        {
-            Command = command,
-            Content = new FontIcon { Glyph = glyph, FontSize = 16 },
-        };
-        ToolTipService.SetToolTip(btn, tooltip);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, tooltip);
-        if (subtle && Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var styleObj) && styleObj is Style style)
-            btn.Style = style;
-        return btn;
+        if (Resource<Style>(styleKey) is { } style)
+            control.Style = style;
+        return control;
     }
+
+    private static T? Resource<T>(string key) where T : class =>
+        Application.Current.Resources.TryGetValue(key, out var value) ? value as T : null;
 
     private static MenuFlyoutItem CreateMenuFlyoutItem(string text, string glyph, System.Windows.Input.ICommand command) => new()
     {
@@ -847,7 +936,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         Command = command,
     };
 
-    private static Grid BuildEmptyState(string glyph, string title, string message) => new()
+    internal static Grid BuildEmptyState(string glyph, string title, string message) => new()
     {
         MinHeight = 240,
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -876,10 +965,7 @@ internal sealed class AppleDeviceDetailsPage : UserControl
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Value}" Style="{ThemeResource BodyStrongTextBlockStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                    <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding ProgressValue}" Visibility="{Binding ProgressVisibility}" MaxWidth="320" HorizontalAlignment="Left" />
-                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Value}" Style="{ThemeResource BodyStrongTextBlockStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Grid>
         </DataTemplate>
         """);
@@ -900,18 +986,28 @@ internal sealed class AppleDeviceDetailsPage : UserControl
         </DataTemplate>
         """);
 
+    // The icon sits on a placeholder until it arrives. Apps that share files end in a chevron, as they open.
     private static DataTemplate CreateAppRowTemplate() => (DataTemplate)XamlReader.Load("""
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-            <Grid Padding="12,10" ColumnSpacing="12" Background="Transparent">
+            <Grid Padding="12,8" ColumnSpacing="12" Background="Transparent">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="16" />
                 </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center" Spacing="2">
+                <Border Width="40" Height="40" CornerRadius="9" Background="{ThemeResource SubtleFillColorSecondaryBrush}" VerticalAlignment="Center">
+                    <Grid>
+                        <FontIcon Glyph="&#xE74C;" FontSize="18" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        <Image Source="{Binding IconPath}" Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="{Binding Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                     <TextBlock Text="{Binding BundleId}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                 </StackPanel>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Version}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Version}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{Binding FilesChevronVisibility}" />
             </Grid>
         </DataTemplate>
         """);

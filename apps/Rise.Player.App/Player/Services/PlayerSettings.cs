@@ -58,6 +58,7 @@ internal static class PlayerSettings
     private const string KeyStreamingEnabled = "Player.Stream.Enabled";
     private const string KeyStreamQuality = "Player.Stream.Quality";
     private const string KeyBrowserCookies = "Player.Stream.BrowserCookies";
+    private const string KeySmartQueue = "Player.Stream.SmartQueue";
     private const string KeyAutoResume = "Player.Resume.Auto";
     private const string KeyPreferredAudioLanguages = "Player.Tracks.PreferredAudio";
     private const string KeyPreferredSubtitleLanguages = "Player.Tracks.PreferredSubtitles";
@@ -295,6 +296,11 @@ internal static class PlayerSettings
     internal static string LoadStreamQuality() => Text(KeyStreamQuality);
 
     internal static void SaveStreamQuality(string quality) => Write(KeyStreamQuality, quality);
+
+    // When on, similar songs join the end of the queue as its last song starts.
+    internal static bool LoadSmartQueue() => Bool(KeySmartQueue);
+
+    internal static void SaveSmartQueue(bool enabled) => Write(KeySmartQueue, enabled);
 
     // When on, yt-dlp reads cookies from the installed Edge browser so signed-in streams work.
     internal static bool LoadBrowserCookies() => Bool(KeyBrowserCookies);

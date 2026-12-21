@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
 using Windows.Devices.Portable;
 using Windows.Storage;
 
@@ -22,10 +24,19 @@ internal sealed record AppleDevicePhotoItem(
     string? FilePath,
     StorageFile? StorageFile);
 
-internal sealed record AppleDeviceAppItem(
-    string Name,
-    string BundleId,
-    string Version);
+// An installed app. Its icon is fetched after the list is shown, so the row is told when it arrives.
+internal sealed partial class AppleDeviceAppItem(string name, string bundleId, string version, bool sharesFiles) : ObservableObject
+{
+    public string Name { get; } = name;
+    public string BundleId { get; } = bundleId;
+    public string Version { get; } = version;
+    // Whether the app shares its Documents folder with computers (iTunes File Sharing).
+    public bool SharesFiles { get; } = sharesFiles;
+    public Visibility FilesChevronVisibility => SharesFiles ? Visibility.Visible : Visibility.Collapsed;
+
+    [ObservableProperty]
+    public partial string? IconPath { get; set; }
+}
 
 internal sealed record AppleDeviceLibrarySnapshot(
     string DeviceName,
@@ -39,12 +50,14 @@ internal sealed record AppleDeviceLibrarySnapshot(
     long PhotoBytes = 0,
     long AppBytes = 0,
     long DocumentsBytes = 0,
+    long BookBytes = 0,
     long OtherBytes = 0,
     long? TotalBytesOverride = null,
     long? FreeBytesOverride = null,
     AppleIosBatteryInfo? Battery = null,
     IReadOnlyList<AppleDeviceAppItem>? Apps = null,
-    byte[]? WallpaperPng = null);
+    byte[]? WallpaperPng = null,
+    string BuildVersion = "");
 
 internal static class AppleDeviceLibraryService
 {
@@ -347,12 +360,14 @@ internal static class AppleDeviceLibraryService
             PhotoBytes: disk?.PhotoBytes ?? 0,
             AppBytes: disk?.AppBytes ?? 0,
             DocumentsBytes: disk?.DocumentsBytes ?? 0,
+            BookBytes: disk?.BookBytes ?? 0,
             OtherBytes: disk?.OtherBytes ?? 0,
             TotalBytesOverride: disk?.TotalBytes,
             FreeBytesOverride: disk?.FreeBytes,
             Battery: telemetry?.Battery,
             Apps: telemetry?.Apps,
-            WallpaperPng: telemetry?.WallpaperPng);
+            WallpaperPng: telemetry?.WallpaperPng,
+            BuildVersion: telemetry?.BuildVersion ?? string.Empty);
     }
 
     public static bool RenameMassStorageDevice(string rootPath, string newName)

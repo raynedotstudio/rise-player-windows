@@ -10,8 +10,13 @@ internal static class QueueMenus
     {
         var flyout = new MenuFlyout();
         flyout.Items.Add(Item(Strings.Get("Queue_PlayItem.Text"), Icons.Play, model.PlayQueueItemCommand, item, enabled: true));
-        flyout.Items.Add(Item(Strings.Get("Menu_Open_File_Location.Text"), Icons.OpenFolder, model.OpenQueueItemFileLocationCommand, item,
-            enabled: !MediaSource.IsStream(item.Path) && !MediaSource.IsDisc(item.Path) && System.IO.File.Exists(item.Path)));
+        if (PlayerViewModel.CanShareMedia(item.Path))
+            flyout.Items.Add(MenuIcons.Item(Strings.Get("Menu_Share.Text"), Icons.Share,
+                () => model.Run(() => model.ShareMediaAsync(item.Path, item.Title, item.Artist))));
+        // Only files on this PC have a location; streamed items leave the item out rather than greying it.
+        if (MediaSource.Allows(item.Path, MediaActions.ShowInExplorer))
+            flyout.Items.Add(Item(Strings.Get("Menu_Open_File_Location.Text"), Icons.OpenFolder, model.OpenQueueItemFileLocationCommand, item,
+                enabled: System.IO.File.Exists(item.Path)));
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(Item(Strings.Get("Queue_MoveUp.Text"), Icons.MoveUp, model.MoveQueueItemUpCommand, item, item.Index > 0));
         flyout.Items.Add(Item(Strings.Get("Queue_MoveDown.Text"), Icons.MoveDown, model.MoveQueueItemDownCommand, item, item.Index < model.QueueItems.Count - 1));

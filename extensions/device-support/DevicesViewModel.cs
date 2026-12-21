@@ -95,6 +95,19 @@ internal sealed class DeviceHostBridge
     public Task ShowNoticeAsync(string message, string glyph) =>
         host.Request("host.showNotice", JsonSerializer.SerializeToElement(new { message, glyph }));
 
+    // Asks the player to tint the window from an artwork image, as it does for an album page. Returns the page colour
+    // to paint behind the hero, or null when the player has none (no colour in the image, or the page was left).
+    public async Task<Windows.UI.Color?> ApplyArtworkPageColourAsync(string path)
+    {
+        var result = await host.Request("host.artworkPageColour", JsonSerializer.SerializeToElement(new { path }));
+        return result is { ValueKind: JsonValueKind.String } hex ? ParseHexColour(hex.GetString()) : null;
+    }
+
+    private static Windows.UI.Color? ParseHexColour(string? hex) =>
+        hex is { Length: 7 } && hex[0] == '#' && uint.TryParse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var rgb)
+            ? Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)
+            : null;
+
     public void AttachView(string slot, object view) => host.AttachView(slot, view);
 
     public void Raise(string name) => host.Raise(name);

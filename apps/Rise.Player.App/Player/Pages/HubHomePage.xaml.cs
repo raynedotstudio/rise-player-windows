@@ -49,6 +49,8 @@ public sealed partial class HubHomePage : UserControl
         Streaming.PlaylistOpened += (_, playlist) => StreamingPlaylistOpened?.Invoke(this, playlist);
         Streaming.PropertyChanged += OnStreamingPropertyChanged;
         InitializeComponent();
+        SpotifyHomeView.Host = viewModel;
+        AppleMusicHomeView.Host = viewModel;
 
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();

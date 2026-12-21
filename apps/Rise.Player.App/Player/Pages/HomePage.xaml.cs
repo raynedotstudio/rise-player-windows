@@ -110,7 +110,7 @@ public sealed partial class HomePage : UserControl
         foreach (var entry in flyout.Items)
         {
             if (entry is MenuFlyoutItem { Text: "Properties" } props)
-                props.Visibility = ExtensionRegistry.CanOpenProperties.ToVisibility();
+                props.Visibility = (ExtensionRegistry.CanOpenProperties && MediaSource.Allows(contextItem?.Path, MediaActions.Properties)).ToVisibility();
             else if (entry is MenuFlyoutItem { Tag: "feedback" } feedback)
                 feedback.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
         }

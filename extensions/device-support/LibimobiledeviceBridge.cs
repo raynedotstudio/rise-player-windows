@@ -16,6 +16,7 @@ internal sealed record AppleIosDiskUsage(
     long PhotoBytes,
     long AppBytes,
     long DocumentsBytes,
+    long BookBytes,
     long OtherBytes);
 
 internal sealed record AppleIosBatteryInfo(
@@ -27,13 +28,14 @@ internal sealed record AppleIosTelemetry(
     AppleIosDiskUsage? DiskUsage,
     AppleIosBatteryInfo? Battery,
     IReadOnlyList<AppleDeviceAppItem> Apps,
-    byte[]? WallpaperPng = null);
+    byte[]? WallpaperPng = null,
+    string BuildVersion = "");
 
 /// <summary>
 /// Queries paired iOS/iPadOS telemetry (disk usage breakdown, battery/charging, and installed apps)
 /// using the bundled libimobiledevice-1.0.dll and libplist-2.0.dll libraries.
 /// </summary>
-internal static class LibimobiledeviceBridge
+internal static partial class LibimobiledeviceBridge
 {
     private const uint LoadWithAlteredSearchPath = 0x00000008;
     private static readonly XmlReaderSettings PlistReaderSettings = new() { DtdProcessing = DtdProcessing.Ignore };
@@ -101,9 +103,11 @@ internal static class LibimobiledeviceBridge
                 }
             }
 
-            var diskUsage = ReadDiskUsage(lockdown);
+            var diskUsage = ReadAssetMetrics(device, lockdown);
+            var lockdownReport = diskUsage is null ? ReadDiskUsage(lockdown) : null;
             var battery = ReadBattery(lockdown);
-            var iosMajor = ReadIosMajorVersion(lockdown);
+            var iosMajor = ParseMajorVersion(ReadLockdownString(lockdown, "ProductVersion"));
+            var buildVersion = ReadLockdownString(lockdown, "BuildVersion") ?? string.Empty;
 
             lockdownd_client_free(lockdown);
             lockdown = IntPtr.Zero;
@@ -114,34 +118,14 @@ internal static class LibimobiledeviceBridge
 
             System.Threading.Tasks.Parallel.Invoke(
                 () => appResult = ReadInstalledApps(device),
-                () => afcResult = ReadAfcMediaUsageOnNewConnection(normalizedUdid),
-                () => { if (iosMajor is null or < 16) wallpaperPng = ReadWallpaperPngOnNewConnection(normalizedUdid); });
+                // The media folders are only measured when AirTrafficControl gave no breakdown.
+                () => { if (lockdownReport is not null) afcResult = ReadAfcMediaUsageOnNewConnection(normalizedUdid); },
+                () => wallpaperPng = ReadWallpaper(normalizedUdid, iosMajor));
 
             var (apps, appStaticBytes, appDynamicBytes) = appResult;
-            var (afcAudio, afcVideo, afcPhotos) = afcResult;
-            if (diskUsage is not null)
-            {
-                var totalUsed = Math.Max(0, diskUsage.TotalBytes - diskUsage.FreeBytes);
-                var audioTotal = afcAudio > 0 ? afcAudio : diskUsage.AudioBytes;
-                var videoTotal = afcVideo > 0 ? afcVideo : diskUsage.VideoBytes;
-                var photoTotal = afcPhotos > 0 ? afcPhotos : diskUsage.PhotoBytes;
-                var appsTotal = appStaticBytes > 0 ? appStaticBytes : diskUsage.AppBytes;
-                var maxDocs = Math.Max(0, totalUsed - audioTotal - videoTotal - photoTotal - appsTotal);
-                var docsTotal = appDynamicBytes > 0
-                    ? Math.Min(appDynamicBytes, maxDocs)
-                    : Math.Max(0, maxDocs - diskUsage.OtherBytes);
-                var otherTotal = Math.Max(0, totalUsed - audioTotal - videoTotal - photoTotal - appsTotal - docsTotal);
-                diskUsage = diskUsage with
-                {
-                    AudioBytes = audioTotal,
-                    VideoBytes = videoTotal,
-                    PhotoBytes = photoTotal,
-                    AppBytes = appsTotal,
-                    DocumentsBytes = docsTotal,
-                    OtherBytes = otherTotal,
-                };
-            }
-            return new AppleIosTelemetry(diskUsage, battery, apps, wallpaperPng);
+            if (lockdownReport is not null)
+                diskUsage = EstimateCategories(lockdownReport, (appStaticBytes, appDynamicBytes), afcResult);
+            return new AppleIosTelemetry(diskUsage, battery, apps, wallpaperPng, buildVersion);
         }
         catch
         {
@@ -171,7 +155,7 @@ internal static class LibimobiledeviceBridge
             if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
                 return (null, null);
 
-            var disk = ReadDiskUsage(lockdown);
+            var disk = ReadStorage(device, lockdown);
             return disk is not null
                 ? ((ulong)Math.Max(0, disk.TotalBytes), (ulong)Math.Max(0, disk.FreeBytes))
                 : (null, null);
@@ -223,39 +207,25 @@ internal static class LibimobiledeviceBridge
         }
     }
 
-    private static int? ReadIosMajorVersion(IntPtr lockdown)
+    // A top-level lockdown value that is a string, such as ProductVersion ("27.3") or BuildVersion ("24D60").
+    private static string? ReadLockdownString(IntPtr lockdown, string key)
     {
-        if (lockdownd_get_value(lockdown, null, "ProductVersion", out var plist) != 0 || plist == IntPtr.Zero)
+        if (lockdownd_get_value(lockdown, null, key, out var plist) != 0 || plist == IntPtr.Zero)
             return null;
         try
         {
             var xml = PlistToXmlString(plist);
             if (string.IsNullOrWhiteSpace(xml)) return null;
             using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            var doc = XDocument.Load(reader);
-            var raw = doc.Root?.Element("string")?.Value?.Trim();
-            if (string.IsNullOrEmpty(raw)) return null;
-            var dot = raw.IndexOf('.');
-            var part = dot > 0 ? raw[..dot] : raw;
-            return int.TryParse(part, out var major) ? major : null;
+            var value = XDocument.Load(reader).Root?.Element("string")?.Value.Trim();
+            return string.IsNullOrEmpty(value) ? null : value;
         }
         catch { return null; }
         finally { plist_free(plist); }
     }
 
-    private static byte[]? ReadWallpaperPngOnNewConnection(string? normalizedUdid)
-    {
-        IntPtr dev = IntPtr.Zero;
-        try
-        {
-            if ((string.IsNullOrEmpty(normalizedUdid) || idevice_new(out dev, normalizedUdid) != 0 || dev == IntPtr.Zero) &&
-                (idevice_new(out dev, null) != 0 || dev == IntPtr.Zero))
-                return null;
-            return ReadWallpaperPng(dev);
-        }
-        catch { return null; }
-        finally { if (dev != IntPtr.Zero) idevice_free(dev); }
-    }
+    private static int? ParseMajorVersion(string? version) =>
+        int.TryParse(version?.Split('.')[0], out var major) ? major : null;
 
     private static (long AudioBytes, long VideoBytes, long PhotoBytes) ReadAfcMediaUsageOnNewConnection(string? normalizedUdid)
     {
@@ -269,82 +239,6 @@ internal static class LibimobiledeviceBridge
         }
         catch { return (0, 0, 0); }
         finally { if (dev != IntPtr.Zero) idevice_free(dev); }
-    }
-
-    private static byte[]? ReadWallpaperPng(IntPtr device)
-    {
-        IntPtr sb = IntPtr.Zero;
-        IntPtr pngPtr = IntPtr.Zero;
-        try
-        {
-            if (sbservices_client_start_service(device, out sb, "RiseMediaPlayer") != 0 || sb == IntPtr.Zero)
-                return null;
-
-            if (sbservices_get_home_screen_wallpaper_pngdata(sb, out pngPtr, out var pngSize) != 0 ||
-                pngPtr == IntPtr.Zero || pngSize == 0 || pngSize > 32 * 1024 * 1024)
-            {
-                return null;
-            }
-
-            var bytes = new byte[(int)pngSize];
-            Marshal.Copy(pngPtr, bytes, 0, bytes.Length);
-            return bytes;
-        }
-        catch
-        {
-            return null;
-        }
-        finally
-        {
-            if (pngPtr != IntPtr.Zero) plist_mem_free(pngPtr);
-            if (sb != IntPtr.Zero) sbservices_client_free(sb);
-        }
-    }
-
-    private static AppleIosDiskUsage? ReadDiskUsage(IntPtr lockdown)
-    {
-        if (lockdownd_get_value(lockdown, "com.apple.disk_usage", null, out var plist) != 0 || plist == IntPtr.Zero)
-            return null;
-
-        try
-        {
-            var dict = PlistToFlatDict(plist);
-            if (dict.Count == 0) return null;
-
-            var totalDisk = GetLong(dict, "TotalDiskCapacity");
-            var totalData = GetLong(dict, "TotalDataCapacity");
-            var amountRestoreAvail = GetLong(dict, "AmountRestoreAvailable");
-            var amountDataAvail = GetLong(dict, "AmountDataAvailable");
-            var totalDataAvail = GetLong(dict, "TotalDataAvailable");
-            var totalSys = GetLong(dict, "TotalSystemCapacity");
-            var sysAvail = GetLong(dict, "TotalSystemAvailable");
-
-            var total = (totalData > 0 && totalSys > 0) ? (totalData + totalSys)
-                : totalDisk > 0 ? totalDisk
-                : totalData;
-            if (total <= 0) return null;
-
-            var free = amountRestoreAvail > 0 ? amountRestoreAvail
-                : amountDataAvail > 0 ? amountDataAvail
-                : totalDataAvail;
-            var apps = GetLong(dict, "MobileApplicationUsage");
-            var photos = GetLong(dict, "PhotoUsage");
-            var audio = GetLong(dict, "AudioUsage");
-            var video = GetLong(dict, "VideoUsage");
-            if (audio == 0 && video == 0)
-                audio = GetLong(dict, "MediaUsage");
-
-            var usedData = Math.Max(0, totalData - free);
-            var knownMedia = audio + video + photos + apps;
-            var docs = Math.Max(0, usedData - knownMedia);
-            var other = totalSys > 0 ? Math.Max(0, totalSys - sysAvail) : Math.Max(0, total - totalData);
-
-            return new AppleIosDiskUsage(total, free, audio, video, photos, apps, docs, other);
-        }
-        finally
-        {
-            plist_free(plist);
-        }
     }
 
     private static AppleIosBatteryInfo? ReadBattery(IntPtr lockdown)
@@ -385,7 +279,7 @@ internal static class LibimobiledeviceBridge
             opts = plist_new_dict();
             plist_dict_set_item(opts, "ApplicationType", plist_new_string("User"));
             var attrs = plist_new_array();
-            foreach (var attr in new[] { "CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName", "CFBundleShortVersionString", "CFBundleVersion", "StaticDiskUsage", "DynamicDiskUsage" })
+            foreach (var attr in new[] { "CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName", "CFBundleShortVersionString", "CFBundleVersion", "StaticDiskUsage", "DynamicDiskUsage", "UIFileSharingEnabled" })
                 plist_array_append_item(attrs, plist_new_string(attr));
             plist_dict_set_item(opts, "ReturnAttributes", attrs);
 
@@ -414,8 +308,10 @@ internal static class LibimobiledeviceBridge
                     : flat.TryGetValue("CFBundleVersion", out var bv) ? bv
                     : string.Empty;
 
+                var sharesFiles = flat.TryGetValue("UIFileSharingEnabled", out var sharing) && sharing == "true";
+
                 if (!string.IsNullOrWhiteSpace(name))
-                    apps.Add(new AppleDeviceAppItem(name, bundleId, version));
+                    apps.Add(new AppleDeviceAppItem(name, bundleId, version, sharesFiles));
             }
 
             apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
@@ -620,9 +516,6 @@ internal static class LibimobiledeviceBridge
 
     [DllImport("libimobiledevice-1.0", CallingConvention = CallingConvention.Cdecl)]
     private static extern int sbservices_client_free(IntPtr client);
-
-    [DllImport("libimobiledevice-1.0", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int sbservices_get_home_screen_wallpaper_pngdata(IntPtr client, out IntPtr pngdata, out ulong pngsize);
 
     [DllImport("libimobiledevice-1.0", CallingConvention = CallingConvention.Cdecl)]
     private static extern int lockdownd_client_free(IntPtr client);

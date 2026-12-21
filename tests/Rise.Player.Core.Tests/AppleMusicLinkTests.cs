@@ -163,4 +163,14 @@ public sealed class AppleMusicLinkTests
 
         Assert.AreEqual(expectedPath, link.PlaylistApiPath);
     }
+
+    [TestMethod]
+    public void SongUrl_RoundTripsThroughTheParser()
+    {
+        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.SongUrl("1440833098", "gb"), out var catalog));
+        Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.Song, "1440833098", "gb"), catalog);
+        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.SongUrl("i.abc123", "gb"), out var library));
+        Assert.AreEqual(AppleMusicLinkKind.Song, library.Kind);
+        Assert.AreEqual("i.abc123", library.Id);
+    }
 }

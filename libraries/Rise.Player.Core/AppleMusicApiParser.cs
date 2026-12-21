@@ -108,6 +108,107 @@ public static partial class AppleMusicApiParser
         }
     }
 
+    /// <summary>Reads one page of an artist's albums (catalog <c>albums</c> resources).</summary>
+    public static (IReadOnlyList<CatalogAlbum> Albums, string? Next) ParseAlbums(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            var albums = new List<CatalogAlbum>();
+            foreach (var resource in root.ReadArray("data"))
+            {
+                if (resource.ReadString("type") != "albums" || resource.ReadObject("attributes") is not { } attributes) continue;
+                var title = attributes.ReadString("name");
+                var url = attributes.ReadString("url");
+                if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(url)) continue;
+                var releaseDate = attributes.ReadString("releaseDate");
+                albums.Add(new CatalogAlbum(
+                    resource.ReadString("id"),
+                    title.Trim(),
+                    attributes.ReadString("artistName").Trim(),
+                    url,
+                    AppleMusicHomeParser.ScaleArtworkUrl(attributes.ReadObject("artwork")?.ReadString("url"), ArtworkSize),
+                    releaseDate.Length >= 4 && uint.TryParse(releaseDate.AsSpan(0, 4), out var year) ? year : 0,
+                    attributes.ReadInt("trackCount"))
+                {
+                    // Apple marks singles, and names EPs and singles in the title.
+                    IsSingle = ReadBool(attributes, "isSingle") ||
+                               title.EndsWith(" - Single", StringComparison.OrdinalIgnoreCase) ||
+                               title.EndsWith(" - EP", StringComparison.OrdinalIgnoreCase),
+                    IsClean = attributes.ReadString("contentRating") == "clean",
+                });
+            }
+            var next = root.ReadString("next");
+            return (albums, string.IsNullOrWhiteSpace(next) ? null : next);
+        }
+        catch (JsonException)
+        {
+            return (Array.Empty<CatalogAlbum>(), null);
+        }
+    }
+
+    /// <summary>The catalog ids of the resources in a list response (such as an artist's similar artists), in order.</summary>
+    public static IReadOnlyList<string> ParseResourceIds(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ReadArray("data")
+                .Select(resource => resource.ReadString("id"))
+                .Where(AppleMusicLink.IsNumeric)
+                .ToArray();
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    /// <summary>
+    /// The first artist of a resource read with <c>include=artists</c> (an album or a song); null when it lists none.
+    /// </summary>
+    public static string? ParseAlbumArtistId(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var album = document.RootElement.ReadArray("data").FirstOrDefault();
+            if (album.ValueKind != JsonValueKind.Object) return null;
+            var id = album.ReadObject("relationships")?.ReadObject("artists")?.ReadArray("data").FirstOrDefault().ReadString("id");
+            return id is not null && AppleMusicLink.IsNumeric(id) ? id : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The catalog id of the artist named exactly <paramref name="name"/> in an artist search; null when none matches.</summary>
+    public static string? ParseArtistSearch(string json, string name)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var artists = document.RootElement.ReadObject("results")?.ReadObject("artists")?.ReadArray("data") ?? Enumerable.Empty<JsonElement>();
+            foreach (var artist in artists)
+            {
+                var id = artist.ReadString("id");
+                var artistName = artist.ReadObject("attributes")?.ReadString("name");
+                if (AppleMusicLink.IsNumeric(id) && string.Equals(artistName?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return id;
+            }
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ReadBool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
     private static string FirstText(params string?[] values)
     {
         foreach (var value in values)

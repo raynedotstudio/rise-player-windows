@@ -180,4 +180,91 @@
   <data name="AppleDevice_RenameFailed" xml:space="preserve">
     <value>Could not rename device.</value>
   </data>
+  <data name="AppleDevice_StorageAvailableFormat" xml:space="preserve">
+    <value>{0} available of {1}</value>
+  </data>
+  <data name="AppleDevice_ShowBuildNumber" xml:space="preserve">
+    <value>Show build number</value>
+  </data>
+  <data name="AppleDevice_Files_Add" xml:space="preserve">
+    <value>Add files</value>
+  </data>
+  <data name="AppleDevice_Files_Save" xml:space="preserve">
+    <value>Save to…</value>
+  </data>
+  <data name="AppleDevice_Files_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="AppleDevice_Files_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="AppleDevice_Files_Saving" xml:space="preserve">
+    <value>Saving to this PC…</value>
+  </data>
+  <data name="AppleDevice_Files_Adding" xml:space="preserve">
+    <value>Adding files…</value>
+  </data>
+  <data name="AppleDevice_Files_Deleting" xml:space="preserve">
+    <value>Deleting…</value>
+  </data>
+  <data name="AppleDevice_Files_SavedFormat" xml:space="preserve">
+    <value>Saved {0} item(s) to {1}</value>
+  </data>
+  <data name="AppleDevice_Files_AddedFormat" xml:space="preserve">
+    <value>Added {0} file(s) to {1}</value>
+  </data>
+  <data name="AppleDevice_Files_DropFormat" xml:space="preserve">
+    <value>Add to {0}</value>
+  </data>
+  <data name="AppleDevice_Files_ItemCountFormat" xml:space="preserve">
+    <value>{0} items</value>
+  </data>
+  <data name="AppleDevice_Files_DeleteTitleFormat" xml:space="preserve">
+    <value>Delete {0}?</value>
+  </data>
+  <data name="AppleDevice_Files_DeleteMessageFormat" xml:space="preserve">
+    <value>This permanently deletes it from {0} on this device.</value>
+  </data>
+  <data name="AppleDevice_Files_Empty_Title" xml:space="preserve">
+    <value>No files</value>
+  </data>
+  <data name="AppleDevice_Files_Empty_Message" xml:space="preserve">
+    <value>Files this app shares appear here. Drag files here to add them.</value>
+  </data>
+  <data name="AppleDevice_Files_Unavailable_Title" xml:space="preserve">
+    <value>Can't open this app's files</value>
+  </data>
+  <data name="AppleDevice_Files_Unavailable_Message" xml:space="preserve">
+    <value>Unlock the device and make sure it trusts this computer, then refresh.</value>
+  </data>
+  <data name="AppleDevice_Storage_Audio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="AppleDevice_Storage_Video" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="AppleDevice_Storage_Photos" xml:space="preserve">
+    <value>Photos</value>
+  </data>
+  <data name="AppleDevice_Storage_Apps" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="AppleDevice_Storage_Books" xml:space="preserve">
+    <value>Books</value>
+  </data>
+  <data name="AppleDevice_Storage_Documents" xml:space="preserve">
+    <value>Documents &amp; Data</value>
+  </data>
+  <data name="AppleDevice_Storage_Other" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="AppleDevice_Storage_Free" xml:space="preserve">
+    <value>Free</value>
+  </data>
+  <data name="AppleDevice_Battery_Charging" xml:space="preserve">
+    <value>Charging</value>
+  </data>
+  <data name="AppleDevice_Battery_PluggedIn" xml:space="preserve">
+    <value>Plugged in</value>
+  </data>
 </root>

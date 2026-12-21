@@ -32,7 +32,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private double lastMusicShiftX;
     private double lastMusicShiftY = double.NaN;
     private MediaProperties? lastTrackProps;
-    private CancellationTokenSource? animatedArtCts;
     private readonly IntPtr windowHandle;
     private readonly PlayerMenus menus;
     private AdvancedConsoleWindow? advancedConsoleWindow;
@@ -230,13 +229,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         {
             if (ViewModel.ShowQueue && ViewModel.HasMedia)
             {
-                var queuePanel = EnsureQueuePanel();
-                if (queuePanel.Tag is not true)
-                {
-                    queuePanel.Tag = true;
-                    SidebarHoverHeader.Attach(queuePanel, LegacyQueueGrid, Strings.Get("Transport_Queue.AutomationProperties.Name"), () => ViewModel.ToggleQueueCommand.Execute(null));
-                }
-                ShowSidebarPage(queuePanel);
+                ShowSidebarPage(EnsureQueuePanel());
+                ScrollQueueToCurrent();
             }
             else if (QueuePanel is { Visibility: Visibility.Visible } queuePanel)
             {
@@ -743,9 +737,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (args.ClickedItem is QueueItem item) ViewModel.PlayQueueItemCommand.Execute(item);
     }
 
-    private void OnQueueTabsSelectionChanged(object sender, SelectionChangedEventArgs args) =>
-        ViewModel.QueueAlbumTabSelected = QueueTabs.SelectedIndex == 1 && QueueTabs.Visibility == Visibility.Visible;
-
     private void OnQueueRefreshed()
     {
         queueAnimator?.OnRefreshed();
@@ -772,22 +763,27 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         else ViewModel.PlayOrTogglePauseQueueItem(null);
     }
 
-    private void OnMoveQueueItemUpClick(object sender, RoutedEventArgs args)
+    private void OnQueueItemMoreClick(object sender, RoutedEventArgs args)
     {
-        if (sender is FrameworkElement { Tag: QueueItem item }) ViewModel.MoveQueueItemUpCommand.Execute(item);
+        if (sender is FrameworkElement { Tag: QueueItem item } button) QueueMenus.ForItem(ViewModel, item).ShowAt(button);
     }
 
-    private void OnMoveQueueItemDownClick(object sender, RoutedEventArgs args)
+    // Delete removes the focused row, as in other Windows lists.
+    private void OnQueueListKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (sender is FrameworkElement { Tag: QueueItem item }) ViewModel.MoveQueueItemDownCommand.Execute(item);
+        if (args.Key != Windows.System.VirtualKey.Delete) return;
+        if (FocusManager.GetFocusedElement(XamlRoot) is ListViewItem { Content: QueueItem item })
+        {
+            ViewModel.RemoveQueueItemCommand.Execute(item);
+            args.Handled = true;
+        }
     }
 
     private void OnQueueRowRightTapped(object sender, RightTappedRoutedEventArgs args)
     {
-        if (sender is not Border { DataContext: QueueItem item }) return;
+        if (sender is not FrameworkElement { DataContext: QueueItem item } row) return;
         args.Handled = true;
-        var flyout = QueueMenus.ForItem(ViewModel, item);
-        flyout.ShowAt((FrameworkElement)sender, args.GetPosition((FrameworkElement)sender));
+        QueueMenus.ForItem(ViewModel, item).ShowAt(row, args.GetPosition(row));
     }
 
     private void OnQueueRightTapped(object sender, RightTappedRoutedEventArgs args)
@@ -799,15 +795,15 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void OnQueueRowPointerEntered(object sender, PointerRoutedEventArgs args)
     {
-        if (sender is Border row) SetQueueRowHovered(row, true);
+        if (sender is FrameworkElement row) SetQueueRowHovered(row, true);
     }
 
     private void OnQueueRowPointerExited(object sender, PointerRoutedEventArgs args)
     {
-        if (sender is Border row) SetQueueRowHovered(row, false);
+        if (sender is FrameworkElement row) SetQueueRowHovered(row, false);
     }
 
-    private void SetQueueRowHovered(Border row, bool hovered) => queueAnimator?.SetRowHovered(row, hovered);
+    private void SetQueueRowHovered(FrameworkElement row, bool hovered) => queueAnimator?.SetRowHovered(row, hovered);
 
     private void StartWaveformAnimation() => queueAnimator?.StartWaveform();
 
@@ -907,8 +903,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         MusicArtworkFrame.Translation = ViewModel.IsPlaying
             ? new System.Numerics.Vector3(0, 0, 32)
             : System.Numerics.Vector3.Zero;
-        MusicArtwork.SetAnimatedArtPlaying(ViewModel.IsPlaying);
-        CompactArtwork?.SetAnimatedArtPlaying(ViewModel.IsPlaying);
 
         artworkScaleStoryboard?.Stop();
         artworkScaleStoryboard = null;
@@ -1163,7 +1157,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void AnimateTrackChange(MediaProperties? next)
     {
-        _ = UpdateAnimatedArtAsync(next);
         if (next == null) { lastTrackProps = null; return; }
         var prev = lastTrackProps;
         lastTrackProps = next;
@@ -1179,29 +1172,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (parts.Artwork) SlideInTrackPart(MusicArtworkFrame, offset);
         if (parts.Album) SlideInTrackPart(TrackAlbum, offset);
         if (parts.Artist) SlideInTrackPart(TrackArtist, offset);
-    }
-
-    private async Task UpdateAnimatedArtAsync(MediaProperties? props)
-    {
-        animatedArtCts?.Cancel();
-        animatedArtCts?.Dispose();
-        var cts = animatedArtCts = new CancellationTokenSource();
-
-        MusicArtwork.StopAnimatedArt();
-        if (props == null || props.IsVideo || props.IsStream
-            || string.IsNullOrWhiteSpace(props.Album) || string.IsNullOrWhiteSpace(props.Artist))
-            return;
-
-        IPlayerSettings settings = PlayerSettingsStore.Instance;
-        if (!settings.AnimatedArt || !settings.InternetArtistArt) return;
-
-        try
-        {
-            var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(props.Album, props.Artist, settings, cts.Token);
-            if (cts.IsCancellationRequested || media?.Video == null) return;
-            MusicArtwork.StartAnimatedArt(media.Video);
-        }
-        catch (OperationCanceledException) { }
     }
 
     private static void SlideInTrackPart(UIElement element, double fromX)
@@ -1581,6 +1551,19 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         return panel;
     }
 
+    // The queue opens with the playing song at the top, however far down the queue it is. Waits for the list's
+    // layout, which the panel has only just been given.
+    private void ScrollQueueToCurrent()
+    {
+        if (ViewModel.QueueItems.FirstOrDefault(item => item.IsCurrent) is not { } current) return;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (QueueList is null) return;
+            QueueList.UpdateLayout();
+            QueueList.ScrollIntoView(current, ScrollIntoViewAlignment.Leading);
+        });
+    }
+
     private bool hostVisible = true;
 
     internal void SetHostVisible(bool visible)
@@ -1622,6 +1605,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private static Thickness PinnedLyricsMargin(bool revealed) => new(0, revealed ? 48 : 24, 0, 0);
 
     public static Visibility ToVisibility(bool visible) => visible.ToVisibility();
+
+    public static Windows.UI.Text.FontWeight EmphasisWeight(bool emphasised) =>
+        emphasised ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
 
     public void Dispose()
     {

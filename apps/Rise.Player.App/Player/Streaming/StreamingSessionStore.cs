@@ -47,6 +47,28 @@ internal sealed class StreamingSessionStore
         SessionChanged?.Invoke(null, session.Provider);
     }
 
+    /// <summary>True when the user signed in, even if the saved token has since expired and needs refreshing.</summary>
+    internal static bool HasSignedIn(StreamingProvider provider)
+    {
+        lock (SyncLock)
+            return ReadAllUnsafe().ContainsKey(provider.ToString());
+    }
+
+    /// <summary>
+    /// Replaces a signed-in session's tokens with fresher ones, without raising <see cref="SessionChanged"/>: the user
+    /// is still the same, so nothing needs to reload. Ignored after a sign-out.
+    /// </summary>
+    internal static void Refresh(StreamingSession session)
+    {
+        lock (SyncLock)
+        {
+            var all = ReadAllUnsafe();
+            if (!all.ContainsKey(session.Provider.ToString())) return;
+            all[session.Provider.ToString()] = session;
+            WriteAllUnsafe(all);
+        }
+    }
+
     internal static void Clear(StreamingProvider provider)
     {
         bool removed;

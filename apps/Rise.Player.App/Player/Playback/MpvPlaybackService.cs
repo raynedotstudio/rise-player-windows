@@ -119,6 +119,13 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         }
     }
 
+    // Read from mpv itself, so a mute set from the console or a key binding is seen too.
+    public bool IsMuted
+    {
+        get => MpvValues.IsEnabled(ReadProperty("mute"));
+        set => WriteProperty("mute", MpvValues.ToFlag(value));
+    }
+
     public int CrossfadeSeconds
     {
         get { lock (gate) return crossfadeSeconds; }
@@ -533,7 +540,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     public async Task<MediaProperties> OpenAsync(string path, AudioVisualisation visualisation, long position = 0, bool paused = false)
     {
         if (!Enum.IsDefined(visualisation)) throw new ArgumentOutOfRangeException(nameof(visualisation));
-        if (!MediaSource.IsSupported(path) || MediaSource.IsAppleMusic(path)) throw new NotSupportedException("Unsupported media source.");
+        if (!MediaSource.IsSupported(path) || MediaSource.PlaysInService(path)) throw new NotSupportedException("Unsupported media source.");
         if (MediaSource.IsStream(path)) path = MediaSource.ValidateStream(path);
         var request = Interlocked.Increment(ref openRequest);
         var cancellation = new CancellationTokenSource();

@@ -12,11 +12,24 @@ namespace Rise.App.Player;
 
 public sealed partial class StreamingLoginDialog : ContentDialog
 {
+    private const string SpotifyLoginUrl = "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
+
     private readonly StreamingProvider provider;
     private readonly DispatcherQueueTimer pollTimer;
     private string? capturedSpotifyBearer;
     private string? capturedSpotifyClientToken;
     private bool probingSession;
+    // Spotify in Rise needs Premium. The plan is read from what the page itself loads; only if the page has not said
+    // within a few seconds is Spotify asked (see SpotifyAccount), and then no sooner than nextPlanCheck. A free
+    // account's token is refused.
+    private static readonly TimeSpan PlanFromPageWait = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan PlanRetryInterval = TimeSpan.FromSeconds(15);
+    private string spotifyProduct = "";
+    private DateTimeOffset? planWaitStarted;
+    private string? refusedSpotifyToken;
+    private DateTimeOffset nextPlanCheck;
+    // A message that outlasts the page loads after it (the reason a sign-in was refused).
+    private string signInNotice = "";
 
     internal StreamingSession? ResultSession { get; private set; }
 
@@ -53,9 +66,26 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                     (() => {
                         if (window.__riseFetchHooked) return;
                         window.__riseFetchHooked = true;
-                        window.__riseSpotifyAuth = { bearer: '', clientToken: '' };
+                        window.__riseSpotifyAuth = { bearer: '', clientToken: '', product: '' };
+                        // The page loads the account's plan for itself; it is read from those responses.
+                        const readProduct = (url, data) => {
+                            if (!data || typeof data !== 'object') return '';
+                            const account = data.data && data.data.me && data.data.me.account;
+                            if (account && typeof account.product === 'string') return account.product;
+                            if (url.includes('product_state') && typeof data.type === 'string') return data.type;
+                            if (/\/v1\/me(\?|$)/.test(url) && typeof data.product === 'string') return data.product;
+                            return '';
+                        };
+                        const noteProduct = (url, response) => {
+                            if (!/pathfinder|product_state|\/v1\/me(\?|$)/.test(url) || !response.ok) return;
+                            response.clone().json().then((data) => {
+                                const product = readProduct(url, data);
+                                if (product) window.__riseSpotifyAuth.product = product;
+                            }).catch(() => {});
+                        };
                         const origFetch = window.fetch;
                         window.fetch = function(input, init) {
+                            const url = typeof input === 'string' ? input : (input && input.url) || '';
                             try {
                                 const h = (init && init.headers) || (input && input.headers);
                                 const readHeader = (name) => {
@@ -72,7 +102,9 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                                     window.__riseSpotifyAuth.clientToken = ct.trim();
                                 }
                             } catch {}
-                            return origFetch.apply(this, arguments);
+                            const result = origFetch.apply(this, arguments);
+                            result.then((response) => noteProduct(url, response)).catch(() => {});
+                            return result;
                         };
                     })();
                     """);
@@ -84,7 +116,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
             var loginUrl = provider == StreamingProvider.AppleMusic
                 ? "https://music.apple.com/us/browse"
-                : "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
+                : SpotifyLoginUrl;
 
             Browser.Source = new Uri(loginUrl);
             pollTimer.Start();
@@ -142,7 +174,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     {
         ViewModel.IsLoading = false;
         // A redirect cancels the navigation it replaces; only a real failure is worth showing.
-        if (args.IsSuccess) ViewModel.ErrorMessage = "";
+        if (args.IsSuccess) ViewModel.ErrorMessage = signInNotice;
         else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
             ViewModel.ErrorMessage = "The sign-in page didn't load. Check your connection and try again.";
         await TryCaptureSessionAsync();
@@ -162,6 +194,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             var captured = provider == StreamingProvider.Spotify
                 ? await TryCaptureSpotifyAsync(currentUri)
                 : await TryCaptureAppleMusicAsync(currentUri);
+            if (captured is not null && provider == StreamingProvider.Spotify && !await AcceptSpotifyPlanAsync(captured))
+                captured = null;
 
             if (captured is not null)
             {
@@ -195,8 +229,9 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             (() => {
                 try {
                     const hooked = window.__riseSpotifyAuth;
+                    const product = (hooked && hooked.product) || '';
                     if (hooked && hooked.bearer) {
-                        return JSON.stringify({ token: hooked.bearer, clientToken: hooked.clientToken || '', expires: 0 });
+                        return JSON.stringify({ token: hooked.bearer, clientToken: hooked.clientToken || '', expires: 0, product });
                     }
                     const el = document.getElementById('session');
                     if (el && el.textContent) {
@@ -205,7 +240,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                             return JSON.stringify({
                                 token: data.accessToken,
                                 clientToken: '',
-                                expires: data.accessTokenExpirationTimestampMs || 0
+                                expires: data.accessTokenExpirationTimestampMs || 0,
+                                product
                             });
                         }
                     }
@@ -233,6 +269,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                 clientToken = jsClient;
             if (doc.RootElement.TryGetProperty("expires", out var expProp) && expProp.TryGetInt64(out var ms) && ms > 0)
                 expiresAt = DateTimeOffset.FromUnixTimeMilliseconds(ms);
+            var product = doc.RootElement.ReadString("product");
+            if (!string.IsNullOrWhiteSpace(product)) spotifyProduct = product;
         }
 
         if (string.IsNullOrWhiteSpace(bearer) || string.IsNullOrWhiteSpace(clientToken))
@@ -243,6 +281,54 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             bearer,
             SecondaryToken: clientToken,
             ExpiresAt: expiresAt);
+    }
+
+    // Only a Spotify Premium account can sign in: Spotify plays full songs in Rise through its player API, which it
+    // opens to Premium accounts alone. A free account is signed out of the page so another can sign in.
+    private async Task<bool> AcceptSpotifyPlanAsync(StreamingSession session)
+    {
+        if (session.AccessToken == refusedSpotifyToken) return false;
+        var plan = SpotifyAccountParser.PlanFromProduct(spotifyProduct);
+        if (plan == SpotifyPlan.Unknown)
+        {
+            var now = DateTimeOffset.UtcNow;
+            planWaitStarted ??= now;
+            if (now - planWaitStarted < PlanFromPageWait || now < nextPlanCheck)
+            {
+                ViewModel.ErrorMessage = "";
+                return false;
+            }
+            nextPlanCheck = now + PlanRetryInterval;
+            plan = await SpotifyAccount.GetPlanAsync(session);
+        }
+        switch (plan)
+        {
+            case SpotifyPlan.Premium:
+                return true;
+            case SpotifyPlan.Free:
+                refusedSpotifyToken = session.AccessToken;
+                spotifyProduct = "";
+                planWaitStarted = null;
+                capturedSpotifyBearer = null;
+                capturedSpotifyClientToken = null;
+                signInNotice = "This Spotify account doesn't have Premium. Rise Media Player needs Spotify Premium to play Spotify songs. Sign in with a Premium account, or close this window.";
+                ViewModel.ErrorMessage = signInNotice;
+                await SignOutOfSpotifyPageAsync();
+                return false;
+            default:
+                // Neither the page nor Spotify said yet; the page is watched every second, Spotify asked twice a minute.
+                ViewModel.ErrorMessage = "Couldn't check your Spotify plan yet. Trying again in a moment.";
+                return false;
+        }
+    }
+
+    private async Task SignOutOfSpotifyPageAsync()
+    {
+        var cookies = Browser.CoreWebView2.CookieManager;
+        foreach (var site in new[] { "https://open.spotify.com", "https://accounts.spotify.com", "https://www.spotify.com" })
+            foreach (var cookie in await cookies.GetCookiesAsync(site))
+                cookies.DeleteCookie(cookie);
+        Browser.Source = new Uri(SpotifyLoginUrl);
     }
 
     private async Task<StreamingSession?> TryCaptureAppleMusicAsync(Uri currentUri)

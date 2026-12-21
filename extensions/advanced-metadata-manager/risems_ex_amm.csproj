@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\Directory.Build.props" />
   <PropertyGroup>
     <RootNamespace>Rise.Amm</RootNamespace>
     <AssemblyName>risems-ex-amm</AssemblyName>

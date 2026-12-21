@@ -29,10 +29,12 @@ public sealed partial class TransportPanel : Panel
         double width = 0;
         double height = 0;
         var count = 0;
+        // Every child is measured, collapsed ones too, as the built-in panels do. A child skipped here has no measure to
+        // fall back on when it is shown, and is then arranged at a stale zero width, under its neighbour, until hovered.
         foreach (var child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed) continue;
             child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+            if (child.Visibility == Visibility.Collapsed) continue;
             if (count++ > 0) width += Spacing;
             width += child.DesiredSize.Width;
             height = Math.Max(height, child.DesiredSize.Height);
@@ -46,7 +48,11 @@ public sealed partial class TransportPanel : Panel
         var count = 0;
         foreach (var child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed) continue;
+            if (child.Visibility == Visibility.Collapsed)
+            {
+                child.Arrange(default);
+                continue;
+            }
             if (count++ > 0) x += Spacing;
             var width = child.DesiredSize.Width;
             var height = Math.Min(finalSize.Height, child.DesiredSize.Height);

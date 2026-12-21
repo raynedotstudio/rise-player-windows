@@ -315,18 +315,16 @@ public static class AppleDeviceParser
                 return $"ipad/Pro/ipad-pro-10point5-{conn}-{(c.Contains("silver") ? "2" : c.Contains("gold") ? "3" : c.Contains("rose") ? "4" : "1")}.png";
             if (combined.Contains("9.7"))
                 return $"ipad/Pro/ipad-pro-9point7-{conn}-{(c.Contains("silver") ? "dadcdb" : c.Contains("gold") ? "e1ccb7" : c.Contains("rose") ? "e4c1b9" : "b9b7ba")}.png";
-            if (combined.Contains("ipad6,7") || combined.Contains("ipad6,8") || combined.Contains("ipad7,1") || combined.Contains("ipad7,2") ||
+            if (HasModel(combined, "ipad6,7", "ipad6,8", "ipad7,1", "ipad7,2") ||
                 (combined.Contains("12.9") && (combined.Contains("1st") || combined.Contains("2nd"))))
                 return $"ipad/Pro/ipad-pro-{conn}-{(c.Contains("silver") ? "d7d9d8" : c.Contains("gold") ? "e1ccb5" : "b4b5b9")}.png";
-            if (combined.Contains("11-inch") || combined.Contains("11 inch") || combined.Contains("ipad8,1") || combined.Contains("ipad8,2") ||
-                combined.Contains("ipad8,3") || combined.Contains("ipad8,4") || combined.Contains("ipad8,9") || combined.Contains("ipad8,10") ||
-                combined.Contains("ipad13,4") || combined.Contains("ipad13,5") || combined.Contains("ipad13,6") || combined.Contains("ipad13,7") ||
-                combined.Contains("ipad14,3") || combined.Contains("ipad14,4"))
+            if (combined.Contains("11-inch") || combined.Contains("11 inch") ||
+                HasModel(combined, "ipad8,1", "ipad8,2", "ipad8,3", "ipad8,4", "ipad8,9", "ipad8,10",
+                    "ipad13,4", "ipad13,5", "ipad13,6", "ipad13,7", "ipad14,3", "ipad14,4"))
                 return $"ipad/Pro/ipad-pro-11-{(IsLightColor(c) ? "2" : "1")}.png";
-            if (combined.Contains("12.9") || combined.Contains("ipad8,5") || combined.Contains("ipad8,6") || combined.Contains("ipad8,7") ||
-                combined.Contains("ipad8,8") || combined.Contains("ipad8,11") || combined.Contains("ipad8,12") || combined.Contains("ipad13,8") ||
-                combined.Contains("ipad13,9") || combined.Contains("ipad13,10") || combined.Contains("ipad13,11") || combined.Contains("ipad14,5") ||
-                combined.Contains("ipad14,6"))
+            if (combined.Contains("12.9") ||
+                HasModel(combined, "ipad8,5", "ipad8,6", "ipad8,7", "ipad8,8", "ipad8,11", "ipad8,12",
+                    "ipad13,8", "ipad13,9", "ipad13,10", "ipad13,11", "ipad14,5", "ipad14,6"))
                 return $"ipad/Pro/ipad-pro-12point9-{(IsLightColor(c) ? "2" : "1")}.png";
 
             return $"ipad/Pro/ipad-pro-m4-{(IsLightColor(c) ? "2" : "1")}.png";
@@ -1205,4 +1203,14 @@ public static class AppleDeviceParser
         span[offset + 1] == (byte)tag[1] &&
         span[offset + 2] == (byte)tag[2] &&
         span[offset + 3] == (byte)tag[3];
+
+    // Model identifiers are compared whole: "ipad8,11" is a different device from "ipad8,1".
+    private static readonly char[] ModelSeparators = { ' ', '(', ')', ';', '\t' };
+
+    private static bool HasModel(string combined, params string[] identifiers)
+    {
+        foreach (var token in combined.Split(ModelSeparators, StringSplitOptions.RemoveEmptyEntries))
+            if (Array.IndexOf(identifiers, token) >= 0) return true;
+        return false;
+    }
 }

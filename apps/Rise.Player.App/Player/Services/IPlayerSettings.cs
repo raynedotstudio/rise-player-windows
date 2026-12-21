@@ -21,6 +21,7 @@ internal interface IPlayerSettings
     bool StreamingEnabled { get; set; }
     string StreamQuality { get; set; }
     bool BrowserCookies { get; set; }
+    bool SmartQueue { get; set; }
     PlayerSettings.SubtitleStyle SubtitleStyle { get; set; }
     ElementTheme Theme { get; set; }
     string VisualiserColourSource { get; set; }

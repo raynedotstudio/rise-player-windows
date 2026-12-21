@@ -108,6 +108,29 @@ public sealed class StreamingHomeParsersTests
         Assert.AreEqual(2023u, sections[0].Items[0].Year);
     }
 
+    private static StreamingHomeItem ShelfItem(StreamingItemKind kind) =>
+        new("1", "Item", "", null, null, null, TimeSpan.Zero, 0, 0, kind, StreamingProvider.AppleMusic);
+
+    [TestMethod]
+    public void AppleMusicShelfLayout_FollowsAppleDisplayKind()
+    {
+        StreamingHomeItem[] albums = [ShelfItem(StreamingItemKind.Album)];
+        Assert.AreEqual((StreamingSectionLayout.HorizontalCards, StreamingCardSize.Large), AppleMusicHomeParser.ShelfLayout("MusicSuperHeroShelf", albums, 3));
+        Assert.AreEqual((StreamingSectionLayout.TrackList, StreamingCardSize.Small), AppleMusicHomeParser.ShelfLayout("MusicTrackLockupShelf", albums, 0));
+        Assert.AreEqual((StreamingSectionLayout.HorizontalCards, StreamingCardSize.Small), AppleMusicHomeParser.ShelfLayout("MusicCircleCoverShelf", albums, 0));
+        Assert.AreEqual((StreamingSectionLayout.HorizontalCards, StreamingCardSize.Medium), AppleMusicHomeParser.ShelfLayout("MusicCoverShelf", albums, 0));
+    }
+
+    [TestMethod]
+    public void AppleMusicShelfLayout_WithoutDisplayKind_FollowsContents()
+    {
+        StreamingHomeItem[] songs = [ShelfItem(StreamingItemKind.Track)];
+        StreamingHomeItem[] albums = [ShelfItem(StreamingItemKind.Album)];
+        Assert.AreEqual(StreamingSectionLayout.TrackList, AppleMusicHomeParser.ShelfLayout(null, songs, 2).Layout);
+        Assert.AreEqual(StreamingCardSize.Large, AppleMusicHomeParser.ShelfLayout(null, albums, 0).Size);
+        Assert.AreEqual(StreamingCardSize.Medium, AppleMusicHomeParser.ShelfLayout(null, albums, 1).Size);
+    }
+
     [TestMethod]
     public void AppleMusicParseAmpResources_LinksLibraryPlaylistsToTheLibrary()
     {

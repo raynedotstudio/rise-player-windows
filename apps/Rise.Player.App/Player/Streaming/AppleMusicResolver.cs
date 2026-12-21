@@ -85,6 +85,53 @@ internal static class AppleMusicResolver
         return AppleMusicResolution.Failure("Apple Music couldn't open this station.");
     }
 
+    private const int MaxArtistAlbumPages = 3;
+
+    /// <summary>
+    /// The artist's catalog albums from the Apple Music API, all editions included; null when Apple Music is not signed
+    /// in, so the caller can use another source. The artist is taken from <paramref name="albumUrl"/> when it is an
+    /// Apple Music album, which tells same-named artists apart; otherwise it is the artist named exactly so.
+    /// </summary>
+    internal static async Task<IReadOnlyList<CatalogAlbum>?> GetArtistAlbumsAsync(string artistName, string? albumUrl, CancellationToken cancellationToken = default)
+    {
+        var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
+        if (!AppleMusicApi.IsUsable(session)) return null;
+        var storefront = string.IsNullOrWhiteSpace(session.Storefront) ? AppleMusicLink.DefaultStorefront : session.Storefront;
+        try
+        {
+            string? artistId = null;
+            if (albumUrl is not null && AppleMusicLink.TryParse(albumUrl, out var link) &&
+                link.Kind == AppleMusicLinkKind.Album && link.LookupId is { } albumId)
+            {
+                var albumJson = await AppleMusicApi.GetAsync(session, $"catalog/{link.Storefront}/albums/{albumId}?include=artists", cancellationToken).ConfigureAwait(false);
+                if (albumJson is not null) artistId = AppleMusicApiParser.ParseAlbumArtistId(albumJson);
+            }
+            if (artistId is null)
+            {
+                var term = Uri.EscapeDataString(artistName.Trim());
+                var searchJson = await AppleMusicApi.GetAsync(session, $"catalog/{storefront}/search?types=artists&limit=5&term={term}", cancellationToken).ConfigureAwait(false);
+                if (searchJson is not null) artistId = AppleMusicApiParser.ParseArtistSearch(searchJson, artistName);
+            }
+            if (artistId is null) return Array.Empty<CatalogAlbum>();
+
+            var albums = new List<CatalogAlbum>();
+            string? next = $"catalog/{storefront}/artists/{artistId}/albums?limit=100";
+            for (var page = 0; next is not null && page < MaxArtistAlbumPages; page++)
+            {
+                var json = await AppleMusicApi.GetAsync(session, next, cancellationToken).ConfigureAwait(false);
+                if (json is null) break;
+                var (pageAlbums, pageNext) = AppleMusicApiParser.ParseAlbums(json);
+                albums.AddRange(pageAlbums);
+                next = pageNext;
+            }
+            return albums;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>A playlist's name, curator, description and artwork; null when signed out or the link is not a playlist.</summary>
     internal static async Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default)
     {

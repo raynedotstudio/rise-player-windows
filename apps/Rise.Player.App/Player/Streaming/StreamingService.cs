@@ -1,5 +1,6 @@
 using System;
 using Rise.App.Player.Services;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +34,11 @@ internal interface IStreamingService : IRemoteTrackLookup
     bool IsCollectionLink(string url);
     Task<MusicCollection> ResolveCollectionAsync(string url, CancellationToken cancellationToken = default);
     Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Another source for a song queued to play in a service's own player that cannot play it here (a Spotify track
+    /// without Premium, say): its Apple Music song, YouTube Music match or preview. Null when there is none.
+    /// </summary>
+    Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default);
     /// <summary>A service playlist's description and artwork, or null when the service offers none.</summary>
     Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default);
     Task<RemoteTrackInfo?> GetMetadataAsync(string url, CancellationToken cancellationToken = default);
@@ -55,6 +61,10 @@ internal interface IStreamingService : IRemoteTrackLookup
 internal sealed class StreamingService : IStreamingService
 {
     internal static StreamingService Instance { get; } = new();
+
+    // The song behind each Spotify track queued for Spotify's own player, so it can be played elsewhere when Spotify
+    // cannot play it.
+    private readonly ConcurrentDictionary<string, MusicTrack> serviceTracks = new(StringComparer.Ordinal);
 
     private StreamingService()
     {
@@ -79,9 +89,27 @@ internal sealed class StreamingService : IStreamingService
         return MusicCollection.Failure("This link is not a supported music service link.");
     }
 
-    // A signed-in Apple Music subscriber hears Apple Music songs in full from Apple Music itself. Anything else is
-    // matched to a full YouTube Music upload, falling back to the service's preview clip.
-    public async Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default)
+    // A Spotify track plays in full in Spotify's own player for a signed-in listener, unless Spotify has said it cannot
+    // here. A signed-in Apple Music subscriber hears Apple Music songs in full from Apple Music itself. Anything else
+    // is matched to a full YouTube Music upload, falling back to the service's preview clip.
+    public Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default)
+    {
+        if (track.SpotifyId is { } spotifyId && SpotifyTrackUri.IsTrackId(spotifyId) &&
+            SpotifyPlaybackAvailability.CanPlay && StreamingSessionStore.HasSignedIn(StreamingProvider.Spotify))
+        {
+            var path = SpotifyTrackUri.Create(spotifyId);
+            serviceTracks[path] = track;
+            return Task.FromResult<string?>(path);
+        }
+        return ResolveOutsideSpotifyAsync(track, cancellationToken);
+    }
+
+    public Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default) =>
+        serviceTracks.TryGetValue(path, out var track)
+            ? ResolveOutsideSpotifyAsync(track, cancellationToken)
+            : Task.FromResult<string?>(null);
+
+    private static async Task<string?> ResolveOutsideSpotifyAsync(MusicTrack track, CancellationToken cancellationToken)
     {
         if (track.AppleMusicId is { } appleMusicId && StreamingSessionStore.IsSignedIn(StreamingProvider.AppleMusic))
             return AppleMusicTrackUri.Create(appleMusicId);
@@ -90,9 +118,11 @@ internal sealed class StreamingService : IStreamingService
         return string.IsNullOrWhiteSpace(track.PreviewUrl) ? null : track.PreviewUrl;
     }
 
-    // Only Apple Music playlists carry details today; any other link gives null.
+    // Apple Music and Spotify playlists carry details; any other link gives null.
     public Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default) =>
-        AppleMusicResolver.GetPlaylistDetailsAsync(url, cancellationToken);
+        SpotifyLinkParser.IsSpotifyUrl(url)
+            ? SpotifyResolver.GetPlaylistDetailsAsync(url, cancellationToken)
+            : AppleMusicResolver.GetPlaylistDetailsAsync(url, cancellationToken);
 
     public Task<RemoteTrackInfo?> GetMetadataAsync(string url, CancellationToken cancellationToken = default) =>
         StreamMetadata.ResolveAsync(url, cancellationToken);

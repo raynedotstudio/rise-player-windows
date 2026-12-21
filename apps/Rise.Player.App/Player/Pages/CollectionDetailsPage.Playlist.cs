@@ -24,6 +24,11 @@ public sealed partial class CollectionDetailsPage
     private const int MaxAnimatedArtLookups = 3;
 
     private SavedPlaylist? savedPlaylist;
+    // The covers behind the hero, and the grid they are laid out in, kept so a resize only resizes the cells.
+    private IReadOnlyList<Uri> heroCovers = [];
+    private int heroGridColumns;
+    private int heroGridRows;
+    private CoverCollageAnimator? heroCollageAnimator;
     private readonly StreamingHomeItem? streamingPlaylist;
 
     internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, SavedPlaylist playlist)
@@ -56,7 +61,10 @@ public sealed partial class CollectionDetailsPage
         RemoteMediaBadge.Visibility = Visibility.Visible;
         AddToButton.Visibility = Visibility.Collapsed;
         ShareButton.Visibility = Visibility.Collapsed;
+        ShareLinkButton.Visibility = playlist.ExternalUrl is { } link &&
+            (AppleMusicLinkParser.IsAppleMusicUrl(link) || SpotifyLinkParser.IsSpotifyUrl(link)) ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.Flyout = BuildStreamingPlayMenu(playlist);
+        ItemList.RightTapped += OnStreamingItemRightTapped;
     }
 
     // A saved playlist only; every edit and share of a playlist file goes through this.
@@ -73,7 +81,7 @@ public sealed partial class CollectionDetailsPage
         ShowPlaylistCover(playlist);
         // The user's own cover is never replaced by animated art borrowed from an album.
         var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
-        await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, ct);
+        await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
     }
 
     // The songs come from the service; its details (full description, larger artwork) arrive alongside them.
@@ -85,10 +93,15 @@ public sealed partial class CollectionDetailsPage
         var details = await detailsTask;
         if (ct.IsCancellationRequested) return;
 
+        Uri.TryCreate(streamingPlaylist.ArtworkUrl, UriKind.Absolute, out var playlistCover);
         if (details is not null)
         {
             ShowDescription(string.IsNullOrWhiteSpace(details.Description) ? details.Curator : details.Description);
-            if (Uri.TryCreate(details.ArtworkUrl, UriKind.Absolute, out var cover)) ShowCoverImage(cover);
+            if (Uri.TryCreate(details.ArtworkUrl, UriKind.Absolute, out var cover))
+            {
+                ShowCoverImage(cover);
+                playlistCover = cover;
+            }
         }
 
         remoteTracks = collection.Tracks;
@@ -100,7 +113,7 @@ public sealed partial class CollectionDetailsPage
             TrackNumber = (uint)(index + 1),
             Duration = track.Duration,
             ArtworkUrl = track.ArtworkUrl,
-            Paths = new[] { url },
+            Paths = SongPaths(track, url),
         }).ToArray());
         EmptyView.IsOpen = tracks.Length == 0 && collection.Error is null;
         if (collection.Error is not null) StatsText.Text = collection.Error;
@@ -109,7 +122,7 @@ public sealed partial class CollectionDetailsPage
         var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
             ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, ct)
             : NoAnimatedArt();
-        await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, ct);
+        await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, playlistCover, ct);
     }
 
     private static Task<ArtistHeroMedia?> NoAnimatedArt() => Task.FromResult<ArtistHeroMedia?>(null);
@@ -135,14 +148,16 @@ public sealed partial class CollectionDetailsPage
         }, ct);
     }
 
-    // Fills the hero with the items' covers, tints the page from them, and starts any animated art on the cover.
-    private async Task LoadPlaylistHeroAsync(Task<ArtistHeroMedia?> animatedArt, UIElement still, CancellationToken ct)
+    // Fills the hero with the items' covers, tints the page, and starts any animated art on the cover. The tint comes
+    // from the playlist's own artwork (colourSource) when it has one, not from the songs' covers behind the hero.
+    private async Task LoadPlaylistHeroAsync(Task<ArtistHeroMedia?> animatedArt, UIElement still, Uri? colourSource, CancellationToken ct)
     {
         var sources = tracks.Select(CoverSource.From).ToArray();
         var maxCovers = MaxHeroGridSide * MaxHeroGridSide;
         var covers = await Task.Run(() => CoverCollage.FindCoversAsync(sources, maxCovers, settings.CacheAlbumArt, ct), ct);
         var media = await animatedArt;
         var colour = media?.BackgroundColor;
+        if (colour is null && colourSource is not null) colour = await ArtistArtColor.DominantAsync(colourSource);
         if (colour is null && covers.Count > 0) colour = await ArtistArtColor.DominantAsync(covers[0]);
         if (ct.IsCancellationRequested || !IsLoaded) return;
 
@@ -151,7 +166,8 @@ public sealed partial class CollectionDetailsPage
         if (media?.Video is { } video) StartAnimatedArt(video, AlbumArtVideo, still);
     }
 
-    // One cover fills the hero alone; more make a square grid, repeating covers to fill it.
+    // One cover fills the hero alone; more make a grid of square covers, up to 9 across, repeating covers to fill the
+    // hero's height.
     private void ShowHeroCollage(IReadOnlyList<Uri> covers)
     {
         if (covers.Count == 0) return;
@@ -160,11 +176,37 @@ public sealed partial class CollectionDetailsPage
             ShowHeroImage(covers[0]);
             return;
         }
-        var side = Math.Clamp((int)Math.Ceiling(Math.Sqrt(covers.Count)), 2, MaxHeroGridSide);
-        CoverCollage.Fill(HeroCollage, covers, side, side * side, decodePixelWidth: Math.Max(160, 1600 / side));
+        heroCovers = covers;
+        heroGridColumns = 0;
+        LayoutHeroCollage();
         HeroImage.Visibility = Visibility.Collapsed;
         HeroCollage.Visibility = Visibility.Visible;
         FadeInElement(HeroMedia);
+    }
+
+    // Rebuilds the grid only when its shape changes; a resize within the same shape just resizes the cells.
+    private void LayoutHeroCollage()
+    {
+        if (heroCovers.Count < 2 || HeroMedia.Width is not (> 0 and var width) || HeroMedia.Height is not (> 0 and var height)) return;
+        var columns = Math.Clamp((int)Math.Ceiling(Math.Sqrt(heroCovers.Count)), 2, MaxHeroGridSide);
+        var cellSize = CoverCollage.SquareCellSize(width, columns);
+        var rows = CoverCollage.RowsToFill(height, cellSize);
+        if (columns == heroGridColumns && rows == heroGridRows)
+        {
+            CoverCollage.ResizeCells(HeroCollage, cellSize);
+            return;
+        }
+        heroGridColumns = columns;
+        heroGridRows = rows;
+        var pictures = CoverCollage.Fill(HeroCollage, heroCovers, columns, columns * rows, decodePixelWidth: (int)Math.Clamp(cellSize, 160, 600), cellSize);
+        heroCollageAnimator?.Stop();
+        heroCollageAnimator = CoverCollageAnimator.Start(HeroCollage, pictures);
+    }
+
+    private void StopHeroCollageAnimation()
+    {
+        heroCollageAnimator?.Stop();
+        heroCollageAnimator = null;
     }
 
     private void ShowDescription(string? description)
@@ -194,6 +236,12 @@ public sealed partial class CollectionDetailsPage
                 () => _ = Windows.System.Launcher.LaunchUriAsync(uri)));
         }
         return flyout;
+    }
+
+    private void OnShareLinkClick(object sender, RoutedEventArgs e)
+    {
+        if (streamingPlaylist is { ExternalUrl: { Length: > 0 } url } playlist)
+            viewModel.Run(() => viewModel.ShareTextAsync(url, playlist.Title));
     }
 
     private MenuFlyout BuildSavedPlayMenu()
@@ -292,6 +340,14 @@ public sealed partial class CollectionDetailsPage
         viewModel.RenameSavedPlaylist(Saved, name);
         savedPlaylist = Saved with { Name = name };
         TitleText.Text = name;
+    }
+
+    // A streamed song gets the library's song menu, offering only what streamed media allows.
+    private void OnStreamingItemRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { Paths.Count: > 0 }) return;
+        e.Handled = true;
+        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel, showAlbum: null, showArtist: null);
     }
 
     private void OnSavedItemRightTapped(object sender, RightTappedRoutedEventArgs e)

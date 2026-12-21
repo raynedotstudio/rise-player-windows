@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\Directory.Build.props" />
   <PropertyGroup>
 	<RootNamespace>Rise.Visualiser</RootNamespace>
 	<AssemblyName>risems_ex_visualiser</AssemblyName>

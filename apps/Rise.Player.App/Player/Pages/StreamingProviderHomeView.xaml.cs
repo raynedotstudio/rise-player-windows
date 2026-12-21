@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Rise.App.Player.Hub;
 using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
@@ -33,6 +34,23 @@ public sealed partial class StreamingProviderHomeView : UserControl
     {
         if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
         StreamingSectionViewModel.LoadCardArtwork(entry);
+    }
+
+    // Set by the page hosting the view; the item menus act through it.
+    internal IContentHubHost? Host { get; set; }
+
+    // Cards and song rows get the library's menu, offering only what streamed media allows.
+    private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (Host is null || sender is not UIElement anchor) return;
+        for (var current = e.OriginalSource as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is not FrameworkElement { DataContext: { } data } || StreamingSectionViewModel.MenuTargetFor(data) is not { } target) continue;
+            if (target.Entry.Paths.Count == 0) return;
+            e.Handled = true;
+            LibraryContextMenu.ShowEntry(target.Entry, anchor, e.GetPosition(anchor), target.Kind, Host, target.Limit);
+            return;
+        }
     }
 
     private void OnCardItemClick(object sender, ItemClickEventArgs e)

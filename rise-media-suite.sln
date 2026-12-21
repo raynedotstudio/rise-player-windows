@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.12.12412.261
@@ -18,8 +18,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rise.Player.Core", "libraries\Rise.Player.Core\Rise.Player.Core.csproj", "{3DE5F4E1-3602-D672-6343-44B97E3DEDEE}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rise.Player.App", "apps\Rise.Player.App\Rise.Player.App.csproj", "{45A0C420-9712-6B22-ED17-9D5F57BD72F2}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Rise.Player.WinUI", "native\rise-winui\app\Rise.Player.WinUI.vcxproj", "{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -137,20 +135,6 @@ Global
 		{45A0C420-9712-6B22-ED17-9D5F57BD72F2}.Release|x86.ActiveCfg = Release|x86
 		{45A0C420-9712-6B22-ED17-9D5F57BD72F2}.Release|x86.Build.0 = Release|x86
 		{45A0C420-9712-6B22-ED17-9D5F57BD72F2}.Release|x86.Deploy.0 = Release|x86
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|Any CPU.ActiveCfg = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|Any CPU.Build.0 = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|ARM64.ActiveCfg = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|ARM64.Build.0 = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|x64.ActiveCfg = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|x64.Build.0 = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Debug|x86.ActiveCfg = Debug|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|Any CPU.ActiveCfg = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|Any CPU.Build.0 = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|ARM64.ActiveCfg = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|ARM64.Build.0 = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|x64.ActiveCfg = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|x64.Build.0 = Release|x64
-		{D2E8F5B1-4C3A-4E12-9B8A-1F2D3C4E5F60}.Release|x86.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

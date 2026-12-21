@@ -79,6 +79,12 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveBrowserCookies(value);
     }
 
+    public bool SmartQueue
+    {
+        get => PlayerSettings.LoadSmartQueue();
+        set => PlayerSettings.SaveSmartQueue(value);
+    }
+
     public PlayerSettings.SubtitleStyle SubtitleStyle
     {
         get => PlayerSettings.LoadSubtitleStyle();

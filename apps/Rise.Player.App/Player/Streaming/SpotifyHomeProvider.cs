@@ -20,7 +20,9 @@ internal sealed partial class SpotifyHomeProvider : IStreamingHomeProvider
         ["libraryV3"] = "83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c",
         ["fetchLibraryTracks"] = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240",
         ["getAlbum"] = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",
-        ["fetchPlaylist"] = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e"
+        ["fetchPlaylist"] = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e",
+        // Kept current by RefreshQueryHashesAsync when Spotify changes it.
+        ["searchDesktop"] = "fcad5a3e0d5af727fb76966f06971c19cfa2275e6ff7671196753e008611873c"
     };
 
     private static readonly SemaphoreSlim HashRefreshLock = new(1, 1);

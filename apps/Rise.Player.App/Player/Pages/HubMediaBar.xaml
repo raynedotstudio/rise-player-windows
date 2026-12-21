@@ -27,8 +27,7 @@
         <Border.Background>
             <AcrylicBrush x:Name="TintBrush" TintOpacity="0.6" FallbackColor="{ThemeResource SolidBackgroundFillColorBaseAlt}" TintColor="#FF202020" />
         </Border.Background>
-        <Grid>
-            <Grid ColumnSpacing="12">
+        <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -48,6 +47,7 @@
                 PointerPressed="OnArtworkPointerPressed"
                 PointerReleased="OnArtworkPointerReleased"
                 Click="OnNowPlayingClick"
+                RightTapped="OnNowPlayingRightTapped"
                 x:Uid="ContentHub_NowPlayingButton">
                 <Grid Width="110" Height="110">
                     <Border
@@ -62,7 +62,7 @@
                             <ThemeShadow />
                         </Border.Shadow>
                         <Grid>
-                            <player:AlbumArtView Compact="True" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" />
+                            <player:AlbumArtView Compact="True" CornerRadius="{ThemeResource ControlCornerRadius}" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
                             <Image x:Name="VideoThumbnailImage" Stretch="UniformToFill" />
                         </Grid>
                     </Border>
@@ -105,13 +105,14 @@
 
                 <Button
                     Grid.Row="0"
-                    Padding="0,0,32,0"
+                    Padding="0"
                     Background="Transparent"
                     BorderThickness="0"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     VerticalAlignment="Stretch"
-                    Click="OnNowPlayingClick">
+                    Click="OnNowPlayingClick"
+                    RightTapped="OnNowPlayingRightTapped">
                     <StackPanel Spacing="2">
                         <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
                         <TextBlock Text="{x:Bind ViewModel.TrackArtistAlbum, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" FontSize="12" HorizontalAlignment="Left" />
@@ -139,7 +140,7 @@
                     <playerctl:SeekBar
                         x:Name="SeekBar"
                         Grid.Column="1"
-                        Margin="0,0"
+                        Margin="-6,0"
                         VerticalAlignment="Center"
                         ViewModel="{x:Bind ViewModel}" />
                     <TextBlock
@@ -154,25 +155,10 @@
                 <playerctl:PlaybackTransport
                     x:Name="Transport"
                     Grid.Row="2"
-                    Margin="-12,0,0,0"
+                    Margin="0,0,0,0"
                     Mode="Mini"
                     ViewModel="{x:Bind ViewModel}" />
             </Grid>
-            </Grid>
-            <Button
-                x:Name="CloseMediaButton"
-                Width="28"
-                Height="28"
-                Padding="0"
-                Margin="4"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Background="Transparent"
-                BorderThickness="0"
-                Click="OnCloseMediaClick"
-                x:Uid="HubMediaBar_Close">
-                <FontIcon Glyph="&#xE711;" FontSize="11" />
-            </Button>
         </Grid>
     </Border>
 </UserControl>

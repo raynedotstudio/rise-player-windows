@@ -1002,6 +1002,12 @@
   <data name="Transport_OpenFileLocation.ToolTipService.ToolTip" xml:space="preserve">
     <value>Show in File Explorer</value>
   </data>
+  <data name="Transport_Time.AutomationProperties.Name" xml:space="preserve">
+    <value>Alternar tiempo transcurrido o restante</value>
+  </data>
+  <data name="Transport_Time.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Alternar tiempo transcurrido o restante</value>
+  </data>
   <data name="Transport_NowPlayingOptions.AutomationProperties.Name" xml:space="preserve">
     <value>MÁs opciones</value>
   </data>
@@ -1929,12 +1935,6 @@ n del dispositivo</value>
   <data name="Advanced_Result.Header" xml:space="preserve">
     <value>Salida</value>
   </data>
-  <data name="Queue_UpNext.Content" xml:space="preserve">
-    <value>A continuación</value>
-  </data>
-  <data name="Queue_Album.Content" xml:space="preserve">
-    <value>Álbum</value>
-  </data>
   <data name="Queue_PlayPause.AutomationProperties.Name" xml:space="preserve">
     <value>Reproducir o pausar</value>
   </data>
@@ -1961,6 +1961,33 @@ n del dispositivo</value>
   </data>
   <data name="Queue_RemoveItem.Text" xml:space="preserve">
     <value>Quitar</value>
+  </data>
+  <data name="Queue_Title.Text" xml:space="preserve">
+    <value>Cola</value>
+  </data>
+  <data name="Queue_Add.AutomationProperties.Name" xml:space="preserve">
+    <value>Añadir a la cola</value>
+  </data>
+  <data name="Queue_Add.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Añadir a la cola</value>
+  </data>
+  <data name="Queue_AddEmpty.Content" xml:space="preserve">
+    <value>Añadir a la cola</value>
+  </data>
+  <data name="Queue_More.AutomationProperties.Name" xml:space="preserve">
+    <value>Más opciones</value>
+  </data>
+  <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Más opciones</value>
+  </data>
+  <data name="Queue_Close.AutomationProperties.Name" xml:space="preserve">
+    <value>Cerrar cola</value>
+  </data>
+  <data name="Queue_Close.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Cerrar cola</value>
+  </data>
+  <data name="Queue_List.AutomationProperties.Name" xml:space="preserve">
+    <value>Cola</value>
   </data>
   <data name="Queue_Empty.Text" xml:space="preserve">
     <value>AÚn no hay nada en la cola</value>
@@ -3049,11 +3076,6 @@ n del dispositivo</value>
   </data>
   <data name="Onboarding_Extensions_Installed_Many.Text" xml:space="preserve">
     <value>{0} extensions installed</value>
-  </data>  <data name="HubMediaBar_Close.AutomationProperties.Name" xml:space="preserve">
-    <value>Close media</value>
-  </data>
-  <data name="HubMediaBar_Close.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Close media</value>
   </data>
   <data name="PlaylistDescription_Placeholder.Text" xml:space="preserve">
     <value>What is this playlist about?</value>
@@ -3290,4 +3312,19 @@ n del dispositivo</value>
     <value>Ubicación</value>
   </data>  <data name="Devices_SafeToDisconnect" xml:space="preserve">
     <value>Es seguro desconectar este dispositivo.</value>
-  </data></root>
+  </data>  <data name="Menu_AddToQueue.Text" xml:space="preserve">
+    <value>Añadir a la cola</value>
+  </data>
+  <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
+    <value>Apple Music protege su audio, así que los visualizadores y los efectos de sonido no están disponibles</value>
+  </data>
+  <data name="Settings_SmartQueue.Header" xml:space="preserve">
+    <value>Cola inteligente</value>
+  </data>
+  <data name="Settings_SmartQueue.Description" xml:space="preserve">
+    <value>Añadir automáticamente canciones similares al final de mi cola cuando se me estén acabando las canciones</value>
+  </data>
+  <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
+    <value>La cola inteligente ha añadido {0} canciones similares.</value>
+  </data>
+</root>

@@ -11,9 +11,6 @@ This document tracks the incremental migration of Rise Player from C#/.NET WinUI
   - Video pixel copy & caption luminance sampling (`video.rs`)
   - Spherical 360° MP4/Matroska container detection (`spherical.rs`)
   - C ABI header: `native/rise-core/include/rise_core.h`
-- **C++20 RAII Bridge (`native/rise-winui`)**:
-  - `RiseCoreClient.hpp` wraps `rise_core.h` with RAII (`std::unique_ptr`, scope guards).
-  - `CMakeLists.txt` exposes `rise_winui_core`.
 
 ## CommunityToolkit.WinUI -> lgztx96/CommunityToolkit.WinUI Mapping
 

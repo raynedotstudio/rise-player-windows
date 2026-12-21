@@ -23,4 +23,7 @@ internal static class PlayerEvents
     // Current window background ("Tabbed", "Mica" or "Acrylic"), requested by extensions that open their own windows.
     internal const string WindowBackdropRequest = "host.windowBackdrop";
     internal const string WindowBackgroundChanged = "player.windowBackground";
+    // An extension's hub page asks for colours from its artwork ({ path }), as an album page takes them from its cover.
+    // The window is tinted and the page colour returned as "#RRGGBB"; null when the image has no usable colour.
+    internal const string ArtworkPageColourService = "host.artworkPageColour";
 }

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.Library;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -35,6 +36,15 @@ public sealed class StreamingTrackRowViewModel
     public Visibility ArtworkVisibility => Artwork is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility PlaceholderVisibility => Artwork is null ? Visibility.Visible : Visibility.Collapsed;
 
+    // The row as a library entry, so it gets the same menu as a song in the library.
+    internal LibraryHubEntry ToEntry() => new()
+    {
+        Title = Item.Title,
+        Artist = Item.Subtitle,
+        Duration = Item.Duration,
+        Paths = string.IsNullOrWhiteSpace(Item.ExternalUrl) ? Array.Empty<string>() : new[] { Item.ExternalUrl },
+    };
+
     public BitmapImage? EnsureArtwork()
     {
         if (artwork is null && Uri.TryCreate(Item.ArtworkUrl, UriKind.Absolute, out var uri))
@@ -46,6 +56,7 @@ public sealed class StreamingTrackRowViewModel
 public sealed class StreamingSectionViewModel
 {
     private static readonly ConditionalWeakTable<LibraryHubEntry, string> CardArtworkUrls = new();
+    private static readonly ConditionalWeakTable<LibraryHubEntry, StreamingHomeItem> CardItems = new();
 
     internal StreamingSectionViewModel(
         StreamingHomeSection section,
@@ -95,6 +106,25 @@ public sealed class StreamingSectionViewModel
 
     public IReadOnlyList<LibraryHubEntry> Cards { get; }
     public IReadOnlyList<StreamingTrackRowViewModel> Tracks { get; }
+
+    /// <summary>
+    /// The menu for a card or song row (its DataContext): the entry it acts on, the library kind whose menu it takes,
+    /// and what its kind allows. Artists and stations can only be played and shared: neither is a list of songs to queue.
+    /// </summary>
+    internal static StreamingMenuTarget? MenuTargetFor(object? dataContext) => dataContext switch
+    {
+        StreamingTrackRowViewModel row => new StreamingMenuTarget(row.ToEntry(), LibraryHubKind.Songs, MediaActions.All),
+        LibraryHubEntry entry when CardItems.TryGetValue(entry, out var item) => item.Kind switch
+        {
+            StreamingItemKind.Track => new StreamingMenuTarget(entry, LibraryHubKind.Songs, MediaActions.All),
+            StreamingItemKind.Artist => new StreamingMenuTarget(entry, LibraryHubKind.Artists, PlayAndShare),
+            StreamingItemKind.Station => new StreamingMenuTarget(entry, LibraryHubKind.Songs, PlayAndShare),
+            _ => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All)
+        },
+        _ => null
+    };
+
+    private const MediaActions PlayAndShare = MediaActions.Play | MediaActions.ShareInfo | MediaActions.ShareLink;
 
     internal static bool TryGetArtworkUrl(LibraryHubEntry entry, out string? url) =>
         CardArtworkUrls.TryGetValue(entry, out url) && !string.IsNullOrWhiteSpace(url);
@@ -156,7 +186,10 @@ public sealed class StreamingSectionViewModel
 
         if (!string.IsNullOrWhiteSpace(item.ArtworkUrl))
             CardArtworkUrls.AddOrUpdate(entry, item.ArtworkUrl);
+        CardItems.AddOrUpdate(entry, item);
 
         return entry;
     }
 }
+
+internal sealed record StreamingMenuTarget(LibraryHubEntry Entry, LibraryHubKind Kind, MediaActions Limit);

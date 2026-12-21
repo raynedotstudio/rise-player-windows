@@ -600,19 +600,32 @@ public static class AppleMusicHomeParser
             }
 
             if (items.Count == 0) continue;
-            var index = sections.Count;
-            var (layout, cardSize) = index switch
-            {
-                0 => (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Large),
-                1 => (StreamingSectionLayout.Grid, StreamingCardSize.Medium),
-                2 => (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Medium),
-                3 => (StreamingSectionLayout.Grid, StreamingCardSize.Small),
-                _ => (StreamingSectionLayout.Grid, StreamingCardSize.Medium),
-            };
-            sections.Add(new StreamingHomeSection(title, Subtitle: null, layout, items, cardSize));
+            var displayKind = attrs?.ReadObject("display")?.ReadString("kind");
+            var (layout, cardSize) = ShelfLayout(displayKind, items, sections.Count);
+            var reason = attrs?.ReadObject("reason")?.ReadString("stringForDisplay");
+            sections.Add(new StreamingHomeSection(title, string.IsNullOrWhiteSpace(reason) ? null : reason, layout, items, cardSize));
         }
 
         return sections;
+    }
+
+    /// <summary>
+    /// How Apple Music itself shows a shelf, from its display kind (such as a hero, a cover shelf or a song list). Without
+    /// one, the shelf's contents decide: songs make a list, artists small cards, and Apple's first shelf is its large one.
+    /// </summary>
+    public static (StreamingSectionLayout Layout, StreamingCardSize Size) ShelfLayout(string? displayKind, IReadOnlyList<StreamingHomeItem> items, int index)
+    {
+        var kind = displayKind ?? string.Empty;
+        bool Has(string part) => kind.Contains(part, StringComparison.OrdinalIgnoreCase);
+        if (Has("Track") || Has("Song")) return (StreamingSectionLayout.TrackList, StreamingCardSize.Small);
+        if (Has("Hero")) return (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Large);
+        if (Has("Grid")) return (StreamingSectionLayout.Grid, StreamingCardSize.Medium);
+        if (Has("Circle") || Has("Artist")) return (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Small);
+        if (kind.Length > 0) return (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Medium);
+
+        if (items.All(item => item.Kind == StreamingItemKind.Track)) return (StreamingSectionLayout.TrackList, StreamingCardSize.Small);
+        if (items.All(item => item.Kind == StreamingItemKind.Artist)) return (StreamingSectionLayout.HorizontalCards, StreamingCardSize.Small);
+        return (StreamingSectionLayout.HorizontalCards, index == 0 ? StreamingCardSize.Large : StreamingCardSize.Medium);
     }
 
     public static IReadOnlyList<StreamingHomeItem> ParseAmpResources(string json, StreamingItemKind? fallbackKind = null, string storefront = "us")

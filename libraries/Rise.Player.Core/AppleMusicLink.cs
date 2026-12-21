@@ -100,6 +100,14 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         return true;
     }
 
+    /// <summary>
+    /// The music.apple.com link of one song, by its catalog id (in <paramref name="storefront"/>) or library <c>i.</c> id,
+    /// so a song taken from a playlist or album can be played, queued and shared on its own.
+    /// </summary>
+    public static string SongUrl(string songId, string storefront) => IsLibraryId(songId)
+        ? $"https://music.apple.com/library/song/{Uri.EscapeDataString(songId)}"
+        : $"https://music.apple.com/{storefront}/song/{Uri.EscapeDataString(songId)}";
+
     internal static bool IsLibraryId(string id) =>
         id.StartsWith("p.", StringComparison.Ordinal) ||
         id.StartsWith("l.", StringComparison.Ordinal) ||

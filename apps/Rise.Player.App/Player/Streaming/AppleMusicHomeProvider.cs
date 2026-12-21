@@ -40,7 +40,7 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
 
         var storefrontTask = StreamingProviderHttp.TryGetAuthorizedJsonAsync($"{AmpApiBase}/me/storefront", session.AccessToken, headers, cancellationToken);
         var profileTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/social/profile", session.AccessToken, headers, cancellationToken);
-        var recsTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/recommendations?l=en-US", session.AccessToken, headers, cancellationToken);
+        var recsTask = LoadHomeShelvesAsync(session.AccessToken, headers, cancellationToken);
         var heavyRotationTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/history/heavy-rotation?limit=12", session.AccessToken, headers, cancellationToken);
         var recentTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/recent/played?limit=12", session.AccessToken, headers, cancellationToken);
         var recentTracksTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/recent/played/tracks?limit=15", session.AccessToken, headers, cancellationToken);
@@ -76,67 +76,27 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
             "Apple Music Account",
             storefrontSubtitle);
 
+        // Apple Music's own Home comes first, shelf for shelf, in its order and layout, fetched fresh on every refresh.
         var sections = new List<StreamingHomeSection>();
-
         if (recsTask.Result is { } recsJson)
             sections.AddRange(AppleMusicHomeParser.ParseRecommendations(recsJson, storefront));
 
-        if (heavyRotationTask.Result is { } heavyJson)
+        // Library shelves follow, leaving out any that Apple's Home already shows under the same name.
+        void AddShelf(string? json, StreamingItemKind? kind, string title, string subtitle, StreamingSectionLayout layout, StreamingCardSize size)
         {
-            var heavyItems = AppleMusicHomeParser.ParseAmpResources(heavyJson, storefront: storefront);
-            if (heavyItems.Count > 0)
-                sections.Add(new StreamingHomeSection("Heavy Rotation", "Your most played", StreamingSectionLayout.HorizontalCards, heavyItems, StreamingCardSize.Medium));
+            if (json is null || sections.Any(section => string.Equals(section.Title, title, StringComparison.OrdinalIgnoreCase))) return;
+            var items = AppleMusicHomeParser.ParseAmpResources(json, kind, storefront);
+            if (items.Count > 0) sections.Add(new StreamingHomeSection(title, subtitle, layout, items, size));
         }
-
-        if (recentTask.Result is { } recentJson)
-        {
-            var recentItems = AppleMusicHomeParser.ParseAmpResources(recentJson, storefront: storefront);
-            if (recentItems.Count > 0)
-            {
-                // Place Recently Played near the top if recommendations were empty, otherwise after the hero shelf.
-                var insertIndex = sections.Count > 0 ? 1 : 0;
-                sections.Insert(insertIndex, new StreamingHomeSection(
-                    "Recently Played",
-                    "Jump back in",
-                    StreamingSectionLayout.HorizontalCards,
-                    recentItems,
-                    StreamingCardSize.Small));
-            }
-        }
-
-        if (playlistsTask.Result is { } playlistsJson)
-        {
-            var playlists = AppleMusicHomeParser.ParseAmpResources(playlistsJson, StreamingItemKind.Playlist, storefront);
-            if (playlists.Count > 0)
-                sections.Add(new StreamingHomeSection("Library Playlists", "Your playlists & mixes", StreamingSectionLayout.Grid, playlists, StreamingCardSize.Large));
-        }
-
-        if (albumsTask.Result is { } albumsJson)
-        {
-            var albums = AppleMusicHomeParser.ParseAmpResources(albumsJson, StreamingItemKind.Album, storefront);
-            if (albums.Count > 0)
-                sections.Add(new StreamingHomeSection("Library Albums", "Added to your library", StreamingSectionLayout.Grid, albums, StreamingCardSize.Medium));
-        }
-
-        if (artistsTask.Result is { } artistsJson)
-        {
-            var artists = AppleMusicHomeParser.ParseAmpResources(artistsJson, StreamingItemKind.Artist, storefront);
-            if (artists.Count > 0)
-                sections.Add(new StreamingHomeSection("Library Artists", "From your library", StreamingSectionLayout.Grid, artists, StreamingCardSize.Small));
-        }
-
-        if (recentTracksTask.Result is { } recentTracksJson)
-        {
-            var recentTracks = AppleMusicHomeParser.ParseAmpResources(recentTracksJson, StreamingItemKind.Track, storefront);
-            if (recentTracks.Count > 0)
-                sections.Add(new StreamingHomeSection("Recently Played Songs", "Jump back in", StreamingSectionLayout.TrackList, recentTracks, StreamingCardSize.Small));
-        }
-        else if (songsTask.Result is { } songsJson)
-        {
-            var songs = AppleMusicHomeParser.ParseAmpResources(songsJson, StreamingItemKind.Track, storefront);
-            if (songs.Count > 0)
-                sections.Add(new StreamingHomeSection("Library Songs", "Your saved tracks", StreamingSectionLayout.TrackList, songs, StreamingCardSize.Small));
-        }
+        AddShelf(recentTask.Result, null, "Recently Played", "Jump back in", StreamingSectionLayout.HorizontalCards, StreamingCardSize.Small);
+        AddShelf(heavyRotationTask.Result, null, "Heavy Rotation", "Your most played", StreamingSectionLayout.HorizontalCards, StreamingCardSize.Medium);
+        AddShelf(playlistsTask.Result, StreamingItemKind.Playlist, "Library Playlists", "Your playlists & mixes", StreamingSectionLayout.Grid, StreamingCardSize.Large);
+        AddShelf(albumsTask.Result, StreamingItemKind.Album, "Library Albums", "Added to your library", StreamingSectionLayout.Grid, StreamingCardSize.Medium);
+        AddShelf(artistsTask.Result, StreamingItemKind.Artist, "Library Artists", "From your library", StreamingSectionLayout.Grid, StreamingCardSize.Small);
+        if (recentTracksTask.Result is not null)
+            AddShelf(recentTracksTask.Result, StreamingItemKind.Track, "Recently Played Songs", "Jump back in", StreamingSectionLayout.TrackList, StreamingCardSize.Small);
+        else
+            AddShelf(songsTask.Result, StreamingItemKind.Track, "Library Songs", "Your saved tracks", StreamingSectionLayout.TrackList, StreamingCardSize.Small);
 
         if (sections.Count == 0)
             return await LoadPublicCatalogAsync("Connected to Apple Music, but no personalized shelves were returned. Showing public charts.", cancellationToken)
@@ -191,6 +151,17 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
             sections,
             IsPersonalized: false,
             Notice: notice);
+    }
+
+    // The shelves of Apple Music's Home page, as music.apple.com requests them, with the user's library and social
+    // shelves included. Falls back to the plain recommendations list when that request is refused.
+    private static async Task<string?> LoadHomeShelvesAsync(string token, IReadOnlyDictionary<string, string> headers, CancellationToken cancellationToken)
+    {
+        var home = await SafeGetAuthorizedAsync(
+            $"{AmpApiBase}/me/recommendations?name=listen-now&with=friendsMix,library,social&platform=web&l=en-US"
+            + "&types=albums,library-albums,library-playlists,playlists,stations,songs,artists",
+            token, headers, cancellationToken).ConfigureAwait(false);
+        return home ?? await SafeGetAuthorizedAsync($"{AmpApiBase}/me/recommendations?l=en-US", token, headers, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string?> SafeGetAuthorizedAsync(

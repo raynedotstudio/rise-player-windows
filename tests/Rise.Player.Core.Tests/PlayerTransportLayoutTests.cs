@@ -108,4 +108,38 @@ public sealed class PlayerTransportLayoutTests
         Assert.IsTrue(controls.HasFlag(TransportControl.Shuffle));
         Assert.IsTrue(controls.HasFlag(TransportControl.Repeat));
     }
+    [TestMethod]
+    public void PinnedControlIsNeverDroppedWhenNarrow()
+    {
+        var layout = TransportLayoutModel.Default();
+        var controls = PlayerTransportLayout.Calculate(0, Widths, 44, false, layout, false, true,
+            TransportControl.Lyrics | TransportControl.Queue);
+        Assert.IsTrue(controls.HasFlag(TransportControl.Lyrics));
+        Assert.IsTrue(controls.HasFlag(TransportControl.Queue));
+        Assert.IsFalse(controls.HasFlag(TransportControl.Volume));
+    }
+
+    [TestMethod]
+    public void PinnedControlInOverflowRowStaysOnTheBar()
+    {
+        var layout = TransportLayoutModel.Default();
+        layout.Move(TransportControl.Lyrics, TransportSection.Overflow, 0);
+        var controls = PlayerTransportLayout.Calculate(2000, Widths, 44, false, layout, false, true, TransportControl.Lyrics);
+        Assert.IsTrue(controls.HasFlag(TransportControl.Lyrics));
+        Assert.AreEqual(TransportControl.Lyrics, PlayerTransportLayout.PinnedOffBar(layout, TransportControl.Lyrics, true));
+    }
+
+    [TestMethod]
+    public void PinnedOffBarControlTakesRoomFromOthers()
+    {
+        var layout = TransportLayoutModel.Default();
+        layout.Move(TransportControl.Lyrics, TransportSection.Overflow, 0);
+        var width = 400.0;
+        while (!PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true).HasFlag(TransportControl.Settings)) width += 4;
+        var pinned = PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true, TransportControl.Lyrics);
+        var unpinned = PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true);
+        Assert.IsTrue(pinned.HasFlag(TransportControl.Lyrics));
+        // Something else left the bar to make room, so nothing is clipped.
+        Assert.AreNotEqual(unpinned, pinned & ~TransportControl.Lyrics);
+    }
 }

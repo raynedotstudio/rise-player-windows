@@ -16,6 +16,11 @@
     <Compile Include="..\shared\EmbeddedResw.cs" Link="Shared\EmbeddedResw.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Fallback iOS wallpapers ship once at the package root rather than embedded in each architecture's DLL. -->
+    <RmpxContent Include="Assets\DeviceManager\appleinc\wallpapers\*" PackagePath="wallpapers\%(Filename)%(Extension)" />
+    <None Include="@(RmpxContent)" Link="%(PackagePath)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />

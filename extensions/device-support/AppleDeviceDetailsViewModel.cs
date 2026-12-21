@@ -16,18 +16,19 @@ using Windows.UI;
 
 namespace Rise.DeviceSupport;
 
-internal sealed record AppleDeviceDetailRow(
-    string Label,
-    string Value,
-    double ProgressValue = 0,
-    Visibility ProgressVisibility = Visibility.Collapsed);
+// A row of the General tab. The software version row toggles its build number when clicked, as in iOS Settings.
+internal sealed record AppleDeviceDetailRow(string Label, string Value, bool IsSoftwareVersion = false);
 
+// A slice of the storage bar and its legend entry.
 internal sealed record AppleDeviceStorageSegment(
     string Label,
-    string Tooltip,
+    string SizeText,
     double Weight,
     Color FillColor,
-    bool IsFree);
+    bool IsFree)
+{
+    public string Tooltip => $"{Label}\n{SizeText}";
+}
 
 internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, IDisposable
 {
@@ -38,6 +39,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     private CancellationTokenSource? loadCts;
     private CancellationTokenSource? firmwareCts;
     private AppleDeviceHardwareInfo? latestHardware;
+    private bool appIconsRequested;
 
     [ObservableProperty]
     public partial bool IsLoading { get; set; } = true;
@@ -51,8 +53,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     [ObservableProperty]
     public partial BitmapImage? DeviceIconBitmap { get; set; }
 
+    // The device's own wallpaper, or a bundled one for its iOS version when it cannot be read. Null for iPods.
     [ObservableProperty]
-    public partial BitmapImage? WallpaperBitmap { get; set; }
+    public partial string? WallpaperPath { get; set; }
 
     [ObservableProperty]
     public partial int SelectedTabIndex { get; set; }
@@ -84,7 +87,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         service.DeviceRemoved += OnServiceDeviceRemoved;
     }
 
-    public string FallbackGlyph => DeviceType.Contains("iPad", StringComparison.OrdinalIgnoreCase) ? "\uE70A"
+    private bool IsPad => DeviceType.Contains("iPad", StringComparison.OrdinalIgnoreCase);
+
+    public string FallbackGlyph => IsPad ? "\uE70A"
         : DeviceType.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || DeviceType.Contains("touch", StringComparison.OrdinalIgnoreCase) ? "\uE8EA"
         : "\uEC4F";
 
@@ -97,11 +102,12 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     public IReadOnlyList<AppleDeviceStorageSegment> StorageSegments { get; private set; } = Array.Empty<AppleDeviceStorageSegment>();
     public bool HasStorage => StorageSegments.Count > 0 || device.HasStorage;
     public string StorageText { get; private set; }
+    // "122.39 GB available of 254.89 GB", at the precision iTunes and Finder show.
+    public string StorageSummary { get; private set; } = string.Empty;
     public string BatteryText { get; private set; } = string.Empty;
     public string BatteryGlyph { get; private set; } = "\uEBB5";
     public bool HasBattery => BatteryText.Length > 0;
 
-    public bool HasWallpaper => WallpaperBitmap is not null;
     public bool HasMusic => MusicItems.Count > 0;
     public bool IsIosDevice =>
         DeviceType.Contains("iPhone", StringComparison.OrdinalIgnoreCase) ||
@@ -112,6 +118,33 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             dt.Contains("iPad", StringComparison.OrdinalIgnoreCase) ||
             dt.Contains("touch", StringComparison.OrdinalIgnoreCase)));
     public string CurrentSoftwareVersion => ActiveHardware?.SoftwareVersion ?? string.Empty;
+    public string BuildVersion { get; private set; } = string.Empty;
+    public bool ShowsBuildNumber { get; private set; }
+    public bool HasBuildNumber => BuildVersion.Length > 0;
+
+    // "iOS 27.3", or "iOS 27.3 (24D60)" once the version has been clicked. iPods show their bare firmware version.
+    public string SoftwareVersionText
+    {
+        get
+        {
+            if (CurrentSoftwareVersion.Length == 0) return string.Empty;
+            var platform = !IsIosDevice ? string.Empty : IsPad && ParseMajor(CurrentSoftwareVersion) >= 13 ? "iPadOS " : "iOS ";
+            var build = ShowsBuildNumber && HasBuildNumber ? $" ({BuildVersion})" : string.Empty;
+            return $"{platform}{CurrentSoftwareVersion}{build}";
+        }
+    }
+
+    public void ToggleBuildNumber()
+    {
+        if (!HasBuildNumber) return;
+        ShowsBuildNumber = !ShowsBuildNumber;
+        var index = DetailItems.ToList().FindIndex(row => row.IsSoftwareVersion);
+        if (index >= 0)
+            DetailItems[index] = DetailItems[index] with { Value = SoftwareVersionText };
+        RaiseStateChanged();
+    }
+
+    private static int ParseMajor(string version) => int.TryParse(version.Split('.')[0], out var major) ? major : 0;
     public string ProductType => ActiveHardware?.ModelNumber ?? string.Empty;
 
     public string RestoreButtonLabel
@@ -201,46 +234,81 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         if (!string.IsNullOrWhiteSpace(snapshot.DeviceName))
             DeviceName = snapshot.DeviceName;
         latestHardware = snapshot.Hardware;
+        BuildVersion = snapshot.BuildVersion;
         DeviceType = FormatSubtitle(snapshot.Hardware, snapshot.DeviceName, device.Model);
         var rel = AppleDeviceParser.ResolveIconRelativePath(snapshot.Hardware);
         DeviceIconBitmap = string.IsNullOrEmpty(rel) ? null : bridge.LoadIconBitmap(rel);
-        WallpaperBitmap = await DecodePngBitmapAsync(snapshot.WallpaperPng);
+        WallpaperPath = await AppleDeviceWallpapers.CacheDeviceWallpaperAsync(snapshot.WallpaperPng, bridge.DataFolder)
+            ?? (IsIosDevice ? AppleDeviceWallpapers.ResolveBundled(CurrentSoftwareVersion, IsPad) : null);
 
         MusicItems = snapshot.Music;
         MovieItems = snapshot.Movies;
         TvShowItems = snapshot.TvShows;
         PhotoItems = snapshot.Photos;
-        AppItems = snapshot.Apps ?? Array.Empty<AppleDeviceAppItem>();
+        // Apps that share files come first, as they are the ones that open; each group stays alphabetical.
+        AppItems = (snapshot.Apps ?? Array.Empty<AppleDeviceAppItem>()).OrderByDescending(app => app.SharesFiles).ToList();
+        appIconsRequested = false;
         StorageSegments = BuildStorageSegments(snapshot);
         if (snapshot.TotalBytesOverride is > 0 && snapshot.FreeBytesOverride is >= 0)
+        {
             StorageText = MediaDeviceClassifier.FormatStorageSummary((ulong)snapshot.TotalBytesOverride.Value, (ulong)snapshot.FreeBytesOverride.Value);
+            StorageSummary = ResourceStrings.Format("AppleDevice_StorageAvailableFormat",
+                FormatBytes(snapshot.FreeBytesOverride.Value), FormatBytes(snapshot.TotalBytesOverride.Value));
+        }
+        else
+        {
+            StorageSummary = StorageText;
+        }
         UpdateBattery(snapshot.Battery);
         BuildDetailRows(snapshot);
     }
 
-    private static async Task<BitmapImage?> DecodePngBitmapAsync(byte[]? pngBytes)
+    // Fetches the apps' icons in the background once the Apps tab is shown. Icons already cached appear at once.
+    public Task LoadAppIconsAsync()
     {
-        if (pngBytes is null || pngBytes.Length == 0) return null;
-        try
+        if (appIconsRequested || AppItems.Count == 0) return Task.CompletedTask;
+        appIconsRequested = true;
+
+        var cacheFolder = Path.Combine(bridge.DataFolder, "appicons");
+        Directory.CreateDirectory(cacheFolder);
+        var missing = new List<AppleDeviceAppItem>();
+        foreach (var app in AppItems)
         {
-            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+            var cached = AppIconPath(cacheFolder, app.BundleId);
+            if (File.Exists(cached)) app.IconPath = cached;
+            else missing.Add(app);
+        }
+        if (missing.Count == 0) return Task.CompletedTask;
+
+        var byBundle = missing.GroupBy(app => app.BundleId).ToDictionary(group => group.Key, group => group.First());
+        var udid = ActiveHardware?.Udid;
+        var token = loadCts?.Token ?? CancellationToken.None;
+        return Task.Run(() =>
+        {
+            try
             {
-                writer.WriteBytes(pngBytes);
-                await writer.StoreAsync();
-                await writer.FlushAsync();
-                writer.DetachStream();
+                LibimobiledeviceBridge.ReadAppIcons(udid, byBundle.Keys, (bundleId, png) =>
+                {
+                    var path = AppIconPath(cacheFolder, bundleId);
+                    File.WriteAllBytes(path, png);
+                    dispatcher?.TryEnqueue(() => byBundle[bundleId].IconPath = path);
+                }, token);
             }
-            stream.Seek(0);
-            var bmp = new BitmapImage();
-            await bmp.SetSourceAsync(stream);
-            return bmp;
-        }
-        catch
-        {
-            return null;
-        }
+            // Icons are decoration: a disconnect or a full disk leaves the placeholders.
+            catch (OperationCanceledException) { }
+            catch (IOException) { }
+        }, CancellationToken.None);
     }
+
+    private static string AppIconPath(string cacheFolder, string bundleId) =>
+        Path.Combine(cacheFolder, string.Concat(bundleId.Split(Path.GetInvalidFileNameChars())) + ".png");
+
+    // A browser for an app's shared Documents folder, as iTunes File Sharing shows it.
+    public AppleAppFilesViewModel CreateAppFiles(AppleDeviceAppItem app) => new(ActiveHardware?.Udid, app, bridge);
+
+    // Tints the window from the wallpaper and returns the colour for the page behind it.
+    public Task<Color?> ApplyWallpaperPageColourAsync() =>
+        WallpaperPath is { } path ? bridge.ApplyArtworkPageColourAsync(path) : Task.FromResult<Color?>(null);
 
     public async Task<bool> RenameDeviceAsync(string newName)
     {
@@ -490,8 +558,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             return;
         }
 
-        var state = battery.IsCharging ? "Charging"
-            : battery.ExternalConnected ? "Plugged in"
+        var state = battery.IsCharging ? ResourceStrings.Get("AppleDevice_Battery_Charging")
+            : battery.ExternalConnected ? ResourceStrings.Get("AppleDevice_Battery_PluggedIn")
             : string.Empty;
         BatteryText = string.IsNullOrEmpty(state) ? $"{battery.LevelPercent}%" : $"{battery.LevelPercent}% · {state}";
         BatteryGlyph = battery.IsCharging || battery.ExternalConnected ? "\uEBB5" : battery.LevelPercent switch
@@ -505,30 +573,18 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         };
     }
 
+    // Storage and battery have their own places on the page, so the rows describe the device itself.
     private void BuildDetailRows(AppleDeviceLibrarySnapshot snapshot)
     {
         DetailItems.Clear();
         var hw = snapshot.Hardware;
-        AddDetail("AppleDevice_Detail_SoftwareVersion", hw.SoftwareVersion);
-        if (HasStorage)
-        {
-            var total = snapshot.TotalBytesOverride is > 0 ? (ulong)snapshot.TotalBytesOverride.Value : device.TotalBytes;
-            var free = snapshot.FreeBytesOverride is >= 0 ? (ulong)snapshot.FreeBytesOverride.Value : device.FreeBytes;
-            var pct = total is > 0 && free is not null && free <= total
-                ? Math.Clamp(100.0 * (total.Value - free.Value) / total.Value, 0, 100)
-                : device.StorageUsedPercent;
-            DetailItems.Add(new AppleDeviceDetailRow(
-                ResourceStrings.Get("AppleDevice_Detail_Storage"),
-                StorageText,
-                pct,
-                Visibility.Visible));
-        }
-        AddDetail("AppleDevice_Detail_Battery", BatteryText);
-        AddDetail("AppleDevice_Detail_Location", device.RootPath);
+        if (SoftwareVersionText.Length > 0)
+            DetailItems.Add(new AppleDeviceDetailRow(ResourceStrings.Get("AppleDevice_Detail_SoftwareVersion"), SoftwareVersionText, IsSoftwareVersion: true));
         AddDetail("AppleDevice_Detail_DeviceType", hw.DeviceType);
         AddDetail("AppleDevice_Detail_Generation", hw.Generation);
         AddDetail("AppleDevice_Detail_Color", hw.Color);
         AddDetail("AppleDevice_Detail_SerialNumber", hw.SerialNumber);
+        AddDetail("AppleDevice_Detail_Location", device.RootPath);
     }
 
     private void AddDetail(string labelKey, string? value)
@@ -554,27 +610,27 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         var video = Math.Clamp(snapshot.VideoBytes, 0, Math.Max(0, used - audio));
         var photos = Math.Clamp(snapshot.PhotoBytes, 0, Math.Max(0, used - audio - video));
         var apps = Math.Clamp(snapshot.AppBytes, 0, Math.Max(0, used - audio - video - photos));
-        var docs = Math.Clamp(snapshot.DocumentsBytes, 0, Math.Max(0, used - audio - video - photos - apps));
-        var remaining = Math.Max(0L, used - audio - video - photos - apps - docs);
-        var other = remaining;
+        var books = Math.Clamp(snapshot.BookBytes, 0, Math.Max(0, used - audio - video - photos - apps));
+        var docs = Math.Clamp(snapshot.DocumentsBytes, 0, Math.Max(0, used - audio - video - photos - apps - books));
+        var other = Math.Max(0L, used - audio - video - photos - apps - books - docs);
 
-        var list = new List<AppleDeviceStorageSegment>(7);
-        AddSegment(list, "Audio", audio, total, Color.FromArgb(255, 244, 162, 126), isFree: false);
-        AddSegment(list, "Video", video, total, Color.FromArgb(255, 167, 139, 250), isFree: false);
-        AddSegment(list, "Photos", photos, total, Color.FromArgb(255, 96, 165, 250), isFree: false);
-        AddSegment(list, "Apps", apps, total, Color.FromArgb(255, 251, 191, 36), isFree: false);
-        AddSegment(list, "Documents & Data", docs, total, Color.FromArgb(255, 45, 212, 191), isFree: false);
-        AddSegment(list, "Other", other, total, Color.FromArgb(255, 100, 116, 139), isFree: false);
-        AddSegment(list, "Free", free, total, Colors.Transparent, isFree: true);
+        var list = new List<AppleDeviceStorageSegment>(8);
+        AddSegment(list, "AppleDevice_Storage_Audio", audio, total, Color.FromArgb(255, 244, 162, 126), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Video", video, total, Color.FromArgb(255, 167, 139, 250), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Photos", photos, total, Color.FromArgb(255, 96, 165, 250), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Apps", apps, total, Color.FromArgb(255, 251, 191, 36), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Books", books, total, Color.FromArgb(255, 251, 113, 133), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Documents", docs, total, Color.FromArgb(255, 45, 212, 191), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Other", other, total, Color.FromArgb(255, 100, 116, 139), isFree: false);
+        AddSegment(list, "AppleDevice_Storage_Free", free, total, Colors.Transparent, isFree: true);
         return list;
     }
 
-    private static void AddSegment(List<AppleDeviceStorageSegment> list, string label, long bytes, long total, Color color, bool isFree)
+    private static void AddSegment(List<AppleDeviceStorageSegment> list, string labelKey, long bytes, long total, Color color, bool isFree)
     {
         if (bytes <= 0 || total <= 0) return;
         var pct = bytes * 100.0 / total;
-        var tooltip = $"{label}\n{FormatBytes(bytes)} ({pct:F0}%)";
-        list.Add(new AppleDeviceStorageSegment(label, tooltip, Math.Max(0.1, pct), color, isFree));
+        list.Add(new AppleDeviceStorageSegment(ResourceStrings.Get(labelKey), FormatBytes(bytes), Math.Max(0.1, pct), color, isFree));
     }
 
     private static string FormatBytes(long bytes)

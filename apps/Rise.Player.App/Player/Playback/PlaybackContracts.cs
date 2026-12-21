@@ -191,6 +191,8 @@ public interface IPlaybackService : IDisposable
     void Seek(long milliseconds);
     int Volume { get; set; }
     bool CanSetVolume { get; }
+    /// <summary>Silences the output without losing <see cref="Volume"/>.</summary>
+    bool IsMuted { get; set; }
     PlaybackState GetState();
 }
 
@@ -231,6 +233,12 @@ public interface IContinuousPlayback
     Task SkipAsync();
 }
 
+/// <summary>Finds an album's animated cover (Apple Music motion art), or null when it has none or it is turned off.</summary>
+public interface IAnimatedArtworkSource
+{
+    Task<Uri?> FindAsync(string album, string artist, System.Threading.CancellationToken cancellationToken);
+}
+
 /// <summary>An engine that can get ready in the background, so the first item opened does not wait for it.</summary>
 public interface IPlaybackWarmUp
 {
@@ -241,6 +249,20 @@ public interface IPlaybackCompletionSource
 {
     event EventHandler? Completed;
 }
+
+/// <summary>An engine that plays one streaming service's own items (Apple Music songs, Spotify tracks) beside mpv.</summary>
+public interface IStreamingPlayback : IPlaybackService
+{
+    /// <summary>True for a queue path this engine plays.</summary>
+    bool Plays(string path);
+}
+
+/// <summary>
+/// The service's own player cannot play this song here: not at all on this PC (no subscription, no protected-audio
+/// support), or not right now (the service is limiting requests, or the song would not start). The song can still be
+/// played from another source.
+/// </summary>
+public sealed class StreamingPlaybackUnavailableException(string message) : InvalidOperationException(message);
 
 public interface IUiDispatcher
 {

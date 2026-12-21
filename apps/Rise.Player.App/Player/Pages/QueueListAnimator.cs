@@ -91,51 +91,34 @@ internal sealed class QueueListAnimator
         storyboard.Begin();
     }
 
-    // Shows or hides the row's action buttons and waveform as the pointer enters or leaves.
-    public void SetRowHovered(Border row, bool hovered)
+    // Hover swaps the now-playing bars for a play/pause button and reveals the row actions.
+    public void SetRowHovered(FrameworkElement row, bool hovered)
     {
         var isCurrent = row.DataContext is QueueItem { IsCurrent: true };
-        var host = FindDescendant<Grid>(row, g => g.Name == "WaveformHost");
-        if (host is not null)
+        if (FindDescendant<Grid>(row, g => g.Name == "WaveformBars") is { } bars)
+            bars.Visibility = (!hovered).ToVisibility();
+        if (FindDescendant<Button>(row, b => b.Name == "QueuePlayPauseButton") is { } button)
         {
-            foreach (var bar in host.Children.OfType<Rectangle>())
-                bar.Visibility = hovered || !isCurrent ? Visibility.Collapsed : Visibility.Visible;
-            if (FindDescendant<Button>(row, b => b.Name == "QueuePlayPauseButton") is { } button)
-            {
-                button.Tag = row.DataContext;
-                button.Visibility = hovered.ToVisibility();
-                if (FindDescendant<FontIcon>(button, i => i.Name == "QueuePlayPauseIcon") is { } icon)
-                {
-                    icon.Glyph = isCurrent ? playPauseGlyph() : "\uE768";
-                    icon.FontSize = 18;
-                }
-                button.Width = 40;
-                button.Height = 40;
-            }
+            button.Tag = row.DataContext;
+            button.Visibility = hovered.ToVisibility();
+            if (FindDescendant<FontIcon>(button, i => i.Name == "QueuePlayPauseIcon") is { } icon)
+                icon.Glyph = isCurrent ? playPauseGlyph() : "\uE768";
         }
-        if (FindDescendant<StackPanel>(row, p => p.Name == "QueueMoveButtons") is { } moves) moves.Opacity = hovered ? 1 : 0;
-        if (FindDescendant<Button>(row, b => b.Name == "QueueRemoveButton") is { } remove) remove.Opacity = hovered ? 1 : 0;
+        if (FindDescendant<StackPanel>(row, p => p.Name == "QueueRowActions") is { } actions) actions.Opacity = hovered ? 1 : 0;
     }
 
     private void OnWaveformTick(object? sender, object args)
     {
         wavePhase += 0.9;
-        var scales = new[]
-        {
-            0.45 + 0.4 * Math.Abs(Math.Sin(wavePhase)),
-            0.45 + 0.4 * Math.Abs(Math.Sin(wavePhase + 1.3)),
-            0.45 + 0.4 * Math.Abs(Math.Sin(wavePhase + 2.6)),
-        };
         foreach (var item in list.Items)
         {
+            if (item is not QueueItem { IsCurrent: true }) continue;
             if (list.ContainerFromItem(item) is not ListViewItem container) continue;
-            var host = FindDescendant<Grid>(container, g => g.Name == "WaveformHost");
-            if (host is null) continue;
-            var bars = host.Children.OfType<Rectangle>().ToList();
-            for (var i = 0; i < bars.Count && i < scales.Length; i++)
-            {
-                if (bars[i].RenderTransform is ScaleTransform scale) scale.ScaleY = scales[i];
-            }
+            if (FindDescendant<Grid>(container, g => g.Name == "WaveformBars") is not { } bars) continue;
+            var index = 0;
+            foreach (var bar in bars.Children.OfType<Rectangle>())
+                if (bar.RenderTransform is ScaleTransform scale)
+                    scale.ScaleY = 0.45 + 0.4 * Math.Abs(Math.Sin(wavePhase + 1.3 * index++));
         }
     }
 

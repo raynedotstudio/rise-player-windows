@@ -54,9 +54,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
     // mpv plays files, discs and streams; Apple Music songs are played in full by Apple's own player.
     private readonly IPlaybackService mediaPlayback;
-    private readonly IPlaybackService? appleMusicPlayback;
+    // The streaming services' own players (Apple Music, Spotify), each playing only its own items.
+    private readonly IReadOnlyList<IStreamingPlayback> streamingPlayback;
     // The engine playing the current item, switched by UsePlaybackForAsync.
     private IPlaybackService playback;
+    private readonly IAnimatedArtworkSource animatedArtworkSource;
+    // The album whose animated art is shown or being found, so a metadata refresh does not restart it.
+    private string animatedArtworkKey = "";
+    private CancellationTokenSource? animatedArtworkCts;
     private readonly IStreamingService streaming;
     private readonly IFilePicker picker;
     private readonly IClipboardImage clipboardImage;
@@ -104,7 +109,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             mpvService.CrossfadeSeconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
     }
 
-    // Starts libmpv (and Apple's player, when signed in) in the background so the first open does not wait for them.
+    // Starts libmpv (and the streaming services' players, when signed in) in the background so the first open does not wait for them.
     public void WarmPlayback()
     {
         foreach (var engine in Engines)
@@ -195,10 +200,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         });
 
     internal PlayerViewModel(IPlaybackService playback, IFilePicker picker, IFolderPicker folderPicker, IUiDispatcher dispatcher, IClipboardImage clipboardImage,
-        IStreamingService? streaming = null, IPlaybackService? appleMusicPlayback = null)
+        IStreamingService? streaming = null, IReadOnlyList<IStreamingPlayback>? streamingPlayback = null, IAnimatedArtworkSource? animatedArtworkSource = null)
     {
+        this.animatedArtworkSource = animatedArtworkSource ?? AppleAnimatedArtworkSource.Instance;
         mediaPlayback = playback;
-        this.appleMusicPlayback = appleMusicPlayback;
+        this.streamingPlayback = streamingPlayback ?? [];
         this.playback = playback;
         this.streaming = streaming ?? StreamingService.Instance;
         this.picker = picker;
@@ -310,6 +316,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanSetVideoFit))]
     [NotifyPropertyChangedFor(nameof(CanFullScreen))]
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
+    [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
     [NotifyPropertyChangedFor(nameof(ShowQueueTabs))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
@@ -329,6 +336,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanSetVideoFit))]
     [NotifyPropertyChangedFor(nameof(CanFullScreen))]
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
+    [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(HasPrevious))]
@@ -453,6 +461,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanSetVideoFit))]
     [NotifyPropertyChangedFor(nameof(CanFullScreen))]
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
+    [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(TrackArtistAlbum))]
@@ -464,6 +473,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanSelectSubtitleTracks))]
     [NotifyPropertyChangedFor(nameof(ShowQueueTabs))]
     public partial MediaProperties? Properties { get; set; }
+
+    /// <summary>The current album's animated cover, shown over the still art while it plays; null when it has none.</summary>
+    [ObservableProperty] public partial Uri? AnimatedArtwork { get; set; }
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
     public partial string PlayPauseText { get; set; } = Strings.Get("Vm_Play.Text");
@@ -610,7 +622,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public string MuteText => IsMuted ? Strings.Get("Vm_Unmute.Text") : Strings.Get("Vm_Mute.Text");
     public bool CanUseAdvanced => CanControl && playback is IAdvancedPlaybackService
         && Properties != null && !MediaSource.IsMidi(Properties.Path);
-    public bool CanMute => CanUseAdvanced && CanSetVolume;
+    public bool CanMute => CanSetVolume;
+
+    /// <summary>
+    /// True while the item plays through an engine that never hands the app its audio (Apple Music plays inside Apple's
+    /// protected web player), so visualisers, sound profiles and playback effects cannot apply to it.
+    /// </summary>
+    public bool AreEffectsUnavailable => CanControl && Properties != null && playback is not IAdvancedPlaybackService;
     public bool CanRepeat => CanControl;
     public bool IsRepeating => RepeatMode != RepeatMode.Off;
     private bool RepeatsAll => RepeatMode == RepeatMode.All;
@@ -762,9 +780,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void SetMuted(bool muted)
     {
         if (!CanMute || IsMuted == muted) return;
-        UseAdvanced(service =>
+        Guard(() =>
         {
-            service.WriteProperty("mute", MpvValues.ToFlag(muted));
+            playback.IsMuted = muted;
             IsMuted = muted;
         });
     }
@@ -1139,7 +1157,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool EffectiveTransparentVisualiserBackground => !VisualiserMode;
     public bool UsesDarkVisualiserOverlay => HasMedia && UsesVisualisation && VisualiserMode;
     public bool CanOpenFileLocation => HasMedia && queue.Count > 0
-        && !MediaSource.IsStream(queue.Current) && !MediaSource.IsDisc(queue.Current) && File.Exists(queue.Current);
+        && MediaSource.Allows(queue.Current, MediaActions.ShowInExplorer) && File.Exists(queue.Current);
+
+    public bool CanShareCurrent => HasMedia && CanShareMedia(Properties?.Path);
+
+    /// <summary>The playing item as a library entry, so it can get the same menu as its row in a list.</summary>
+    public LibraryHubEntry? NowPlayingEntry() => HasMedia && Properties is { Path.Length: > 0 } properties
+        ? new LibraryHubEntry
+        {
+            Title = properties.Title,
+            Artist = properties.Artist,
+            Album = properties.Album,
+            Paths = new[] { properties.Path },
+            IsVideo = properties.IsVideo,
+        }
+        : null;
 
     // Local file path for shell actions such as Open with; only meaningful when CanOpenFileLocation is true.
     public string CurrentFilePath => queue.Current;
@@ -1218,8 +1250,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             var state = playback.GetState();
-            Properties = await ((IVisualisationPlaybackService)playback).OpenAsync(Properties!.Path, selected,
-                state.IsSeekable ? state.Position : 0, !state.IsPlaying);
+            Properties = KeepLoadedDetails(await ((IVisualisationPlaybackService)playback).OpenAsync(Properties!.Path, selected,
+                state.IsSeekable ? state.Position : 0, !state.IsPlaying));
             Visualisation = selected;
             if (!string.IsNullOrEmpty(Properties.ArtworkError)) Error = Properties.ArtworkError;
         }
@@ -1235,6 +1267,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             Refresh();
             VisualisationChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    // Reopening the item on show (to change its visualiser) keeps what was learned after it first opened: a stream's
+    // artwork and metadata load later, and the engine's reopen does not have them, so the cover would go blank.
+    private MediaProperties KeepLoadedDetails(MediaProperties reopened)
+    {
+        if (Properties is not { } current || !string.Equals(current.Path, reopened.Path, StringComparison.OrdinalIgnoreCase))
+            return reopened;
+        var kept = reopened with { AlbumArt = reopened.AlbumArt ?? current.AlbumArt };
+        return current.IsStream ? kept with { Title = current.Title, Artist = current.Artist, Album = current.Album } : kept;
     }
 
     // The imported external preset (.milk / .avs), or null when none is stored.
@@ -1653,9 +1695,59 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         RebuildQueueItems();
     }
 
+    // A music service link (an Apple Music album, playlist or song) joins the queue as the songs it holds.
     public void EnqueuePaths(IReadOnlyList<string> paths, bool playNext)
     {
         if (disposed || paths.Count == 0) return;
+        if (paths.Any(streaming.IsCollectionLink))
+        {
+            Run(() => EnqueueLinksAsync(paths, playNext));
+            return;
+        }
+        EnqueueResolvedPaths(paths, playNext);
+    }
+
+    private async Task EnqueueLinksAsync(IReadOnlyList<string> paths, bool playNext)
+    {
+        if (!PlayerSettingsStore.Instance.StreamingEnabled)
+        {
+            Error = Strings.Get("Vm_Streaming_Disabled.Text");
+            return;
+        }
+        var expanded = new List<string>();
+        IsBusy = true;
+        try
+        {
+            foreach (var path in paths)
+            {
+                if (!streaming.IsCollectionLink(path))
+                {
+                    expanded.Add(path);
+                    continue;
+                }
+                var collection = await streaming.ResolveCollectionAsync(path);
+                if (collection.Error is not null)
+                {
+                    Error = collection.Error;
+                    continue;
+                }
+                foreach (var track in collection.Tracks)
+                {
+                    if (await ResolvePlayableSafeAsync(track, CancellationToken.None) is not { } playable) continue;
+                    RegisterResolvedTrack(track, playable);
+                    expanded.Add(playable);
+                }
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+        if (!disposed && expanded.Count > 0) EnqueueResolvedPaths(expanded, playNext);
+    }
+
+    private void EnqueueResolvedPaths(IReadOnlyList<string> paths, bool playNext)
+    {
         if (!HasMedia)
         {
             _ = SetQueuePathsAsync(paths, 0);
@@ -2064,8 +2156,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             var state = playback.GetState();
-            Properties = await ((IVisualisationPlaybackService)playback).OpenAsync(Properties.Path, AudioVisualisation.AlbumArt,
-                state.IsSeekable ? state.Position : 0, !state.IsPlaying);
+            Properties = KeepLoadedDetails(await ((IVisualisationPlaybackService)playback).OpenAsync(Properties.Path, AudioVisualisation.AlbumArt,
+                state.IsSeekable ? state.Position : 0, !state.IsPlaying));
         }
         catch (Exception ex) { Report(ex); }
         finally { Refresh(); RaiseExtensionState(); }
@@ -2165,6 +2257,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         HasMedia = true;
         CanSetVolume = playback.CanSetVolume;
         if (playback is MpvPlaybackService mpvProps) _ = LoadCurrentPropertiesAsync(mpvProps, path);
+        ExtendQueueIfRunningOut();
     });
 
     // Reads artwork and tags off the UI thread so a track change does not stall the controls.
@@ -2582,6 +2675,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     partial void OnPropertiesChanged(MediaProperties? value)
     {
         AccentColourService.UpdateFromMedia(value);
+        UpdateAnimatedArtwork(value);
         AudioTracks = Array.Empty<PlaybackTrack>();
         SubtitleTracks = Array.Empty<PlaybackTrack>();
         SecondarySubtitleText = "";
@@ -2624,6 +2718,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public Task ShareFilesAsync(IReadOnlyList<string> paths, string title) => ShareService.ShareFilesAsync(OwnerWindowHandle, paths, title);
 
     public Task ShareTextAsync(string text, string title) => ShareService.ShareTextAsync(OwnerWindowHandle, text, title);
+
+    /// <summary>True when <see cref="ShareMediaAsync"/> has something to share for this item.</summary>
+    public static bool CanShareMedia(string? path) => MediaSource.Allows(path, MediaActions.ShareInfo);
+
+    /// <summary>
+    /// Shares one playing or queued item: the file itself when it is on this PC, otherwise its title and artist with
+    /// a link anyone can open (<see cref="MediaSource.PublicLinkFor"/>).
+    /// </summary>
+    public Task ShareMediaAsync(string path, string title, string artist)
+    {
+        if (MediaSource.Allows(path, MediaActions.ShareFile) && File.Exists(path)) return ShareFilesAsync(new[] { path }, title);
+        if (!CanShareMedia(path)) return Task.CompletedTask;
+        var info = string.IsNullOrWhiteSpace(artist) ? title : Strings.Format("Share_SongInfo.Text", title, artist);
+        var link = MediaSource.PublicLinkFor(path);
+        return ShareTextAsync(link is null ? info : $"{info}\n{link}", title);
+    }
 
     public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => ArtistCardArtwork.FindAppleMusicArtistUrlAsync(artistName);
 
@@ -2900,17 +3010,59 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (!disposed && ReferenceEquals(sender, playback)) { Error = message; IsPlaying = false; PlayPauseText = Strings.Get("Vm_Play.Text"); }
     });
 
-    private IPlaybackService[] Engines =>
-        appleMusicPlayback is null ? [mediaPlayback] : [mediaPlayback, appleMusicPlayback];
+    private IEnumerable<IPlaybackService> Engines => streamingPlayback.Prepend(mediaPlayback);
 
     // Switches to the engine the item needs, stopping the other so two engines never play at once.
     private async Task UsePlaybackForAsync(string path)
     {
-        var engine = appleMusicPlayback is not null && MediaSource.IsAppleMusic(path) ? appleMusicPlayback : mediaPlayback;
+        var engine = streamingPlayback.FirstOrDefault(service => service.Plays(path)) ?? mediaPlayback;
         if (ReferenceEquals(engine, playback)) return;
         var previous = playback;
         playback = engine;
+        // Volume and mute carry over to the engine that takes over before it opens anything, so the first moments of a
+        // song are never at the other engine's level.
+        if (engine.CanSetVolume)
+            Guard(() =>
+            {
+                engine.Volume = Volume;
+                engine.IsMuted = IsMuted;
+            });
         await previous.StopAsync();
+    }
+
+    // Each album is looked up once; a later refresh of the same album's metadata keeps the art that is playing.
+    private void UpdateAnimatedArtwork(MediaProperties? media)
+    {
+        var key = media is null || media.IsVideo || string.IsNullOrWhiteSpace(media.Album) || string.IsNullOrWhiteSpace(media.Artist)
+            ? ""
+            : $"{media.Artist.Trim()}\n{media.Album.Trim()}";
+        if (string.Equals(key, animatedArtworkKey, StringComparison.OrdinalIgnoreCase)) return;
+        animatedArtworkKey = key;
+        animatedArtworkCts?.Cancel();
+        animatedArtworkCts?.Dispose();
+        animatedArtworkCts = null;
+        AnimatedArtwork = null;
+        if (media is null || key.Length == 0) return;
+
+        var cts = animatedArtworkCts = new CancellationTokenSource();
+        _ = FindAnimatedArtworkAsync(media.Album, media.Artist, key, cts.Token);
+    }
+
+    private async Task FindAnimatedArtworkAsync(string album, string artist, string key, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var video = await animatedArtworkSource.FindAsync(album, artist, cancellationToken);
+            dispatcher.Enqueue(() =>
+            {
+                if (!disposed && key == animatedArtworkKey) AnimatedArtwork = video;
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            Debug.WriteLine(ex);
+        }
     }
 
     private void Report(Exception ex)
@@ -2951,6 +3103,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (disposed) return;
         disposed = true;
+        animatedArtworkCts?.Cancel();
+        animatedArtworkCts?.Dispose();
         CancelCollectionResolution();
         ExtensionRegistry.EventRaised -= OnExtensionEventRaised;
         foreach (var engine in Engines)

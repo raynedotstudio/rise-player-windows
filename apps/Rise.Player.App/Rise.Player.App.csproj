@@ -38,6 +38,7 @@
     <Content Include="Assets\Amm\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Native\$(Platform)\libmpv-2.dll" Condition="Exists('Native\$(Platform)\libmpv-2.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Player\Streaming\AppleMusicBridge.js" LogicalName="Rise.AppleMusicBridge.js" />
+    <EmbeddedResource Include="Player\Streaming\SpotifyBridge.js" LogicalName="Rise.SpotifyBridge.js" />
     <Content Include="Native\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Player\Assets\Shaders\mpv360.glsl" Link="Assets\Shaders\mpv360.glsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="BundledExtensions\*.rmpx" Condition="Exists('BundledExtensions')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

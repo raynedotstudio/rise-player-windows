@@ -164,6 +164,14 @@
                 <ToggleSwitch x:Name="StreamingEnabledToggle" x:FieldModifier="internal" Toggled="OnStreamingEnabledToggled" />
             </controls:SettingsCard>
 
+            <!-- Works offline too (from the library), so it stays available when streaming is off. -->
+            <controls:SettingsCard x:Uid="Settings_SmartQueue">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.SmartQueue, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
             <StackPanel x:Name="StreamingOptionsPanel" Spacing="2">
                 <controls:SettingsCard x:Uid="Settings_StreamQuality">
                     <controls:SettingsCard.HeaderIcon>

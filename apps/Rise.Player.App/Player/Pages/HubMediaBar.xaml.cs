@@ -4,11 +4,13 @@ using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
+using Rise.Library;
 using Windows.UI;
 
 namespace Rise.App.Player;
@@ -65,7 +67,15 @@ internal sealed partial class HubMediaBar : UserControl
 
     private void OnArtworkPointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ArtworkHoverOverlay.Opacity = 1;
 
-    private void OnCloseMediaClick(object sender, RoutedEventArgs e) => ViewModel.CloseMediaCommand.Execute(null);
+    // The playing item gets the menu its row in the library or a streaming list has, with what its media allows.
+    private void OnNowPlayingRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (ViewModel.NowPlayingEntry() is not { } entry) return;
+        var anchor = (UIElement)sender;
+        LibraryContextMenu.ShowEntry(entry, anchor, e.GetPosition(anchor), entry.IsVideo ? LibraryHubKind.Videos : LibraryHubKind.Songs,
+            ViewModel, MediaActions.All);
+        e.Handled = true;
+    }
 
     // Sidebar and options actions live in the full player, so the hub opens now playing with the matching panel.
     private void OnTransportSettingsRequested(object? sender, EventArgs e) => PlayerActionRequested?.Invoke(this, HubPlayerAction.Settings);

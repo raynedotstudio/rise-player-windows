@@ -7,6 +7,7 @@
       RmpxPackageName  the .rmpx file name without extension
       RmpxAssemblies   the extension's own assembly names (without .dll), shipped per architecture
       RmpxExtras       optional root-level files from the x64 output (for example TagLibSharp.dll)
+    and may list RmpxContent items, each with a PackagePath, for large architecture-neutral assets.
 
     The x64 Release build drives packaging and builds the x86 and ARM64 outputs itself.
   -->
@@ -34,6 +35,8 @@
     <Copy SourceFiles="@(RmpxNativeX64)" DestinationFolder="$(RmpxStaging)arch\win-x64" SkipUnchangedFiles="true" Condition="'@(RmpxNativeX64)' != ''" />
     <Copy SourceFiles="@(RmpxNativeArm64)" DestinationFolder="$(RmpxStaging)arch\win-arm64" SkipUnchangedFiles="true" Condition="'@(RmpxNativeArm64)' != ''" />
     <Copy SourceFiles="@(RmpxWinUsb)" DestinationFolder="$(RmpxStaging)winusb" SkipUnchangedFiles="true" Condition="'@(RmpxWinUsb)' != ''" />
+    <!-- Architecture-neutral files the project lists as RmpxContent ship once at the package root, at their PackagePath. -->
+    <Copy SourceFiles="@(RmpxContent)" DestinationFiles="@(RmpxContent->'$(RmpxStaging)%(PackagePath)')" SkipUnchangedFiles="true" Condition="'@(RmpxContent)' != ''" />
 
     <!-- A library build does not copy its NuGet dependencies, so the extras come from a publish of the x64 build. -->
     <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Condition="'$(RmpxExtras)' != ''"

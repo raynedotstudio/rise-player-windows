@@ -11,10 +11,13 @@ namespace Rise.App.Player;
 /// Plays Apple Music songs (<c>applemusic://song/{id}</c>) in full, and radio stations
 /// (<c>applemusic://station/{id}</c>), for a signed-in subscriber, through Apple's own web player. A station is one
 /// queue item that reports each song it moves on to. Position is reported by the player a few times a second and advanced locally in between, so the
-/// seek bar moves smoothly. Effects that need the decoded audio (equaliser, visualisers) are mpv-only.
+/// seek bar moves smoothly. Apple's audio is DRM-protected inside the browser, out of reach of the app (Windows also
+/// silences it in loopback capture), so effects that need the audio (equaliser, visualisers) are mpv-only.
 /// </summary>
-internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCompletionSource, IContinuousPlayback
+internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, IContinuousPlayback
 {
+    public bool Plays(string path) => MediaSource.IsAppleMusic(path);
+
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(30);
 
@@ -26,6 +29,7 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
     private readonly object gate = new();
     private TaskCompletionSource<bool> ready = NewReadySource();
     private int volume = 100;
+    private bool muted;
     // What the transport shows. The clock below only runs once Apple's player confirms the audio is playing, so the
     // position (and synced lyrics) never runs ahead of what is heard while a song buffers.
     private bool isPlaying;
@@ -76,7 +80,6 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
             await player.StartAsync(reload);
             if (!await WaitForReadyAsync()) return;
             await player.WarmUpAsync();
-            Log("Apple Music player warmed up.");
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
         {
@@ -102,9 +105,24 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
         set
         {
             volume = Math.Max(0, value);
-            _ = RunAsync(player.SetVolumeAsync(Math.Min(volume, 100) / 100.0));
+            _ = RunAsync(player.SetVolumeAsync(Gain));
         }
     }
+
+    public bool IsMuted
+    {
+        get => muted;
+        set
+        {
+            muted = value;
+            _ = RunAsync(player.SetVolumeAsync(Gain));
+        }
+    }
+
+    // mpv's volume is cubic (gain = (volume / 100)^3) and Apple's player is linear, so the same slider position would be
+    // far louder here than for local files below 100%. The same curve keeps both at one loudness. Apple's player cannot
+    // go above 1, so a boost past 100% plays at full volume.
+    private double Gain => muted ? 0 : Math.Pow(Math.Min(volume, 100) / 100.0, 3);
 
     public async Task<MediaProperties> OpenAsync(string path)
     {
@@ -131,7 +149,7 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
         }
         try
         {
-            await player.SetVolumeAsync(Math.Min(volume, 100) / 100.0);
+            await player.SetVolumeAsync(Gain);
             await player.LoadAsync(requestId, kind, id);
             var loaded = await load.Task.WaitAsync(LoadTimeout);
             if (loaded.Kind == AppleMusicBridgeMessageKind.LoadFailed)
@@ -140,6 +158,7 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
                 throw new InvalidOperationException($"Apple Music could not play this {what}: {loaded.Message}");
             }
             Log($"Apple Music started {what} {id} ({loaded.CatalogDurationMs / 1000} s): queued in {loaded.QueueMs} ms, started in {loaded.StartMs} ms.");
+            if (loaded.Diagnostics.Length > 0) Log($"Slow start: {loaded.Diagnostics}");
 
             lock (gate)
             {
@@ -268,6 +287,9 @@ internal sealed class AppleMusicPlaybackService : IPlaybackService, IPlaybackWar
                 break;
             case AppleMusicBridgeMessageKind.Ended:
                 OnEnded();
+                break;
+            case AppleMusicBridgeMessageKind.WarmedUp:
+                Log($"Apple Music warm-up {message.Message} ({message.StartMs} ms).");
                 break;
             case AppleMusicBridgeMessageKind.Error:
                 // A failure while a song is being queued is reported by its load instead.

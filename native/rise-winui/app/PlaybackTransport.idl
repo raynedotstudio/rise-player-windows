@@ -1,9 +1,0 @@
-namespace Rise.App.Cpp
-{
-    [default_interface]
-    runtimeclass PlaybackTransport : Microsoft.UI.Xaml.Controls.UserControl
-    {
-        PlaybackTransport();
-        Boolean IsPlaying;
-    }
-}

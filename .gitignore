@@ -368,7 +368,4 @@ LastFM.cs
 native/target/
 apps/Rise.Player.App/BundledExtensions/risems-ex-device-support.rmpx
 
-# Native C++ build artifacts and external toolkit checkout
-native/rise-winui/build/
-native/external/
 extensions/device-support/dist/risems-ex-device-support.rmpx

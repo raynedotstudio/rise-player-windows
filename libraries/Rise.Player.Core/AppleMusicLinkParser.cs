@@ -8,7 +8,8 @@ namespace Rise.App.Player;
 
 /// <summary>
 /// A track from a music service link. PreviewUrl is the 30-second preview, kept as a fallback when the track cannot be
-/// played in full. <see cref="AppleMusicId"/> is set when Apple Music itself can play the track.
+/// played in full. <see cref="AppleMusicId"/> and <see cref="SpotifyId"/> are set when that service itself can play the
+/// track.
 /// </summary>
 public sealed record MusicTrack(string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, TimeSpan Duration, string? TrackId = null)
 {
@@ -17,6 +18,9 @@ public sealed record MusicTrack(string Title, string Artist, string Album, strin
     /// (<c>ra.</c>). Null when the track is not from Apple Music.
     /// </summary>
     public string? AppleMusicId { get; init; }
+
+    /// <summary>The Spotify track id (22 base-62 characters) that plays this item; null when it is not from Spotify.</summary>
+    public string? SpotifyId { get; init; }
 
     internal static MusicTrack FromCatalog(CatalogTrack track) => new(
         track.Title, track.Artist, track.Album, track.ArtworkUrl, track.PreviewUrl,

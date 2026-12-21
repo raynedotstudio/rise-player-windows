@@ -15,7 +15,8 @@ public sealed class ResponsiveLayoutTests
     [TestMethod]
     public void DockedSidebarLeavesMinimumContentWidth()
     {
-        var width = ResponsiveLayout.ClampSidebarWidth(360, 800);
+        // An 800 px window keeps 420 px for content, so a wider sidebar request stops at 380 px.
+        var width = ResponsiveLayout.ClampSidebarWidth(600, 800);
         Assert.AreEqual(380, width, 0.001);
     }
 

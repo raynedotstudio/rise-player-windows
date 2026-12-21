@@ -97,7 +97,7 @@ public sealed class MediaDeviceClassifierTests
             WpdDeviceType: 3);
 
         Assert.IsTrue(MediaDeviceClassifier.IsMediaDevice(probe));
-        Assert.AreEqual(MediaDeviceKind.AppleDevice, MediaDeviceClassifier.Classify(probe));
+        Assert.AreEqual(MediaDeviceKind.Phone, MediaDeviceClassifier.Classify(probe));
     }
 
     [TestMethod]

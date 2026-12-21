@@ -1038,6 +1038,12 @@
   <data name="Transport_OpenFileLocation.ToolTipService.ToolTip" xml:space="preserve">
     <value>Show in File Explorer</value>
   </data>
+  <data name="Transport_Time.AutomationProperties.Name" xml:space="preserve">
+    <value>Toggle elapsed or remaining time</value>
+  </data>
+  <data name="Transport_Time.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Toggle elapsed or remaining time</value>
+  </data>
   <data name="Transport_NowPlayingOptions.AutomationProperties.Name" xml:space="preserve">
     <value>More options</value>
   </data>
@@ -1950,12 +1956,6 @@ Song by {1}</value>
   <data name="Advanced_Result.Header" xml:space="preserve">
     <value>Output</value>
   </data>
-  <data name="Queue_UpNext.Content" xml:space="preserve">
-    <value>Up next</value>
-  </data>
-  <data name="Queue_Album.Content" xml:space="preserve">
-    <value>Album</value>
-  </data>
   <data name="Queue_PlayPause.AutomationProperties.Name" xml:space="preserve">
     <value>Play or pause</value>
   </data>
@@ -1982,6 +1982,33 @@ Song by {1}</value>
   </data>
   <data name="Queue_RemoveItem.Text" xml:space="preserve">
     <value>Remove</value>
+  </data>
+  <data name="Queue_Title.Text" xml:space="preserve">
+    <value>Queue</value>
+  </data>
+  <data name="Queue_Add.AutomationProperties.Name" xml:space="preserve">
+    <value>Add to queue</value>
+  </data>
+  <data name="Queue_Add.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Add to queue</value>
+  </data>
+  <data name="Queue_AddEmpty.Content" xml:space="preserve">
+    <value>Add to queue</value>
+  </data>
+  <data name="Queue_More.AutomationProperties.Name" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="Queue_Close.AutomationProperties.Name" xml:space="preserve">
+    <value>Close queue</value>
+  </data>
+  <data name="Queue_Close.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Close queue</value>
+  </data>
+  <data name="Queue_List.AutomationProperties.Name" xml:space="preserve">
+    <value>Queue</value>
   </data>
   <data name="Queue_Empty.Text" xml:space="preserve">
     <value>Nothing in the queue yet</value>
@@ -3049,11 +3076,6 @@ Song by {1}</value>
   </data>
   <data name="Onboarding_Extensions_Installed_Many.Text" xml:space="preserve">
     <value>{0} extensions installed</value>
-  </data>  <data name="HubMediaBar_Close.AutomationProperties.Name" xml:space="preserve">
-    <value>Close media</value>
-  </data>
-  <data name="HubMediaBar_Close.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Close media</value>
   </data>
   <data name="PlaylistDescription_Placeholder.Text" xml:space="preserve">
     <value>What is this playlist about?</value>
@@ -3290,4 +3312,19 @@ Song by {1}</value>
     <value>Drive location</value>
   </data>  <data name="Devices_SafeToDisconnect" xml:space="preserve">
     <value>It is safe to disconnect this device.</value>
-  </data></root>
+  </data>  <data name="Menu_AddToQueue.Text" xml:space="preserve">
+    <value>Add to queue</value>
+  </data>
+  <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
+    <value>Apple Music protects its audio, so visualisers and sound effects aren't available</value>
+  </data>
+  <data name="Settings_SmartQueue.Header" xml:space="preserve">
+    <value>Smart queue</value>
+  </data>
+  <data name="Settings_SmartQueue.Description" xml:space="preserve">
+    <value>Automatically add similar songs to the end of my queue when I'm running out of songs</value>
+  </data>
+  <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
+    <value>Smart queue added {0} similar songs.</value>
+  </data>
+</root>

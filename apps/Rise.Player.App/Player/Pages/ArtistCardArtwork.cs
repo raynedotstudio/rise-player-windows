@@ -28,7 +28,6 @@ internal enum ArtistArtKind
 internal sealed record ArtistHeroMedia(Uri? Video, Color? BackgroundColor);
 
 // Summary of an artist's album from Apple's catalog, used for "More albums by this artist".
-internal sealed record RemoteArtistAlbum(string Title, string Artist, string Url, string? ArtworkUrl, uint Year);
 
 // Fetches artist photos from the Apple Music artist page (mzstatic CDN) when the Internet artist art setting is on.
 // Results are cached to disk and returned as a URI, following the AlbumCardArtwork pattern.
@@ -198,9 +197,11 @@ internal static class ArtistCardArtwork
     }
 
     // Looks up albums by the given artist on Apple's catalog for the "More albums by this artist" shelf.
-    internal static async Task<IReadOnlyList<RemoteArtistAlbum>> LoadArtistAlbumsAsync(string artistName, CancellationToken ct = default)
+    // The artist's albums from the public iTunes search, for when Apple Music is not signed in. Editions are left for
+    // the caller to merge.
+    internal static async Task<IReadOnlyList<CatalogAlbum>> LoadArtistAlbumsAsync(string artistName, CancellationToken ct = default)
     {
-        var albums = new List<RemoteArtistAlbum>();
+        var albums = new List<CatalogAlbum>();
         if (string.IsNullOrWhiteSpace(artistName)) return albums;
 
         var term = Uri.EscapeDataString(artistName.Trim());
@@ -208,7 +209,6 @@ internal static class ArtistCardArtwork
         if (search is null || !search.Value.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
             return albums;
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in results.EnumerateArray())
         {
             var collectionType = ReadStringProperty(item, "collectionType");
@@ -226,8 +226,6 @@ internal static class ArtistCardArtwork
             var trimmedTitle = title.Trim();
             if (IsSingleOrEp(trimmedTitle, item))
                 continue;
-            if (!seen.Add(trimmedTitle))
-                continue;
 
             var art = ReadStringProperty(item, "artworkUrl100");
             if (!string.IsNullOrWhiteSpace(art))
@@ -238,7 +236,12 @@ internal static class ArtistCardArtwork
             if (releaseDate is { Length: >= 4 } && uint.TryParse(releaseDate.AsSpan(0, 4), out var parsedYear))
                 year = parsedYear;
 
-            albums.Add(new RemoteArtistAlbum(trimmedTitle, artist.Trim(), url, art, year));
+            var trackCount = item.TryGetProperty("trackCount", out var count) && count.TryGetInt32(out var tracks) ? tracks : 0;
+            var id = item.TryGetProperty("collectionId", out var collectionId) ? collectionId.ToString() : url;
+            albums.Add(new CatalogAlbum(id, trimmedTitle, artist.Trim(), url, art, year, trackCount)
+            {
+                IsClean = ReadStringProperty(item, "collectionExplicitness") == "cleaned",
+            });
         }
 
         return albums;
@@ -542,12 +545,16 @@ internal static class ArtistCardArtwork
             if (pendingInfo is null || line.Length == 0 || line.StartsWith('#')) continue;
 
             var bandwidth = Regex.Match(pendingInfo, @"(?<![A-Z-])BANDWIDTH=(\d+)");
+            var pendingResolution = Regex.Match(pendingInfo, @"RESOLUTION=(\d+)x(\d+)");
             var codecs = Regex.Match(pendingInfo, @"CODECS=""([^""]+)""");
             pendingInfo = null;
             if (!bandwidth.Success || !Uri.TryCreate(master, line, out var uri)) continue;
 
+            // H.264 plays everywhere (HEVC needs an optional codec). Above 1080p only costs start-up time and decoding for
+            // art shown at a few hundred pixels, so larger variants rank below every 1080p-or-smaller one.
             var score = long.Parse(bandwidth.Groups[1].Value);
-            if (codecs.Success && codecs.Groups[1].Value.StartsWith("avc1", StringComparison.OrdinalIgnoreCase)) score += 1L << 40;
+            if (codecs.Success && codecs.Groups[1].Value.StartsWith("avc1", StringComparison.OrdinalIgnoreCase)) score += 1L << 42;
+            if (!IsLargerThan1080p(pendingResolution)) score += 1L << 41;
             if (score > bestScore)
             {
                 bestScore = score;
@@ -557,6 +564,10 @@ internal static class ArtistCardArtwork
 
         return best;
     }
+
+    private static bool IsLargerThan1080p(Match resolution) =>
+        resolution.Success &&
+        long.Parse(resolution.Groups[1].Value) * long.Parse(resolution.Groups[2].Value) > 1920L * 1080;
 
     private static Uri? FindPlayableString(JsonElement element)
     {

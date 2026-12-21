@@ -18,7 +18,10 @@ public enum AppleMusicBridgeMessageKind
     /// <summary>The song finished.</summary>
     Ended,
     /// <summary>Playback failed after the song started.</summary>
-    Error
+    Error,
+    /// <summary>The warm-up finished; <see cref="AppleMusicBridgeMessage.StartMs"/> is how long it took and
+    /// <see cref="AppleMusicBridgeMessage.Message"/> what it did.</summary>
+    WarmedUp
 }
 
 /// <summary>
@@ -44,6 +47,9 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
     public long QueueMs { get; init; }
     public long StartMs { get; init; }
 
+    /// <summary>For a slow start only: when playback reached each stage, and the slowest requests.</summary>
+    public string Diagnostics { get; init; } = "";
+
     public static bool TryParse(string? json, [NotNullWhen(true)] out AppleMusicBridgeMessage? message)
     {
         message = null;
@@ -66,6 +72,7 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
                 Message = root.ReadString("message"),
                 Title = root.ReadString("title"),
                 ArtworkUrl = root.ReadString("artworkUrl"),
+                Diagnostics = root.ReadString("diagnostics"),
                 Artist = root.ReadString("artist"),
                 Album = root.ReadString("album")
             };
@@ -86,6 +93,7 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
         "loadFailed" => AppleMusicBridgeMessageKind.LoadFailed,
         "ended" => AppleMusicBridgeMessageKind.Ended,
         "error" => AppleMusicBridgeMessageKind.Error,
+        "warmedUp" => AppleMusicBridgeMessageKind.WarmedUp,
         _ => null
     };
 

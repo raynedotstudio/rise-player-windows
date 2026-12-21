@@ -58,7 +58,11 @@ public sealed partial class CollectionDetailsPage : UserControl
         ApplyDefaultTextColor();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        Hero.SizeChanged += (_, e) => HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
+        Hero.SizeChanged += (_, e) =>
+        {
+            HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
+            LayoutHeroCollage();
+        };
         PlayButton.Click += OnPlayClick;
         ShuffleButton.Click += OnShuffleClick;
         ItemList.ItemClick += OnSongClick;
@@ -170,6 +174,17 @@ public sealed partial class CollectionDetailsPage : UserControl
             viewModel.Run(() => viewModel.OpenShuffledAsync(playPaths));
     }
 
+    // A streamed song's own link (its Spotify page, or its Apple Music page in the album's or playlist's storefront),
+    // so its menu acts on that song alone. Songs without one get no path, and so no menu; clicking still plays them.
+    private static IReadOnlyList<string> SongPaths(MusicTrack track, string collectionUrl)
+    {
+        if (SpotifyLinkParser.IsSpotifyUrl(collectionUrl) && SpotifyTrackUri.IsTrackId(track.SpotifyId))
+            return new[] { SpotifyTrackUri.WebUrl(track.SpotifyId) };
+        if (track.AppleMusicId is not { } songId || !AppleMusicTrackUri.IsSongId(songId)) return Array.Empty<string>();
+        var storefront = AppleMusicLink.TryParse(collectionUrl, out var link) ? link.Storefront : AppleMusicLink.DefaultStorefront;
+        return new[] { AppleMusicLink.SongUrl(songId, storefront) };
+    }
+
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not LibraryHubEntry song) return;
@@ -195,6 +210,7 @@ public sealed partial class CollectionDetailsPage : UserControl
     {
         HeroImage.Source = LibraryHubController.ToBitmap(cover);
         HeroImage.Visibility = Visibility.Visible;
+        StopHeroCollageAnimation();
         HeroCollage.Visibility = Visibility.Collapsed;
         FadeInElement(HeroMedia);
     }
@@ -357,6 +373,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         }
         HeroMedia.Height = Math.Max(HeroHeight, Hero.ActualHeight) * 2.5;
         HeroMedia.Width = e.NewSize.Width;
+        LayoutHeroCollage();
     }
 
     private static MenuFlyoutItem MenuItem(string text, string? glyph, Action onClick) => MenuIcons.Item(text, glyph, onClick);

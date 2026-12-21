@@ -35,7 +35,7 @@
                 <local:OpacityMaskView.Content>
                     <Grid>
                         <Image x:Name="HeroImage" Opacity="0.3" Stretch="UniformToFill" Visibility="Collapsed" />
-                        <Grid x:Name="HeroCollage" Opacity="0.3" Visibility="Collapsed" />
+                        <Grid x:Name="HeroCollage" Opacity="0.3" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" />
                     </Grid>
                 </local:OpacityMaskView.Content>
                 <local:OpacityMaskView.OpacityMask>
@@ -140,6 +140,13 @@
                                         <TextBlock x:Uid="Hub_Share" />
                                     </StackPanel>
                                 </DropDownButton>
+                                <!-- A streaming playlist shares its link, so it needs no menu. -->
+                                <Button x:Name="ShareLinkButton" Visibility="Collapsed" Click="OnShareLinkClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontSize="16" Glyph="&#xE72D;" />
+                                        <TextBlock x:Uid="Hub_Share" />
+                                    </StackPanel>
+                                </Button>
                                 <DropDownButton x:Name="OptionsButton" Visibility="Collapsed" ToolTipService.ToolTip="More options" AutomationProperties.Name="More options">
                                     <FontIcon FontSize="16" Glyph="&#xE712;" />
                                 </DropDownButton>

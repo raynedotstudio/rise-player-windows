@@ -114,7 +114,7 @@ public sealed partial class CollectionDetailsPage
             Album = string.IsNullOrWhiteSpace(t.Album) ? album.Title : t.Album,
             TrackNumber = (uint)(i + 1),
             Duration = t.Duration,
-            Paths = new[] { album.Paths[0] },
+            Paths = SongPaths(t, album.Paths[0]),
         }).ToArray();
 
         DispatcherQueue.TryEnqueue(() =>
@@ -140,7 +140,11 @@ public sealed partial class CollectionDetailsPage
             ? Task.FromResult<ArtistHeroMedia?>(null)
             : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, ct);
         var coverTask = AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
-        await Task.WhenAll(mediaTask, coverTask);
+        // Spotify's Canvas, for any album Spotify also has, is the hero's video when there is one.
+        var canvasTask = isDisc || !settings.InternetArtistArt || !settings.AnimatedArt
+            ? Task.FromResult<Uri?>(null)
+            : FindCanvasSafeAsync(album, ct);
+        await Task.WhenAll(mediaTask, coverTask, canvasTask);
 
         var media = await mediaTask;
         var cover = await coverTask;
@@ -169,10 +173,22 @@ public sealed partial class CollectionDetailsPage
         {
             AlbumArtFrame.Visibility = Visibility.Collapsed;
         }
+        if ((await canvasTask ?? media?.Video) is { } heroVideo)
+            StartAnimatedArt(heroVideo, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
         if (media?.Video is { } video)
-        {
-            StartAnimatedArt(video, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
             StartAnimatedArt(video, AlbumArtVideo, AlbumArtImage);
+    }
+
+    // A missing canvas never holds up the rest of the hero.
+    private static async Task<Uri?> FindCanvasSafeAsync(LibraryHubEntry album, CancellationToken ct)
+    {
+        try
+        {
+            return await SpotifyCanvasSource.FindForAlbumAsync(album.Title, album.Artist, album.Paths.FirstOrDefault(), ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
     }
 
@@ -294,18 +310,20 @@ public sealed partial class CollectionDetailsPage
             || StreamingSessionStore.IsSignedIn(StreamingProvider.AppleMusic);
 
         var remoteAlbums = signedIn
-            ? await ArtistCardArtwork.LoadArtistAlbumsAsync(album.Artist, ct).ConfigureAwait(false)
-            : Array.Empty<RemoteArtistAlbum>();
+            ? await LoadArtistCatalogAlbumsAsync(album, ct).ConfigureAwait(false)
+            : Array.Empty<CatalogAlbum>();
         if (ct.IsCancellationRequested) return;
 
+        // Any edition of this album, or of an album already in the library, is left out.
         var catalog = viewModel.HubCatalog;
-        var libraryTitles = new HashSet<string>(
-            LibraryHubEntries.Build(catalog, LibraryHubKind.Albums, scope: new HubScope(Artist: album.Artist)).Select(a => a.Title),
-            StringComparer.OrdinalIgnoreCase);
-        libraryTitles.Add(album.Title);
+        var ownedTitles = new HashSet<string>(
+            LibraryHubEntries.Build(catalog, LibraryHubKind.Albums, scope: new HubScope(Artist: album.Artist))
+                .Select(a => AlbumEditions.BaseTitle(a.Title)),
+            StringComparer.Ordinal) { AlbumEditions.BaseTitle(album.Title) };
 
-        var filteredRemote = remoteAlbums
-            .Where(r => !libraryTitles.Contains(r.Title))
+        var filteredRemote = AlbumEditions.PreferFullestEditions(remoteAlbums)
+            .Where(r => !ownedTitles.Contains(AlbumEditions.BaseTitle(r.Title)))
+            .OrderByDescending(r => r.Year)
             .Take(24)
             .ToArray();
 
@@ -317,7 +335,7 @@ public sealed partial class CollectionDetailsPage
             moreInLibraryAlbums = LibraryHubEntries.Build(catalog, LibraryHubKind.Albums)
                 .Where(entry =>
                     string.Equals(entry.Artist, album.Artist, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(entry.Title, album.Title, StringComparison.OrdinalIgnoreCase))
+                    !AlbumEditions.AreSameAlbum(entry.Title, album.Title))
                 .Take(24)
                 .ToList();
 
@@ -366,6 +384,14 @@ public sealed partial class CollectionDetailsPage
             foreach (var pair in remoteArtworks)
                 LibraryHubController.ApplyCover(pair.Key.Card, pair.Value);
         });
+    }
+
+    // Apple Music's catalog when signed in to it (the artist taken from this album's own Apple Music page when it has
+    // one); otherwise the public iTunes search.
+    private async Task<IReadOnlyList<CatalogAlbum>> LoadArtistCatalogAlbumsAsync(LibraryHubEntry album, CancellationToken ct)
+    {
+        var appleMusic = await AppleMusicResolver.GetArtistAlbumsAsync(album.Artist, AppleMusicUrl(album), ct).ConfigureAwait(false);
+        return appleMusic ?? await ArtistCardArtwork.LoadArtistAlbumsAsync(album.Artist, ct).ConfigureAwait(false);
     }
 
     private void ApplyMoreAlbumsFilter()

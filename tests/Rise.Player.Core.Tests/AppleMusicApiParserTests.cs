@@ -170,4 +170,56 @@ public sealed class AppleMusicApiParserTests
     {
         Assert.IsNull(AppleMusicApiParser.ParseStation(json));
     }
+
+    [TestMethod]
+    public void ParseAlbums_ReadsAlbumsAndMarksSinglesAndEps()
+    {
+        const string json = """
+            { "next": "/v1/catalog/us/artists/1/albums?offset=100", "data": [
+              { "id": "10", "type": "albums", "attributes": { "name": "Rumours", "artistName": "Fleetwood Mac",
+                "url": "https://music.apple.com/us/album/rumours/10", "releaseDate": "1977-02-04", "trackCount": 11,
+                "contentRating": "clean", "artwork": { "url": "https://a/{w}x{h}bb.jpg" } } },
+              { "id": "11", "type": "albums", "attributes": { "name": "Dreams - EP", "artistName": "Fleetwood Mac",
+                "url": "https://music.apple.com/us/album/dreams/11", "trackCount": 3 } },
+              { "id": "12", "type": "albums", "attributes": { "name": "Go Your Own Way", "isSingle": true,
+                "url": "https://music.apple.com/us/album/go/12", "trackCount": 1 } } ] }
+            """;
+
+        var (albums, next) = AppleMusicApiParser.ParseAlbums(json);
+
+        Assert.AreEqual(3, albums.Count);
+        Assert.AreEqual("Rumours", albums[0].Title);
+        Assert.AreEqual(1977u, albums[0].Year);
+        Assert.AreEqual(11, albums[0].TrackCount);
+        Assert.IsTrue(albums[0].IsClean);
+        Assert.IsFalse(albums[0].IsSingle);
+        Assert.AreEqual("https://a/600x600bb.jpg", albums[0].ArtworkUrl);
+        Assert.IsTrue(albums[1].IsSingle);
+        Assert.IsTrue(albums[2].IsSingle);
+        Assert.AreEqual("/v1/catalog/us/artists/1/albums?offset=100", next);
+    }
+
+    [TestMethod]
+    public void ParseAlbumArtistId_ReadsTheFirstArtist()
+    {
+        const string json = """
+            { "data": [ { "id": "10", "type": "albums", "relationships": { "artists": { "data": [ { "id": "158038", "type": "artists" } ] } } } ] }
+            """;
+
+        Assert.AreEqual("158038", AppleMusicApiParser.ParseAlbumArtistId(json));
+        Assert.IsNull(AppleMusicApiParser.ParseAlbumArtistId("{}"));
+    }
+
+    [TestMethod]
+    public void ParseArtistSearch_MatchesTheExactArtistName()
+    {
+        const string json = """
+            { "results": { "artists": { "data": [
+              { "id": "1", "attributes": { "name": "Fleetwood Mac Tribute" } },
+              { "id": "158038", "attributes": { "name": "Fleetwood Mac" } } ] } } }
+            """;
+
+        Assert.AreEqual("158038", AppleMusicApiParser.ParseArtistSearch(json, "fleetwood mac"));
+        Assert.IsNull(AppleMusicApiParser.ParseArtistSearch(json, "Stevie Nicks"));
+    }
 }

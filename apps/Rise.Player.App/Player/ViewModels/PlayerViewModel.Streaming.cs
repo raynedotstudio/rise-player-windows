@@ -153,6 +153,8 @@ public sealed partial class PlayerViewModel
                 {
                     var index = batch[b];
                     var path = paths[b];
+                    // A song swapped for another source since (see PlayFallbackAsync) is still the queue this built.
+                    lastApplied = lastApplied.Select(Substitute).ToArray();
                     if (queue.Count != lastApplied.Count || !queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase)) return;
                     if (path is null) continue;
 
@@ -161,7 +163,7 @@ public sealed partial class PlayerViewModel
                     var previousMax = resolved.Keys.DefaultIfEmpty(-1).Max();
                     resolved[index] = path;
 
-                    var orderedPaths = resolved.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToList();
+                    var orderedPaths = resolved.OrderBy(pair => pair.Key).Select(pair => Substitute(pair.Value)).ToList();
                     if (!IsShuffling && index > previousMax &&
                         queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase))
                     {
@@ -179,7 +181,7 @@ public sealed partial class PlayerViewModel
 
                     var current = queue.Current;
                     var currentIndex = orderedPaths.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
-                    if (currentIndex < 0) currentIndex = Math.Max(0, orderedPaths.FindIndex(p => string.Equals(p, firstPath, StringComparison.OrdinalIgnoreCase)));
+                    if (currentIndex < 0) currentIndex = Math.Max(0, orderedPaths.FindIndex(p => string.Equals(p, Substitute(firstPath), StringComparison.OrdinalIgnoreCase)));
                     if (queue.Replace(orderedPaths, currentIndex))
                     {
                         lastApplied = orderedPaths;
@@ -268,6 +270,8 @@ public sealed partial class PlayerViewModel
         ShowProperties = false;
         var path = queue.Current;
         var openVersion = ++currentOpenVersion;
+        string? fallbackPath = null;
+        var fallbackReason = "";
         if (!PlayerSettingsStore.Instance.StreamingEnabled && MediaSource.IsOnline(path))
         {
             HasMedia = false;
@@ -341,10 +345,20 @@ public sealed partial class PlayerViewModel
                 });
             }
             BroadcastCurrentMediaToExtensions();
+            ExtendQueueIfRunningOut();
         }
         catch (OperationCanceledException) when (openVersion != currentOpenVersion || disposed)
         {
             // Superseded by a newer track selection or shutdown.
+        }
+        catch (StreamingPlaybackUnavailableException ex) when (!disposed && openVersion == currentOpenVersion)
+        {
+            // The service cannot play full songs here at all; the same song is played from another source instead.
+            HasMedia = false;
+            Properties = null;
+            fallbackReason = ex.Message;
+            fallbackPath = await ResolveFallbackSafeAsync(path);
+            if (fallbackPath is null) Report(ex);
         }
         catch (Exception ex)
         {
@@ -365,6 +379,39 @@ public sealed partial class PlayerViewModel
                 Refresh();
             }
         }
+        if (fallbackPath is not null && !disposed && openVersion == currentOpenVersion &&
+            string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase))
+            await PlayFallbackAsync(path, fallbackPath, fallbackReason);
+    }
+
+    // Songs swapped in the queue for another source, by the path they replaced.
+    private readonly Dictionary<string, string> queueSubstitutions = new(StringComparer.OrdinalIgnoreCase);
+
+    private string Substitute(string path) => queueSubstitutions.TryGetValue(path, out var replacement) ? replacement : path;
+
+    private async Task<string?> ResolveFallbackSafeAsync(string path)
+    {
+        try
+        {
+            return await streaming.ResolveFallbackUrlAsync(path);
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidOperationException or IOException)
+        {
+            Debug.WriteLine(ex);
+            return null;
+        }
+    }
+
+    // Puts the other source in the song's place in the queue, so it keeps its place and its details, then plays it.
+    private async Task PlayFallbackAsync(string path, string fallbackPath, string reason)
+    {
+        AppLog.Append("streaming.log", $"Playing a song from another source: {reason}");
+        if (streaming.TryGet(path, out var info)) streaming.Register(fallbackPath, info);
+        queueSubstitutions[path] = fallbackPath;
+        var files = queue.Files.Select(Substitute).ToArray();
+        if (queue.Replace(files, queue.Index)) ApplyQueueReplacement();
+        ShowStatusNotice($"{reason} Playing this song from another source.");
+        await OpenCurrentAsync();
     }
 
     private async Task ApplyDeferredArtworkAsync(string path, int openVersion, Task<byte[]?> artworkTask)

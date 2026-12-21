@@ -197,7 +197,7 @@ internal sealed class PlayerMenus : IDisposable
 
         // Share, Cast
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
-            () => model.CanOpenFileLocation, TransportControl.Share, ShareCurrentMedia, context);
+            () => model.CanShareCurrent, TransportControl.Share, ShareCurrentMedia, context);
         AddBarOverflow(items, Strings.Get("Menu_Cast.Text"), Icons.Cast, null,
             () => model.HasMedia, TransportControl.Cast, () => CastFlyoutHelper.ShowCastFlyout(Options.Target ?? Context.Target, model), context);
 
@@ -205,7 +205,8 @@ internal sealed class PlayerMenus : IDisposable
 
         // Open file location, Properties
         AddBarOverflow(items, Strings.Get("Menu_Open_File_Location.Text"), Icons.OpenFileLocation, model.OpenFileLocationCommand,
-            () => model.CanOpenFileLocation, TransportControl.OpenFileLocation, context: context);
+            () => model.CanOpenFileLocation, TransportControl.OpenFileLocation, context: context,
+            visible: () => MediaSource.Allows(model.Properties?.Path, MediaActions.ShowInExplorer));
         ComposeExtensionItems(items);
     }
 
@@ -239,8 +240,9 @@ internal sealed class PlayerMenus : IDisposable
         foreach (var (host, item) in ExtensionMenuRegistry.Items)
         {
             var entry = (host, item);
+            // Extension actions (properties, convert) work on the playing file, so streamed media does not offer them.
             Add(items, item.Title, item.Glyph ?? "\uE8A5", new RelayCommand(() => model.RunExtensionRequest(() => entry.host.Invoke(entry.item.Command, CurrentPathPayload(model)))),
-                enabled: () => model.HasMedia, shortcutText: () => ExtensionMenuRegistry.ShortcutText(entry.item.Shortcut));
+                enabled: () => model.CanOpenFileLocation, shortcutText: () => ExtensionMenuRegistry.ShortcutText(entry.item.Shortcut));
             extensionItems.Add(items[^1]);
         }
     }
@@ -253,6 +255,9 @@ internal sealed class PlayerMenus : IDisposable
     {
         // Show more options >
         var moreSub = Submenu(items, Strings.Get("Menu_Show_More.Text"), "\uE712", () => true);
+        // Effects that need the audio are greyed out, with the reason, rather than vanishing.
+        Add(moreSub.Items, Strings.Get("Menu_EffectsUnavailable.Text"), "\uE946", enabled: () => false,
+            visible: () => model.AreEffectsUnavailable, allowDisabled: true);
         Add(moreSub.Items, Strings.Get("Menu_Video_Settings.Text"), "\uE714", new RelayCommand(ShowVideoSettingsFlyout),
             enabled: () => model.CanUseAdvanced);
         Add(moreSub.Items, Strings.Get("Menu_Open_With.Text"), Icons.OpenWith, new RelayCommand(OpenCurrentWith),
@@ -261,7 +266,8 @@ internal sealed class PlayerMenus : IDisposable
 
         // Visuals >
         var visuals = Submenu(moreSub.Items, Strings.Get("Menu_Visuals.Text"), "\uEDA8", () => model.CanVisualise,
-            () => model.CanVisualise && model.Properties?.IsVideo != true);
+            () => (model.CanVisualise && model.Properties?.IsVideo != true) || model.AreEffectsUnavailable,
+            allowDisabled: true);
         AddToggle(visuals.Items, Strings.Get("Menu_Visualiser_Mode.Text"), null, model.ToggleVisualiserModeCommand,
             () => model.VisualiserMode, () => model.CanVisualise, () => true);
         visuals.Items.Add(new MenuFlyoutSeparator());
@@ -293,7 +299,8 @@ internal sealed class PlayerMenus : IDisposable
 
 
         // Sound profile >
-        var soundProfile = Submenu(moreSub.Items, Strings.Get("Menu_Sound_Profile.Text"), "\uE9E9", () => model.CanUseAdvanced);
+        var soundProfile = Submenu(moreSub.Items, Strings.Get("Menu_Sound_Profile.Text"), "\uE9E9", () => model.CanUseAdvanced,
+            () => model.CanUseAdvanced || model.AreEffectsUnavailable, allowDisabled: true);
         var presetItems = new List<MenuFlyoutItemBase>();
         foreach (var (label, profile) in new[]
         {
@@ -330,7 +337,8 @@ internal sealed class PlayerMenus : IDisposable
 
         // MPV tools items, moved directly into Show more options. Hidden unless advanced mode is available.
         moreSub.Items.Add(new MenuFlyoutSeparator());
-        var advancedSub = Submenu(moreSub.Items, Strings.Get("Menu_Advanced_Features.Text"), "\uE90F", () => model.CanUseAdvanced);
+        var advancedSub = Submenu(moreSub.Items, Strings.Get("Menu_Advanced_Features.Text"), "\uE90F", () => model.CanUseAdvanced,
+            () => model.CanUseAdvanced || model.AreEffectsUnavailable, allowDisabled: true);
         var pluginsMenu = Submenu(advancedSub.Items, Strings.Get("Menu_Mpv_Plugins.Text"), "\uE74C", () => model.CanUseAdvanced);
         Add(pluginsMenu.Items, Strings.Get("Menu_Add_Mpv_Plugin.Text"), "\uE710", model.AddMpvPluginCommand);
         Add(pluginsMenu.Items, Strings.Get("Menu_Open_Plugins_Folder.Text"), "\uE838", model.OpenMpvPluginsFolderCommand);
@@ -352,10 +360,10 @@ internal sealed class PlayerMenus : IDisposable
 
     internal Task ShareCurrent()
     {
-        var path = model.Properties?.Path;
-        return string.IsNullOrEmpty(path)
+        var properties = model.Properties;
+        return string.IsNullOrEmpty(properties?.Path)
             ? Task.CompletedTask
-            : ShareService.ShareFilesAsync(owner, new[] { path }, model.Properties?.Title ?? "");
+            : model.ShareMediaAsync(properties.Path, properties.Title ?? "", properties.Artist ?? "");
     }
 
     private static string GroupTitle(string group) => group switch
@@ -507,7 +515,7 @@ internal sealed class PlayerMenus : IDisposable
     }
 
     private MenuFlyoutItem AddBarOverflow(IList<MenuFlyoutItemBase> items, string text, string glyph, ICommand? command,
-        Func<bool> enabled, TransportControl control, Action? action = null, bool context = false)
+        Func<bool> enabled, TransportControl control, Action? action = null, bool context = false, Func<bool>? visible = null)
     {
         var item = new MenuFlyoutItem { Text = text, Icon = Icon(glyph), Command = command };
         if (action != null) item.Click += (_, _) => action();
@@ -516,7 +524,7 @@ internal sealed class PlayerMenus : IDisposable
         updates.Add(() =>
         {
             item.IsEnabled = enabled();
-            item.Visibility = (!OnBar(control, context)).ToVisibility();
+            item.Visibility = ((visible?.Invoke() ?? true) && !OnBar(control, context)).ToVisibility();
         });
         return item;
     }
@@ -537,7 +545,9 @@ internal sealed class PlayerMenus : IDisposable
         });
     }
 
-    private MenuFlyoutSubItem Submenu(IList<MenuFlyoutItemBase> items, string text, string? glyph, Func<bool>? enabled = null, Func<bool>? visible = null)
+    // A disabled submenu is hidden unless allowDisabled, which shows it greyed out instead.
+    private MenuFlyoutSubItem Submenu(IList<MenuFlyoutItemBase> items, string text, string? glyph, Func<bool>? enabled = null,
+        Func<bool>? visible = null, bool allowDisabled = false)
     {
         var item = new MenuFlyoutSubItem { Text = text, Icon = glyph != null ? Icon(glyph) : null };
         items.Add(item);
@@ -546,7 +556,7 @@ internal sealed class PlayerMenus : IDisposable
             var isEnabled = enabled?.Invoke() ?? true;
             var isVisible = visible?.Invoke() ?? true;
             item.IsEnabled = isEnabled;
-            item.Visibility = (isVisible && isEnabled).ToVisibility();
+            item.Visibility = (isVisible && (allowDisabled || isEnabled)).ToVisibility();
         });
         return item;
     }
