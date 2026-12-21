@@ -1,0 +1,551 @@
+//! The play queue and repeat rules.
+//!
+//! A `RiseQueue` is the single source of truth for what plays next. Shells mutate it through the
+//! calls below, then read `rise_queue_snapshot` to update their view model. Passing the last
+//! revision seen to the snapshot skips re-sending an unchanged track list.
+
+use std::ffi::c_char;
+use std::sync::Mutex;
+
+use rise_core::playback::{session, PlaybackQueue, RepeatMode, TrackEndAction};
+
+use crate::abi::{
+    guard, handle_arg, json_arg, json_buffer, lock, write_out, FfiError, FfiResult, RiseBuffer,
+    RiseStatus,
+};
+
+/// The repeat mode the repeat button moves to from `current` (0 = off, 1 = all, 2 = one).
+///
+/// # Safety
+/// `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_repeat_mode_next(
+    current: u8,
+    queue_has_multiple: bool,
+    out: *mut u8,
+) -> RiseStatus {
+    guard(|| {
+        let mode = repeat_arg(current)?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, mode.next(queue_has_multiple) as u8, "out") }
+    })
+}
+
+fn repeat_arg(value: u8) -> FfiResult<RepeatMode> {
+    RepeatMode::from_u8(value)
+        .ok_or_else(|| FfiError::invalid(format!("{value} is not a repeat mode")))
+}
+
+/// What the player does when the current track finishes on its own.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiseTrackEnd {
+    /// Open the current track again from the start.
+    ReplayCurrent = 0,
+    /// Step to the next track (`rise_queue_step_next`) and open it.
+    Advance = 1,
+    /// Leave the finished track loaded and stop.
+    Stop = 2,
+}
+
+impl From<TrackEndAction> for RiseTrackEnd {
+    fn from(action: TrackEndAction) -> Self {
+        match action {
+            TrackEndAction::ReplayCurrent => Self::ReplayCurrent,
+            TrackEndAction::Advance => Self::Advance,
+            TrackEndAction::Stop => Self::Stop,
+        }
+    }
+}
+
+/// A play queue. Opaque to callers.
+#[derive(Debug)]
+pub struct RiseQueue(Mutex<PlaybackQueue>);
+
+/// Runs `f` on the queue behind a handle.
+///
+/// # Safety
+/// `queue` must be null or a live handle from `rise_queue_create`.
+unsafe fn with_queue<T>(
+    queue: *const RiseQueue,
+    f: impl FnOnce(&mut PlaybackQueue) -> FfiResult<T>,
+) -> FfiResult<T> {
+    // SAFETY: forwarded caller contract.
+    let queue = unsafe { handle_arg(queue, "queue") }?;
+    f(&mut lock(&queue.0))
+}
+
+/// Runs an infallible mutation on the queue behind a handle.
+///
+/// # Safety
+/// As for [`with_queue`].
+unsafe fn update_queue(
+    queue: *const RiseQueue,
+    f: impl FnOnce(&mut PlaybackQueue),
+) -> FfiResult<()> {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_queue(queue, |q| {
+            f(q);
+            Ok(())
+        })
+    }
+}
+
+/// Creates an empty queue. `seed` makes shuffles reproducible; pass a random value in production.
+/// Release it with `rise_queue_destroy`.
+///
+/// # Safety
+/// `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_create(seed: u64, out: *mut *mut RiseQueue) -> RiseStatus {
+    guard(|| {
+        let queue = Box::new(RiseQueue(Mutex::new(PlaybackQueue::new(seed))));
+        // SAFETY: caller contract.
+        unsafe { write_out(out, Box::into_raw(queue), "out") }
+    })
+}
+
+/// Destroys a queue. Null is ignored.
+///
+/// # Safety
+/// `queue` must be null or a handle from `rise_queue_create` that is not in use and not used again.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_destroy(queue: *mut RiseQueue) {
+    if !queue.is_null() {
+        // SAFETY: the caller hands back ownership of a pointer from Box::into_raw.
+        drop(unsafe { Box::from_raw(queue) });
+    }
+}
+
+/// Writes a JSON `QueueSnapshot`: `revision`, `files` (omitted as `null` when `known_revision`
+/// equals the current revision; pass `UINT64_MAX` to always get it), `index`, `shuffleOrder`,
+/// `shufflePosition`.
+///
+/// # Safety
+/// `queue` must be a live handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_snapshot(
+    queue: *const RiseQueue,
+    known_revision: u64,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        let known = (known_revision != u64::MAX).then_some(known_revision);
+        // SAFETY: caller contract.
+        let snapshot = unsafe { with_queue(queue, |q| Ok(q.snapshot(known))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, json_buffer(&snapshot)?, "out") }
+    })
+}
+
+/// Replaces the queue with `paths_json` (a JSON array of strings) and makes `index` current
+/// (clamped). Shuffle is reset. Writes whether anything changed to `out_changed`.
+///
+/// # Safety
+/// `queue` must be a live handle; `paths_json` valid; `out_changed` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_replace(
+    queue: *const RiseQueue,
+    paths_json: *const c_char,
+    index: usize,
+    out_changed: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let paths = unsafe { json_arg::<Vec<String>>(paths_json, "paths_json") }?;
+        // SAFETY: caller contract.
+        let changed = unsafe { with_queue(queue, |q| Ok(q.replace(paths, index))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out_changed, changed, "out_changed") }
+    })
+}
+
+/// Inserts `paths_json` (a JSON array of strings) before position `at` (`at == len` appends).
+/// The current track stays current.
+///
+/// # Safety
+/// `queue` must be a live handle; `paths_json` valid.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_insert(
+    queue: *const RiseQueue,
+    at: usize,
+    paths_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let paths = unsafe { json_arg::<Vec<String>>(paths_json, "paths_json") }?;
+        // SAFETY: caller contract.
+        unsafe { with_queue(queue, |q| Ok(q.insert(at, paths)?)) }
+    })
+}
+
+/// Appends `paths_json` (a JSON array of strings) to the end of the queue.
+///
+/// # Safety
+/// `queue` must be a live handle; `paths_json` valid.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_append(
+    queue: *const RiseQueue,
+    paths_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let paths = unsafe { json_arg::<Vec<String>>(paths_json, "paths_json") }?;
+        // SAFETY: caller contract.
+        unsafe { update_queue(queue, |q| q.append(paths)) }
+    })
+}
+
+/// Removes the track at `position`. Writes whether it was the current track (the shell then
+/// loads the new current track, or stops if the queue became empty).
+///
+/// # Safety
+/// `queue` must be a live handle; `out_was_current` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_remove_at(
+    queue: *const RiseQueue,
+    position: usize,
+    out_was_current: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let was_current = unsafe { with_queue(queue, |q| Ok(q.remove_at(position)?)) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out_was_current, was_current, "out_was_current") }
+    })
+}
+
+/// Swaps two tracks; the current track stays current.
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_swap(
+    queue: *const RiseQueue,
+    a: usize,
+    b: usize,
+) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { with_queue(queue, |q| Ok(q.swap(a, b)?)) })
+}
+
+/// Moves a track from `from` to `to`; the current track stays current.
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_move(
+    queue: *const RiseQueue,
+    from: usize,
+    to: usize,
+) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { with_queue(queue, |q| Ok(q.move_item(from, to)?)) })
+}
+
+/// Empties the queue.
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_clear(queue: *const RiseQueue) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { update_queue(queue, PlaybackQueue::clear) })
+}
+
+/// Makes the track at `index` current.
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_set_index(queue: *const RiseQueue, index: usize) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { with_queue(queue, |q| Ok(q.set_index(index)?)) })
+}
+
+/// Moves to `position` in the shuffle order (and its track).
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_set_shuffle_position(
+    queue: *const RiseQueue,
+    position: usize,
+) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { with_queue(queue, |q| Ok(q.set_shuffle_position(position)?)) })
+}
+
+/// Discards the shuffle order (call when shuffle is turned off).
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_reset_shuffle(queue: *const RiseQueue) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { update_queue(queue, PlaybackQueue::reset_shuffle) })
+}
+
+/// Builds a new shuffle order starting with the track at `first` (call when shuffle is turned on).
+///
+/// # Safety
+/// `queue` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_rebuild_shuffle(
+    queue: *const RiseQueue,
+    first: usize,
+) -> RiseStatus {
+    // SAFETY: caller contract.
+    guard(|| unsafe { update_queue(queue, |q| q.rebuild_shuffle(first)) })
+}
+
+/// After the track list changed, rebuilds the shuffle order around the current track (when
+/// `shuffling`). Writes whether shuffling can continue: false when one track or none is left,
+/// in which case the shell should turn shuffle off.
+///
+/// # Safety
+/// `queue` must be a live handle; `out_keep_shuffling` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_refresh_shuffle(
+    queue: *const RiseQueue,
+    shuffling: bool,
+    out_keep_shuffling: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let keep = unsafe { with_queue(queue, |q| Ok(q.refresh_shuffle_after_change(shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out_keep_shuffling, keep, "out_keep_shuffling") }
+    })
+}
+
+/// Whether the previous/next buttons can step, for the current repeat-all and shuffle state.
+///
+/// # Safety
+/// `queue` must be a live handle; both out pointers writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_can_step(
+    queue: *const RiseQueue,
+    repeat_all: bool,
+    shuffling: bool,
+    out_previous: *mut bool,
+    out_next: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (previous, next) = unsafe {
+            with_queue(queue, |q| {
+                Ok((
+                    q.can_step_previous(repeat_all, shuffling),
+                    q.can_step_next(repeat_all, shuffling),
+                ))
+            })
+        }?;
+        // SAFETY: caller contract.
+        unsafe {
+            write_out(out_previous, previous, "out_previous")?;
+            write_out(out_next, next, "out_next")
+        }
+    })
+}
+
+/// Steps to the previous track. Writes whether it moved (false at the start without repeat).
+///
+/// # Safety
+/// `queue` must be a live handle; `out_moved` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_step_previous(
+    queue: *const RiseQueue,
+    repeat_all: bool,
+    shuffling: bool,
+    out_moved: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let moved = unsafe { with_queue(queue, |q| Ok(q.step_previous(repeat_all, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out_moved, moved, "out_moved") }
+    })
+}
+
+/// Steps to the next track. Writes whether it moved (false at the end without repeat).
+///
+/// # Safety
+/// `queue` must be a live handle; `out_moved` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_step_next(
+    queue: *const RiseQueue,
+    repeat_all: bool,
+    shuffling: bool,
+    out_moved: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let moved = unsafe { with_queue(queue, |q| Ok(q.step_next(repeat_all, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out_moved, moved, "out_moved") }
+    })
+}
+
+/// The track that would play next (for preloading), without moving. Writes `out_has` false when
+/// nothing would.
+///
+/// # Safety
+/// `queue` must be a live handle; both out pointers writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_next_index(
+    queue: *const RiseQueue,
+    repeat_all: bool,
+    shuffling: bool,
+    out_has: *mut bool,
+    out_index: *mut usize,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let next = unsafe { with_queue(queue, |q| Ok(q.next_index(repeat_all, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe {
+            write_out(out_has, next.is_some(), "out_has")?;
+            write_out(out_index, next.unwrap_or_default(), "out_index")
+        }
+    })
+}
+
+/// Decides what follows a track that finished on its own under `repeat` (0 = off, 1 = all,
+/// 2 = one). Nothing moves; on `Advance` the caller steps the queue itself.
+///
+/// # Safety
+/// `queue` must be a live handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_track_end_action(
+    queue: *const RiseQueue,
+    repeat: u8,
+    shuffling: bool,
+    out: *mut RiseTrackEnd,
+) -> RiseStatus {
+    guard(|| {
+        let repeat = repeat_arg(repeat)?;
+        // SAFETY: caller contract.
+        let action = unsafe {
+            with_queue(queue, |q| {
+                Ok(session::track_end_action(q, repeat, shuffling))
+            })
+        }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, action.into(), "out") }
+    })
+}
+
+/// The track to preload for a gapless change under `repeat`: none while the current track
+/// repeats or when the next one is unknown. Writes `out_has` false when there is none.
+///
+/// # Safety
+/// `queue` must be a live handle; both out pointers writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_preload_index(
+    queue: *const RiseQueue,
+    repeat: u8,
+    shuffling: bool,
+    out_has: *mut bool,
+    out_index: *mut usize,
+) -> RiseStatus {
+    guard(|| {
+        let repeat = repeat_arg(repeat)?;
+        // SAFETY: caller contract.
+        let next =
+            unsafe { with_queue(queue, |q| Ok(session::preload_index(q, repeat, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe {
+            write_out(out_has, next.is_some(), "out_has")?;
+            write_out(out_index, next.unwrap_or_default(), "out_index")
+        }
+    })
+}
+
+/// Writes the order tracks will play in as a JSON array of indices (the shuffle order when
+/// shuffling, otherwise 0..len).
+///
+/// # Safety
+/// `queue` must be a live handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_playback_order(
+    queue: *const RiseQueue,
+    shuffling: bool,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let order = unsafe { with_queue(queue, |q| Ok(q.playback_order(shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, json_buffer(&order)?, "out") }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    #[test]
+    fn queue_round_trip_through_the_abi() {
+        let paths = CString::new(r#"["a.mp3","b.mp3","c.mp3"]"#).expect("json");
+        let mut queue = std::ptr::null_mut();
+        let (mut changed, mut moved, mut has, mut index) = (false, false, false, 0usize);
+        // SAFETY: valid pointers; destroyed at the end.
+        unsafe {
+            assert_eq!(rise_queue_create(7, &mut queue), RiseStatus::Ok);
+            assert_eq!(
+                rise_queue_replace(queue, paths.as_ptr(), 1, &mut changed),
+                RiseStatus::Ok
+            );
+            assert!(changed);
+            assert_eq!(
+                rise_queue_step_next(queue, false, false, &mut moved),
+                RiseStatus::Ok
+            );
+            assert!(moved);
+            assert_eq!(
+                rise_queue_next_index(queue, false, false, &mut has, &mut index),
+                RiseStatus::Ok
+            );
+            assert!(!has);
+            assert_eq!(rise_queue_set_index(queue, 9), RiseStatus::InvalidArgument);
+
+            let mut buffer = RiseBuffer::empty();
+            assert_eq!(
+                rise_queue_snapshot(queue, u64::MAX, &mut buffer),
+                RiseStatus::Ok
+            );
+            let json = String::from_utf8_lossy(std::slice::from_raw_parts(buffer.data, buffer.len))
+                .into_owned();
+            crate::abi::rise_buffer_free(buffer);
+            let snapshot: serde_json::Value = serde_json::from_str(&json).expect("snapshot");
+            assert_eq!(snapshot["index"], 2);
+            assert_eq!(snapshot["files"][0], "a.mp3");
+
+            let revision = snapshot["revision"].as_u64().expect("revision");
+            let mut buffer = RiseBuffer::empty();
+            assert_eq!(
+                rise_queue_snapshot(queue, revision, &mut buffer),
+                RiseStatus::Ok
+            );
+            let json = String::from_utf8_lossy(std::slice::from_raw_parts(buffer.data, buffer.len))
+                .into_owned();
+            crate::abi::rise_buffer_free(buffer);
+            assert!(
+                serde_json::from_str::<serde_json::Value>(&json).expect("snapshot")["files"]
+                    .is_null()
+            );
+
+            let mut mode = 0;
+            assert_eq!(rise_repeat_mode_next(0, true, &mut mode), RiseStatus::Ok);
+            assert_eq!(mode, 1);
+            assert_eq!(
+                rise_repeat_mode_next(7, true, &mut mode),
+                RiseStatus::InvalidArgument
+            );
+            rise_queue_destroy(queue);
+        }
+    }
+}

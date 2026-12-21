@@ -3,7 +3,7 @@ using Rise.Library.Native;
 namespace Rise.Library;
 
 /// <summary>
-/// Scans library folders for supported media files and persists the index in a native Rust SQLite engine.
+/// Scans library folders for supported media files and keeps them in the shared core's SQLite index.
 /// Has no dependency on the host application so it can be used by content hub extensions.
 /// </summary>
 public sealed class LibraryIndexer : IDisposable
@@ -17,7 +17,7 @@ public sealed class LibraryIndexer : IDisposable
     private readonly List<FileSystemWatcher> _watchers = new();
     private CancellationTokenSource? _debounce;
     private string[] _watchedFolders = Array.Empty<string>();
-    private RiseCoreNative.LibraryHandle? _db;
+    private RiseLibraryIndex? _db;
 
     public LibraryIndexer(string cachePath, IEnumerable<string> extensions)
     {
@@ -139,30 +139,26 @@ public sealed class LibraryIndexer : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var db = EnsureDb();
-            if (db is null) return;
-
-            Items = RiseCoreNative.QueryItems(db, 0, 0, null, out _);
-            LastIndexed = RiseCoreNative.GetLastIndexed(db);
+            Items = db.Query(0, 0, null, out _);
+            LastIndexed = db.LastIndexed;
             IndexChanged?.Invoke(this, EventArgs.Empty);
         }, cancellationToken);
     }
 
     /// <summary>
-    /// Queries a pre-paged, optionally filtered slice directly from the Rust SQLite index without loading the full table.
+    /// Queries a page of the index, optionally filtered, without loading the whole table.
     /// </summary>
-    public IReadOnlyList<IndexedMediaItem> QueryPage(int offset, int limit, string? search, out int totalCount)
-    {
-        var db = EnsureDb();
-        if (db is null)
-        {
-            totalCount = 0;
-            return Array.Empty<IndexedMediaItem>();
-        }
-        return RiseCoreNative.QueryItems(db, offset, limit, search, out totalCount);
-    }
+    public IReadOnlyList<IndexedMediaItem> QueryPage(int offset, int limit, string? search, out int totalCount) =>
+        EnsureDb().Query(offset, limit, search, out totalCount);
 
     /// <summary>
-    /// Rescans the given folders in native Rust and updates the SQLite index only when files were added, modified, or removed.
+    /// Builds the browsable library (sections, search) from the index, leaving out <paramref name="hiddenPaths"/>.
+    /// The caller owns the result; build a new one after <see cref="IndexChanged"/>.
+    /// </summary>
+    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths) => EnsureDb().OpenCatalog(hiddenPaths);
+
+    /// <summary>
+    /// Rescans the folders; the index changes only when files were added, modified or removed.
     /// </summary>
     public async Task RefreshAsync(IEnumerable<string> folders, CancellationToken cancellationToken = default)
     {
@@ -175,15 +171,10 @@ public sealed class LibraryIndexer : IDisposable
             var (changed, nextItems, lastIndexed) = await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var db = EnsureDb() ?? throw new InvalidOperationException($"Unable to open library database at '{_cachePath}'.");
-                if (!RiseCoreNative.ScanLibrary(db, folderList, _extensions, out var didChange))
-                    throw new InvalidOperationException("Native library scan failed.");
-
-                var loaded = didChange || Items.Count == 0
-                    ? RiseCoreNative.QueryItems(db, 0, 0, null, out _)
-                    : Items;
-                var indexedAt = RiseCoreNative.GetLastIndexed(db) ?? LastIndexed;
-                return (didChange, loaded, indexedAt);
+                var db = EnsureDb();
+                var didChange = db.Scan(folderList, _extensions).Changed;
+                var loaded = didChange || Items.Count == 0 ? db.Query(0, 0, null, out _) : Items;
+                return (didChange, loaded, db.LastIndexed ?? LastIndexed);
             }, cancellationToken);
 
             if (changed || Items.Count == 0)
@@ -200,14 +191,10 @@ public sealed class LibraryIndexer : IDisposable
         }
     }
 
-    private RiseCoreNative.LibraryHandle? EnsureDb()
+    // Opens the index on first use. Throws RiseCoreException when the database cannot be opened.
+    private RiseLibraryIndex EnsureDb()
     {
-        lock (_watchLock)
-        {
-            if (_db is { IsInvalid: false, IsClosed: false }) return _db;
-            _db = RiseCoreNative.OpenLibrary(_cachePath);
-            return _db;
-        }
+        lock (_watchLock) return _db ??= RiseLibraryIndex.Open(_cachePath);
     }
 
     public void Dispose()

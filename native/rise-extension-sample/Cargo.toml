@@ -1,0 +1,20 @@
+[package]
+name = "rise-extension-sample"
+description = "A small native Rise Player extension: listening statistics. The reference for extension authors and the ABI's end-to-end test."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "rise_extension_sample"
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+rise-extension = { path = "../rise-extension" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

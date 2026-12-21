@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -13,50 +12,94 @@ public enum TransportControl
     Speed = 131072, Share = 262144, Cast = 524288, Open = 1048576, OpenFileLocation = 2097152
 }
 
-// Decides which now-playing bar controls are shown, from their measured widths.
-// Delegates layout calculation to the native Rust core (`rise_core`).
+// Decides which now-playing bar controls are shown, from their measured widths. Previous and next are never dropped;
+// the view disables them instead. Each side must fit half of the width left after the centre section, so the centre stays in the middle
+// and a side never runs past its share and gets clipped.
 public static class PlayerTransportLayout
 {
+    private const double ColumnGap = 16;
+    private const double ItemSpacing = 4;
+    private const double DefaultWidth = 44;
+
+    private static readonly TransportControl[] OverflowOrder =
+    {
+        TransportControl.Queue, TransportControl.Lyrics, TransportControl.Tracks,
+        TransportControl.Chapters, TransportControl.Fit, TransportControl.SkipBack, TransportControl.SkipForward,
+        TransportControl.Volume, TransportControl.Time, TransportControl.FullScreen, TransportControl.Settings
+    };
+
+    // Always on the bar. Shuffle and repeat are added here only when they are not shown in the queue header.
+    private static readonly TransportControl Always = TransportControl.Play | TransportControl.Previous | TransportControl.Next;
+
     private static readonly TransportControl ShuffleAndRepeat = TransportControl.Repeat | TransportControl.Shuffle;
 
+    // widths: the measured outer width of each bar control. fixedRightWidth: controls that always sit at the right end.
     public static TransportControl Calculate(double availableWidth, IReadOnlyDictionary<TransportControl, double> widths,
         double fixedRightWidth, bool video, TransportLayoutModel layout, bool timeOnSeekBar, bool shuffleRepeatInQueue)
     {
-        var ids = new uint[widths.Count];
-        var vals = new double[widths.Count];
-        var i = 0;
-        foreach (var pair in widths)
-        {
-            ids[i] = (uint)pair.Key;
-            vals[i] = pair.Value;
-            i++;
-        }
-        return (TransportControl)RiseCoreNative.CalculateTransportControls(
-            availableWidth,
-            ids,
-            vals,
-            fixedRightWidth,
-            video,
-            layout.Serialize(),
-            timeOnSeekBar,
-            shuffleRepeatInQueue);
+        var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.FullScreen | TransportControl.Settings;
+        if (shuffleRepeatInQueue) controls |= ShuffleAndRepeat;
+        if (!timeOnSeekBar) controls |= TransportControl.Time;
+        controls |= video
+            ? TransportControl.Tracks | TransportControl.Chapters | TransportControl.SkipBack | TransportControl.SkipForward | TransportControl.Fit
+            : TransportControl.Lyrics;
+        controls |= BarControls(layout, shuffleRepeatInQueue);
+        controls &= ~OverflowOnly(layout);
+        while (!Fits(controls, availableWidth, widths, fixedRightWidth, layout) && TryDropNext(ref controls)) { }
+        return controls;
     }
 
+    // A control is visible when the bar layout (or the queue header) selects it and the media state allows it.
     public static TransportControl VisibleControls(TransportControl bar, TransportControl available, TransportControl inQueueHeader) =>
-        (TransportControl)RiseCoreNative.TransportVisibleControls((uint)bar, (uint)available, (uint)inQueueHeader);
+        (bar | inQueueHeader) & available;
 
+    // Controls the user placed in a bar section. They are candidates for the bar, subject to the width fit.
     public static TransportControl BarControls(TransportLayoutModel layout, bool shuffleRepeatInQueue)
     {
         var result = TransportControl.None;
         foreach (var section in new[] { TransportSection.Left, TransportSection.Center, TransportSection.Right })
             foreach (var control in layout.Items(section)) result |= control;
-        return shuffleRepeatInQueue ? result & ~ShuffleAndRepeat : result;
+        if (!shuffleRepeatInQueue) return result;
+        return result & ~ShuffleAndRepeat;
     }
 
+    // Controls the user placed in the overflow row. They never appear on the bar, only in the ... menu.
     public static TransportControl OverflowOnly(TransportLayoutModel layout)
     {
         var result = TransportControl.None;
         foreach (var control in layout.Items(TransportSection.Overflow)) result |= control;
         return result;
     }
+
+    private static bool Fits(TransportControl controls, double availableWidth, IReadOnlyDictionary<TransportControl, double> widths,
+        double fixedRightWidth, TransportLayoutModel layout)
+    {
+        var left = SectionWidth(controls, widths, layout, TransportSection.Left);
+        var centre = SectionWidth(controls, widths, layout, TransportSection.Center);
+        var right = SectionWidth(controls, widths, layout, TransportSection.Right) + fixedRightWidth;
+        return 2 * Math.Max(left, right) + centre + 2 * ColumnGap <= availableWidth;
+    }
+
+    private static double SectionWidth(TransportControl controls, IReadOnlyDictionary<TransportControl, double> widths,
+        TransportLayoutModel layout, TransportSection section)
+    {
+        double total = 0;
+        foreach (var control in layout.Items(section))
+            if ((controls & control) != 0) total += WidthOf(control, widths) + ItemSpacing;
+        return total;
+    }
+
+    private static bool TryDropNext(ref TransportControl controls)
+    {
+        foreach (var control in OverflowOrder)
+        {
+            if ((controls & control) == 0) continue;
+            controls &= ~control;
+            return true;
+        }
+        return false;
+    }
+
+    private static double WidthOf(TransportControl control, IReadOnlyDictionary<TransportControl, double> widths) =>
+        widths.TryGetValue(control, out var width) ? width : DefaultWidth;
 }

@@ -62,7 +62,6 @@ internal sealed record SpotifyPathfinderRequest(
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(ExtensionManifest))]
-[JsonSerializable(typeof(ExtensionSignature.Hashes))]
 [JsonSerializable(typeof(EqualiserState))]
 [JsonSerializable(typeof(Dictionary<string, StreamingSession>))]
 [JsonSerializable(typeof(IdPayload))]

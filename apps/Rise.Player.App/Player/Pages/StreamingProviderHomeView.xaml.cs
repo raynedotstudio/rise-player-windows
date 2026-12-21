@@ -19,6 +19,7 @@ public sealed partial class StreamingProviderHomeView : UserControl
 
     public StreamingProviderHomeView()
     {
+        stripWheelHandler = OnStripPointerWheelChanged;
         InitializeComponent();
     }
 
@@ -48,8 +49,13 @@ public sealed partial class StreamingProviderHomeView : UserControl
         public Button? RightButton { get; set; }
         public PipsPager? Pager { get; set; }
         public bool SyncingPager { get; set; }
-        public PointerEventHandler? WheelHandler { get; set; }
     }
+
+    // A horizontal-only ScrollViewer turns a vertical mouse wheel into sideways scrolling before any event handler
+    // runs, so strips do not scroll themselves under a mouse (HorizontalScrollMode="Disabled" in XAML): the wheel then
+    // scrolls the page. Arrows, pips, a tilt wheel or Shift+wheel move a strip in code, and touch and pen can still
+    // swipe one: their contact enables user scrolling, and the next mouse to enter the strip disables it again.
+    private readonly PointerEventHandler stripWheelHandler;
 
     private readonly Dictionary<GridView, StripState> stripStates = new();
 
@@ -66,9 +72,9 @@ public sealed partial class StreamingProviderHomeView : UserControl
                 RightButton = buttons.FirstOrDefault(b => Equals(b.Tag, "right")),
                 Pager = host.Children.OfType<PipsPager>().FirstOrDefault()
             };
-            state.WheelHandler = OnStripPointerWheelChanged;
-            gridView.AddHandler(UIElement.PointerWheelChangedEvent, state.WheelHandler, true);
             gridView.SizeChanged += OnStripSizeChanged;
+            gridView.AddHandler(UIElement.PointerWheelChangedEvent, stripWheelHandler, true);
+            gridView.PointerEntered += OnStripPointerEntered;
             stripStates[gridView] = state;
         }
         AttachStripScrollViewer(state);
@@ -77,8 +83,8 @@ public sealed partial class StreamingProviderHomeView : UserControl
     private void OnHorizontalStripUnloaded(object sender, RoutedEventArgs e)
     {
         if (sender is not GridView gridView || !stripStates.TryGetValue(gridView, out var state)) return;
-        if (state.WheelHandler is not null)
-            gridView.RemoveHandler(UIElement.PointerWheelChangedEvent, state.WheelHandler);
+        gridView.RemoveHandler(UIElement.PointerWheelChangedEvent, stripWheelHandler);
+        gridView.PointerEntered -= OnStripPointerEntered;
         gridView.SizeChanged -= OnStripSizeChanged;
         if (state.ScrollViewer is not null)
         {
@@ -125,14 +131,25 @@ public sealed partial class StreamingProviderHomeView : UserControl
         if (state is not null) UpdateStripNavigation(state);
     }
 
+    // A plain vertical wheel is left alone, so it scrolls the page. A tilt wheel or Shift+wheel scrolls the strip.
     private void OnStripPointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        var props = e.GetCurrentPoint(null).Properties;
-        if (props.IsHorizontalMouseWheel || PageScroll is null) return;
-        var delta = props.MouseWheelDelta;
-        if (delta == 0) return;
-        PageScroll.ChangeView(null, Math.Clamp(PageScroll.VerticalOffset - delta, 0, PageScroll.ScrollableHeight), null, disableAnimation: false);
+        if (sender is not GridView gridView || !stripStates.TryGetValue(gridView, out var state) || state.ScrollViewer is not { } sv) return;
+        var props = e.GetCurrentPoint(gridView).Properties;
+        var sideways = props.IsHorizontalMouseWheel || e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift);
+        if (!sideways || props.MouseWheelDelta == 0) return;
+        // A tilt wheel reports right as positive; Shift+wheel reports down (towards the end) as negative.
+        var delta = props.IsHorizontalMouseWheel ? props.MouseWheelDelta : -props.MouseWheelDelta;
+        sv.ChangeView(Math.Clamp(sv.HorizontalOffset + delta, 0, sv.ScrollableWidth), null, null, disableAnimation: false);
         e.Handled = true;
+    }
+
+    // Switching only on entry never changes the mode in the middle of a touch swipe.
+    private void OnStripPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not GridView gridView || !stripStates.TryGetValue(gridView, out var state) || state.ScrollViewer is not { } sv) return;
+        var swipe = e.Pointer.PointerDeviceType is Microsoft.UI.Input.PointerDeviceType.Touch or Microsoft.UI.Input.PointerDeviceType.Pen;
+        sv.HorizontalScrollMode = swipe ? ScrollMode.Enabled : ScrollMode.Disabled;
     }
 
     private void OnStripArrowClick(object sender, RoutedEventArgs e)

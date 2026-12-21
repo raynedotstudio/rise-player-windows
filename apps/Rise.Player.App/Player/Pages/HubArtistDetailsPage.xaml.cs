@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.Library;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -64,13 +65,13 @@ public sealed partial class HubArtistDetailsPage : UserControl
         ShareButton.Flyout = BuildShareMenu();
 
         // Albums come from the same aggregation as the Albums hub, limited to this artist's files.
-        albums = LibraryHubEntries.Build(LibraryHubKind.Albums, tracks, LibraryHiddenStore.Paths)
+        albums = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums, scope: new HubScope(Artist: artistName))
             .OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         // Commands are set before the cards bind, because the bindings do not refresh when a command is assigned later.
         foreach (var album in albums)
             LibraryHubController.AttachCommands(album, a => PlayPaths(a.Paths), a => AlbumOpened?.Invoke(this, a));
-        songs = LibraryHubEntries.Build(LibraryHubKind.Songs, tracks, LibraryHiddenStore.Paths)
+        songs = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Songs, scope: new HubScope(Artist: artistName))
             .OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 

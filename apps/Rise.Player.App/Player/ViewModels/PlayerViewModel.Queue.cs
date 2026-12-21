@@ -92,7 +92,7 @@ public sealed partial class PlayerViewModel
             album = cd.Album;
             artwork = cd.Artwork;
         }
-        else if (MediaSource.IsStream(path) || MediaSource.IsDisc(path))
+        else if (MediaSource.IsOnline(path) || MediaSource.IsDisc(path))
         {
             title = MediaSource.DisplayName(path);
             artist = "";

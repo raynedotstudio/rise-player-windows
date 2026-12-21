@@ -11,7 +11,7 @@ internal static class EmbeddedArtwork
     {
         if (MediaSource.IsStream(path) || MediaSource.IsDisc(path)) return new(null, null, "");
 
-        if (!RiseCoreNative.TryReadTags(path, includeArtwork: true, out var tags))
+        if (!RiseMedia.TryReadTags(path, includeArtwork: true, out var tags))
             return new(null, null, "");
 
         if (tags.IsVideo) return new(true, null, "");

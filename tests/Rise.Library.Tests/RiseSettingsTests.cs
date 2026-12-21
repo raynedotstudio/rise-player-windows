@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Rise.Library.Native;
+
+namespace Rise.Library.Tests;
+
+[TestClass]
+public sealed class RiseSettingsTests
+{
+    private string _root = "";
+
+    [TestInitialize]
+    public void Setup() => _root = Path.Combine(Path.GetTempPath(), "rise-settings-tests-" + Guid.NewGuid().ToString("N"));
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private string FilePath => Path.Combine(_root, "settings.json");
+
+    [TestMethod]
+    public void ReadsDefaultsAndPersistsClampedValues()
+    {
+        using (var settings = RiseSettings.Open(FilePath, out var opened))
+        {
+            Assert.AreEqual(SettingsOpened.New, opened);
+            Assert.AreEqual(100, settings.GetInt("Player.Volume"));
+            Assert.AreEqual("Mica", settings.GetString("Hub.Material"));
+            settings.Set("Player.Volume", 250);
+            settings.Set("Player.Volume.BoostPercent", 60);
+            settings.Set("Component.Lyrics.Enabled", false);
+            var refused = Assert.ThrowsException<RiseCoreException>(() => settings.Set("Player.Volume", "loud"));
+            Assert.AreEqual(RiseStatus.InvalidArgument, refused.Status);
+        }
+
+        using var reopened = RiseSettings.Open(FilePath, out var again);
+        Assert.AreEqual(SettingsOpened.Existing, again);
+        Assert.AreEqual(100, reopened.GetInt("Player.Volume"));
+        Assert.AreEqual(50, reopened.GetInt("Player.Volume.BoostPercent"));
+        Assert.AreEqual(false, reopened.GetBool("Component.Lyrics.Enabled"));
+    }
+
+    [TestMethod]
+    public void ImportsLegacyValuesOnceAndKeepsListsAndResumePositions()
+    {
+        using var settings = RiseSettings.Open(FilePath, out _);
+        var imported = settings.Import(new Dictionary<string, object?>
+        {
+            ["Player.Volume"] = 40,
+            ["Player.Library.MusicFolders"] = "C:\\Music\nD:\\Songs",
+            ["Player.Resume.Positions"] = "C:\\film.mkv\t120000",
+            ["Window.Width"] = 1280,
+            ["Ignored.Object"] = new object(),
+        });
+        Assert.AreEqual(4, imported);
+        Assert.AreEqual(40, settings.GetInt("Player.Volume"));
+        CollectionAssert.AreEqual(new[] { "C:\\Music", "D:\\Songs" }, settings.GetList("Player.Library.Folders"));
+        Assert.AreEqual(120_000L, settings.ResumeGet("c:\\FILM.mkv"));
+
+        settings.ListAdd("Library.HiddenPaths", ["C:\\a.mp3", "c:\\A.MP3"]);
+        CollectionAssert.AreEqual(new[] { "C:\\a.mp3" }, settings.GetList("Library.HiddenPaths"));
+        Assert.IsTrue(settings.ResumeUpdate("C:\\film.mkv", 10_000_000, 10_010_000));
+        Assert.IsNull(settings.ResumeGet("C:\\film.mkv"));
+    }
+}

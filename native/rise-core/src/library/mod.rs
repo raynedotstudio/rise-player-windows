@@ -1,0 +1,9 @@
+//! The user's media library: the persistent index of files under the library folders, the
+//! browsable sections built from it, and search.
+
+pub mod hub;
+mod index;
+pub mod search;
+
+pub use hub::{HubCatalog, HubEntry, HubKind, HubScope, SearchFilter, SearchRequest, SortField};
+pub use index::{IndexedItem, ItemPage, LibraryIndex, ScanSummary};

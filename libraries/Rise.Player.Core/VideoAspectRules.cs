@@ -7,5 +7,5 @@ namespace Rise.App.Player;
 public static class VideoAspectRules
 {
     public static double Resolve(double width, double height, double rotation, double reportedAspect) =>
-        RiseCoreNative.ResolveVideoAspect(width, height, rotation, reportedAspect);
+        RiseMedia.DisplayAspect(width, height, rotation, reportedAspect);
 }

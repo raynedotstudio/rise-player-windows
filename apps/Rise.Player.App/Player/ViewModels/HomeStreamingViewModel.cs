@@ -31,6 +31,7 @@ public sealed partial class HomeStreamingViewModel : ObservableObject
     private bool subscribed;
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
+    public event EventHandler<StreamingHomeItem>? PlaylistOpened;
 
     internal HomeStreamingViewModel(IContentHubHost host, IStreamingAuthService authService, IUiDispatcher dispatcher)
     {
@@ -47,9 +48,10 @@ public sealed partial class HomeStreamingViewModel : ObservableObject
         }
 
         void OpenAlbum(LibraryHubEntry album) => AlbumOpened?.Invoke(this, album);
+        void OpenPlaylist(StreamingHomeItem playlist) => PlaylistOpened?.Invoke(this, playlist);
 
-        Spotify = new StreamingProviderHomeViewModel(new SpotifyHomeProvider(), authService, PlayItem, OpenAlbum);
-        AppleMusic = new StreamingProviderHomeViewModel(new AppleMusicHomeProvider(), authService, PlayItem, OpenAlbum);
+        Spotify = new StreamingProviderHomeViewModel(new SpotifyHomeProvider(), authService, PlayItem, OpenAlbum, OpenPlaylist);
+        AppleMusic = new StreamingProviderHomeViewModel(new AppleMusicHomeProvider(), authService, PlayItem, OpenAlbum, OpenPlaylist);
 
         RefreshTokens();
         Subscribe();

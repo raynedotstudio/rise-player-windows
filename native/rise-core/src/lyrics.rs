@@ -1,12 +1,16 @@
+//! LRC and enhanced (word-synced) LRC lyrics parsing.
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LyricWord {
     pub time_ms: i64,
     pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LyricLine {
     pub time_ms: i64,
     pub text: String,
@@ -139,14 +143,15 @@ pub fn parse_lrc(content: &str) -> Vec<LyricLine> {
             continue;
         }
 
-        if line.len() > 9
-            && line[..8].eq_ignore_ascii_case("[offset:")
-            && line.ends_with(']')
-        {
-            if let Ok(parsed) = line[8..line.len() - 1].trim().parse::<i64>() {
-                offset_ms = parsed;
-                continue;
-            }
+        // `get` rather than indexing: byte 8 can fall inside a multi-byte character.
+        let offset_value = line
+            .get(..8)
+            .filter(|prefix| prefix.eq_ignore_ascii_case("[offset:"))
+            .and_then(|_| line.strip_suffix(']'))
+            .and_then(|rest| rest.get(8..));
+        if let Some(Ok(parsed)) = offset_value.map(|v| v.trim().parse::<i64>()) {
+            offset_ms = parsed;
+            continue;
         }
 
         let mut timestamps = Vec::new();
@@ -158,13 +163,16 @@ pub fn parse_lrc(content: &str) -> Vec<LyricLine> {
                 if let Some(close_rel) = line[cursor + 1..].find(']') {
                     let inner = &line[cursor + 1..cursor + 1 + close_rel];
                     if let Some(raw_ms) = parse_tag_time(inner) {
-                        timestamps.push((raw_ms + offset_ms).max(0));
+                        timestamps.push(raw_ms.saturating_add(offset_ms).max(0));
                         cursor = cursor + 1 + close_rel + 1;
                         continue;
                     }
                 }
             }
-            let ch = line[cursor..].chars().next().unwrap();
+            // `cursor` only ever advances by whole characters or past ASCII brackets.
+            let Some(ch) = line[cursor..].chars().next() else {
+                break;
+            };
             body_buf.push(ch);
             cursor += ch.len_utf8();
         }
@@ -234,5 +242,22 @@ mod tests {
         assert_eq!(lines[1].words.len(), 2);
         assert_eq!(lines[1].words[0].time_ms, 10500);
         assert_eq!(lines[1].words[1].time_ms, 11000);
+    }
+
+    #[test]
+    fn multibyte_tag_lines_do_not_panic() {
+        let lines = parse_lrc("[作曲者:某人]\n[offset:é]\n[00:01.00]歌詞\n");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "歌詞");
+    }
+
+    #[test]
+    fn untimed_lyrics_are_kept_when_there_are_no_timestamps() {
+        let lines = parse_lrc("[ti:Song]\nFirst line\nSecond line");
+        assert_eq!(
+            lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["First line", "Second line"]
+        );
+        assert!(lines.iter().all(|l| !l.has_timestamp));
     }
 }

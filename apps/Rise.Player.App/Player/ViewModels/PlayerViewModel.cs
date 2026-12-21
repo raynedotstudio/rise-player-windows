@@ -9,6 +9,7 @@ using Rise.App.Player.Hub;
 using Rise.App.Player.Playlists;
 using Rise.App.Player.Services;
 using Rise.Library;
+using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -51,7 +52,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (!restoringSettings) PlayerSettingsStore.Instance.SeekForwardSeconds = normalized;
         }
     }
-    private readonly IPlaybackService playback;
+    // mpv plays files, discs and streams; Apple Music songs are played in full by Apple's own player.
+    private readonly IPlaybackService mediaPlayback;
+    private readonly IPlaybackService? appleMusicPlayback;
+    // The engine playing the current item, switched by UsePlaybackForAsync.
+    private IPlaybackService playback;
     private readonly IStreamingService streaming;
     private readonly IFilePicker picker;
     private readonly IClipboardImage clipboardImage;
@@ -95,14 +100,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void ApplyCrossfadeSettings()
     {
-        if (playback is MpvPlaybackService mpvService)
+        if (mediaPlayback is MpvPlaybackService mpvService)
             mpvService.CrossfadeSeconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
     }
 
-    // Starts libmpv in the background so the first open does not wait for it.
+    // Starts libmpv (and Apple's player, when signed in) in the background so the first open does not wait for them.
     public void WarmPlayback()
     {
-        if (playback is MpvPlaybackService mpv) mpv.WarmUp();
+        foreach (var engine in Engines)
+            if (engine is IPlaybackWarmUp warmUp) warmUp.WarmUp();
     }
 
     // Loads every installed extension off the UI thread, then refreshes bindings on the UI thread.
@@ -113,6 +119,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         return Task.Run(() =>
         {
             ExtensionStore.LoadInstalled();
+            PerfLog.Startup("extensions loaded");
             dispatcher.Enqueue(() =>
             {
                 ApplyVisualiserState();
@@ -188,8 +195,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         });
 
     internal PlayerViewModel(IPlaybackService playback, IFilePicker picker, IFolderPicker folderPicker, IUiDispatcher dispatcher, IClipboardImage clipboardImage,
-        IStreamingService? streaming = null)
+        IStreamingService? streaming = null, IPlaybackService? appleMusicPlayback = null)
     {
+        mediaPlayback = playback;
+        this.appleMusicPlayback = appleMusicPlayback;
         this.playback = playback;
         this.streaming = streaming ?? StreamingService.Instance;
         this.picker = picker;
@@ -197,9 +206,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         this.dispatcher = dispatcher;
         this.clipboardImage = clipboardImage;
         snapshots = new SnapshotService(() => playback as IAdvancedPlaybackService, clipboardImage);
-        playback.Failed += OnPlaybackFailed;
-        if (playback is IPlaybackCompletionSource completion) completion.Completed += OnPlaybackCompleted;
-        if (playback is MpvPlaybackService mpvOverlap)
+        foreach (var engine in Engines)
+        {
+            engine.Failed += OnPlaybackFailed;
+            if (engine is IPlaybackCompletionSource completion) completion.Completed += OnPlaybackCompleted;
+            if (engine is IContinuousPlayback continuous) continuous.NowPlayingChanged += OnNowPlayingChanged;
+        }
+        if (mediaPlayback is MpvPlaybackService mpvOverlap)
         {
             mpvOverlap.TrackAdvanced += OnOverlapTrackAdvanced;
             mpvOverlap.VideoSizeChanged += OnVideoSizeChanged;
@@ -417,18 +430,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void DismissResumeOffer() => ResumeOfferMs = 0;
 
-    // Streams have no stable position to return to, so they never resume.
+    // Streams and discs have no stable position to return to, so they never resume.
     private void OfferOrResume(string path)
     {
-        ResumeOfferMs = 0;
-        pendingAutoResumeMs = 0;
-        if (Properties?.IsStream == true || MediaSource.IsDisc(path)) return;
-        var saved = ResumeStore.Get(path);
-        if (saved is not { } ms) return;
-        if (ResumeStore.AutoResume)
-            pendingAutoResumeMs = ms;
-        else
-            ResumeOfferMs = ms;
+        var start = ResumeStore.StartFor(path, resumable: Properties?.IsStream != true && !MediaSource.IsDisc(path));
+        pendingAutoResumeMs = start.Kind == ResumeStartKind.Seek ? start.PositionMs : 0;
+        ResumeOfferMs = start.Kind == ResumeStartKind.Offer ? start.PositionMs : 0;
     }
 
     // Auto-resume waits until the file reports itself as seekable, which only happens after the first refresh.
@@ -517,7 +524,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public int MaxVolume => 100 + PlayerSettingsStore.Instance.LoadVolumeBoostPercent();
     public void ApplyVolumeBoost()
     {
-        if (playback is MpvPlaybackService mpv) mpv.VolumeBoostPercent = PlayerSettingsStore.Instance.LoadVolumeBoostPercent();
+        if (mediaPlayback is MpvPlaybackService mpv) mpv.VolumeBoostPercent = PlayerSettingsStore.Instance.LoadVolumeBoostPercent();
         OnPropertyChanged(nameof(MaxVolume));
     }
     public int Volume
@@ -1115,7 +1122,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public bool CanShuffle => CanControl && queue.HasMultiple;
     public bool HasPrevious => CanControl && queue.CanStepPrevious(RepeatsAll, IsShuffling);
-    public bool HasNext => CanControl && queue.CanStepNext(RepeatsAll, IsShuffling);
+    // A radio station is endless: Next moves it on to its next song rather than leaving it.
+    public bool HasNext => CanControl && (IsContinuousItemPlaying || queue.CanStepNext(RepeatsAll, IsShuffling));
+
+    private bool IsContinuousItemPlaying => playback is IContinuousPlayback { CanSkip: true };
     private bool SupportsVisualisation => playback is IVisualisationPlaybackService && Properties is { IsVideo: false }
         && !MediaSource.IsMidi(Properties.Path);
     private bool UsesVisualisation => SupportsVisualisation && EffectiveVisualisation != AudioVisualisation.AlbumArt;
@@ -1396,6 +1406,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public LibraryIndexer LibraryIndexer => libraryIndexer ??= CreateLibraryIndexer();
 
+    private LibraryCatalog? libraryCatalog;
+
+    public RiseHubCatalog? HubCatalog => (libraryCatalog ??= new LibraryCatalog(LibraryIndexer)).Current;
+
     private LibraryIndexer CreateLibraryIndexer()
     {
         var indexer = new LibraryIndexer(
@@ -1519,7 +1533,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             return;
         }
         if (!PlayerSettingsStore.Instance.StreamingEnabled &&
-            selected.Any(path => streaming.IsCollectionLink(path) || MediaSource.IsStream(path)))
+            selected.Any(path => streaming.IsCollectionLink(path) || MediaSource.IsOnline(path)))
         {
             Error = Strings.Get("Vm_Streaming_Disabled.Text");
             return;
@@ -1597,6 +1611,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private async Task NextAsync()
     {
         if (!HasNext) return;
+        if (playback is IContinuousPlayback { CanSkip: true } continuous)
+        {
+            await continuous.SkipAsync();
+            return;
+        }
         LastNavigationDirection = 1;
         queue.StepNext(RepeatsAll, IsShuffling);
         await OpenCurrentAsync();
@@ -2127,7 +2146,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         finally { IsBusy = false; }
     }
 
-    private void OnPlaybackCompleted(object? sender, EventArgs args) => dispatcher.Enqueue(() => Run(AdvanceQueueAsync));
+    // An engine that was switched away from can still report its last track; only the active engine moves the queue.
+    private void OnPlaybackCompleted(object? sender, EventArgs args) => dispatcher.Enqueue(() =>
+    {
+        if (ReferenceEquals(sender, playback)) Run(AdvanceQueueAsync);
+    });
 
     private void OnOverlapTrackAdvanced(object? sender, string path) => dispatcher.Enqueue(() =>
     {
@@ -2161,15 +2184,36 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void UpdateNextPath()
     {
         if (playback is not MpvPlaybackService mpv) return;
-        var next = RepeatMode == RepeatMode.One ? -1 : queue.NextIndex(RepeatMode == RepeatMode.All, IsShuffling);
+        var next = queue.PreloadIndex(RepeatMode, IsShuffling);
         var nextPath = next >= 0 ? queue.Files[next] : null;
         mpv.SetNextPath(nextPath);
 
         if (queue.Count > 1 && queue.Index > 0)
             mpv.PreloadTrack(queue.Files[queue.Index - 1]);
 
-        if (!string.IsNullOrEmpty(nextPath) && MediaSource.IsStream(nextPath) && !streaming.TryGet(nextPath, out _))
-            _ = PreloadStreamMetadataAsync(nextPath);
+        if (!string.IsNullOrEmpty(nextPath) && MediaSource.IsStream(nextPath))
+        {
+            if (!streaming.TryGet(nextPath, out _)) _ = PreloadStreamMetadataAsync(nextPath);
+            // Once the next track's stream is extracted it can be queued in mpv, so it plays on
+            // without a gap and Next switches to it at once.
+            if (MediaSource.IsYouTubeMusic(nextPath) && streaming.CachedDirectAudio(nextPath) is null)
+                _ = QueueNextStreamWhenReadyAsync(mpv, nextPath);
+        }
+
+        // The track after next as well, so two quick skips in a row still start at once.
+        if (!IsShuffling && next >= 0 && next + 1 < queue.Count && MediaSource.IsStream(queue.Files[next + 1]))
+            _ = streaming.PreparePlaybackAsync(queue.Files[next + 1]);
+    }
+
+    private async Task QueueNextStreamWhenReadyAsync(MpvPlaybackService mpv, string path)
+    {
+        await streaming.PreparePlaybackAsync(path);
+        dispatcher.Enqueue(() =>
+        {
+            if (disposed || streaming.CachedDirectAudio(path) is null) return;
+            var next = queue.PreloadIndex(RepeatMode, IsShuffling);
+            if (next >= 0 && string.Equals(queue.Files[next], path, StringComparison.Ordinal)) mpv.SetNextPath(path);
+        });
     }
 
     private async Task PreloadStreamMetadataAsync(string path)
@@ -2190,23 +2234,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             Refresh();
-            if (RepeatMode == RepeatMode.One)
+            switch (queue.TrackEndAction(RepeatMode, IsShuffling))
             {
-                await OpenCurrentAsync();
-                return;
+                case TrackEndAction.ReplayCurrent:
+                    await OpenCurrentAsync();
+                    break;
+                case TrackEndAction.Advance:
+                    await NextAsync();
+                    break;
+                default:
+                    IsPlaying = false;
+                    PlaybackEnded?.Invoke(this, EventArgs.Empty);
+                    break;
             }
-            if (HasNext)
-            {
-                await NextAsync();
-                return;
-            }
-            if (RepeatMode == RepeatMode.All)
-            {
-                await OpenCurrentAsync();
-                return;
-            }
-            IsPlaying = false;
-            PlaybackEnded?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex) { Report(ex); }
     }
@@ -2857,8 +2897,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void OnPlaybackFailed(object? sender, string message) => dispatcher.Enqueue(() =>
     {
-        if (!disposed) { Error = message; IsPlaying = false; PlayPauseText = Strings.Get("Vm_Play.Text"); }
+        if (!disposed && ReferenceEquals(sender, playback)) { Error = message; IsPlaying = false; PlayPauseText = Strings.Get("Vm_Play.Text"); }
     });
+
+    private IPlaybackService[] Engines =>
+        appleMusicPlayback is null ? [mediaPlayback] : [mediaPlayback, appleMusicPlayback];
+
+    // Switches to the engine the item needs, stopping the other so two engines never play at once.
+    private async Task UsePlaybackForAsync(string path)
+    {
+        var engine = appleMusicPlayback is not null && MediaSource.IsAppleMusic(path) ? appleMusicPlayback : mediaPlayback;
+        if (ReferenceEquals(engine, playback)) return;
+        var previous = playback;
+        playback = engine;
+        await previous.StopAsync();
+    }
 
     private void Report(Exception ex)
     {
@@ -2900,13 +2953,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         disposed = true;
         CancelCollectionResolution();
         ExtensionRegistry.EventRaised -= OnExtensionEventRaised;
-        playback.Failed -= OnPlaybackFailed;
-        if (playback is IPlaybackCompletionSource completion) completion.Completed -= OnPlaybackCompleted;
+        foreach (var engine in Engines)
+        {
+            engine.Failed -= OnPlaybackFailed;
+            if (engine is IPlaybackCompletionSource completion) completion.Completed -= OnPlaybackCompleted;
+            if (engine is IContinuousPlayback continuous) continuous.NowPlayingChanged -= OnNowPlayingChanged;
+        }
+        libraryCatalog?.Dispose();
         if (libraryIndexer is not null)
         {
             libraryIndexer.IndexingFailed -= OnLibraryIndexingFailed;
             libraryIndexer.Dispose();
         }
-        playback.Dispose();
+        foreach (var engine in Engines) engine.Dispose();
     }
 }

@@ -1,8 +1,16 @@
+//! Audio CD table of contents, CD-TEXT and MusicBrainz disc IDs. Parses the raw buffers the
+//! platform's drive layer reads; no device access here.
+
+use serde::{Deserialize, Serialize};
+
 const LEAD_IN_FRAMES: i32 = 150;
+/// Gap MusicBrainz assumes between the audio session and a trailing data session (Enhanced CD).
+const DATA_SESSION_GAP_FRAMES: i32 = 11_400;
 const DESCRIPTOR_SIZE: usize = 8;
 const LEAD_OUT_TRACK_NUMBER: u8 = 0xAA;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CdTocTrack {
     pub number: i32,
     pub start_lba: i32,
@@ -10,7 +18,8 @@ pub struct CdTocTrack {
     pub is_audio: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CdToc {
     pub first_track: i32,
     pub last_track: i32,
@@ -26,8 +35,8 @@ pub fn parse_cd_toc(data: &[u8]) -> Option<CdToc> {
 
     let raw_len = (((data[0] as usize) << 8) | (data[1] as usize)) + 2;
     let total = data.len().min(raw_len.max(4));
-    let first = data[2] as i32;
-    let last = data[3] as i32;
+    let first = i32::from(data[2]);
+    let last = i32::from(data[3]);
     if first == 0 || first > 99 || last < first || last > 99 {
         return None;
     }
@@ -48,7 +57,7 @@ pub fn parse_cd_toc(data: &[u8]) -> Option<CdToc> {
         if number_u8 == LEAD_OUT_TRACK_NUMBER {
             lead_out = lba;
         } else {
-            let number = number_u8 as i32;
+            let number = i32::from(number_u8);
             if number >= first && number <= last {
                 entries.push((number, lba, (control & 0x04) == 0));
             }
@@ -89,10 +98,19 @@ pub fn parse_cd_toc(data: &[u8]) -> Option<CdToc> {
 /// https://musicbrainz.org/doc/Disc_ID_Calculation
 pub fn compute_musicbrainz_disc_id(toc: &CdToc) -> String {
     let mut audio: Vec<&CdTocTrack> = toc.tracks.iter().filter(|t| t.is_audio).collect();
-    if audio.is_empty() {
-        return String::new();
-    }
     audio.sort_by_key(|t| t.number);
+    let Some(last_audio) = audio.last() else {
+        return String::new();
+    };
+    // On an Enhanced CD the audio session ends before the trailing data track, not at the disc's
+    // lead-out; MusicBrainz defines the audio lead-out as that track's start minus the gap.
+    let lead_out = toc
+        .tracks
+        .iter()
+        .filter(|t| !t.is_audio && t.number > last_audio.number)
+        .map(|t| t.start_lba - DATA_SESSION_GAP_FRAMES)
+        .min()
+        .unwrap_or(toc.lead_out_lba);
 
     use std::fmt::Write;
     let mut input = String::with_capacity(804);
@@ -100,8 +118,8 @@ pub fn compute_musicbrainz_disc_id(toc: &CdToc) -> String {
         &mut input,
         "{:02X}{:02X}{:08X}",
         audio[0].number,
-        audio[audio.len() - 1].number,
-        toc.lead_out_lba + LEAD_IN_FRAMES
+        last_audio.number,
+        lead_out + LEAD_IN_FRAMES
     );
 
     let mut next_track = 0usize;
@@ -184,9 +202,17 @@ fn musicbrainz_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
         let triple = (b0 << 16) | (b1 << 8) | b2;
 
         out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
@@ -210,14 +236,16 @@ pub const CD_TEXT_PERFORMER_PACK: u8 = 0x81;
 const CD_TEXT_PACK_SIZE: usize = 18;
 const CD_TEXT_TEXT_SIZE: usize = 12;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CdTextTrack {
     pub track_number: i32,
     pub title: String,
     pub artist: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CdTextInfo {
     pub title: String,
     pub artist: String,
@@ -250,7 +278,11 @@ pub fn parse_cd_text(packs: &[u8]) -> CdTextInfo {
                 groups
                     .entry((block, pack_type, track))
                     .or_default()
-                    .push(RawPack { sequence, wide, text });
+                    .push(RawPack {
+                        sequence,
+                        wide,
+                        text,
+                    });
             }
         }
         offset += CD_TEXT_PACK_SIZE;
@@ -297,7 +329,7 @@ pub fn parse_cd_text(packs: &[u8]) -> CdTextInfo {
         let artist = field(CD_TEXT_PERFORMER_PACK, num);
         if !title.is_empty() || !artist.is_empty() {
             tracks.push(CdTextTrack {
-                track_number: num as i32,
+                track_number: i32::from(num),
                 title,
                 artist,
             });
@@ -350,13 +382,73 @@ mod tests {
             last_track: 2,
             lead_out_lba: 30000,
             tracks: vec![
-                CdTocTrack { number: 1, start_lba: 0, sector_count: 15000, is_audio: true },
-                CdTocTrack { number: 2, start_lba: 15000, sector_count: 15000, is_audio: true },
+                CdTocTrack {
+                    number: 1,
+                    start_lba: 0,
+                    sector_count: 15000,
+                    is_audio: true,
+                },
+                CdTocTrack {
+                    number: 2,
+                    start_lba: 15000,
+                    sector_count: 15000,
+                    is_audio: true,
+                },
             ],
         };
         let id = compute_musicbrainz_disc_id(&toc);
         assert_eq!(id.len(), 28);
         assert!(id.ends_with('-'));
+    }
+
+    #[test]
+    fn enhanced_cd_lead_out_is_the_data_track_start_minus_the_gap() {
+        let audio_only = |lead_out_lba| CdToc {
+            first_track: 1,
+            last_track: 1,
+            lead_out_lba,
+            tracks: vec![CdTocTrack {
+                number: 1,
+                start_lba: 0,
+                sector_count: 20_000,
+                is_audio: true,
+            }],
+        };
+        let mut enhanced = audio_only(90_000);
+        enhanced.last_track = 2;
+        enhanced.tracks.push(CdTocTrack {
+            number: 2,
+            start_lba: 31_400,
+            sector_count: 58_600,
+            is_audio: false,
+        });
+
+        assert_eq!(
+            compute_musicbrainz_disc_id(&enhanced),
+            compute_musicbrainz_disc_id(&audio_only(20_000))
+        );
+        assert_ne!(
+            compute_musicbrainz_disc_id(&enhanced),
+            compute_musicbrainz_disc_id(&audio_only(90_000))
+        );
+    }
+
+    #[test]
+    fn sha1_matches_standard_vectors() {
+        let hex = |d: [u8; 20]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(sha1_digest(b"")),
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        );
+        assert_eq!(
+            hex(sha1_digest(b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+        // 64-byte input exercises the extra padding block.
+        assert_eq!(
+            hex(sha1_digest(&[b'a'; 64])),
+            "0098ba824b5c16427bd7a1122a5a442a25ec644d"
+        );
     }
 
     #[test]
@@ -376,7 +468,7 @@ mod tests {
         buf[12 + 6] = 0x3A;
         buf[12 + 7] = 0x98;
 
-        let toc = parse_cd_toc(&buf).unwrap();
+        let toc = parse_cd_toc(&buf).expect("valid toc");
         assert_eq!(toc.tracks.len(), 1);
         assert_eq!(toc.tracks[0].sector_count, 15000);
     }

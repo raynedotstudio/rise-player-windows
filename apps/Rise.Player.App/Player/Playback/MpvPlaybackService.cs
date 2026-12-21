@@ -12,7 +12,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService
+public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService
 {
     private const int EventShutdown = 1;
     private const int EventEndFile = 7;
@@ -25,6 +25,10 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     private readonly object gate = new();
     private readonly object renderGate = new();
     private readonly SemaphoreSlim openGate = new(1, 1);
+    // Each open gets a number; a newer one cancels the older one's stream resolution and makes it
+    // give up before loading, so skipping quickly never loads every track in between.
+    private int openRequest;
+    private CancellationTokenSource? openCancellation;
     private volatile int renderWidth = 640;
     private volatile int renderHeight = 480;
     internal AudioVisualisation RenderVisualisation { get; private set; }
@@ -67,7 +71,8 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     private Timer? overlapSwapTimer;
     private const int OverlapFinishMs = 250;
     private const int GaplessFallbackMs = 1000;
-    // Next local file appended to mpv's playlist so it plays on without a reload (gapless).
+    // Next track appended to mpv's playlist so it plays on without a reload (gapless): a local
+    // file, or a YouTube Music track whose direct stream is already extracted.
     private string queuedPath = "";
     private bool queuedPending;
     private bool gaplessEofPending;
@@ -218,7 +223,7 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         if (string.IsNullOrWhiteSpace(path)) return;
         if (MediaSource.IsStream(path))
         {
-            StreamResolver.Preload(path);
+            _ = streaming.PreparePlaybackAsync(path);
             return;
         }
         if (MediaSource.IsDisc(path) || MediaSource.IsMidi(path) || IsVideoPath(path) || artworkCache.ContainsKey(path))
@@ -236,9 +241,11 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         });
     }
 
-    private static bool IsGaplessCandidate(string path) =>
-        File.Exists(path) && !MediaSource.IsStream(path) && !MediaSource.IsDisc(path)
-        && !MediaSource.IsMidi(path) && !IsVideoPath(path);
+    private bool IsGaplessCandidate(string path) =>
+        MediaSource.IsYouTubeMusic(path)
+            ? streaming.CachedDirectAudio(path) is not null
+            : File.Exists(path) && !MediaSource.IsStream(path) && !MediaSource.IsDisc(path)
+              && !MediaSource.IsMidi(path) && !IsVideoPath(path);
 
     // Appends the pending next track to mpv's playlist while the current track plays.
     private void QueueGaplessNext()
@@ -248,6 +255,15 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         if (nextPath == queuedPath) return;
         // playlist-clear keeps the playing entry and drops any earlier queued one.
         MpvNative.Command(player, "playlist-clear");
+        if (MediaSource.IsYouTubeMusic(nextPath))
+        {
+            queuedPath = "";
+            if (streaming.CachedDirectAudio(nextPath) is not { } direct) return;
+            try { LoadFile(nextPath, musicTrack: true, direct, "append"); }
+            catch (InvalidOperationException) { return; }
+            queuedPath = nextPath;
+            return;
+        }
         queuedPath = MpvNative.Command(player, "loadfile", nextPath, "append") < 0 ? "" : nextPath;
     }
 
@@ -517,27 +533,69 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     public async Task<MediaProperties> OpenAsync(string path, AudioVisualisation visualisation, long position = 0, bool paused = false)
     {
         if (!Enum.IsDefined(visualisation)) throw new ArgumentOutOfRangeException(nameof(visualisation));
-        if (!MediaSource.IsSupported(path)) throw new NotSupportedException("Unsupported media source.");
+        if (!MediaSource.IsSupported(path) || MediaSource.IsAppleMusic(path)) throw new NotSupportedException("Unsupported media source.");
         if (MediaSource.IsStream(path)) path = MediaSource.ValidateStream(path);
+        var request = Interlocked.Increment(ref openRequest);
+        var cancellation = new CancellationTokenSource();
+        Interlocked.Exchange(ref openCancellation, cancellation)?.Cancel();
         lock (gate)
         {
             loadCompletion?.TrySetCanceled();
             loadCompletion = null;
         }
-        var (props, error) = await Task.Run(() => TryOpenCore(path, visualisation, position, paused)).ConfigureAwait(false);
-        if (error != null) throw error;
-        return props!;
+        try
+        {
+            // Stream resolution runs before the open gate, so it overlaps the previous track's
+            // load and a newer open cancels it instead of waiting behind it.
+            var source = MediaSource.IsStream(path) ? await PrepareStreamAsync(path, cancellation.Token).ConfigureAwait(false) : null;
+            var (props, error) = await Task.Run(() => TryOpenCore(path, source, request, visualisation, position, paused)).ConfigureAwait(false);
+            if (error != null) throw error;
+            return props!;
+        }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref openCancellation, null, cancellation) == cancellation) cancellation.Dispose();
+        }
     }
 
-    private (MediaProperties? Props, Exception? Error) TryOpenCore(string path, AudioVisualisation visualisation, long position, bool paused)
+    // What a stream opens as: a resolved page or manifest URL, or for a YouTube Music track the
+    // direct audio stream yt-dlp extracted (usually ahead of time), so mpv skips its own yt-dlp run.
+    private sealed record PreparedStream(string MediaUrl, string? Referer, DirectStream? Direct);
+
+    private async Task<PreparedStream> PrepareStreamAsync(string path, CancellationToken cancellationToken)
     {
-        try { return (OpenCore(path, visualisation, position, paused), null); }
+        if (MediaSource.IsYouTubeMusic(path))
+        {
+            var direct = streaming.CachedDirectAudio(path)
+                ?? await streaming.ResolveDirectAudioAsync(path, cancellationToken).ConfigureAwait(false);
+            if (direct is null) AppLog.Append("streaming.log", $"No direct stream for {path}; mpv's yt-dlp hook will open it.");
+            return new PreparedStream(direct?.Url ?? path, null, direct);
+        }
+        var resolved = await streaming.ResolveDirectStreamAsync(path, cancellationToken).ConfigureAwait(false);
+        if (resolved.Error != null)
+        {
+            AppLog.Append("streaming.log", $"StreamResolver error for {path}: {resolved.Error}");
+            throw new InvalidOperationException(resolved.Error);
+        }
+        return new PreparedStream(resolved.MediaUrl, resolved.RefererUrl, null);
+    }
+
+    private (MediaProperties? Props, Exception? Error) TryOpenCore(
+        string path, PreparedStream? source, int request, AudioVisualisation visualisation, long position, bool paused)
+    {
+        try { return (OpenCore(path, source, request, visualisation, position, paused), null); }
         catch (Exception ex) { return (null, ex); }
     }
 
-    private MediaProperties OpenCore(string path, AudioVisualisation visualisation, long position, bool paused)
+    private MediaProperties OpenCore(string path, PreparedStream? source, int request, AudioVisualisation visualisation, long position, bool paused)
     {
         openGate.Wait();
+        // A newer open arrived while this one waited: leave the player to it.
+        if (request != Volatile.Read(ref openRequest))
+        {
+            openGate.Release();
+            throw new OperationCanceledException("Playback load was superseded.");
+        }
         try
         {
             var stream = MediaSource.IsStream(path);
@@ -554,17 +612,14 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             string? referer = null;
             string? discDevice = null;
             var mediaUrl = fullPath;
-            if (stream)
+            var musicTrack = stream && MediaSource.IsYouTubeMusic(path);
+            var direct = source?.Direct;
+            if (stream && source is not null)
             {
-                var resolved = streaming.ResolveDirectStreamAsync(fullPath).GetAwaiter().GetResult();
-                if (resolved.Error != null)
-                {
-                    AppLog.Append("streaming.log", $"StreamResolver error for {fullPath}: {resolved.Error}");
-                    throw new InvalidOperationException(resolved.Error);
-                }
-                mediaUrl = resolved.MediaUrl;
-                fullPath = mediaUrl;
-                referer = resolved.RefererUrl;
+                mediaUrl = source.MediaUrl;
+                // A YouTube Music track keeps its watch URL as its identity; the direct URL only plays it.
+                if (!musicTrack) fullPath = mediaUrl;
+                referer = source.Referer;
             }
             else if (audioCd)
             {
@@ -586,7 +641,6 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             }
             RenderDiagnostics.Write($"open begin {displayName}");
             var remote = stream;
-            var musicTrack = stream && MediaSource.IsYouTubeMusic(path);
             AudioCdTrackMetadata? cdMetadata = null;
             if (audioCd) AudioCdRegistry.TryGetTrack(fullPath, out cdMetadata);
             var knownVideo = !remote && !audioCd && IsVideoPath(fullPath);
@@ -657,7 +711,7 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 fadeGain = 1;
                 fadeOutStarted = false;
                 ApplyEffectiveVolume();
-                var switchPreloaded = !remote && !disc && !audioCd && !paused && position == 0 && crossfadeSeconds <= 0
+                var switchPreloaded = (!remote || musicTrack) && !disc && !audioCd && !paused && position == 0 && crossfadeSeconds <= 0
                     && string.Equals(queuedPath, fullPath, StringComparison.OrdinalIgnoreCase);
                 if (!switchPreloaded)
                     ClearGapless();
@@ -683,24 +737,32 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 }
                 else
                 {
-                    var needsYtdl = musicTrack && MediaSource.IsYouTube(mediaUrl);
-                    Check(needsYtdl
-                        ? MpvNative.Command(player, "loadfile", mediaUrl, "replace", "-1", "ytdl-format=bestaudio/best")
-                        : MpvNative.Command(player, "loadfile", mediaUrl, "replace"), "load media");
+                    LoadFile(mediaUrl, musicTrack, direct, "replace");
                 }
-                if (stream) AppLog.Append("streaming.log", $"mpv loadfile sent for {displayName}");
+                if (stream) AppLog.Append("streaming.log", $"mpv loadfile sent for {displayName}{(direct is null ? "" : " (direct stream)")}");
                 RenderDiagnostics.Write("loadfile sent");
                 if (crossfadeSeconds > 0 && !remote && !disc) StartFade(0, 1, crossfadeSeconds * 1000);
             }
 
-            if (Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))).GetAwaiter().GetResult() != completion.Task)
+            try
             {
-                if (stream) AppLog.Append("streaming.log", $"mpv loadfile TIMEOUT after 45s for {displayName}");
-                throw new TimeoutException($"mpv did not finish loading '{displayName}' within 45 seconds.");
+                WaitForLoad(completion, displayName, stream);
             }
-            if (completion.Task.IsCanceled)
-                throw new OperationCanceledException("Playback load was superseded.");
-            completion.Task.GetAwaiter().GetResult();
+            catch (InvalidOperationException ex) when (direct is not null)
+            {
+                // An extracted stream can be refused (an expired or client-bound signature). Drop it and
+                // let mpv's own yt-dlp hook open the watch URL instead.
+                AppLog.Append("streaming.log", $"Direct stream failed for {displayName} ({ex.Message}); retrying through yt-dlp.");
+                streaming.ForgetDirectAudio(path);
+                lock (gate)
+                {
+                    ThrowIfDisposed();
+                    completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    loadCompletion = completion;
+                    LoadFile(path, musicTrack, null, "replace");
+                }
+                WaitForLoad(completion, displayName, stream);
+            }
             if (stream) AppLog.Append("streaming.log", $"mpv file loaded for {displayName}");
             RenderDiagnostics.Write("file loaded");
 
@@ -755,6 +817,39 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
         finally { openGate.Release(); }
     }
 
+    // Sends loadfile. A YouTube Music track opens its extracted direct stream with the user agent its
+    // signature is bound to and without the yt-dlp hook; without one, the hook extracts audio only.
+    private void LoadFile(string mediaUrl, bool musicTrack, DirectStream? direct, string mode)
+    {
+        if (direct is not null)
+        {
+            var options = direct.UserAgent is { Length: > 0 } agent
+                ? $"ytdl=no,user-agent=%{System.Text.Encoding.UTF8.GetByteCount(agent)}%{agent}"
+                : "ytdl=no";
+            Check(MpvNative.Command(player, "loadfile", direct.Url, mode, "-1", options), "load media");
+        }
+        else if (musicTrack && MediaSource.IsYouTube(mediaUrl))
+        {
+            Check(MpvNative.Command(player, "loadfile", mediaUrl, mode, "-1", "ytdl-format=bestaudio/best"), "load media");
+        }
+        else
+        {
+            Check(MpvNative.Command(player, "loadfile", mediaUrl, mode), "load media");
+        }
+    }
+
+    private static void WaitForLoad(TaskCompletionSource<bool> completion, string displayName, bool stream)
+    {
+        if (Task.WhenAny(completion.Task, Task.Delay(TimeSpan.FromSeconds(45))).GetAwaiter().GetResult() != completion.Task)
+        {
+            if (stream) AppLog.Append("streaming.log", $"mpv loadfile TIMEOUT after 45s for {displayName}");
+            throw new TimeoutException($"mpv did not finish loading '{displayName}' within 45 seconds.");
+        }
+        if (completion.Task.IsCanceled)
+            throw new OperationCanceledException("Playback load was superseded.");
+        completion.Task.GetAwaiter().GetResult();
+    }
+
     // Render directly to a D3D11 SwapChainPanel on a dedicated background render thread, falling back to CPU if unavailable.
     private const bool GpuRenderingEnabled = true;
 
@@ -786,7 +881,6 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
             SetOption("demuxer-max-bytes", "67108864");
             SetOption("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0");
             SetOption("ytdl", "yes");
-            SetOption("ytdl-raw-options", "no-config=,no-cache-dir=,no-playlist=");
             SetOption("volume-max", MaxVolumeCeiling.ToString(CultureInfo.InvariantCulture));
             // The WinUI subtitle overlay is the only renderer, so mpv's own subtitle drawing stays off from the start.
             SetOption("sub-visibility", PlayerSettings.SubtitleStyle.MpvVisibility);
@@ -1015,7 +1109,17 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
     {
         var format = YtdlFormatForQuality(PlayerSettingsStore.Instance.LoadStreamQuality());
         if (format.Length > 0) SetOption("ytdl-format", format);
-        if (PlayerSettingsStore.Instance.LoadBrowserCookies()) SetOption("ytdl-raw-options", "cookies-from-browser=edge");
+        SetOption("ytdl-raw-options", YtdlRawOptions(PlayerSettingsStore.Instance.LoadBrowserCookies()));
+    }
+
+    // One list, so the cookies setting adds to the base options instead of replacing them. yt-dlp
+    // keeps its player cache between runs, which saves a download and a challenge solve per track.
+    private static string YtdlRawOptions(bool browserCookies)
+    {
+        var options = new List<string> { "no-config=", "no-playlist=" };
+        options.Add(YtDlp.CacheDirectory is { } cache ? $"cache-dir=[{cache}]" : "no-cache-dir=");
+        if (browserCookies) options.Add("cookies-from-browser=edge");
+        return string.Join(',', options);
     }
 
     private void SetLavfiGraph(AudioVisualisation visualisation)
@@ -1086,8 +1190,14 @@ public class MpvPlaybackService : IPlaybackService, IVisualisationPlaybackServic
                 {
                     var message = $"Unable to play '{MediaSource.DisplayName(currentPath)}': {MpvNative.ErrorMessage(ended.Error)}";
                     AppLog.Append("streaming.log", $"mpv EventEndFile error: {message}");
-                    lock (gate) loadCompletion?.TrySetException(new InvalidOperationException(message));
-                    RaiseFailed(message);
+                    bool loading;
+                    lock (gate)
+                    {
+                        loading = loadCompletion is { Task.IsCompleted: false };
+                        loadCompletion?.TrySetException(new InvalidOperationException(message));
+                    }
+                    // While an open waits, it reports the failure (and may retry); otherwise playback failed mid-track.
+                    if (!loading) RaiseFailed(message);
                 }
             }
         }

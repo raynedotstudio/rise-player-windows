@@ -1398,6 +1398,12 @@
   <data name="PlaylistDetails_Items.Text" xml:space="preserve">
     <value>Items</value>
   </data>
+  <data name="PlaylistDetails_Loading.Text" xml:space="preserve">
+    <value>Loading tracks…</value>
+  </data>
+  <data name="Menu_OpenInService.Text" xml:space="preserve">
+    <value>Open in {0}</value>
+  </data>
   <data name="PlaylistDetails_ItemCount_One.Text" xml:space="preserve">
     <value>{0} item</value>
   </data>

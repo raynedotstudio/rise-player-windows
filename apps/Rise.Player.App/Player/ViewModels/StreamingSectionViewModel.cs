@@ -50,7 +50,8 @@ public sealed class StreamingSectionViewModel
     internal StreamingSectionViewModel(
         StreamingHomeSection section,
         Action<StreamingHomeItem> onPlayItem,
-        Action<LibraryHubEntry> onOpenAlbum)
+        Action<LibraryHubEntry> onOpenAlbum,
+        Action<StreamingHomeItem> onOpenPlaylist)
     {
         Title = section.Title;
         Subtitle = section.Subtitle;
@@ -78,7 +79,7 @@ public sealed class StreamingSectionViewModel
         {
             var cards = new List<LibraryHubEntry>(section.Items.Count);
             foreach (var item in section.Items)
-                cards.Add(CreateCardEntry(item, cardSize, onPlayItem, onOpenAlbum));
+                cards.Add(CreateCardEntry(item, cardSize, onPlayItem, onOpenAlbum, onOpenPlaylist));
             Cards = cards;
             Tracks = Array.Empty<StreamingTrackRowViewModel>();
         }
@@ -119,7 +120,8 @@ public sealed class StreamingSectionViewModel
         StreamingHomeItem item,
         LibraryCardSize cardSize,
         Action<StreamingHomeItem> onPlayItem,
-        Action<LibraryHubEntry> onOpenAlbum)
+        Action<LibraryHubEntry> onOpenAlbum,
+        Action<StreamingHomeItem> onOpenPlaylist)
     {
         var play = new RelayCommand(() => onPlayItem(item));
         var entry = new LibraryHubEntry
@@ -135,9 +137,15 @@ public sealed class StreamingSectionViewModel
                 : new[] { item.ExternalUrl },
             PlayCommand = play,
         };
-        entry.OpenCommand = item.Kind is StreamingItemKind.Album or StreamingItemKind.Playlist && entry.Paths.Count > 0
-            ? new RelayCommand(() => onOpenAlbum(entry))
-            : play;
+        // Albums open the album page and playlists the playlist page; anything else (artists, songs, stations) just plays.
+        entry.OpenCommand = entry.Paths.Count == 0
+            ? play
+            : item.Kind switch
+            {
+                StreamingItemKind.Album => new RelayCommand(() => onOpenAlbum(entry)),
+                StreamingItemKind.Playlist => new RelayCommand(() => onOpenPlaylist(item)),
+                _ => play
+            };
 
         entry.Card.SetSize(cardSize);
         entry.Card.TitleVisibility = Visibility.Visible;

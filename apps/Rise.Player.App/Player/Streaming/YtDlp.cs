@@ -9,73 +9,130 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
+using Rise.Library.Native;
+using Windows.Storage;
 
 namespace Rise.App.Player;
+
+/// <summary>A direct media URL extracted by yt-dlp, with the user agent its signature is bound to.</summary>
+internal sealed record DirectStream(string Url, string? UserAgent);
 
 // mpv hands YouTube links to yt-dlp. Without it on PATH those links cannot play.
 internal static class YtDlp
 {
+    internal const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0";
+
     private static readonly Lazy<string?> Executable = new(FindOnPath);
-    private static readonly SemaphoreSlim ProcessSlots = new(6, 6);
+    // Background work (searches, preloads) and work the listener is waiting on use separate slots,
+    // so expanding a long album never queues the track that was just picked behind it.
+    private static readonly SemaphoreSlim BackgroundSlots = new(4, 4);
+    private static readonly SemaphoreSlim UrgentSlots = new(2, 2);
     private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> TrackCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<AlbumEntry>>>> AlbumCache = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, (string AudioUrl, DateTimeOffset ExpiresAt)> DirectAudioCache = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, Task<string?>> DirectAudioInFlight = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (DirectStream Stream, DateTimeOffset UsableUntil)> DirectCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Task<DirectStream?>> DirectInFlight = new(StringComparer.Ordinal);
+    private static readonly Lazy<RiseResolutionCache?> Matches = new(OpenMatches);
+    private static readonly Lazy<string?> CacheFolder = new(FindCacheFolder);
+    // Watch URLs that came from the match cache, so a video that has gone can be searched for again.
+    private static readonly ConcurrentDictionary<string, MusicTrack> RememberedSources = new(StringComparer.Ordinal);
 
     internal static bool IsInstalled() => Executable.Value is not null;
+
+    /// <summary>
+    /// yt-dlp's own cache (the YouTube player's signature functions). Reusing it saves a player
+    /// download and a JavaScript challenge solve on every extraction. Null when unavailable.
+    /// </summary>
+    internal static string? CacheDirectory => CacheFolder.Value;
 
     // Resolves an Apple/Spotify track to the official YouTube Music upload, or null when no reliable match is found.
     internal static Task<string?> ResolveTrackAsync(MusicTrack track, CancellationToken cancellationToken = default)
     {
         if (!IsInstalled()) return Task.FromResult<string?>(null);
-        var key = string.Create(CultureInfo.InvariantCulture,
-            $"{track.Title}\n{track.Artist}\n{track.Album}\n{(long)track.Duration.TotalSeconds}");
+        var key = SessionKey(track);
         var lazy = TrackCache.GetOrAdd(key, _ => new Lazy<Task<string?>>(
             () => ResolveTrackCoreAsync(track), LazyThreadSafetyMode.ExecutionAndPublication));
         return AwaitTrackAsync(key, lazy, cancellationToken);
     }
 
+    private static string SessionKey(MusicTrack track) => string.Create(CultureInfo.InvariantCulture,
+        $"{track.Title}\n{track.Artist}\n{track.Album}\n{(long)track.Duration.TotalSeconds}");
+
     private static async Task<string?> AwaitTrackAsync(string key, Lazy<Task<string?>> lazy, CancellationToken cancellationToken)
     {
-        try
-        {
-            var result = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-            if (result is null) TrackCache.TryRemove(key, out _);
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
+        var result = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (result is null) TrackCache.TryRemove(key, out _);
+        return result;
     }
 
     private static async Task<string?> ResolveTrackCoreAsync(MusicTrack track)
     {
-        // One search process gets titles, channels and durations for the top hits. The scorer picks the studio recording.
-        var candidates = await SearchCandidatesAsync(track).ConfigureAwait(false);
-        var bestId = YouTubeMatchScorer.PickBest(track, candidates);
-        if (bestId is not null)
+        // A track matched in an earlier session starts without a search.
+        if (Remembered(track) is { } rememberedId)
         {
-            var watchUrl = YouTubeMusicSearch.WatchUrl(bestId);
-            PreloadDirectAudioUrl(watchUrl);
-            return watchUrl;
+            var rememberedUrl = YouTubeMusicSearch.WatchUrl(rememberedId);
+            RememberedSources[rememberedUrl] = track;
+            return rememberedUrl;
         }
 
-        // Search missed or all durations were outside tolerance; try the official album as a slower fallback.
-        var albumId = await FindInOfficialAlbumAsync(track).ConfigureAwait(false);
-        if (albumId is null) return null;
-        var albumWatchUrl = YouTubeMusicSearch.WatchUrl(albumId);
-        PreloadDirectAudioUrl(albumWatchUrl);
-        return albumWatchUrl;
+        // One search process gets titles, channels and durations for the top hits. The scorer picks the studio recording.
+        var candidates = await SearchCandidatesAsync(track).ConfigureAwait(false);
+        // Search missed or all durations were outside tolerance; the official album is a slower fallback.
+        var videoId = YouTubeMatchScorer.PickBest(track, candidates)
+            ?? await FindInOfficialAlbumAsync(track).ConfigureAwait(false);
+        if (videoId is null) return null;
+        Remember(track, videoId);
+        return YouTubeMusicSearch.WatchUrl(videoId);
     }
 
-    private static void PreloadDirectAudioUrl(string watchUrl)
+    /// <summary>Forgets a track's remembered match, for one whose video no longer plays.</summary>
+    internal static void ForgetMatch(MusicTrack track)
     {
-        _ = Task.Run(async () =>
+        TrackCache.TryRemove(SessionKey(track), out _);
+        try { Matches.Value?.Remove(track.Title, track.Artist, track.Album, track.Duration); }
+        catch (RiseCoreException ex) { AppLog.Append("streaming.log", $"Match cache remove failed: {ex.Message}"); }
+    }
+
+    private static string? Remembered(MusicTrack track)
+    {
+        try { return Matches.Value?.Get(track.Title, track.Artist, track.Album, track.Duration); }
+        catch (RiseCoreException ex)
         {
-            try { await ResolveDirectAudioUrlAsync(watchUrl).ConfigureAwait(false); }
-            catch { /* Preload is best-effort. */ }
-        });
+            AppLog.Append("streaming.log", $"Match cache read failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static void Remember(MusicTrack track, string videoId)
+    {
+        try { Matches.Value?.Put(track.Title, track.Artist, track.Album, track.Duration, videoId); }
+        catch (RiseCoreException ex) { AppLog.Append("streaming.log", $"Match cache write failed: {ex.Message}"); }
+    }
+
+    private static RiseResolutionCache? OpenMatches()
+    {
+        try { return RiseResolutionCache.Open(Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, "streaming-matches.json")); }
+        catch (Exception ex)
+        {
+            AppLog.Append("streaming.log", $"Match cache unavailable: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static string? FindCacheFolder()
+    {
+        try
+        {
+            var folder = Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, "yt-dlp");
+            Directory.CreateDirectory(folder);
+            // mpv's ytdl-raw-options are comma separated, so a folder with a comma cannot be passed there.
+            return folder.Contains(',') ? null : folder;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append("streaming.log", $"yt-dlp cache folder unavailable: {ex.Message}");
+            return null;
+        }
     }
 
     private static async Task<IReadOnlyList<YouTubeCandidate>> SearchCandidatesAsync(MusicTrack track)
@@ -137,33 +194,58 @@ internal static class YtDlp
         return new AlbumEntry(albumName, tracks);
     }
 
-    // Extracts and caches the direct audio stream URL so mpv can open it immediately without spawning ytdl_hook.
-    internal static async Task<string?> ResolveDirectAudioUrlAsync(string watchUrl, CancellationToken cancellationToken = default)
+    /// <summary>A still-usable direct stream for a watch URL that was extracted earlier, without waiting.</summary>
+    internal static DirectStream? CachedDirectAudio(string watchUrl) =>
+        DirectCache.TryGetValue(watchUrl, out var cached) && cached.UsableUntil > DateTimeOffset.UtcNow ? cached.Stream : null;
+
+    /// <summary>Drops a direct stream that failed to play, so the next attempt extracts a fresh one.</summary>
+    internal static void ForgetDirectAudio(string watchUrl) => DirectCache.TryRemove(watchUrl, out _);
+
+    /// <summary>
+    /// Extracts (or reuses) the direct audio stream for a watch URL, so mpv opens it at once
+    /// instead of running its own yt-dlp hook. Null when yt-dlp cannot extract one.
+    /// </summary>
+    internal static async Task<DirectStream?> ResolveDirectAudioAsync(string watchUrl, bool urgent, CancellationToken cancellationToken = default)
     {
         if (!IsInstalled() || string.IsNullOrWhiteSpace(watchUrl)) return null;
-        if (DirectAudioCache.TryGetValue(watchUrl, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
-            return cached.AudioUrl;
+        if (CachedDirectAudio(watchUrl) is { } cached) return cached;
 
-        var task = DirectAudioInFlight.GetOrAdd(watchUrl, static url => ResolveDirectAudioUncachedAsync(url));
+        var task = DirectInFlight.GetOrAdd(watchUrl, url => ExtractDirectAudioAsync(url, urgent));
         try
         {
             return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            DirectAudioInFlight.TryRemove(new KeyValuePair<string, Task<string?>>(watchUrl, task));
+            if (task.IsCompleted) DirectInFlight.TryRemove(new KeyValuePair<string, Task<DirectStream?>>(watchUrl, task));
         }
     }
 
-    private static async Task<string?> ResolveDirectAudioUncachedAsync(string watchUrl)
+    private static async Task<DirectStream?> ExtractDirectAudioAsync(string watchUrl, bool urgent)
     {
-        var output = await RunAsync(new[] { "--no-warnings", "--no-playlist", "-f", "bestaudio/best", "-g", watchUrl }).ConfigureAwait(false);
-        var directUrl = output?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(directUrl) || !Uri.TryCreate(directUrl, UriKind.Absolute, out _))
-            return null;
+        try
+        {
+            var output = await RunAsync(new[] { "--no-warnings", "--no-playlist", "-f", "bestaudio/best",
+                "--print", "%(url)s\t%(http_headers.User-Agent|)s", watchUrl }, urgent: urgent).ConfigureAwait(false);
+            var parts = output?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault()?.Split('\t', 2);
+            var url = parts?[0];
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out _))
+            {
+                // A remembered match that no longer extracts is forgotten, so the next play searches again.
+                if (RememberedSources.TryRemove(watchUrl, out var track)) ForgetMatch(track);
+                return null;
+            }
 
-        DirectAudioCache[watchUrl] = (directUrl, DateTimeOffset.UtcNow.AddHours(2));
-        return directUrl;
+            var userAgent = parts!.Length > 1 ? Clean(parts[1]) : string.Empty;
+            var stream = new DirectStream(url, userAgent.Length == 0 ? null : userAgent);
+            DirectCache[watchUrl] = (stream, RiseStreams.UsableUntil(url, DateTimeOffset.UtcNow));
+            return stream;
+        }
+        finally
+        {
+            DirectInFlight.TryRemove(watchUrl, out _);
+        }
     }
 
     // Reads the title, artist, album and thumbnail of a YouTube Music watch link. Null when yt-dlp can't read it.
@@ -196,12 +278,13 @@ internal static class YtDlp
     }
 
     // Returns stdout, or null when yt-dlp is missing, fails, times out or is cancelled.
-    private static async Task<string?> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken = default)
+    private static async Task<string?> RunAsync(IEnumerable<string> arguments, CancellationToken cancellationToken = default, bool urgent = false)
     {
         var executable = Executable.Value;
         if (executable is null) return null;
 
-        await ProcessSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var slots = urgent ? UrgentSlots : BackgroundSlots;
+        await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -216,15 +299,26 @@ internal static class YtDlp
                 StandardErrorEncoding = Encoding.UTF8
             };
             psi.ArgumentList.Add("--no-config");
-            psi.ArgumentList.Add("--no-cache-dir");
+            if (CacheDirectory is { } cacheDirectory)
+            {
+                psi.ArgumentList.Add("--cache-dir");
+                psi.ArgumentList.Add(cacheDirectory);
+            }
+            else
+            {
+                psi.ArgumentList.Add("--no-cache-dir");
+            }
             psi.ArgumentList.Add("--user-agent");
-            psi.ArgumentList.Add("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0");
+            psi.ArgumentList.Add(UserAgent);
             foreach (var argument in arguments) psi.ArgumentList.Add(argument);
 
             using var process = Process.Start(psi);
             if (process is null) return null;
             // Background searches must never make playback controls or track switches feel laggy.
-            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
+            if (!urgent)
+            {
+                try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
+            }
 
             // Drain both pipes together so a noisy yt-dlp cannot block on a full stderr buffer.
             var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
@@ -248,7 +342,7 @@ internal static class YtDlp
         }
         finally
         {
-            ProcessSlots.Release();
+            slots.Release();
         }
     }
 

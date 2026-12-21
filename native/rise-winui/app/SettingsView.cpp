@@ -44,42 +44,28 @@ namespace winrt::Rise::App::Cpp::implementation
     void SettingsView::LoadFromRust()
     {
         loading_ = true;
-        const std::string raw = ::Rise::Native::LoadSettingsJson(settingsPath_);
-        JsonObject obj;
-        if (!raw.empty() && JsonObject::TryParse(winrt::to_hstring(raw), obj))
+        if (settings_.IsOpen() || settings_.Open(settingsPath_))
         {
-            if (CrossfadeToggle() && obj.HasKey(L"crossfade_enabled"))
-            {
-                CrossfadeToggle().IsOn(obj.GetNamedBoolean(L"crossfade_enabled"));
-            }
-            if (SubtitlesToggle() && obj.HasKey(L"embed_external_subtitles"))
-            {
-                SubtitlesToggle().IsOn(obj.GetNamedBoolean(L"embed_external_subtitles"));
-            }
-            if (StreamingToggle() && obj.HasKey(L"streaming_enabled"))
-            {
-                StreamingToggle().IsOn(obj.GetNamedBoolean(L"streaming_enabled"));
-            }
+            if (CrossfadeToggle()) CrossfadeToggle().IsOn(settings_.GetBool(KeyCrossfade));
+            if (SubtitlesToggle()) SubtitlesToggle().IsOn(settings_.GetBool(KeyEmbedSubtitles));
+            if (StreamingToggle()) StreamingToggle().IsOn(settings_.GetBool(KeyStreaming));
         }
         loading_ = false;
     }
 
     void SettingsView::SaveToRust()
     {
-        const std::string existing = ::Rise::Native::LoadSettingsJson(settingsPath_);
-        JsonObject obj;
-        if (existing.empty() || !JsonObject::TryParse(winrt::to_hstring(existing), obj))
+        if (!settings_.IsOpen()) return;
+        try
         {
-            obj = JsonObject{};
+            if (CrossfadeToggle()) settings_.Set(KeyCrossfade, static_cast<bool>(CrossfadeToggle().IsOn()));
+            if (SubtitlesToggle()) settings_.Set(KeyEmbedSubtitles, static_cast<bool>(SubtitlesToggle().IsOn()));
+            if (StreamingToggle()) settings_.Set(KeyStreaming, static_cast<bool>(StreamingToggle().IsOn()));
         }
-        if (CrossfadeToggle())
-            obj.SetNamedValue(L"crossfade_enabled", JsonValue::CreateBooleanValue(CrossfadeToggle().IsOn()));
-        if (SubtitlesToggle())
-            obj.SetNamedValue(L"embed_external_subtitles", JsonValue::CreateBooleanValue(SubtitlesToggle().IsOn()));
-        if (StreamingToggle())
-            obj.SetNamedValue(L"streaming_enabled", JsonValue::CreateBooleanValue(StreamingToggle().IsOn()));
-
-        ::Rise::Native::SaveSettingsJson(settingsPath_, winrt::to_string(obj.Stringify()));
+        catch (const ::Rise::Native::RiseError&)
+        {
+            // Best-effort, like the other shells: a refused or failed write keeps the old value.
+        }
     }
 
     void SettingsView::OnSettingToggled(

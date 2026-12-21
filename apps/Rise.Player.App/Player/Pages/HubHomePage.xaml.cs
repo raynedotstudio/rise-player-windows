@@ -36,6 +36,7 @@ public sealed partial class HubHomePage : UserControl
     private bool syncingTokenSelection;
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
+    public event EventHandler<StreamingHomeItem>? StreamingPlaylistOpened;
 
     public HomeStreamingViewModel Streaming { get; }
 
@@ -45,6 +46,7 @@ public sealed partial class HubHomePage : UserControl
         this.settings = settings;
         Streaming = new HomeStreamingViewModel(viewModel, new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
         Streaming.AlbumOpened += (_, album) => AlbumOpened?.Invoke(this, album);
+        Streaming.PlaylistOpened += (_, playlist) => StreamingPlaylistOpened?.Invoke(this, playlist);
         Streaming.PropertyChanged += OnStreamingPropertyChanged;
         InitializeComponent();
 

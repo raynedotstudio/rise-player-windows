@@ -2,6 +2,7 @@
 
 #include "SettingsView.g.h"
 #include "SettingsView.xaml.g.h"
+#include "RiseCoreClient.hpp"
 
 #include <string>
 
@@ -20,6 +21,12 @@ namespace winrt::Rise::App::Cpp::implementation
         void SaveToRust();
 
         std::string settingsPath_;
+        ::Rise::Native::SettingsClient settings_;
+
+        // The same keys the other shells use, so every shell reads one settings format.
+        static constexpr const char* KeyCrossfade = "Player.Crossfade.Enabled";
+        static constexpr const char* KeyEmbedSubtitles = "Player.Subtitles.EmbedExternal";
+        static constexpr const char* KeyStreaming = "Player.Stream.Enabled";
         bool loading_{ false };
     };
 }

@@ -1,0 +1,427 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Rise.App.Player.Hub;
+using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
+using Rise.Library;
+using Rise.Library.Native;
+
+namespace Rise.App.Player;
+
+// The album side of the collection page: the artist link, Info, CD ripping and more albums by the artist.
+public sealed partial class CollectionDetailsPage
+{
+    private readonly AudioCdDisc? disc;
+    private readonly bool isDisc;
+    private readonly bool isRemoteAlbum;
+    private bool ripping;
+    private bool ripCompleted;
+    private List<LibraryHubEntry> moreInLibraryAlbums = new();
+    private List<LibraryHubEntry> moreRemoteAlbums = new();
+    private bool isStreamingSignedIn;
+    private bool moreAlbumsReady;
+
+    internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, LibraryHubEntry album)
+        : this(viewModel, settings, album, BuildLibraryTracks(viewModel.HubCatalog, album), disc: null)
+    {
+    }
+
+    internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, LibraryHubEntry album,
+        IReadOnlyList<LibraryHubEntry> albumTracks, AudioCdDisc? disc = null)
+        : this(viewModel, settings, album.Title, isPlaylist: false)
+    {
+        Album = album;
+        this.disc = disc;
+        isDisc = album.Paths.Count > 0 && MediaSource.IsDisc(album.Paths[0]);
+        isRemoteAlbum = !isDisc && album.Paths.Count > 0 && MediaSource.IsStream(album.Paths[0]);
+        playPaths = album.Paths;
+        loadContent = LoadAlbumAsync;
+
+        SubtitleText.Text = album.Artist;
+        ShowTracks(albumTracks
+            .OrderBy(t => t.TrackNumber)
+            .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray());
+        if (isRemoteAlbum && tracks.Length == 0) StatsText.Text = Strings.Get("PlaylistDetails_Loading.Text");
+        if (album.Card.Cover is not null)
+        {
+            AlbumArtImage.Source = album.Card.Cover;
+            AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
+        }
+        if (isRemoteAlbum)
+        {
+            RemoteMediaBadge.Visibility = Visibility.Visible;
+            AddToButton.Visibility = Visibility.Collapsed;
+        }
+        if (isDisc)
+        {
+            AddToButton.Visibility = Visibility.Collapsed;
+            ShareButton.Visibility = Visibility.Collapsed;
+            ArtistButton.IsEnabled = false;
+            RipButton.Visibility = Visibility.Visible;
+            RipSettingsButton.Visibility = Visibility.Visible;
+        }
+
+        PlayButton.Flyout = BuildAlbumPlayMenu(album);
+        AddToButton.Flyout = BuildAlbumAddToMenu(album);
+        ShareButton.Flyout = BuildAlbumShareMenu(album);
+        ArtistButton.Click += OnArtistClick;
+        ItemList.RightTapped += OnAlbumSongRightTapped;
+    }
+
+    private static LibraryHubEntry[] BuildLibraryTracks(RiseHubCatalog? catalog, LibraryHubEntry album) =>
+        LibraryHubEntries.Build(catalog, LibraryHubKind.Songs, scope: new HubScope(Paths: album.Paths.ToArray())).ToArray();
+
+    private LibraryHubEntry ShownAlbum => Album ?? throw new InvalidOperationException("This page is not showing an album.");
+
+    internal bool TryStartBackAlbumArt(LibraryHubEntry target) =>
+        LibraryHubController.TryStartBackAlbumArt(MoreAlbumsList, target);
+
+    private async Task LoadAlbumAsync(CancellationToken ct)
+    {
+        if (isRemoteAlbum && tracks.Length == 0)
+            await LoadRemoteAlbumTracksAsync(ct);
+        await LoadAlbumHeroAsync(ct);
+        await LoadAlbumInfoAsync(ct);
+        await LoadMoreAlbumsAsync(ct);
+    }
+
+    private async Task LoadRemoteAlbumTracksAsync(CancellationToken ct)
+    {
+        var album = ShownAlbum;
+        if (album.Paths.Count == 0) return;
+        var collection = await StreamingService.Instance.ResolveCollectionAsync(album.Paths[0], ct);
+        if (ct.IsCancellationRequested || collection.Tracks.Count == 0)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (tracks.Length == 0)
+                    StatsText.Text = collection.Error ?? "No tracks available";
+            });
+            return;
+        }
+
+        var mapped = collection.Tracks.Select((t, i) => new LibraryHubEntry
+        {
+            Title = t.Title,
+            Artist = string.IsNullOrWhiteSpace(t.Artist) ? album.Artist : t.Artist,
+            Album = string.IsNullOrWhiteSpace(t.Album) ? album.Title : t.Album,
+            TrackNumber = (uint)(i + 1),
+            Duration = t.Duration,
+            Paths = new[] { album.Paths[0] },
+        }).ToArray();
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            remoteTracks = collection.Tracks;
+            ShowTracks(mapped);
+            if (AlbumArtImage.Source is null &&
+                collection.Tracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl is { } trackArt &&
+                Uri.TryCreate(trackArt, UriKind.Absolute, out var artUri))
+            {
+                ShowCoverImage(artUri);
+                ShowHeroImage(artUri);
+            }
+        });
+    }
+
+    private async Task LoadAlbumHeroAsync(CancellationToken ct)
+    {
+        var album = ShownAlbum;
+        // Optical discs already carry their cover from the lookup, so they skip the Apple animated art request.
+        var appleMusicUrl = AppleMusicUrl(album);
+        var mediaTask = isDisc
+            ? Task.FromResult<ArtistHeroMedia?>(null)
+            : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, ct);
+        var coverTask = AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
+        await Task.WhenAll(mediaTask, coverTask);
+
+        var media = await mediaTask;
+        var cover = await coverTask;
+        if (cover is null && isRemoteAlbum)
+        {
+            var remoteArt = StreamingSectionViewModel.TryGetArtworkUrl(album, out var cardArt)
+                ? cardArt
+                : remoteTracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl;
+            if (Uri.TryCreate(remoteArt, UriKind.Absolute, out var remoteUri))
+                cover = remoteUri;
+        }
+        var source = media?.BackgroundColor;
+        if (source is null && cover is not null) source = await ArtistArtColor.DominantAsync(cover);
+
+        // The page may have been left while art was loading. Applying now would start video on a detached page.
+        if (!IsLoaded) return;
+
+        // The colour is applied before the hero appears, so the image never shows on a bare background.
+        if (source is { } color) SetPageBackground(color);
+        if (cover is not null)
+        {
+            ShowCoverImage(cover);
+            ShowHeroImage(cover);
+        }
+        else
+        {
+            AlbumArtFrame.Visibility = Visibility.Collapsed;
+        }
+        if (media?.Video is { } video)
+        {
+            StartAnimatedArt(video, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
+            StartAnimatedArt(video, AlbumArtVideo, AlbumArtImage);
+        }
+    }
+
+    // Loads Apple's album notes into the Info flyout. The button stays hidden when album info is off or Apple has no notes.
+    private async Task LoadAlbumInfoAsync(CancellationToken ct)
+    {
+        if (!settings.AlbumInfo || isDisc) return;
+
+        var album = ShownAlbum;
+        var notes = await ArtistCardArtwork.LoadAlbumNotesAsync(album.Title, album.Artist, AppleMusicUrl(album), ct);
+        if (notes is null) return;
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            AlbumInfoText.Blocks.Clear();
+            AlbumInfoText.Blocks.Add(BioParser.ToParagraph(notes));
+            AlbumInfoButton.Visibility = Visibility.Visible;
+            CommandBar.InvalidateMeasure();
+            CommandBar.UpdateLayout();
+        });
+    }
+
+    private string? AppleMusicUrl(LibraryHubEntry album) =>
+        isRemoteAlbum && album.Paths.Count > 0 && AppleMusicLinkParser.IsAppleMusicUrl(album.Paths[0]) ? album.Paths[0] : null;
+
+    private void OnCardContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
+        LibraryHubController.PrepareCard(args);
+
+    private void OnArtistClick(object sender, RoutedEventArgs e)
+    {
+        if (!isDisc) ArtistOpened?.Invoke(this, ShownAlbum.Artist);
+    }
+
+    private void OnRipSettingsClick(object sender, RoutedEventArgs e) => RipSettingsRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnRipClick(object sender, RoutedEventArgs e)
+    {
+        if (disc is null || ripping) return;
+        viewModel.Run(RipAsync);
+    }
+
+    private async Task RipAsync()
+    {
+        if (disc is null || ripping) return;
+        var destination = await viewModel.PickFolderPathAsync();
+        if (string.IsNullOrWhiteSpace(destination)) return;
+
+        ripping = true;
+        ripCompleted = false;
+        RipButton.IsEnabled = false;
+        RipStatusPanel.Visibility = Visibility.Visible;
+        RipProgressBar.Visibility = Visibility.Visible;
+        RipProgressBar.Value = 0;
+        RipDoneIcon.Visibility = Visibility.Collapsed;
+        RipStatusText.Text = Strings.Get("Cd_Ripping_Preparing.Text");
+        try
+        {
+            await viewModel.RipAudioCdAsync(disc, destination, progress =>
+                DispatcherQueue.TryEnqueue(() => ApplyRipProgress(progress)));
+            ripCompleted = true;
+            RipProgressBar.Value = 100;
+            RipProgressBar.Visibility = Visibility.Collapsed;
+            RipDoneIcon.Visibility = Visibility.Visible;
+            RipStatusText.Text = Strings.Get("Cd_Ripped.Text");
+        }
+        catch
+        {
+            RipStatusPanel.Visibility = Visibility.Collapsed;
+            throw;
+        }
+        finally
+        {
+            ripping = false;
+            RipButton.IsEnabled = true;
+        }
+    }
+
+    private void ApplyRipProgress(CdRipProgress progress)
+    {
+        if (ripCompleted) return;
+        RipProgressBar.Value = Math.Clamp(progress.Percent, 0, 100);
+        RipStatusText.Text = Strings.Format("Cd_Ripping.Text", progress.TrackNumber, progress.TrackCount, progress.TrackTitle);
+    }
+
+    private MenuFlyout BuildAlbumPlayMenu(LibraryHubEntry album)
+    {
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(album.Paths, playNext: true)));
+        return flyout;
+    }
+
+    // The shared Add to submenu, so the album page offers the same queue and playlist choices as the library menus.
+    private MenuFlyout BuildAlbumAddToMenu(LibraryHubEntry album)
+    {
+        var flyout = new MenuFlyout();
+        LibraryContextMenu.AddToItems(flyout.Items, album.Title, album.Paths, viewModel);
+        return flyout;
+    }
+
+    private MenuFlyout BuildAlbumShareMenu(LibraryHubEntry album)
+    {
+        var flyout = new MenuFlyout();
+        LibraryContextMenu.AddShareItems(flyout.Items, album, LibraryHubKind.Albums, viewModel);
+        return flyout;
+    }
+
+    // Track rows get the song menu. Show artist opens this album's artist, and Show album is left out since this page is that album.
+    private void OnAlbumSongRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel,
+            showAlbum: null,
+            showArtist: isDisc ? null : _ => ArtistOpened?.Invoke(this, ShownAlbum.Artist));
+
+    private async Task LoadMoreAlbumsAsync(CancellationToken ct)
+    {
+        var album = ShownAlbum;
+        if (string.IsNullOrWhiteSpace(album.Artist)) return;
+
+        var signedIn = StreamingSessionStore.IsSignedIn(StreamingProvider.Spotify)
+            || StreamingSessionStore.IsSignedIn(StreamingProvider.AppleMusic);
+
+        var remoteAlbums = signedIn
+            ? await ArtistCardArtwork.LoadArtistAlbumsAsync(album.Artist, ct).ConfigureAwait(false)
+            : Array.Empty<RemoteArtistAlbum>();
+        if (ct.IsCancellationRequested) return;
+
+        var catalog = viewModel.HubCatalog;
+        var libraryTitles = new HashSet<string>(
+            LibraryHubEntries.Build(catalog, LibraryHubKind.Albums, scope: new HubScope(Artist: album.Artist)).Select(a => a.Title),
+            StringComparer.OrdinalIgnoreCase);
+        libraryTitles.Add(album.Title);
+
+        var filteredRemote = remoteAlbums
+            .Where(r => !libraryTitles.Contains(r.Title))
+            .Take(24)
+            .ToArray();
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (ct.IsCancellationRequested || !IsLoaded) return;
+
+            isStreamingSignedIn = signedIn;
+            moreInLibraryAlbums = LibraryHubEntries.Build(catalog, LibraryHubKind.Albums)
+                .Where(entry =>
+                    string.Equals(entry.Artist, album.Artist, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(entry.Title, album.Title, StringComparison.OrdinalIgnoreCase))
+                .Take(24)
+                .ToList();
+
+            foreach (var entry in moreInLibraryAlbums)
+            {
+                entry.Card.SetSize(LibraryCardSize.Small);
+                entry.Card.ArtistVisibility = Visibility.Collapsed;
+                LibraryHubController.AttachCommands(entry, _ => PlayPaths(entry.Paths), _ => AlbumOpened?.Invoke(this, entry));
+            }
+
+            var remoteArtworks = new Dictionary<LibraryHubEntry, Uri>();
+            moreRemoteAlbums = new List<LibraryHubEntry>(filteredRemote.Length);
+            foreach (var remote in filteredRemote)
+            {
+                var entry = new LibraryHubEntry
+                {
+                    Title = remote.Title,
+                    Artist = remote.Artist,
+                    Year = remote.Year,
+                    Paths = new[] { remote.Url },
+                };
+                entry.Card.SetSize(LibraryCardSize.Small);
+                entry.Card.ArtistVisibility = Visibility.Collapsed;
+                LibraryHubController.AttachCommands(entry, _ => PlayRemoteAlbum(remote.Url), _ => AlbumOpened?.Invoke(this, entry));
+                moreRemoteAlbums.Add(entry);
+                if (!string.IsNullOrWhiteSpace(remote.ArtworkUrl) && Uri.TryCreate(remote.ArtworkUrl, UriKind.Absolute, out var artUri))
+                    remoteArtworks[entry] = artUri;
+            }
+
+            var hasInLibrary = moreInLibraryAlbums.Count > 0;
+            var hasRemote = isStreamingSignedIn && moreRemoteAlbums.Count > 0;
+            moreAlbumsReady = true;
+            if (!hasInLibrary && !hasRemote)
+            {
+                MoreAlbumsSection.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            // Only show the segmented control when both sections have albums; otherwise show the non-empty section directly.
+            MoreAlbumsSwitch.Visibility = hasInLibrary && hasRemote ? Visibility.Visible : Visibility.Collapsed;
+            MoreAlbumsSwitch.SelectedIndex = hasInLibrary ? 0 : 1;
+
+            ApplyMoreAlbumsFilter();
+            foreach (var entry in moreInLibraryAlbums)
+                viewModel.Run(() => LoadMoreInLibraryAlbumArtAsync(entry, ct));
+            foreach (var pair in remoteArtworks)
+                LibraryHubController.ApplyCover(pair.Key.Card, pair.Value);
+        });
+    }
+
+    private void ApplyMoreAlbumsFilter()
+    {
+        var wantInLibrary = !isStreamingSignedIn || MoreAlbumsSwitch.SelectedIndex == 0;
+        var shown = wantInLibrary ? moreInLibraryAlbums : moreRemoteAlbums;
+        var hasAnyAlbums = moreInLibraryAlbums.Count > 0 || (isStreamingSignedIn && moreRemoteAlbums.Count > 0);
+        MoreAlbumsList.ItemsSource = shown;
+        MoreAlbumsSection.Visibility = hasAnyAlbums ? Visibility.Visible : Visibility.Collapsed;
+        MoreAlbumsList.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnMoreAlbumsSwitchChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (moreAlbumsReady) ApplyMoreAlbumsFilter();
+    }
+
+    private void OnMoreAlbumClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is LibraryHubEntry nextAlbum)
+        {
+            LibraryHubController.PrepareAlbumArt(sender as ListViewBase, nextAlbum);
+            AlbumOpened?.Invoke(this, nextAlbum);
+        }
+    }
+
+    private void OnMoreAlbumRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        LibraryContextMenu.Show(e.OriginalSource, MoreAlbumsList, e.GetPosition(MoreAlbumsList), LibraryHubKind.Albums, viewModel,
+            showAlbum: title =>
+            {
+                if ((MoreAlbumsList.ItemsSource as IEnumerable<LibraryHubEntry>)?.FirstOrDefault(a => string.Equals(a.Title, title, StringComparison.OrdinalIgnoreCase)) is { } entry)
+                    AlbumOpened?.Invoke(this, entry);
+            },
+            showArtist: artistName => ArtistOpened?.Invoke(this, artistName));
+
+    private void PlayPaths(IReadOnlyList<string> paths) =>
+        viewModel.Run(() => viewModel.OpenAsync(paths, scanFolder: false));
+
+    private void PlayRemoteAlbum(string url)
+    {
+        viewModel.Run(async () =>
+        {
+            var collection = await StreamingService.Instance.ResolveCollectionAsync(url);
+            if (collection.Tracks.Count == 0) return;
+            var first = collection.Tracks[0];
+            var playable = await StreamingService.Instance.ResolvePlayableUrlAsync(first);
+            if (string.IsNullOrWhiteSpace(playable)) return;
+            StreamingService.Instance.Register(playable, new RemoteTrackInfo(first.Title, first.Artist, first.Album, first.ArtworkUrl));
+            await viewModel.OpenAsync(new[] { playable }, scanFolder: false);
+        });
+    }
+
+    private async Task LoadMoreInLibraryAlbumArtAsync(LibraryHubEntry entry, CancellationToken ct)
+    {
+        var uri = await AlbumCardArtwork.LoadAsync(entry, settings.CacheAlbumArt);
+        if (uri is null || ct.IsCancellationRequested || !IsLoaded) return;
+        LibraryHubController.ApplyCover(entry.Card, uri);
+    }
+}

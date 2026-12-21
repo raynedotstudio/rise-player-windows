@@ -401,7 +401,7 @@ public sealed class LibraryHubController
 
     private void Refresh()
     {
-        entries = LibraryHubEntries.Sort(LibraryHubEntries.Build(kind, viewModel.LibraryIndexer.Items, LibraryHiddenStore.Paths), sortField, descending).ToList();
+        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
 
         zoom.CanChangeViews = grouped;

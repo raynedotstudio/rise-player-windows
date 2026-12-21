@@ -28,7 +28,7 @@ public static class YouTubeTrackParser
     }
 
     public static (string Title, string Artist) Normalize(string title, string author) =>
-        RiseCoreNative.NormalizeYouTubeTrack(title, author);
+        RiseStreaming.NormalizeYouTubeTrack(title, author);
 
     private static string? ReadString(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

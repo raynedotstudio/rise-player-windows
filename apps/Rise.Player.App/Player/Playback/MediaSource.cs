@@ -14,6 +14,12 @@ internal static class MediaSource
     internal static bool IsYouTubeMusic(string source) => Uri.TryCreate(source, UriKind.Absolute, out var uri)
         && uri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A song played in full by Apple Music (<c>applemusic://song/{id}</c>) rather than by mpv.</summary>
+    internal static bool IsAppleMusic(string source) => AppleMusicTrackUri.IsAppleMusicTrack(source);
+
+    /// <summary>Anything played from the internet: network streams and Apple Music songs.</summary>
+    internal static bool IsOnline(string source) => IsStream(source) || IsAppleMusic(source);
+
     internal static bool IsDisc(string source) =>
         source.StartsWith("cdda://", StringComparison.OrdinalIgnoreCase) ||
         source.StartsWith("dvd://", StringComparison.OrdinalIgnoreCase) ||
@@ -31,10 +37,11 @@ internal static class MediaSource
         return uri.AbsoluteUri;
     }
 
-    internal static bool IsSupported(string source) => IsStream(source) || IsDisc(source) || MediaFormats.IsSupported(source);
-    internal static bool IsMidi(string source) => !IsStream(source) && !IsDisc(source) && MediaFormats.IsMidi(source);
+    internal static bool IsSupported(string source) => IsOnline(source) || IsDisc(source) || MediaFormats.IsSupported(source);
+    internal static bool IsMidi(string source) => !IsOnline(source) && !IsDisc(source) && MediaFormats.IsMidi(source);
     internal static string DisplayName(string source)
     {
+        if (IsAppleMusic(source)) return "Apple Music";
         if (IsDisc(source))
         {
             var (_, device) = DiscHelper.ParseDiscUri(source);

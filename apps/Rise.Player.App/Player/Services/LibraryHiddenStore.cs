@@ -1,43 +1,29 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Windows.Storage;
 
 namespace Rise.App.Player.Services;
 
 // Files the user has hidden from the library. They stay on disk and reappear when unhidden.
+// Kept as a list in the settings file; the core compares paths without regard to case.
 internal static class LibraryHiddenStore
 {
     private const string Key = "Library.HiddenPaths";
-    private const char Separator = '\n';
 
     internal static event EventHandler? Changed;
 
     internal static IReadOnlySet<string> Paths => new HashSet<string>(Load(), StringComparer.OrdinalIgnoreCase);
 
-    internal static void Hide(IEnumerable<string> paths)
-    {
-        var hidden = Load().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        hidden.UnionWith(paths);
-        Save(hidden);
-    }
+    internal static void Hide(IEnumerable<string> paths) => Change(() => PlayerSettings.Store.ListAdd(Key, paths));
 
-    internal static void Unhide(IEnumerable<string> paths)
-    {
-        var hidden = Load().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        hidden.ExceptWith(paths);
-        Save(hidden);
-    }
+    internal static void Unhide(IEnumerable<string> paths) => Change(() => PlayerSettings.Store.ListRemove(Key, paths));
 
-    internal static void UnhideAll() => Save(Array.Empty<string>());
+    internal static void UnhideAll() => Change(() => PlayerSettings.Store.Remove(Key));
 
     private static IReadOnlyList<string> Load()
     {
         try
         {
-            return ApplicationData.Current.LocalSettings.Values[Key] is string raw
-                ? raw.Split(Separator, StringSplitOptions.RemoveEmptyEntries)
-                : Array.Empty<string>();
+            return PlayerSettings.Store.GetList(Key);
         }
         catch (Exception ex)
         {
@@ -46,13 +32,11 @@ internal static class LibraryHiddenStore
         }
     }
 
-    private static void Save(IEnumerable<string> paths)
+    private static void Change(Action change)
     {
         try
         {
-            var ordered = paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
-            if (ordered.Length == 0) ApplicationData.Current.LocalSettings.Values.Remove(Key);
-            else ApplicationData.Current.LocalSettings.Values[Key] = string.Join(Separator, ordered);
+            change();
             Changed?.Invoke(null, EventArgs.Empty);
         }
         catch (Exception ex)

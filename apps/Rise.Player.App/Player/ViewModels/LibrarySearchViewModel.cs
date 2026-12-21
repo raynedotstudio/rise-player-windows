@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,11 +11,12 @@ using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.Library;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.ViewModels;
 
 // State for the media search page: the query, filter, sort and view choices, and the grouped results.
-// The library is read into a snapshot when it changes, so typing only filters that snapshot.
+// Search runs on the library catalog in the Rust core; rows are built once per catalog, so typing only maps results.
 internal sealed partial class LibrarySearchViewModel : ObservableObject, IDisposable
 {
     private const int DebounceMilliseconds = 250;
@@ -26,9 +25,9 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     private readonly DispatcherQueue dispatcher;
     private readonly DispatcherQueueTimer searchTimer;
     private readonly DispatcherQueueTimer suggestTimer;
-    private IReadOnlyDictionary<LibrarySearchFilter, IReadOnlyList<LibraryHubEntry>> entries = new Dictionary<LibrarySearchFilter, IReadOnlyList<LibraryHubEntry>>();
-    private IReadOnlyList<IndexedMediaItem> visibleItems = Array.Empty<IndexedMediaItem>();
-    private readonly ConcurrentDictionary<string, string> lyricsByPath = new(StringComparer.OrdinalIgnoreCase);
+    private RiseHubCatalog? catalog;
+    private IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> entries = new Dictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>>();
+    private readonly ConcurrentDictionary<string, string> extensionLyrics = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? lyricsIndexCts;
 
     [ObservableProperty]
@@ -103,98 +102,98 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         ApplySuggestions();
     }
 
-    // Reads the library once per change, not per keystroke.
-    private void RebuildSnapshot()
+    // The rows are built once per catalog, not per keystroke. A catalog that has been replaced since
+    // (the library or the hidden list changed) is picked up here, whichever change handler ran first.
+    private RiseHubCatalog? CurrentCatalog()
     {
-        var hidden = LibraryHiddenStore.Paths;
-        visibleItems = host.LibraryIndexer.Items.Where(i => !hidden.Contains(i.Path)).ToList();
-        entries = LibrarySearch.BuildEntries(visibleItems, hidden);
-        StartLyricsIndexing();
+        var latest = host.HubCatalog;
+        if (!ReferenceEquals(latest, catalog)) RebuildSnapshot(latest);
+        return catalog;
     }
 
-    private void StartLyricsIndexing()
+    private void RebuildSnapshot() => RebuildSnapshot(host.HubCatalog);
+
+    private void RebuildSnapshot(RiseHubCatalog? latest)
+    {
+        catalog = latest;
+        entries = LibrarySearch.BuildEntries(latest);
+        StartLyricsIndexing(latest);
+    }
+
+    // Lyrics stored next to songs are read by the core; songs still without lyrics ask the lyrics extension,
+    // whose answers are kept across catalog rebuilds so each song is only asked once.
+    private void StartLyricsIndexing(RiseHubCatalog? target)
     {
         lyricsIndexCts?.Cancel();
         lyricsIndexCts?.Dispose();
+        lyricsIndexCts = null;
+        if (target is null) return;
         var cts = new CancellationTokenSource();
         lyricsIndexCts = cts;
         var token = cts.Token;
-        var songs = visibleItems.Where(i => !LibraryHubRules.IsVideo(i)).Select(i => i.Path).ToArray();
-        if (songs.Length == 0) return;
 
         _ = Task.Run(async () =>
         {
-            var addedAny = false;
-            var hasLyricsExtension = ExtensionRegistry.IsLoaded("risems-ex-lyrics");
-            foreach (var path in songs)
+            try
             {
-                if (token.IsCancellationRequested) return;
-                if (lyricsByPath.ContainsKey(path)) continue;
-
-                var text = ReadSidecarLyrics(path);
-                if (string.IsNullOrWhiteSpace(text) && hasLyricsExtension)
+                var missing = target.IndexSidecarLyrics();
+                var hasLyricsExtension = ExtensionRegistry.IsLoaded("risems-ex-lyrics");
+                foreach (var path in missing)
                 {
-                    try
+                    if (token.IsCancellationRequested) return;
+                    if (!extensionLyrics.TryGetValue(path, out var text))
                     {
-                        var payload = JsonSerializer.SerializeToElement(new { path });
-                        var res = await ExtensionRegistry.Invoke("risems-ex-lyrics", "lyrics.readLocal", payload).ConfigureAwait(false);
-                        if (res is { ValueKind: JsonValueKind.Object } obj &&
-                            obj.TryGetProperty("text", out var textProp) &&
-                            textProp.ValueKind == JsonValueKind.String)
-                        {
-                            text = textProp.GetString();
-                        }
+                        if (!hasLyricsExtension) continue;
+                        text = await ReadExtensionLyricsAsync(path).ConfigureAwait(false) ?? "";
+                        extensionLyrics[path] = text;
                     }
-                    catch { }
+                    if (text.Length > 0) target.SetLyrics(path, text);
                 }
-
-                var normalized = LibrarySearch.NormalizeForSearch(text);
-                lyricsByPath[path] = normalized;
-                if (normalized.Length > 0) addedAny = true;
             }
-
-            if (addedAny && !token.IsCancellationRequested)
+            catch (ObjectDisposedException)
             {
-                dispatcher.TryEnqueue(() =>
-                {
-                    if (!token.IsCancellationRequested && !string.IsNullOrWhiteSpace(Query))
-                        ApplySearch();
-                });
+                // The catalog was replaced while indexing; the new one indexes its own lyrics.
+                return;
             }
+
+            if (token.IsCancellationRequested) return;
+            dispatcher.TryEnqueue(() =>
+            {
+                if (!token.IsCancellationRequested && !string.IsNullOrWhiteSpace(Query))
+                    ApplySearch();
+            });
         }, token);
     }
 
-    private static string? ReadSidecarLyrics(string mediaPath)
+    private static async Task<string?> ReadExtensionLyricsAsync(string path)
     {
-        if (string.IsNullOrWhiteSpace(mediaPath) || mediaPath.Contains("://", StringComparison.Ordinal))
-            return null;
-        foreach (var ext in new[] { ".elrc", ".lrc", ".txt" })
+        try
         {
-            try
-            {
-                var sidecar = Path.ChangeExtension(mediaPath, ext);
-                if (string.IsNullOrWhiteSpace(sidecar) || !File.Exists(sidecar)) continue;
-                var raw = File.ReadAllText(sidecar);
-                return StripLrcTimestamps(raw);
-            }
-            catch { }
+            var payload = JsonSerializer.SerializeToElement(new { path });
+            var result = await ExtensionRegistry.Invoke("risems-ex-lyrics", "lyrics.readLocal", payload).ConfigureAwait(false);
+            return result is { ValueKind: JsonValueKind.Object } obj &&
+                obj.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
+                ? text.GetString()
+                : null;
         }
-        return null;
+        catch (Exception ex)
+        {
+            AppLog.Append("library.log", $"The lyrics extension could not read {path}: {ex.Message}");
+            return null;
+        }
     }
-
-    private static string StripLrcTimestamps(string raw) =>
-        Regex.Replace(raw, @"\[[^\]]*\]|<[^>]*>", " ");
 
     private void ApplySuggestions()
     {
-        Suggestions = LibrarySearch.Suggest(visibleItems, Query);
+        Suggestions = LibrarySearch.Suggest(CurrentCatalog(), Query);
     }
 
     private void ApplySearch()
     {
-        Sections = LibrarySearch.Search(entries, Query, Filter, SortField, Descending, lyricsByPath);
+        var current = CurrentCatalog();
+        Sections = LibrarySearch.Search(current, entries, Query, Filter, SortField, Descending);
         HasResults = Sections.Count > 0;
-        AvailableFilters = LibrarySearch.AvailableFilters(entries, Query, lyricsByPath);
+        AvailableFilters = LibrarySearch.AvailableFilters(current, Query);
     }
 
     // Runs the search at once, without waiting for the debounce. Used when the page opens with a query.

@@ -47,18 +47,26 @@
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
+  <!-- rise_core comes from the Rust workspace in native/ (cargo build, release profile, package rise-ffi). -->
+  <PropertyGroup>
+    <RiseNativeDir>$(ProjectDir)..\..\</RiseNativeDir>
+    <RiseCoreTriple Condition="'$(Platform)' == 'x64'">x86_64-pc-windows-msvc</RiseCoreTriple>
+    <RiseCoreTriple Condition="'$(Platform)' == 'ARM64'">aarch64-pc-windows-msvc</RiseCoreTriple>
+    <RiseCoreLibDir Condition="'$(RiseCoreTriple)' != '' And Exists('$(RiseNativeDir)target\$(RiseCoreTriple)\release\rise_core.dll')">$(RiseNativeDir)target\$(RiseCoreTriple)\release\</RiseCoreLibDir>
+    <RiseCoreLibDir Condition="'$(RiseCoreLibDir)' == ''">$(RiseNativeDir)target\release\</RiseCoreLibDir>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)..;$(ProjectDir)..\..\rise-core\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir);$(ProjectDir)..;$(RiseNativeDir)rise-ffi\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>MICROSOFT_WINDOWSAPPSDK_SELFCONTAINED=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>$(ProjectDir)..\..\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(RiseCoreLibDir)rise_core.dll.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -196,6 +204,6 @@
     </ItemGroup>
   </Target>
   <Target Name="CopyRiseCoreDll" AfterTargets="Build">
-    <Copy SourceFiles="$(ProjectDir)..\..\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(RiseCoreLibDir)rise_core.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

@@ -1,187 +1,118 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-// The ordered list of files to play, the current position and the shuffle order. Holds no UI or playback state.
-public sealed class PlaybackQueue
+/// <summary>
+/// The ordered list of files to play, the current position and the shuffle order, owned by the
+/// shared Rust core. Reads come from a cached snapshot that is refreshed after every change, so
+/// the UI can read <see cref="Files"/>, <see cref="Index"/> and friends freely. Not thread-safe:
+/// use it from the UI thread.
+/// </summary>
+public sealed class PlaybackQueue : IDisposable
 {
-    private readonly List<string> files = new();
-    private readonly List<int> shuffleOrder = new();
-    private readonly Random random;
-    private int shufflePosition;
+    private readonly RiseQueue native;
+    private QueueState state;
 
-    public PlaybackQueue(Random? random = null) => this.random = random ?? Random.Shared;
+    /// <param name="random">Seeds the shuffle; pass a seeded instance for reproducible tests.</param>
+    public PlaybackQueue(Random? random = null)
+    {
+        native = new RiseQueue((ulong)(random ?? Random.Shared).NextInt64());
+        state = native.Snapshot();
+    }
 
-    public IReadOnlyList<string> Files => files;
-    public int Count => files.Count;
-    public int Index { get; set; }
-    public string Current => files[Index];
-    public bool HasMultiple => files.Count > 1;
+    public IReadOnlyList<string> Files => state.Files;
+    public int Count => state.Files.Count;
+    public bool HasMultiple => state.Files.Count > 1;
+    public string Current => state.Files[state.Index];
+
+    public int Index
+    {
+        get => state.Index;
+        set => Update(() => native.SetIndex(value));
+    }
 
     public int ShufflePosition
     {
-        get => shufflePosition;
-        set => shufflePosition = value;
+        get => state.ShufflePosition;
+        set => Update(() => native.SetShufflePosition(value));
     }
 
-    public int ShuffleCount => shuffleOrder.Count;
+    public int ShuffleCount => state.ShuffleOrder.Count;
 
-    public int ShuffledIndexAt(int position) => shuffleOrder[position];
+    public int ShuffledIndexAt(int position) => state.ShuffleOrder[position];
 
-    // The order in which tracks play: the shuffle order when shuffling and it matches the list, otherwise list order.
-    public IEnumerable<int> PlaybackOrder(bool shuffling) =>
-        shuffling && shuffleOrder.Count == files.Count ? shuffleOrder : Enumerable.Range(0, files.Count);
+    /// <summary>The order tracks play in: the shuffle order when shuffling, otherwise list order.</summary>
+    public IEnumerable<int> PlaybackOrder(bool shuffling) => native.PlaybackOrder(shuffling);
 
-    // Replaces the whole list. Returns false when there is nothing to replace it with.
-    public bool Replace(IReadOnlyList<string> paths, int index)
-    {
-        if (paths.Count == 0) return false;
-        files.Clear();
-        files.AddRange(paths);
-        Index = Math.Clamp(index, 0, files.Count - 1);
-        return true;
-    }
+    /// <summary>Replaces the whole list. Returns false, changing nothing, when <paramref name="paths"/> is empty.</summary>
+    public bool Replace(IReadOnlyList<string> paths, int index) => Update(() => native.Replace(paths, index));
 
-    public void Insert(int at, IReadOnlyList<string> paths) => files.InsertRange(at, paths);
+    /// <summary>Inserts before <paramref name="at"/>; the current track stays current.</summary>
+    public void Insert(int at, IReadOnlyList<string> paths) => Update(() => native.Insert(at, paths));
 
-    public void Append(IReadOnlyList<string> paths) => files.AddRange(paths);
+    public void Append(IReadOnlyList<string> paths) => Update(() => native.Append(paths));
 
-    // Removes a track and keeps Index on the same track, or on the track that replaces it.
-    // Returns true when the removed track was the current one, so the caller must open the new current track.
-    public bool RemoveAt(int position)
-    {
-        files.RemoveAt(position);
-        if (position < Index)
-        {
-            Index--;
-            return false;
-        }
-        if (position == Index)
-        {
-            if (Index >= files.Count) Index = files.Count - 1;
-            return true;
-        }
-        return false;
-    }
+    /// <summary>
+    /// Removes a track, keeping <see cref="Index"/> on the same track or the one that replaces it.
+    /// Returns true when the removed track was current, so the caller must open the new current track.
+    /// </summary>
+    public bool RemoveAt(int position) => Update(() => native.RemoveAt(position));
 
-    // Swaps two tracks and moves Index with whichever of them was current.
-    public void Swap(int a, int b)
-    {
-        (files[a], files[b]) = (files[b], files[a]);
-        if (Index == a) Index = b;
-        else if (Index == b) Index = a;
-    }
+    /// <summary>Swaps two tracks; <see cref="Index"/> follows whichever was current.</summary>
+    public void Swap(int a, int b) => Update(() => native.Swap(a, b));
 
-    // Moves a track from one position to another, keeping Index on the same track.
+    /// <summary>Moves a track, keeping <see cref="Index"/> on the same track. Out-of-range moves are ignored.</summary>
     public void Move(int from, int to)
     {
-        if (from == to || from < 0 || to < 0 || from >= files.Count || to >= files.Count) return;
-        var item = files[from];
-        files.RemoveAt(from);
-        files.Insert(to, item);
-        if (Index == from) Index = to;
-        else if (from < Index && to >= Index) Index--;
-        else if (from > Index && to <= Index) Index++;
+        if (from < 0 || to < 0 || from >= Count || to >= Count) return;
+        Update(() => native.Move(from, to));
     }
 
-    public void Clear()
+    public void Clear() => Update(native.Clear);
+
+    public void ResetShuffle() => Update(native.ResetShuffle);
+
+    /// <summary>Shuffles every track, starting with <paramref name="current"/> so it plays first.</summary>
+    public void RebuildShuffle(int current) => Update(() => native.RebuildShuffle(current));
+
+    /// <summary>
+    /// Rebuilds the shuffle around the current track after the list changes. Returns false when
+    /// a single track leaves nothing to shuffle, so the caller can turn shuffle off.
+    /// </summary>
+    public bool RefreshShuffleAfterChange(bool shuffling) => Update(() => native.RefreshShuffleAfterChange(shuffling));
+
+    public bool CanStepPrevious(bool repeatAll, bool shuffling) => native.CanStep(repeatAll, shuffling).Previous;
+
+    public bool CanStepNext(bool repeatAll, bool shuffling) => native.CanStep(repeatAll, shuffling).Next;
+
+    /// <summary>Moves to the previous track, wrapping to the end. False when there is none.</summary>
+    public bool StepPrevious(bool repeatAll, bool shuffling) => Update(() => native.StepPrevious(repeatAll, shuffling));
+
+    /// <summary>Moves to the next track; at the end of a shuffle, repeat-all reshuffles. False when playback should stop.</summary>
+    public bool StepNext(bool repeatAll, bool shuffling) => Update(() => native.StepNext(repeatAll, shuffling));
+
+    /// <summary>The index <see cref="StepNext"/> would move to, or -1 when playback would stop.</summary>
+    public int NextIndex(bool repeatAll, bool shuffling) => native.NextIndex(repeatAll, shuffling);
+
+    /// <summary>What follows the current track when it finishes on its own.</summary>
+    public TrackEndAction TrackEndAction(RepeatMode repeat, bool shuffling) => native.TrackEndAction((byte)repeat, shuffling);
+
+    /// <summary>The track to preload for a gapless change, or -1 while the current track repeats or the next is unknown.</summary>
+    public int PreloadIndex(RepeatMode repeat, bool shuffling) => native.PreloadIndex((byte)repeat, shuffling);
+
+    public void Dispose() => native.Dispose();
+
+    private void Update(Action change)
     {
-        files.Clear();
-        Index = 0;
-        ResetShuffle();
+        try { change(); }
+        finally { state = native.Snapshot(state); }
     }
 
-    public void ResetShuffle()
+    private T Update<T>(Func<T> change)
     {
-        shuffleOrder.Clear();
-        shufflePosition = 0;
-    }
-
-    // Moves to the previous track, wrapping to the end. Returns false when the queue has no other track.
-    public bool StepPrevious(bool repeatAll, bool shuffling)
-    {
-        if (!CanStepPrevious(repeatAll, shuffling)) return false;
-        if (shuffling && HasMultiple)
-        {
-            shufflePosition = shufflePosition > 0 ? shufflePosition - 1 : shuffleOrder.Count - 1;
-            Index = shuffleOrder[shufflePosition];
-        }
-        else
-        {
-            Index = Index > 0 ? Index - 1 : files.Count - 1;
-        }
-        return true;
-    }
-
-    // Moves to the next track. At the end of a shuffle, repeat-all reshuffles and restarts it. Returns false when playback should stop.
-    public bool StepNext(bool repeatAll, bool shuffling)
-    {
-        if (!CanStepNext(repeatAll, shuffling)) return false;
-        if (shuffling && HasMultiple)
-        {
-            if (shufflePosition + 1 < shuffleOrder.Count)
-            {
-                shufflePosition++;
-                Index = shuffleOrder[shufflePosition];
-            }
-            else
-            {
-                RebuildShuffle(random.Next(files.Count));
-                Index = shuffleOrder[0];
-            }
-        }
-        else
-        {
-            Index = Index + 1 < files.Count ? Index + 1 : 0;
-        }
-        return true;
-    }
-
-    public bool CanStepPrevious(bool repeatAll, bool shuffling) =>
-        HasMultiple && (repeatAll || (shuffling ? shufflePosition > 0 : Index > 0));
-
-    public bool CanStepNext(bool repeatAll, bool shuffling) =>
-        HasMultiple && (repeatAll || (shuffling ? shufflePosition + 1 < shuffleOrder.Count : Index + 1 < files.Count));
-
-    // The file index StepNext would move to without changing state, or -1 when playback would stop.
-    public int NextIndex(bool repeatAll, bool shuffling)
-    {
-        if (shuffling && HasMultiple)
-        {
-            return shufflePosition + 1 < shuffleOrder.Count ? shuffleOrder[shufflePosition + 1] : -1;
-        }
-        if (Index + 1 < files.Count) return Index + 1;
-        return repeatAll && files.Count > 0 ? 0 : -1;
-    }
-
-    // Rebuilds the shuffle around the current track after the list changes. Returns false when a single track
-    // leaves nothing to shuffle, so the caller can turn shuffle off.
-    public bool RefreshShuffleAfterChange(bool shuffling)
-    {
-        if (!HasMultiple)
-        {
-            ResetShuffle();
-            return false;
-        }
-        if (shuffling) RebuildShuffle(Index);
-        return shuffling;
-    }
-
-    // Shuffles every track, starting with the current one so it plays first.
-    public void RebuildShuffle(int current)
-    {
-        shuffleOrder.Clear();
-        if (files.Count == 0) return;
-        shuffleOrder.Add(current);
-        var remaining = Enumerable.Range(0, files.Count).Where(i => i != current).ToList();
-        for (var i = remaining.Count - 1; i > 0; i--)
-        {
-            var j = random.Next(i + 1);
-            (remaining[i], remaining[j]) = (remaining[j], remaining[i]);
-        }
-        shuffleOrder.AddRange(remaining);
-        shufflePosition = 0;
+        try { return change(); }
+        finally { state = native.Snapshot(state); }
     }
 }

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.Storage.Pickers;
 
 namespace Rise.App.Player.Extensions;
@@ -27,6 +28,33 @@ internal static class ExtensionStore
     private static readonly string IconCacheFolder = Path.Combine(RootFolder, ".icons");
 
     internal static string InstallFolderFor(string id) => Path.Combine(RootFolder, id);
+
+    // Extension data lives beside the install folders, never in them: an install folder holds only
+    // signed files (it is verified before every load), and data now survives updates.
+    private static readonly string DataRoot = Path.Combine(Path.GetDirectoryName(RootFolder)!, "ExtensionData");
+
+    internal static string DataFolderFor(string id) => Path.Combine(DataRoot, id);
+
+    // Builds before this kept data in <install>\data. Moves it out once; if data already exists in the new
+    // place, the old copy is kept beside it rather than merged or deleted.
+    private static void MigrateDataFolder(string id)
+    {
+        var legacy = Path.Combine(InstallFolderFor(id), "data");
+        if (!Directory.Exists(legacy)) return;
+        try
+        {
+            Directory.CreateDirectory(DataRoot);
+            var target = DataFolderFor(id);
+            if (Directory.Exists(target))
+                target = Path.Combine(DataRoot, $"{id}.migrated-{DateTime.Now:yyyyMMdd-HHmmss}");
+            Directory.Move(legacy, target);
+            AppLog.Append(LoadLogFile, $"Extension '{id}' data moved to {target}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Append(LoadLogFile, $"Extension '{id}' data could not be moved: {ex.Message}");
+        }
+    }
 
     // Returns the PNG icon an installed extension ships, or null if it has none.
     internal static string? InstalledIconPath(string id)
@@ -110,7 +138,9 @@ internal static class ExtensionStore
         PlayerHostServices.Register();
         foreach (var manifest in ListInstalled())
         {
+            var loadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var extension = LoadExtension(manifest.Id);
+            PerfLog.Measure($"extension {manifest.Id} load", loadStarted);
             // Extensions raise player events (for example player.seek) that the player must act on.
             if (extension != null) extension.Host.Raised += ExtensionRegistry.RaiseEvent;
             ExtensionRegistry.Set(manifest.Id, extension);
@@ -168,16 +198,11 @@ internal static class ExtensionStore
     }
 
     // Packages ship one build per architecture under arch\<rid>\; this picks the one for the running process.
-    private static string ArchEntry(string folder, string entry)
+    private static string ArchEntry(string folder, CheckedExtensionManifest manifest)
     {
-        var rid = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => "win-arm64",
-            Architecture.X86 => "win-x86",
-            _ => "win-x64",
-        };
-        var archived = Path.Combine("arch", rid, entry);
-        return File.Exists(Path.Combine(folder, archived)) ? archived : entry;
+        foreach (var candidate in manifest.EntryCandidates)
+            if (File.Exists(Path.Combine(folder, candidate))) return candidate;
+        return manifest.Entry;
     }
 
     private static bool PackageHasArchLayout(string packagePath)
@@ -190,8 +215,10 @@ internal static class ExtensionStore
         Directory.Exists(Path.Combine(InstallFolderFor(id), "arch"));
 
     // Packages built before the contract rename ship Rise.Extensibility.dll and cannot load on the current host.
+    // Native extensions do not use the .NET contract at all.
     private static bool InstalledIsCurrentContract(string id) =>
-        Directory.EnumerateFiles(InstallFolderFor(id), "Rise.Player.Extensions.dll", SearchOption.AllDirectories).Any();
+        ReadManifest(Path.Combine(InstallFolderFor(id), ManifestName)) is { Runtime: "native" }
+        || Directory.EnumerateFiles(InstallFolderFor(id), "Rise.Player.Extensions.dll", SearchOption.AllDirectories).Any();
 
     // Loads an installed extension through its [RiseExtension] entry type. Null when it is missing or incompatible.
     internal static LoadedExtension? LoadExtension(string id)
@@ -202,8 +229,8 @@ internal static class ExtensionStore
 
         try
         {
-            var manifest = ReadManifest(manifestPath);
-            if (manifest == null || manifest.ApiVersion != HostApiVersion) return null;
+            MigrateDataFolder(id);
+            if (ReadManifest(manifestPath) is not { ApiVersion: HostApiVersion }) return null;
 
             // Every load gets a fresh shadow folder. Loaded DLLs stay locked for the life of the process,
             // so an updated extension is loaded from new files instead of reusing the old ones.
@@ -211,7 +238,16 @@ internal static class ExtensionStore
             loadCounts[id] = count + 1;
             var shadow = Path.Combine(ShadowRoot, $"{id}-{count}");
             CopyDirectory(folder, shadow);
-            return ExtensionLoader.Load(id, shadow, ArchEntry(shadow, manifest.Entry));
+
+            // Check the copy that is actually loaded: its manifest must still be signed and every file in it
+            // must match the signed hashes, so files changed after install are never loaded.
+            var package = ExtensionSignature.VerifyFolder(shadow);
+            var manifest = CheckManifest(package.ManifestBytes);
+            if (!string.Equals(manifest.Id, id, StringComparison.OrdinalIgnoreCase)) return null;
+            var entry = ArchEntry(shadow, manifest);
+            return manifest.Runtime == ExtensionRuntime.Native
+                ? ExtensionLoader.LoadNative(id, shadow, entry)
+                : ExtensionLoader.Load(id, shadow, entry);
         }
         catch (Exception ex)
         {
@@ -224,38 +260,25 @@ internal static class ExtensionStore
     internal static ExtensionManifest Install(string packagePath)
     {
         using var archive = ZipFile.OpenRead(packagePath);
-        var manifestEntry = archive.GetEntry(ManifestName)
-            ?? throw new InvalidDataException("The package isn't a valid .rmpx extension.");
-
-        ExtensionManifest manifest;
-        using (var stream = manifestEntry.Open())
-            manifest = JsonSerializer.Deserialize(stream, AppJsonContext.Default.ExtensionManifest)
-                ?? throw new InvalidDataException("The manifest is empty.");
-
-        ValidateManifest(manifest);
-        // Verify before anything is extracted: unsigned or tampered packages never reach the disk.
-        ExtensionSignature.Verify(archive);
-
-        if (archive.GetEntry(manifest.Entry) == null && !archive.Entries.Any(e => e.FullName.StartsWith("arch/", StringComparison.Ordinal) && e.FullName.EndsWith("/" + manifest.Entry, StringComparison.Ordinal)))
-            throw new InvalidDataException($"The package is missing {manifest.Entry}.");
+        // Verify before anything is trusted or extracted: unsigned, tampered or ambiguous packages
+        // (duplicate or case-variant entries) never reach the disk. The manifest is read from the verified bytes.
+        var package = ExtensionSignature.Verify(archive);
+        CheckManifest(package.ManifestBytes);
+        var manifest = JsonSerializer.Deserialize(package.ManifestBytes, AppJsonContext.Default.ExtensionManifest)
+            ?? throw new InvalidDataException("The manifest is empty.");
 
         var target = InstallFolderFor(manifest.Id);
         if (File.Exists(RemovedMarkerPath(manifest.Id))) File.Delete(RemovedMarkerPath(manifest.Id));
+        // Keep the extension's data when an update replaces its folder.
+        MigrateDataFolder(manifest.Id);
         var staging = target + ".installing";
         if (Directory.Exists(staging)) Directory.Delete(staging, true);
         Directory.CreateDirectory(staging);
 
         try
         {
-            foreach (var item in archive.Entries)
-            {
-                if (item.FullName.EndsWith('/')) continue;
-                var destination = Path.GetFullPath(Path.Combine(staging, item.FullName));
-                if (!destination.StartsWith(Path.GetFullPath(staging) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("The package contains an unsafe path.");
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                item.ExtractToFile(destination, overwrite: true);
-            }
+            // Writes the verified manifest and signature, plus only the files the signed manifest lists.
+            ExtensionPackage.Extract(archive, package, staging);
 
             // Old files may be locked by this process. Move the old folder aside (renames work even when
             // files inside are loaded), then put the new version in place. The old copy is removed at next start.
@@ -303,6 +326,7 @@ internal static class ExtensionStore
         try
         {
             Directory.Delete(folder, true);
+            DeleteData(id);
             return RemoveResult.Removed;
         }
         catch (IOException)
@@ -323,6 +347,19 @@ internal static class ExtensionStore
 
     private static string RemovedMarkerPath(string id) => Path.Combine(RootFolder, $"{id}.removed");
 
+    // Removing an extension removes its data too, as it did when data lived in the install folder.
+    private static void DeleteData(string id)
+    {
+        try
+        {
+            if (Directory.Exists(DataFolderFor(id))) Directory.Delete(DataFolderFor(id), true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Append(LoadLogFile, $"Extension '{id}' data could not be removed: {ex.Message}");
+        }
+    }
+
     private static void ProcessPendingRemovals()
     {
         if (!Directory.Exists(RootFolder)) return;
@@ -338,6 +375,7 @@ internal static class ExtensionStore
             {
                 var folder = InstallFolderFor(id);
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                DeleteData(id);
                 File.Delete(marker);
             }
             catch
@@ -507,14 +545,11 @@ internal static class ExtensionStore
         return manifest;
     }
 
-    private static void ValidateManifest(ExtensionManifest manifest)
+    // The shared manifest rules (id, entry, runtime, API version). Throws InvalidDataException with a message fit to show.
+    private static CheckedExtensionManifest CheckManifest(byte[] manifestBytes)
     {
-        if (string.IsNullOrWhiteSpace(manifest.Id) || manifest.Id.Any(c => !(char.IsLetterOrDigit(c) || c is '-' or '_')))
-            throw new InvalidDataException("The manifest has an invalid id.");
-        if (string.IsNullOrWhiteSpace(manifest.Entry) || Path.IsPathRooted(manifest.Entry) || manifest.Entry.Contains(".."))
-            throw new InvalidDataException("The manifest has an invalid entry.");
-        if (manifest.ApiVersion != HostApiVersion)
-            throw new InvalidDataException($"This extension needs API version {manifest.ApiVersion}; this app supports {HostApiVersion}.");
+        try { return RiseExtensions.ParseManifest(manifestBytes, HostApiVersion); }
+        catch (RiseCoreException ex) { throw new InvalidDataException(ex.Message, ex); }
     }
 
     private static ExtensionManifest? ReadManifest(string path)

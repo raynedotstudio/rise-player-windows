@@ -268,7 +268,7 @@ public sealed partial class PlayerViewModel
         ShowProperties = false;
         var path = queue.Current;
         var openVersion = ++currentOpenVersion;
-        if (!PlayerSettingsStore.Instance.StreamingEnabled && MediaSource.IsStream(path))
+        if (!PlayerSettingsStore.Instance.StreamingEnabled && MediaSource.IsOnline(path))
         {
             HasMedia = false;
             Properties = null;
@@ -290,6 +290,7 @@ public sealed partial class PlayerViewModel
         }
         try
         {
+            await UsePlaybackForAsync(path);
             Task<byte[]?>? artworkTask = null;
             if (MediaSource.IsStream(path))
             {
@@ -299,9 +300,11 @@ public sealed partial class PlayerViewModel
                     StartStreamMetadataResolution(path, openVersion);
             }
             var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
+            var openStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var props = playback is IVisualisationPlaybackService visualPlayback
                 ? await visualPlayback.OpenAsync(path, EffectiveVisualisation)
                 : await playback.OpenAsync(path);
+            PerfLog.Measure($"open {(MediaSource.IsYouTubeMusic(path) ? "youtube music" : MediaSource.IsStream(path) ? "stream" : "local")}", openStarted);
             if (disposed || openVersion != currentOpenVersion) return;
             if (streaming.TryGet(path, out var remote))
             {
@@ -408,6 +411,19 @@ public sealed partial class PlayerViewModel
             item.UpdateMetadata(item.Title, item.Artist, item.Album, artwork);
         if (Properties is not null) Properties = Properties with { AlbumArt = artwork };
     }
+
+    // A station has moved on to another song: it is shown, and told to extensions (lyrics), as the current track.
+    private void OnNowPlayingChanged(object? sender, NowPlayingChange change) => dispatcher.Enqueue(() =>
+    {
+        if (disposed || !ReferenceEquals(sender, playback) ||
+            !string.Equals(queue.Current, change.Path, StringComparison.OrdinalIgnoreCase)) return;
+        var info = new RemoteTrackInfo(change.Title, change.Artist, change.Album, change.ArtworkUrl);
+        streaming.Register(change.Path, info);
+        var openVersion = currentOpenVersion;
+        ApplyResolvedStreamMetadata(change.Path, info, openVersion);
+        _ = ApplyDeferredArtworkAsync(change.Path, openVersion, GetArtworkSafeAsync(change.Path));
+        if (Properties is not null) BroadcastCurrentMediaToExtensions();
+    });
 
     private async Task<byte[]?> GetArtworkSafeAsync(string path)
     {

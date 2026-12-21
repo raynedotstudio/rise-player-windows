@@ -52,7 +52,7 @@ namespace winrt::Rise::App::Cpp::implementation
         winrt::Microsoft::UI::Xaml::Controls::AutoSuggestBoxQuerySubmittedEventArgs const& args)
     {
         const auto query = winrt::to_string(args.QueryText());
-        if (rise_is_apple_music_url(query.c_str()) != 0 || rise_parse_spotify_url(query.c_str(), nullptr, nullptr) != 0)
+        if (::Rise::Native::ParseStreamingLink(query))
         {
             if (onPlayMedia_) onPlayMedia_(query);
             return;

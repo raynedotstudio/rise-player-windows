@@ -1,0 +1,9 @@
+{
+  "id": "risems-ex-listening-stats",
+  "name": "Listening stats",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "runtime": "native",
+  "entry": "rise_extension_sample.dll",
+  "glyph": "E9D9"
+}

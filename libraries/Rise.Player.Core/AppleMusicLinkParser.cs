@@ -2,13 +2,26 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
 /// <summary>
-/// A track from an Apple Music link. PreviewUrl is the 30-second preview, kept as a fallback when no YouTube match is found.
+/// A track from a music service link. PreviewUrl is the 30-second preview, kept as a fallback when the track cannot be
+/// played in full. <see cref="AppleMusicId"/> is set when Apple Music itself can play the track.
 /// </summary>
-public sealed record MusicTrack(string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, TimeSpan Duration, string? TrackId = null);
+public sealed record MusicTrack(string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, TimeSpan Duration, string? TrackId = null)
+{
+    /// <summary>
+    /// The Apple Music id that plays this item: a song (catalog digits or a library <c>i.</c> id) or a radio station
+    /// (<c>ra.</c>). Null when the track is not from Apple Music.
+    /// </summary>
+    public string? AppleMusicId { get; init; }
+
+    internal static MusicTrack FromCatalog(CatalogTrack track) => new(
+        track.Title, track.Artist, track.Album, track.ArtworkUrl, track.PreviewUrl,
+        TimeSpan.FromMilliseconds(track.DurationMs), track.TrackId);
+}
 
 /// <summary>
 /// Pure parsing for Apple Music links and iTunes Lookup responses. No I/O, so it can be unit tested.
@@ -16,47 +29,28 @@ public sealed record MusicTrack(string Title, string Artist, string Album, strin
 public static class AppleMusicLinkParser
 {
     public static bool IsAppleMusicUrl(string url) =>
-        Rise.Library.Native.RiseCoreNative.IsAppleMusicUrl(url);
+        RiseStreaming.ParseLink(url)?.Service == StreamingLinkService.AppleMusic;
 
     /// <summary>
     /// Returns the iTunes lookup ID for a link. A track link (<c>?i=</c>) takes priority;
     /// otherwise the trailing numeric path segment is used, which is the album ID.
     /// </summary>
-    public static bool TryGetLookupId(string url, out string lookupId) =>
-        Rise.Library.Native.RiseCoreNative.TryGetAppleMusicLookupId(url, out lookupId);
+    public static bool TryGetLookupId(string url, out string lookupId)
+    {
+        var link = RiseStreaming.ParseLink(url);
+        lookupId = link is { Service: StreamingLinkService.AppleMusic, Id: { Length: > 0 } id } ? id : string.Empty;
+        return lookupId.Length > 0;
+    }
 
     /// <summary>
-    /// Reads the tracks in an iTunes Lookup response. Tracks without a title or artist are skipped.
+    /// Reads the tracks in an iTunes Lookup response. Tracks without a title or artist are skipped,
+    /// and a malformed response gives no tracks. iTunes track ids are Apple Music catalog song ids.
     /// </summary>
-    public static IReadOnlyList<MusicTrack> ParseTracks(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        if (!document.RootElement.TryGetProperty("results", out var results))
-            return Array.Empty<MusicTrack>();
-
-        var tracks = new List<MusicTrack>();
-        foreach (var item in results.EnumerateArray())
+    public static IReadOnlyList<MusicTrack> ParseTracks(string json) =>
+        Array.ConvertAll(RiseStreaming.ParseAppleMusicTracks(json), track => MusicTrack.FromCatalog(track) with
         {
-            if (!IsTrack(item)) continue;
-            var title = ReadString(item, "trackName");
-            var artist = ReadString(item, "artistName");
-            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) continue;
-
-            var trackId = item.TryGetProperty("trackId", out var idProp) && idProp.ValueKind == JsonValueKind.Number
-                ? idProp.GetRawText()
-                : ReadString(item, "trackId");
-
-            tracks.Add(new MusicTrack(
-                title,
-                artist,
-                ReadString(item, "collectionName") ?? string.Empty,
-                LargerArtwork(ReadString(item, "artworkUrl100")),
-                ReadString(item, "previewUrl"),
-                ReadDuration(item),
-                trackId));
-        }
-        return tracks;
-    }
+            AppleMusicId = AppleMusicTrackUri.IsSongId(track.TrackId) ? track.TrackId : null
+        });
 
     /// <summary>
     /// True when an Apple track has the same title and artist as a stream, ignoring case and surrounding spaces.
@@ -108,22 +102,4 @@ public static class AppleMusicLinkParser
     /// Builds the YouTube search text used to find a playable version of a track.
     /// </summary>
     public static string BuildSearchQuery(MusicTrack track) => $"{track.Artist} - {track.Title}";
-
-    // iTunes serves artwork at any size by changing the dimension in the URL. 600px suits the player's album art.
-    internal static string? LargerArtwork(string? artworkUrl) =>
-        artworkUrl is null ? null : artworkUrl.Replace("100x100bb", "600x600bb", StringComparison.Ordinal);
-
-    private static bool IsTrack(JsonElement item) =>
-        item.TryGetProperty("wrapperType", out var type) && type.GetString() == "track";
-
-    private static string? ReadString(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static TimeSpan ReadDuration(JsonElement item) =>
-        item.TryGetProperty("trackTimeMillis", out var value) && value.TryGetDouble(out var millis)
-            ? TimeSpan.FromMilliseconds(millis)
-            : TimeSpan.Zero;
-
-    private static bool IsDigits(string? value) =>
-        !string.IsNullOrEmpty(value) && value.All(char.IsDigit);
 }

@@ -6,6 +6,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
+using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
@@ -19,14 +20,13 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
     internal StreamingSession? ResultSession { get; private set; }
 
+    public StreamingSignInViewModel ViewModel { get; }
+
     internal StreamingLoginDialog(StreamingProvider provider)
     {
         this.provider = provider;
+        ViewModel = new StreamingSignInViewModel(provider);
         InitializeComponent();
-
-        var providerName = provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
-        Title = $"Sign in to {providerName}";
-        InstructionsText.Text = $"Sign in to your {providerName} account below. This dialog will close automatically once your session is detected.";
 
         pollTimer = DispatcherQueue.CreateTimer();
         pollTimer.Interval = TimeSpan.FromMilliseconds(1000);
@@ -38,9 +38,11 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        FitToWindow();
         try
         {
-            await Browser.EnsureCoreWebView2Async();
+            // The shared profile is the one the Apple Music player plays with, so signing in here enables full songs.
+            await Browser.EnsureCoreWebView2Async(await StreamingWebEnvironment.GetAsync());
             var core = Browser.CoreWebView2;
             core.NavigationStarting += OnNavigationStarting;
             core.NavigationCompleted += OnNavigationCompleted;
@@ -89,9 +91,17 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            InstructionsText.Text = $"Unable to start browser sign-in: {ex.Message}";
-            LoadingBar.Visibility = Visibility.Collapsed;
+            ViewModel.ErrorMessage = $"The sign-in page couldn't open: {ex.Message}";
+            ViewModel.IsLoading = false;
         }
+    }
+
+    // The sign-in page gets as much room as the window allows, from a narrow window up to a comfortable 680 x 540.
+    private void FitToWindow()
+    {
+        if (XamlRoot is not { } root) return;
+        Layout.Width = Math.Clamp(root.Size.Width - 96, 320, 680);
+        BrowserCard.Height = Math.Clamp(root.Size.Height - 300, 320, 540);
     }
 
     private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
@@ -125,12 +135,16 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
-        LoadingBar.Visibility = Visibility.Visible;
+        ViewModel.IsLoading = true;
     }
 
     private async void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        LoadingBar.Visibility = Visibility.Collapsed;
+        ViewModel.IsLoading = false;
+        // A redirect cancels the navigation it replaces; only a real failure is worth showing.
+        if (args.IsSuccess) ViewModel.ErrorMessage = "";
+        else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            ViewModel.ErrorMessage = "The sign-in page didn't load. Check your connection and try again.";
         await TryCaptureSessionAsync();
     }
 

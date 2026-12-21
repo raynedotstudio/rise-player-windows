@@ -30,7 +30,7 @@ internal static class MediaTagReader
     private static MediaTags ReadCore(string path)
     {
         var fallbackTitle = MediaSource.DisplayName(path);
-        if (RiseCoreNative.TryReadTags(path, includeArtwork: true, out var nativeTags))
+        if (RiseMedia.TryReadTags(path, includeArtwork: true, out var nativeTags))
         {
             return new MediaTags(
                 string.IsNullOrWhiteSpace(nativeTags.Title) ? fallbackTitle : nativeTags.Title,

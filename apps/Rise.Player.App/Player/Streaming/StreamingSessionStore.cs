@@ -1,16 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.Json;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
 internal sealed class StreamingSessionStore
 {
-    private static readonly string StorePath = Path.Combine(
+    private static readonly string StoreFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RiseMediaPlayer",
-        "streaming-sessions.json");
+        "RiseMediaPlayer");
+
+    // Sign-in tokens are encrypted for the current Windows user (see UserDataProtection).
+    private static readonly string StorePath = Path.Combine(StoreFolder, "streaming-sessions.bin");
+
+    // Earlier builds wrote the tokens as plain JSON. Read once, re-saved encrypted, then deleted.
+    private static readonly string LegacyPlainPath = Path.Combine(StoreFolder, "streaming-sessions.json");
 
     private static readonly object SyncLock = new();
 
@@ -58,29 +65,43 @@ internal sealed class StreamingSessionStore
     {
         try
         {
-            if (!File.Exists(StorePath)) return new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
-            var json = File.ReadAllText(StorePath);
-            return JsonSerializer.Deserialize(json, AppJsonContext.Default.DictionaryStringStreamingSession)
-                   ?? new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
+            if (File.Exists(StorePath))
+                return Parse(Encoding.UTF8.GetString(UserDataProtection.Unprotect(File.ReadAllBytes(StorePath))));
+            if (File.Exists(LegacyPlainPath))
+            {
+                var sessions = Parse(File.ReadAllText(LegacyPlainPath));
+                if (WriteAllUnsafe(sessions)) File.Delete(LegacyPlainPath);
+                return sessions;
+            }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
+            // An unreadable store (another user's, or damaged) means signing in again; it is never fatal.
+            AppLog.Append("streaming.log", $"Could not read streaming sessions: {ex.Message}");
         }
+        return new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
     }
 
-    private static void WriteAllUnsafe(Dictionary<string, StreamingSession> sessions)
+    private static Dictionary<string, StreamingSession> Parse(string json) =>
+        JsonSerializer.Deserialize(json, AppJsonContext.Default.DictionaryStringStreamingSession)
+        ?? new Dictionary<string, StreamingSession>(StringComparer.Ordinal);
+
+    // Writes through a temporary file so a crash never leaves a half-written store. Returns whether it was saved.
+    private static bool WriteAllUnsafe(Dictionary<string, StreamingSession> sessions)
     {
         try
         {
-            var directory = Path.GetDirectoryName(StorePath);
-            if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
-            File.WriteAllText(StorePath, JsonSerializer.Serialize(sessions, AppJsonContext.Default.DictionaryStringStreamingSession));
+            Directory.CreateDirectory(StoreFolder);
+            var json = JsonSerializer.Serialize(sessions, AppJsonContext.Default.DictionaryStringStreamingSession);
+            var temp = StorePath + ".tmp";
+            File.WriteAllBytes(temp, UserDataProtection.Protect(Encoding.UTF8.GetBytes(json)));
+            File.Move(temp, StorePath, overwrite: true);
+            return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Ignore persistence failures; session remains valid in memory.
+            AppLog.Append("streaming.log", $"Could not save streaming sessions: {ex.Message}");
+            return false;
         }
     }
 }

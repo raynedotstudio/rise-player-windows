@@ -226,9 +226,9 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public void SaveTransportPreset(TransportLayoutPreset preset) => PlayerSettings.SaveTransportPreset(preset);
     public List<string> LoadLibraryFolders() => PlayerSettings.LoadLibraryFolders();
     public void SaveLibraryFolders(List<string> folders) => PlayerSettings.SaveLibraryFolders(folders);
-    public Dictionary<string, long> LoadResumePositions() => PlayerSettings.LoadResumePositions();
-    public void SaveResumePositions(IEnumerable<KeyValuePair<string, long>> positions) => PlayerSettings.SaveResumePositions(positions);
-    public void ClearResumePositions() => PlayerSettings.ClearResumePositions();
+    public long? LoadResumePosition(string path) => PlayerSettings.LoadResumePosition(path);
+    public void UpdateResumePosition(string path, long positionMs, long durationMs) => PlayerSettings.UpdateResumePosition(path, positionMs, durationMs);
+    public void ClearResumePositions(string? path = null) => PlayerSettings.ClearResumePositions(path);
     public (int Width, int Height)? LoadWindowSize() => PlayerSettings.LoadWindowSize();
     public void SaveWindowSize(int width, int height) => PlayerSettings.SaveWindowSize(width, height);
 

@@ -11,12 +11,13 @@ public enum RepeatMode
 
 public enum VideoFitMode { Fit, Fill, Height, Width, Stretch, Original }
 
-// The rules for cycling repeat and video fit, delegated to the native Rust core (`rise_core`).
+// The rules for cycling repeat (shared core) and video fit.
 public static class PlaybackModes
 {
     public static RepeatMode NextRepeat(RepeatMode current, bool queueHasMultiple) =>
-        (RepeatMode)RiseCoreNative.NextRepeatMode((byte)current, queueHasMultiple);
+        (RepeatMode)RiseRepeat.Next((byte)current, queueHasMultiple);
 
+    // Fill and Fit are the two modes the toggle switches between (a view concern, so it stays here).
     public static VideoFitMode ToggledFit(VideoFitMode current) =>
-        (VideoFitMode)RiseCoreNative.ToggledFitMode((byte)current);
+        current == VideoFitMode.Fill ? VideoFitMode.Fit : VideoFitMode.Fill;
 }

@@ -2,9 +2,11 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Microsoft.Testing.Platform runs tests from the test assembly's own entry point. -->
+    <OutputType>Exe</OutputType>
     <RootNamespace>Rise.Player.Core.Tests</RootNamespace>
     <AssemblyName>Rise.Player.Core.Tests</AssemblyName>
-    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>
 

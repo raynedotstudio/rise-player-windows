@@ -35,6 +35,10 @@
     <Copy SourceFiles="@(RmpxNativeArm64)" DestinationFolder="$(RmpxStaging)arch\win-arm64" SkipUnchangedFiles="true" Condition="'@(RmpxNativeArm64)' != ''" />
     <Copy SourceFiles="@(RmpxWinUsb)" DestinationFolder="$(RmpxStaging)winusb" SkipUnchangedFiles="true" Condition="'@(RmpxWinUsb)' != ''" />
 
+    <!-- A library build does not copy its NuGet dependencies, so the extras come from a publish of the x64 build. -->
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Condition="'$(RmpxExtras)' != ''"
+             Properties="Configuration=Release;Platform=x64;RmpxBuilding=true;PublishDir=$(MSBuildProjectDirectory)\bin\x64\Release\$(TargetFramework)\win-x64\rmpx\" />
+
     <ItemGroup>
       <RmpxExtraFile Include="$(RmpxExtras)" Condition="'$(RmpxExtras)' != ''" />
       <RmpxIconFile Include="Assets\*.ico" />

@@ -118,8 +118,12 @@ public sealed partial class SongRowControl : UserControl
     {
         ArtImage.Source = null;
         ArtPlaceholderIcon.Visibility = Visibility.Visible;
-        if (!ShowArt || source.Paths.Count == 0) return;
-        var uri = await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.LoadCacheAlbumArt());
+        if (!ShowArt) return;
+        var uri = Uri.TryCreate(source.ArtworkUrl, UriKind.Absolute, out var remoteArt)
+            ? remoteArt
+            : source.Paths.Count == 0
+                ? null
+                : await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.LoadCacheAlbumArt());
         if (uri is null || !ReferenceEquals(entry, source)) return;
         ArtImage.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) { DecodePixelWidth = 56 };
         ArtPlaceholderIcon.Visibility = Visibility.Collapsed;

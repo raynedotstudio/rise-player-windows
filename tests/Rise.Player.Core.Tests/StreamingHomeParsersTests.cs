@@ -109,6 +109,33 @@ public sealed class StreamingHomeParsersTests
     }
 
     [TestMethod]
+    public void AppleMusicParseAmpResources_LinksLibraryPlaylistsToTheLibrary()
+    {
+        const string json = """
+            { "data": [ { "id": "p.ZOAXxMLtRX3OYx", "type": "library-playlists", "attributes": {
+                "name": "Road Trip",
+                "playParams": { "id": "p.ZOAXxMLtRX3OYx", "kind": "playlist", "isLibrary": true, "globalId": "pl.u-8aAVZAmCNg6ZrP" } } } ] }
+            """;
+
+        var item = AppleMusicHomeParser.ParseAmpResources(json, StreamingItemKind.Playlist, "gb")[0];
+
+        Assert.AreEqual("https://music.apple.com/library/playlist/p.ZOAXxMLtRX3OYx", item.ExternalUrl);
+    }
+
+    [TestMethod]
+    public void AppleMusicParseAmpResources_KeepsStationsAsStationsInAnyShelf()
+    {
+        const string json = """
+            { "data": [ { "id": "ra.1234", "type": "stations", "attributes": { "name": "Chill Radio" } } ] }
+            """;
+
+        var item = AppleMusicHomeParser.ParseAmpResources(json, StreamingItemKind.Playlist, "gb")[0];
+
+        Assert.AreEqual(StreamingItemKind.Station, item.Kind);
+        Assert.AreEqual("https://music.apple.com/gb/station/ra.1234", item.ExternalUrl);
+    }
+
+    [TestMethod]
     public void AppleMusicParseRssChart_ScalesArtworkAndSetsKind()
     {
         const string json = """

@@ -60,6 +60,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
     public App()
     {
+        PerfLog.Startup("app constructor");
         // Must be set before any XAML or resources are loaded, otherwise the new language only applies after a second launch.
         var appLanguage = PlayerSettingsStore.Instance.LoadLanguage();
         Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
@@ -67,6 +68,9 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(appLanguage);
         InitializeComponent();
         UnhandledException += (_, e) => AppLog.Append(CrashLogFile, $"{e.Message}\n{e.Exception}\n");
+        // A missing or out-of-date rise_core.dll fails here with a clear message, not on first use.
+        Rise.Library.Native.RiseCore.EnsureCompatible();
+        PerfLog.Startup("app ready");
     }
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
@@ -109,6 +113,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         try
         {
             window = new ShellWindow();
+            PerfLog.Startup("window created");
         }
         catch (Exception ex)
         {
@@ -149,7 +154,10 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             }
         }
 
+        PerfLog.WatchFirstFrame();
         window.Activate();
+        PerfLog.Startup("window activated");
+        PerfLog.MemoryAfter(TimeSpan.FromSeconds(10));
         if (isSelfTest)
         {
             window.CompleteStartup();

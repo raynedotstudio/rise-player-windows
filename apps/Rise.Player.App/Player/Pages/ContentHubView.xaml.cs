@@ -591,7 +591,7 @@ public sealed partial class ContentHubView : UserControl
 
         if (sidebarPlaylists.TryGetValue(tag, out var playlist))
         {
-            ShowHubContent(new HubPlaylistDetailsPage(viewModel, hubSettings, playlist));
+            ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)));
             return;
         }
 
@@ -682,9 +682,10 @@ public sealed partial class ContentHubView : UserControl
     {
         if (hubBackStack.Count > 0)
         {
-            var outgoingAlbum = HubFrame.Content as AlbumDetailsPage;
+            // Only an album's cover flies back to the album it was opened from.
+            var outgoingAlbum = HubFrame.Content is CollectionDetailsPage { Album: not null } albumPage ? albumPage : null;
             var target = hubBackStack.Pop();
-            if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or AlbumDetailsPage)
+            if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or CollectionDetailsPage)
                 LibraryHubController.PrepareBackAlbumArt(outgoingAlbum.AlbumArtElement);
             ShowHubContent(target, pushCurrent: false, forward: false, backConnectedAlbum: outgoingAlbum?.Album);
             return;
@@ -710,6 +711,7 @@ public sealed partial class ContentHubView : UserControl
         {
             hubHomePage = new HubHomePage(viewModel, hubSettings);
             hubHomePage.AlbumOpened += (_, album) => OpenAlbumPage(album);
+            hubHomePage.StreamingPlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         }
         hubHomePage.Refresh();
         HomeHost.Content = hubHomePage;
@@ -878,10 +880,19 @@ public sealed partial class ContentHubView : UserControl
         return page;
     }
 
-    private void OpenPlaylistPage(SavedPlaylist playlist)
+    private void OpenPlaylistPage(SavedPlaylist playlist) =>
+        ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
+
+    // A streaming service's playlist opens read-only in the playlist page; it is not added to the user's playlists.
+    private void OpenStreamingPlaylistPage(StreamingHomeItem playlist) =>
+        ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
+
+    // A playlist page tints the window from its covers, as an album page does.
+    private CollectionDetailsPage CreatePlaylistPage(CollectionDetailsPage details)
     {
-        var details = new HubPlaylistDetailsPage(viewModel, hubSettings, playlist);
-        ShowHubContent(details, pushCurrent: true);
+        details.TintRequested += (_, color) => SetArtistTint(color);
+        details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
+        return details;
     }
 
     private HubAlbumsPage CreateAlbumsPage()
@@ -894,7 +905,7 @@ public sealed partial class ContentHubView : UserControl
 
     private void OpenAlbumPage(LibraryHubEntry album)
     {
-        var details = new AlbumDetailsPage(viewModel, hubSettings, album, viewModel.LibraryIndexer.Items);
+        var details = new CollectionDetailsPage(viewModel, hubSettings, album);
         details.AlbumOpened += (_, nextAlbum) => OpenAlbumPage(nextAlbum);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.TintRequested += (_, color) => SetArtistTint(color);
@@ -906,7 +917,7 @@ public sealed partial class ContentHubView : UserControl
     internal void ShowAudioCd(AudioCdDisc disc)
     {
         var (album, tracks) = LibraryHubEntries.FromAudioCd(disc);
-        var details = new AlbumDetailsPage(viewModel, hubSettings, album, tracks, disc);
+        var details = new CollectionDetailsPage(viewModel, hubSettings, album, tracks, disc);
         details.TintRequested += (_, color) => SetArtistTint(color);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         details.RipSettingsRequested += (_, _) =>
@@ -944,7 +955,7 @@ public sealed partial class ContentHubView : UserControl
 
     // Album entries are built from the library index once per lookup, not once per callback.
     private IReadOnlyList<LibraryHubEntry> Albums() =>
-        LibraryHubEntries.Build(LibraryHubKind.Albums, viewModel.LibraryIndexer.Items, LibraryHiddenStore.Paths);
+        LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums);
 
     private void ShowHubPage<T>(ref T? page, Func<T> create) where T : UserControl
     {
@@ -954,18 +965,21 @@ public sealed partial class ContentHubView : UserControl
 
     private void ShowHubContent(UserControl content, bool pushCurrent = false, bool forward = true, bool hideHubTitle = false, LibraryHubEntry? backConnectedAlbum = null)
     {
-        if (pushCurrent && HubFrame.Content is UserControl current && !ReferenceEquals(current, content))
+        // Home is shown outside HubFrame, so a page opened from Home pushes nothing and Back returns to Home
+        // instead of whatever HubFrame last showed.
+        if (pushCurrent && HubFrame.Visibility == Visibility.Visible &&
+            HubFrame.Content is UserControl current && !ReferenceEquals(current, content))
             hubBackStack.Push(current);
         HubFrame.Content = content;
         if (content is not HubArtistDetailsPage) ClearArtistTint();
-        if (content is not (HubArtistDetailsPage or AlbumDetailsPage)) ClearAdaptiveTheme();
+        if (content is not (HubArtistDetailsPage or CollectionDetailsPage)) ClearAdaptiveTheme();
         if (!forward)
         {
             if (content is HubArtistDetailsPage artistPage) artistPage.RestoreWindowThemeAndTint();
-            else if (content is AlbumDetailsPage albumPage) albumPage.RestoreWindowThemeAndTint();
+            else if (content is CollectionDetailsPage albumPage) albumPage.RestoreWindowThemeAndTint();
         }
         SetEmptyAwareContent(content);
-        hubTitleAllowed = !hideHubTitle && content is not (HubArtistDetailsPage or AlbumDetailsPage or HubPlaylistDetailsPage or HubSearchPage);
+        hubTitleAllowed = !hideHubTitle && content is not (HubArtistDetailsPage or CollectionDetailsPage or HubSearchPage);
         ShowChrome(homeVisible: false, showHubTitle: hubTitleAllowed);
         UpdateHubTitleVisibility();
         UpdateBackButton();
@@ -987,14 +1001,14 @@ public sealed partial class ContentHubView : UserControl
     // Slides the incoming page in from the side it is navigating toward, with a fade.
     private void PlayPageTransition(FrameworkElement content, bool forward, LibraryHubEntry? backConnectedAlbum = null)
     {
-        if (content is AlbumDetailsPage albumPage && forward && LibraryHubController.HasPendingAlbumArtAnimation())
+        if (content is CollectionDetailsPage albumPage && forward && LibraryHubController.HasPendingAlbumArtAnimation())
         {
             content.Opacity = 1;
             content.RenderTransform = null;
             albumPage.PlayContentSlideIn(48d);
             return;
         }
-        if (backConnectedAlbum is not null && content is HubAlbumsPage or HubArtistDetailsPage or AlbumDetailsPage)
+        if (backConnectedAlbum is not null && content is HubAlbumsPage or HubArtistDetailsPage or CollectionDetailsPage)
         {
             content.RenderTransform = null;
             content.Opacity = 0;
@@ -1008,7 +1022,7 @@ public sealed partial class ContentHubView : UserControl
                 {
                     HubAlbumsPage albums => albums.TryStartBackAlbumArt(backConnectedAlbum),
                     HubArtistDetailsPage artist => artist.TryStartBackAlbumArt(backConnectedAlbum),
-                    AlbumDetailsPage album => album.TryStartBackAlbumArt(backConnectedAlbum),
+                    CollectionDetailsPage album => album.TryStartBackAlbumArt(backConnectedAlbum),
                     _ => false,
                 };
                 if (!started) LibraryHubController.CancelBackAlbumArt();

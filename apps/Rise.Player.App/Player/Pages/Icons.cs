@@ -21,6 +21,7 @@ public static class Icons
     public const string Playlist = "\uE93F";
     public const string Properties = "\uF0E3";
     public const string Share = "\uE72D";
+    public const string OpenInNewWindow = "\uE8A7";
     public const string Eye = "\uE7B3";
     public const string Library = "\uF2CE";
     public const string VerticalTiles = "\uF0E2";

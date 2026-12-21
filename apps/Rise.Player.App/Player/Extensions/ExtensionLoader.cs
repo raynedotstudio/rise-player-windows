@@ -25,6 +25,7 @@ internal static class ExtensionLoader
         queue.TryEnqueue(() => _ = Rise.App.Player.Services.ErrorDialog.ShowAsync(null, ex));
     }
 
+    // Loads a .NET extension through its [RiseExtension] entry type. Null when the assembly has none.
     internal static LoadedExtension? Load(string id, string shadowFolder, string entry)
     {
         var entryPath = Path.Combine(shadowFolder, entry);
@@ -38,17 +39,25 @@ internal static class ExtensionLoader
         if (instance == null) return null;
 
         var host = new ExtensionHost(id);
-        InitializeOnUi(instance, host);
+        RunOnUi(() => instance.Initialize(host));
         return new LoadedExtension(id, host);
     }
 
-    // Blocks a background caller until Initialize has run on the UI thread. Safe because the caller is never the UI thread.
-    internal static void InitializeOnUi(IRiseExtension instance, ExtensionHost host)
+    // Loads a native extension (a library exporting rise_extension_entry) behind the same host.
+    internal static LoadedExtension LoadNative(string id, string shadowFolder, string entry)
+    {
+        var host = new ExtensionHost(id);
+        NativeExtension.Load(Path.Combine(shadowFolder, entry), host);
+        return new LoadedExtension(id, host);
+    }
+
+    // Runs an action on the UI thread and waits for it. Blocking is safe because a background caller is never the UI thread.
+    internal static void RunOnUi(Action action)
     {
         var queue = uiQueue;
         if (queue == null || queue.HasThreadAccess)
         {
-            instance.Initialize(host);
+            action();
             return;
         }
 
@@ -56,12 +65,21 @@ internal static class ExtensionLoader
         Exception? failure = null;
         queue.TryEnqueue(() =>
         {
-            try { instance.Initialize(host); }
+            try { action(); }
             catch (Exception ex) { failure = ex; }
             finally { done.Set(); }
         });
         done.Wait();
         if (failure != null) throw failure;
+    }
+
+    // Runs an action on the UI thread without waiting: at once when already there, so registrations an
+    // extension makes while it starts are in place before its load returns.
+    internal static void Post(Action action)
+    {
+        var queue = uiQueue;
+        if (queue == null || queue.HasThreadAccess) action();
+        else queue.TryEnqueue(() => action());
     }
 
     // Each extension gets its own context, so a reinstalled build with the same assembly name can load

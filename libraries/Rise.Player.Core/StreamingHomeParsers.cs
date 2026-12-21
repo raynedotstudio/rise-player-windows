@@ -680,9 +680,10 @@ public static class AppleMusicHomeParser
             return false;
         }
 
-        var kind = fallbackKind ?? type switch
+        // A station plays continuously wherever it appears, so it keeps its own kind in any shelf.
+        var kind = type == "stations" ? StreamingItemKind.Station : fallbackKind ?? type switch
         {
-            "playlists" or "library-playlists" or "stations" => StreamingItemKind.Playlist,
+            "playlists" or "library-playlists" => StreamingItemKind.Playlist,
             "artists" or "library-artists" => StreamingItemKind.Artist,
             "songs" or "library-songs" => StreamingItemKind.Track,
             _ => StreamingItemKind.Album
@@ -705,9 +706,15 @@ public static class AppleMusicHomeParser
         var effectiveId = !string.IsNullOrWhiteSpace(catalogId) ? catalogId : id;
         var sf = string.IsNullOrWhiteSpace(storefront) ? "us" : storefront.ToLowerInvariant();
         var url = a.ReadString("url");
+        // A library playlist is read from the library by its own id: its global id only reaches the public catalog
+        // when the playlist has been published, so a private playlist would have no songs.
+        if (string.IsNullOrWhiteSpace(url) && type == "library-playlists" && id.StartsWith("p.", StringComparison.Ordinal))
+            url = $"https://music.apple.com/library/playlist/{id}";
         if (string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(effectiveId))
             url = kind switch
             {
+                StreamingItemKind.Station => $"https://music.apple.com/{sf}/station/{effectiveId}",
+                StreamingItemKind.Playlist when effectiveId.StartsWith("ra.", StringComparison.Ordinal) => $"https://music.apple.com/{sf}/station/{effectiveId}",
                 StreamingItemKind.Playlist => $"https://music.apple.com/{sf}/playlist/{effectiveId}",
                 StreamingItemKind.Track => $"https://music.apple.com/{sf}/song/{effectiveId}",
                 StreamingItemKind.Artist => $"https://music.apple.com/{sf}/artist/{effectiveId}",

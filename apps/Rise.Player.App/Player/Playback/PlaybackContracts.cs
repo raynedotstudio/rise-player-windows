@@ -214,6 +214,29 @@ public interface IFolderPicker
     Task<string?> PickFolderPathAsync();
 }
 
+/// <summary>The song an endless item (a radio station) has moved on to; <see cref="Path"/> is the item's queue path.</summary>
+public sealed record NowPlayingChange(string Path, string Title, string Artist, string Album, string? ArtworkUrl);
+
+/// <summary>
+/// An engine whose item can play many songs in turn without the queue moving, as a radio station does. It reports
+/// each song, and moves the item on when asked.
+/// </summary>
+public interface IContinuousPlayback
+{
+    event EventHandler<NowPlayingChange>? NowPlayingChanged;
+
+    /// <summary>True while the open item can move on to another song by itself.</summary>
+    bool CanSkip { get; }
+
+    Task SkipAsync();
+}
+
+/// <summary>An engine that can get ready in the background, so the first item opened does not wait for it.</summary>
+public interface IPlaybackWarmUp
+{
+    void WarmUp();
+}
+
 public interface IPlaybackCompletionSource
 {
     event EventHandler? Completed;

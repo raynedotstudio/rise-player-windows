@@ -1,0 +1,746 @@
+//! The browsable library: songs, albums, artists and videos built from the index, plus sorting,
+//! search and suggestions over them.
+//!
+//! A [`HubCatalog`] is built once per library change. Pages read its sections, or a scoped view
+//! (one artist, or a fixed set of files), and search refers back to section entries by position
+//! so a shell can keep one view object per entry across keystrokes.
+
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::search::{contains_normalized, normalize_for_search, score_search_entry};
+use super::IndexedItem;
+
+/// The sections of the library, in the order search lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HubKind {
+    Songs,
+    Albums,
+    Artists,
+    Videos,
+}
+
+impl HubKind {
+    pub const ALL: [Self; 4] = [Self::Songs, Self::Albums, Self::Artists, Self::Videos];
+
+    fn slot(self) -> usize {
+        self as usize
+    }
+}
+
+/// What a library search is limited to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SearchFilter {
+    #[default]
+    All,
+    Songs,
+    Albums,
+    Artists,
+    Videos,
+}
+
+impl SearchFilter {
+    fn includes(self, kind: HubKind) -> bool {
+        self == Self::All || self == Self::from(kind)
+    }
+}
+
+impl From<HubKind> for SearchFilter {
+    fn from(kind: HubKind) -> Self {
+        match kind {
+            HubKind::Songs => Self::Songs,
+            HubKind::Albums => Self::Albums,
+            HubKind::Artists => Self::Artists,
+            HubKind::Videos => Self::Videos,
+        }
+    }
+}
+
+/// The column entries are ordered by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SortField {
+    #[default]
+    Title,
+    Album,
+    Artist,
+    Genre,
+    TrackCount,
+    Year,
+    Created,
+    Modified,
+    Length,
+}
+
+/// One row on a library page: a single file for songs and videos, a group of files for albums
+/// and artists. Times are Unix epoch milliseconds.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubEntry {
+    pub title: String,
+    pub album: String,
+    pub artist: String,
+    pub genre: String,
+    pub year: u32,
+    pub track_number: u32,
+    pub track_count: usize,
+    pub created_ms: i64,
+    pub modified_ms: i64,
+    pub duration_ms: i64,
+    /// The file's rating, or for a group the mean of its rated files; `None` when unrated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<f64>,
+    /// The file name with extension; empty for groups.
+    pub file_name: String,
+    pub paths: Vec<String>,
+    pub is_video: bool,
+}
+
+/// A narrower view of one section, for detail pages.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubScope {
+    /// Only files by this artist (compared without regard to case).
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// Only these files (compared without regard to case).
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+}
+
+/// A search over the catalog's sections.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchRequest {
+    pub query: String,
+    #[serde(default)]
+    pub filter: SearchFilter,
+    #[serde(default)]
+    pub sort: SortField,
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// The matches in one section, as positions in [`HubCatalog::entries`] for that section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchSection {
+    pub kind: HubKind,
+    pub entries: Vec<usize>,
+}
+
+/// A distinct title, album or artist that matches what is being typed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub text: String,
+    pub kind: HubKind,
+}
+
+/// Reads one text field of an indexed item.
+type ItemField = fn(&IndexedItem) -> Option<&str>;
+
+/// The most suggestions offered while typing.
+pub const SUGGESTION_LIMIT: usize = 8;
+
+/// The sidecar files read as a song's lyrics, in order of preference.
+const LYRICS_SIDECARS: [&str; 3] = ["elrc", "lrc", "txt"];
+
+/// The library as its pages see it. Hidden files are left out of every section and of search.
+#[derive(Debug, Default)]
+pub struct HubCatalog {
+    items: Vec<IndexedItem>,
+    visible: Vec<usize>,
+    sections: [Vec<HubEntry>; 4],
+    /// Normalised lyrics by folded path, for songs whose lyrics are known.
+    lyrics: HashMap<String, String>,
+}
+
+impl HubCatalog {
+    pub fn new(items: Vec<IndexedItem>, hidden: &[String]) -> Self {
+        let hidden: HashSet<String> = hidden.iter().map(|p| fold_case(p)).collect();
+        let visible: Vec<usize> = (0..items.len())
+            .filter(|&i| !hidden.contains(&fold_case(&items[i].path)))
+            .collect();
+        let refs: Vec<&IndexedItem> = visible.iter().map(|&i| &items[i]).collect();
+        let sections = HubKind::ALL.map(|kind| build(kind, &refs));
+        Self {
+            items,
+            visible,
+            sections,
+            lyrics: HashMap::new(),
+        }
+    }
+
+    /// Every entry of a section, in index order (by file name for songs and videos, by first
+    /// appearance for albums and artists).
+    pub fn entries(&self, kind: HubKind) -> &[HubEntry] {
+        &self.sections[kind.slot()]
+    }
+
+    /// A section sorted by `field`. Equal keys keep their index order.
+    pub fn sorted(&self, kind: HubKind, field: SortField, descending: bool) -> Vec<HubEntry> {
+        let mut entries = self.entries(kind).to_vec();
+        sort_entries(&mut entries, field, descending);
+        entries
+    }
+
+    /// A section built from only the visible files `scope` allows.
+    pub fn scoped(&self, kind: HubKind, scope: &HubScope) -> Vec<HubEntry> {
+        let artist = scope.artist.as_deref().map(fold_case);
+        let paths: Option<HashSet<String>> = scope
+            .paths
+            .as_ref()
+            .map(|paths| paths.iter().map(|p| fold_case(p)).collect());
+        let refs: Vec<&IndexedItem> = self
+            .visible_items()
+            .filter(|item| {
+                artist.as_ref().map_or(true, |a| {
+                    item.artist.as_deref().map(fold_case).as_ref() == Some(a)
+                })
+            })
+            .filter(|item| {
+                paths
+                    .as_ref()
+                    .map_or(true, |set| set.contains(&fold_case(&item.path)))
+            })
+            .collect();
+        build(kind, &refs)
+    }
+
+    /// One row per path, in the order given, for playlists. Paths missing from the index (or
+    /// hidden) still get a row named after the file.
+    pub fn rows_for_paths(&self, paths: &[String]) -> Vec<HubEntry> {
+        let mut by_path: HashMap<String, &IndexedItem> = HashMap::new();
+        for item in &self.items {
+            by_path.entry(fold_case(&item.path)).or_insert(item);
+        }
+        paths
+            .iter()
+            .map(|path| match by_path.get(&fold_case(path)) {
+                Some(item) => file_entry(item, music_title(item)),
+                None => HubEntry {
+                    title: file_name(path).to_owned(),
+                    file_name: file_name(path).to_owned(),
+                    track_count: 1,
+                    paths: vec![path.clone()],
+                    ..HubEntry::default()
+                },
+            })
+            .collect()
+    }
+
+    /// Records a song's lyrics for search. Blank text forgets them.
+    pub fn set_lyrics(&mut self, path: &str, text: &str) {
+        let normalized = normalize_for_search(&strip_lrc_timestamps(text));
+        if normalized.is_empty() {
+            self.lyrics.remove(&fold_case(path));
+        } else {
+            self.lyrics.insert(fold_case(path), normalized);
+        }
+    }
+
+    /// Visible songs whose lyrics are not known yet, for a caller to look up (see
+    /// [`read_sidecar_lyrics`]) without holding the catalog while it reads files.
+    pub fn songs_without_lyrics(&self) -> Vec<String> {
+        self.visible_items()
+            .filter(|item| !item.is_video && !self.lyrics.contains_key(&fold_case(&item.path)))
+            .map(|item| item.path.clone())
+            .collect()
+    }
+
+    /// Whether search knows lyrics for `path`.
+    pub fn has_lyrics(&self, path: &str) -> bool {
+        self.lyrics.contains_key(&fold_case(path))
+    }
+
+    /// Matches `request.query` against each section the filter includes. On the All filter
+    /// sections and their entries are ranked by relevance; otherwise entries follow the sort.
+    pub fn search(&self, request: &SearchRequest) -> Vec<SearchSection> {
+        let term = normalize_for_search(&request.query);
+        if term.is_empty() {
+            return Vec::new();
+        }
+        let mut ranked: Vec<(SearchSection, i32)> = Vec::new();
+        for kind in HubKind::ALL {
+            if !request.filter.includes(kind) {
+                continue;
+            }
+            let entries = self.entries(kind);
+            let mut matches: Vec<(usize, i32)> = entries
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| (i, self.score(kind, entry, &term)))
+                .filter(|&(_, score)| score > 0)
+                .collect();
+            let Some(best) = matches.iter().map(|&(_, score)| score).max() else {
+                continue;
+            };
+            if request.filter == SearchFilter::All {
+                matches.sort_by_key(|&(_, score)| std::cmp::Reverse(score));
+            } else {
+                matches.sort_by(|a, b| {
+                    compare_entries(
+                        &entries[a.0],
+                        &entries[b.0],
+                        request.sort,
+                        request.descending,
+                    )
+                });
+            }
+            let ids = matches.into_iter().map(|(i, _)| i).collect();
+            ranked.push((SearchSection { kind, entries: ids }, best));
+        }
+        if request.filter == SearchFilter::All {
+            // Stable, so equal best scores keep the fixed section order.
+            ranked.sort_by_key(|(_, best)| std::cmp::Reverse(*best));
+        }
+        ranked.into_iter().map(|(section, _)| section).collect()
+    }
+
+    /// The filters that have any match for `query`, whatever filter is active. With nothing typed
+    /// every filter is available.
+    pub fn available_filters(&self, query: &str) -> Vec<SearchFilter> {
+        let term = normalize_for_search(query);
+        if term.is_empty() {
+            return [SearchFilter::All]
+                .into_iter()
+                .chain(HubKind::ALL.map(SearchFilter::from))
+                .collect();
+        }
+        let found: Vec<SearchFilter> = HubKind::ALL
+            .into_iter()
+            .filter(|&kind| {
+                self.entries(kind)
+                    .iter()
+                    .any(|e| self.score(kind, e, &term) > 0)
+            })
+            .map(SearchFilter::from)
+            .collect();
+        if found.is_empty() {
+            return found;
+        }
+        std::iter::once(SearchFilter::All).chain(found).collect()
+    }
+
+    /// Distinct titles, then albums, then artists that contain `query` (accent-insensitive),
+    /// capped at [`SUGGESTION_LIMIT`].
+    pub fn suggest(&self, query: &str) -> Vec<Suggestion> {
+        let term = normalize_for_search(query);
+        if term.is_empty() {
+            return Vec::new();
+        }
+        let fields: [(HubKind, ItemField); 3] = [
+            (HubKind::Songs, |i| i.title.as_deref()),
+            (HubKind::Albums, |i| i.album.as_deref()),
+            (HubKind::Artists, |i| i.artist.as_deref()),
+        ];
+        let mut seen: HashSet<(&str, HubKind)> = HashSet::new();
+        let mut out = Vec::new();
+        for (kind, field) in fields {
+            for item in self.visible_items() {
+                if out.len() >= SUGGESTION_LIMIT {
+                    return out;
+                }
+                let Some(text) = field(item).filter(|t| !t.is_empty()) else {
+                    continue;
+                };
+                if contains_normalized(text, &term) && seen.insert((text, kind)) {
+                    out.push(Suggestion {
+                        text: text.to_owned(),
+                        kind,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    fn visible_items(&self) -> impl Iterator<Item = &IndexedItem> {
+        self.visible.iter().map(|&i| &self.items[i])
+    }
+
+    fn score(&self, kind: HubKind, entry: &HubEntry, term: &str) -> i32 {
+        let lyrics = match (kind, entry.paths.first()) {
+            (HubKind::Songs, Some(path)) => {
+                self.lyrics.get(&fold_case(path)).map_or("", String::as_str)
+            }
+            _ => "",
+        };
+        score_search_entry(
+            &entry.title,
+            &entry.artist,
+            &entry.album,
+            &entry.file_name,
+            lyrics,
+            term,
+        )
+    }
+}
+
+/// Builds one section from `items`: songs and videos are a row per file; albums and artists group
+/// files with a non-blank album or artist (compared without regard to case).
+pub fn build(kind: HubKind, items: &[&IndexedItem]) -> Vec<HubEntry> {
+    let music = || items.iter().copied().filter(|i| !i.is_video);
+    match kind {
+        HubKind::Songs => music().map(|i| file_entry(i, music_title(i))).collect(),
+        HubKind::Videos => items
+            .iter()
+            .filter(|i| i.is_video)
+            .map(|i| file_entry(i, file_name(&i.path).to_owned()))
+            .collect(),
+        HubKind::Albums => group(music(), |i| i.album.as_deref()),
+        HubKind::Artists => group(music(), |i| i.artist.as_deref()),
+    }
+}
+
+/// Orders entries by `field`; strings compare without regard to case. Equal keys keep their order.
+pub fn sort_entries(entries: &mut [HubEntry], field: SortField, descending: bool) {
+    entries.sort_by(|a, b| compare_entries(a, b, field, descending));
+}
+
+fn compare_entries(a: &HubEntry, b: &HubEntry, field: SortField, descending: bool) -> Ordering {
+    let order = match field {
+        SortField::Title => compare_text(&a.title, &b.title),
+        SortField::Album => compare_text(&a.album, &b.album),
+        SortField::Artist => compare_text(&a.artist, &b.artist),
+        SortField::Genre => compare_text(&a.genre, &b.genre),
+        SortField::TrackCount => a.track_count.cmp(&b.track_count),
+        SortField::Year => a.year.cmp(&b.year),
+        SortField::Created => a.created_ms.cmp(&b.created_ms),
+        SortField::Modified => a.modified_ms.cmp(&b.modified_ms),
+        SortField::Length => a.duration_ms.cmp(&b.duration_ms),
+    };
+    if descending {
+        order.reverse()
+    } else {
+        order
+    }
+}
+
+fn compare_text(a: &str, b: &str) -> Ordering {
+    a.chars().map(fold_char).cmp(b.chars().map(fold_char))
+}
+
+fn group<'a>(
+    items: impl Iterator<Item = &'a IndexedItem>,
+    key: impl Fn(&IndexedItem) -> Option<&str>,
+) -> Vec<HubEntry> {
+    let mut slots: HashMap<String, usize> = HashMap::new();
+    let mut groups: Vec<(String, Vec<&IndexedItem>)> = Vec::new();
+    for item in items {
+        let Some(name) = key(item).filter(|k| !k.trim().is_empty()) else {
+            continue;
+        };
+        let slot = *slots.entry(fold_case(name)).or_insert_with(|| {
+            groups.push((name.to_owned(), Vec::new()));
+            groups.len() - 1
+        });
+        groups[slot].1.push(item);
+    }
+    groups
+        .into_iter()
+        .map(|(title, files)| group_entry(title, &files))
+        .collect()
+}
+
+fn group_entry(title: String, files: &[&IndexedItem]) -> HubEntry {
+    let first = |field: fn(&IndexedItem) -> Option<&str>| {
+        files
+            .iter()
+            .filter_map(|f| field(f))
+            .find(|v| !v.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let rated: Vec<f64> = files.iter().filter_map(|f| f.rating).collect();
+    HubEntry {
+        title,
+        album: first(|f| f.album.as_deref()),
+        artist: first(|f| f.artist.as_deref()),
+        genre: first(|f| f.genre.as_deref()),
+        year: files.iter().map(|f| f.year).max().unwrap_or_default(),
+        track_count: files.len(),
+        created_ms: files.iter().map(|f| f.created_ms).min().unwrap_or_default(),
+        modified_ms: files.iter().map(|f| f.modified_ms).max().unwrap_or_default(),
+        duration_ms: files.iter().map(|f| f.duration_ms).sum(),
+        #[allow(clippy::cast_precision_loss)] // A rating count is far below 2^52.
+        rating: (!rated.is_empty()).then(|| rated.iter().sum::<f64>() / rated.len() as f64),
+        paths: files.iter().map(|f| f.path.clone()).collect(),
+        ..HubEntry::default()
+    }
+}
+
+fn file_entry(item: &IndexedItem, title: String) -> HubEntry {
+    HubEntry {
+        title,
+        album: item.album.clone().unwrap_or_default(),
+        artist: item.artist.clone().unwrap_or_default(),
+        genre: item.genre.clone().unwrap_or_default(),
+        year: item.year,
+        track_number: item.track_number,
+        track_count: 1,
+        created_ms: item.created_ms,
+        modified_ms: item.modified_ms,
+        duration_ms: item.duration_ms,
+        rating: item.rating,
+        file_name: file_name(&item.path).to_owned(),
+        paths: vec![item.path.clone()],
+        is_video: item.is_video,
+    }
+}
+
+fn music_title(item: &IndexedItem) -> String {
+    match item.title.as_deref() {
+        Some(title) if !title.trim().is_empty() => title.to_owned(),
+        _ => file_name(&item.path).to_owned(),
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Folds case one character at a time, the way Windows compares paths (no length changes).
+fn fold_char(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) => u,
+        _ => c,
+    }
+}
+
+fn fold_case(text: &str) -> String {
+    text.chars().map(fold_char).collect()
+}
+
+/// Reads `.elrc`, `.lrc` or `.txt` lyrics stored next to a media file, in that order of preference.
+pub fn read_sidecar_lyrics(media_path: &str) -> Option<String> {
+    if media_path.contains("://") {
+        return None;
+    }
+    let path = Path::new(media_path);
+    LYRICS_SIDECARS
+        .iter()
+        .map(|ext| path.with_extension(ext))
+        .find(|sidecar| sidecar.is_file())
+        .and_then(|sidecar| std::fs::read_to_string(sidecar).ok())
+}
+
+/// Drops `[mm:ss.xx]` line tags and `<mm:ss.xx>` word tags so only the words are searched.
+fn strip_lrc_timestamps(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut closing = None;
+    for c in raw.chars() {
+        match (closing, c) {
+            (None, '[') => closing = Some(']'),
+            (None, '<') => closing = Some('>'),
+            (None, c) => out.push(c),
+            (Some(end), c) if c == end => {
+                closing = None;
+                out.push(' ');
+            }
+            (Some(_), _) => {}
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song(path: &str, title: &str, album: &str, artist: &str) -> IndexedItem {
+        IndexedItem {
+            path: path.into(),
+            name: file_name(path).into(),
+            extension: ".mp3".into(),
+            size_bytes: 1,
+            modified_ms: 10,
+            created_ms: 5,
+            title: (!title.is_empty()).then(|| title.into()),
+            album: (!album.is_empty()).then(|| album.into()),
+            artist: (!artist.is_empty()).then(|| artist.into()),
+            genre: None,
+            year: 2000,
+            duration_ms: 60_000,
+            rating: None,
+            track_number: 1,
+            is_video: false,
+        }
+    }
+
+    fn library() -> Vec<IndexedItem> {
+        let mut video = song("C:\\v\\clip.mp4", "", "", "");
+        video.is_video = true;
+        let mut rated = song("C:\\m\\b.mp3", "Bravo", "album one", "Ana");
+        rated.rating = Some(4.0);
+        rated.year = 2010;
+        vec![
+            song("C:\\m\\a.mp3", "Alpha", "Album One", "Ana"),
+            rated,
+            song("C:\\m\\c.mp3", "", "Second", "Bo"),
+            song("C:\\m\\d.mp3", "Delta", "", ""),
+            video,
+        ]
+    }
+
+    #[test]
+    fn sections_split_files_and_group_case_insensitively() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let songs = catalog.entries(HubKind::Songs);
+        assert_eq!(songs.len(), 4);
+        assert_eq!(songs[2].title, "c.mp3");
+        assert_eq!(catalog.entries(HubKind::Videos)[0].title, "clip.mp4");
+
+        let albums = catalog.entries(HubKind::Albums);
+        assert_eq!(albums.len(), 2);
+        assert_eq!(albums[0].title, "Album One");
+        assert_eq!(albums[0].track_count, 2);
+        assert_eq!(albums[0].year, 2010);
+        assert_eq!(albums[0].duration_ms, 120_000);
+        assert_eq!(albums[0].rating, Some(4.0));
+        assert_eq!(albums[0].file_name, "");
+        assert_eq!(catalog.entries(HubKind::Artists).len(), 2);
+    }
+
+    #[test]
+    fn hidden_files_leave_every_section() {
+        let catalog = HubCatalog::new(library(), &["c:\\M\\A.MP3".into()]);
+        assert_eq!(catalog.entries(HubKind::Songs).len(), 3);
+        assert_eq!(catalog.entries(HubKind::Albums)[0].track_count, 1);
+        // Playlist rows still name a hidden file rather than dropping it.
+        assert_eq!(
+            catalog.rows_for_paths(&["C:\\m\\a.mp3".into()])[0].title,
+            "Alpha"
+        );
+    }
+
+    #[test]
+    fn sorting_ignores_case_and_keeps_ties_in_order() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let titles: Vec<String> = catalog
+            .sorted(HubKind::Songs, SortField::Title, false)
+            .into_iter()
+            .map(|e| e.title)
+            .collect();
+        assert_eq!(titles, ["Alpha", "Bravo", "c.mp3", "Delta"]);
+        let years = catalog.sorted(HubKind::Songs, SortField::Year, true);
+        assert_eq!(years[0].title, "Bravo");
+        assert_eq!(years[1].title, "Alpha");
+    }
+
+    #[test]
+    fn scopes_limit_a_section_to_an_artist_or_paths() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let scope = HubScope {
+            artist: Some("ana".into()),
+            paths: None,
+        };
+        assert_eq!(catalog.scoped(HubKind::Albums, &scope).len(), 1);
+        let scope = HubScope {
+            artist: None,
+            paths: Some(vec!["C:\\M\\D.MP3".into()]),
+        };
+        assert_eq!(catalog.scoped(HubKind::Songs, &scope)[0].title, "Delta");
+    }
+
+    #[test]
+    fn rows_for_paths_keep_order_and_name_unknown_files() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let rows = catalog.rows_for_paths(&["D:\\x\\new.flac".into(), "C:\\m\\a.mp3".into()]);
+        assert_eq!(rows[0].title, "new.flac");
+        assert_eq!(rows[0].paths, ["D:\\x\\new.flac"]);
+        assert_eq!(rows[1].title, "Alpha");
+    }
+
+    #[test]
+    fn search_ranks_sections_and_follows_the_sort_when_filtered() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let all = catalog.search(&SearchRequest {
+            query: "ana".into(),
+            ..SearchRequest::default()
+        });
+        assert_eq!(all[0].kind, HubKind::Artists);
+        assert!(all.iter().any(|s| s.kind == HubKind::Songs));
+
+        let songs = catalog.search(&SearchRequest {
+            query: "ana".into(),
+            filter: SearchFilter::Songs,
+            sort: SortField::Title,
+            descending: true,
+        });
+        assert_eq!(songs.len(), 1);
+        let titles: Vec<&str> = songs[0]
+            .entries
+            .iter()
+            .map(|&i| catalog.entries(HubKind::Songs)[i].title.as_str())
+            .collect();
+        assert_eq!(titles, ["Bravo", "Alpha"]);
+        assert!(catalog.search(&SearchRequest::default()).is_empty());
+    }
+
+    #[test]
+    fn lyrics_make_songs_findable() {
+        let mut catalog = HubCatalog::new(library(), &[]);
+        let request = SearchRequest {
+            query: "moonlight".into(),
+            filter: SearchFilter::Songs,
+            ..SearchRequest::default()
+        };
+        assert!(catalog.search(&request).is_empty());
+        catalog.set_lyrics("C:\\m\\d.mp3", "[00:01.00]Under the <00:02.00>moonlight");
+        assert_eq!(catalog.search(&request)[0].entries, [3]);
+        assert_eq!(
+            catalog.available_filters("moonlight"),
+            [SearchFilter::All, SearchFilter::Songs]
+        );
+        catalog.set_lyrics("C:\\m\\d.mp3", "");
+        assert!(catalog.available_filters("moonlight").is_empty());
+    }
+
+    #[test]
+    fn suggestions_are_distinct_and_ordered_by_field() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let suggestions = catalog.suggest("al");
+        assert_eq!(
+            suggestions[0],
+            Suggestion {
+                text: "Alpha".into(),
+                kind: HubKind::Songs
+            }
+        );
+        assert!(suggestions
+            .iter()
+            .any(|s| s.text == "Album One" && s.kind == HubKind::Albums));
+        assert_eq!(catalog.available_filters("").len(), 5);
+    }
+
+    #[test]
+    fn sidecar_lyrics_are_read_next_to_the_song() {
+        let dir = std::env::temp_dir().join(format!("rise-hub-lyrics-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let media = dir.join("song.mp3");
+        std::fs::write(dir.join("song.lrc"), "[00:00.00]Starlight").expect("lrc");
+        let mut item = song(media.to_str().expect("utf8"), "Song", "", "");
+        item.path = media.to_string_lossy().into_owned();
+        let mut catalog = HubCatalog::new(vec![item], &[]);
+        let pending = catalog.songs_without_lyrics();
+        assert_eq!(pending.len(), 1);
+        let text = read_sidecar_lyrics(&pending[0]).expect("sidecar");
+        catalog.set_lyrics(&pending[0], &text);
+        assert!(catalog.has_lyrics(&pending[0]));
+        assert!(catalog.songs_without_lyrics().is_empty());
+        let found = catalog.search(&SearchRequest {
+            query: "starlight".into(),
+            ..SearchRequest::default()
+        });
+        assert_eq!(found.len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

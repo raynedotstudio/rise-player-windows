@@ -303,7 +303,7 @@ public partial class MpvVideoView : UserControl, IDisposable
             }
             else
             {
-                Rise.Library.Native.RiseCoreNative.BgraCopyOpaque(nativeFrame, stride, bitmapFrame, width, height);
+                if (!Rise.Library.Native.RiseImaging.TryCopyBgraOpaque(nativeFrame, stride, bitmapFrame, width, height)) return;
                 frame = bitmapFrame;
             }
 
@@ -360,10 +360,16 @@ public partial class MpvVideoView : UserControl, IDisposable
         // Video on the GPU is not read back, so the caption is treated as sitting on dark footage.
         if (presentingOnGpu || bitmap == null || bitmapFrame.Length != width * height * 4 || image.Width <= 0 || image.Height <= 0) return true;
         var tint = overlayVisible ? 127d / 255 : 1;
-        return Rise.Library.Native.RiseCoreNative.SampleCaptionNeedsLightForeground(
-            bitmapFrame, width, height,
-            left ?? ActualWidth - captionWidth, captionWidth, captionHeight,
-            image.Width, image.Height, Canvas.GetLeft(image), Canvas.GetTop(image), tint);
+        var region = new Rise.Library.Native.CaptionRegion(
+            CaptionLeft: left ?? ActualWidth - captionWidth,
+            CaptionWidth: captionWidth,
+            CaptionHeight: captionHeight,
+            ImageLeft: Canvas.GetLeft(image),
+            ImageTop: Canvas.GetTop(image),
+            ImageWidth: image.Width,
+            ImageHeight: image.Height,
+            Tint: tint);
+        return Rise.Library.Native.RiseImaging.CaptionNeedsLightForeground(bitmapFrame, width, height, region);
     }
 
     // Host-owned output buffer for the visualiser. Pinned so the extension can write to it by address.

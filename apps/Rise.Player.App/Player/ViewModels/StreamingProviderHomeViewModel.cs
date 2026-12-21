@@ -15,6 +15,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     private readonly IStreamingAuthService authService;
     private readonly Action<StreamingHomeItem> onPlayItem;
     private readonly Action<LibraryHubEntry> onOpenAlbum;
+    private readonly Action<StreamingHomeItem> onOpenPlaylist;
     private CancellationTokenSource? loadCts;
     private bool hasLoadedOnce;
 
@@ -22,12 +23,14 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         IStreamingHomeProvider provider,
         IStreamingAuthService authService,
         Action<StreamingHomeItem> onPlayItem,
-        Action<LibraryHubEntry> onOpenAlbum)
+        Action<LibraryHubEntry> onOpenAlbum,
+        Action<StreamingHomeItem> onOpenPlaylist)
     {
         this.provider = provider;
         this.authService = authService;
         this.onPlayItem = onPlayItem;
         this.onOpenAlbum = onOpenAlbum;
+        this.onOpenPlaylist = onOpenPlaylist;
     }
 
     public StreamingProvider Provider => provider.Provider;
@@ -107,7 +110,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     {
         var result = new List<StreamingSectionViewModel>(sourceSections.Count);
         foreach (var section in sourceSections)
-            result.Add(new StreamingSectionViewModel(section, onPlayItem, onOpenAlbum));
+            result.Add(new StreamingSectionViewModel(section, onPlayItem, onOpenAlbum, onOpenPlaylist));
         return result;
     }
 

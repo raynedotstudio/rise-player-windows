@@ -90,7 +90,7 @@ internal static class AlbumCardArtwork
     }
 
     private static byte[]? ReadEmbeddedArtwork(string mediaPath) =>
-        Rise.Library.Native.RiseCoreNative.TryReadTags(mediaPath, includeArtwork: true, out var tags)
+        Rise.Library.Native.RiseMedia.TryReadTags(mediaPath, includeArtwork: true, out var tags)
             ? tags.Artwork
             : null;
 

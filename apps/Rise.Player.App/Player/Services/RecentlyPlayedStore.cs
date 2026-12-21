@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
+using Rise.Library.Native;
 using Rise.App.Player.Services;
-using Windows.Storage;
 
 namespace Rise.App.Player;
 
@@ -17,106 +16,60 @@ public sealed record RecentlyPlayedItem(string Path, string Title, string Artist
         string.IsNullOrEmpty(Subtitle) ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 }
 
+// Keeps the recently played list in settings. The list rules (newest first, one entry per path, a limit, and
+// the stored format) live in the Rust core; the stored value is an opaque string to this class.
 internal static class RecentlyPlayedStore
 {
     private const string Key = "Player.RecentlyPlayed";
-    private const int MaxItems = 12;
-    private const char FieldSeparator = '\t';
-    private const char RecordSeparator = '\n';
 
     internal static IReadOnlyList<RecentlyPlayedItem> Load()
     {
+        if (!PlayerSettingsStore.Instance.ShowRecentMedia) return Array.Empty<RecentlyPlayedItem>();
         try
         {
-            if (!PlayerSettingsStore.Instance.ShowRecentMedia) return Array.Empty<RecentlyPlayedItem>();
-            if (ApplicationData.Current.LocalSettings.Values[Key] is not string raw || raw.Length == 0)
-                return Array.Empty<RecentlyPlayedItem>();
-
-            return raw.Split(RecordSeparator, StringSplitOptions.RemoveEmptyEntries)
-                .Select(Parse)
-                .Where(item => item != null)
-                .Select(item => item!)
-                .Take(MaxItems)
+            return RiseRecent.Parse(Stored)
+                .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo))
                 .ToArray();
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.Append("settings.log", $"Could not read recently played: {ex}");
             return Array.Empty<RecentlyPlayedItem>();
         }
     }
 
+    // Streams and discs have no stable path to return to, so they are not recorded.
     internal static void Record(MediaProperties properties)
     {
         if (!PlayerSettingsStore.Instance.ShowRecentMedia) return;
-        if (properties.IsStream || string.IsNullOrWhiteSpace(properties.Path)) return;
-        if (MediaSource.IsDisc(properties.Path)) return;
-
-        try
-        {
-            var existing = Load();
-            var item = new RecentlyPlayedItem(
-                properties.Path,
-                string.IsNullOrWhiteSpace(properties.Title) ? Path.GetFileNameWithoutExtension(properties.Path) : properties.Title,
-                properties.Artist ?? "",
-                properties.Album ?? "",
-                properties.IsVideo);
-
-            var updated = new List<RecentlyPlayedItem> { item };
-            updated.AddRange(existing.Where(e => !string.Equals(e.Path, item.Path, StringComparison.OrdinalIgnoreCase)));
-            if (updated.Count > MaxItems) updated.RemoveRange(MaxItems, updated.Count - MaxItems);
-
-            ApplicationData.Current.LocalSettings.Values[Key] = string.Join(RecordSeparator, updated.Select(Format));
-        }
-        catch
-        {
-        }
+        if (properties.IsStream || string.IsNullOrWhiteSpace(properties.Path) || MediaSource.IsDisc(properties.Path)) return;
+        var item = new RecentItem(properties.Path, properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo);
+        Save(stored => RiseRecent.Record(stored, item));
     }
+
+    internal static void Remove(RecentlyPlayedItem item) => Save(stored => RiseRecent.Remove(stored, item.Path));
 
     internal static void Clear()
     {
-        try { ApplicationData.Current.LocalSettings.Values.Remove(Key); }
+        try { PlayerSettings.Store.Remove(Key); }
         catch (Exception ex) { AppLog.Append("settings.log", $"Could not clear recently played: {ex}"); }
     }
 
-    internal static void Remove(RecentlyPlayedItem item)
+    private static string Stored => PlayerSettings.Store.GetString(Key) ?? "";
+
+    private static void Save(Func<string, string> change)
     {
         try
         {
-            var remaining = Load()
-                .Where(e => !string.Equals(e.Path, item.Path, StringComparison.OrdinalIgnoreCase))
-                .Select(Format)
-                .ToArray();
-
-            if (remaining.Length == 0)
-                ApplicationData.Current.LocalSettings.Values.Remove(Key);
+            var updated = change(Stored);
+            if (updated.Length == 0)
+                PlayerSettings.Store.Remove(Key);
             else
-                ApplicationData.Current.LocalSettings.Values[Key] = string.Join(RecordSeparator, remaining);
+                PlayerSettings.Store.Set(Key, updated);
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.Append("settings.log", $"Could not update recently played: {ex}");
         }
     }
-
-    private static string Format(RecentlyPlayedItem item) =>
-        string.Join(FieldSeparator, Escape(item.Path), Escape(item.Title), Escape(item.Artist), Escape(item.Album),
-            item.IsVideo ? "1" : "0");
-
-    private static RecentlyPlayedItem? Parse(string line)
-    {
-        var parts = line.Split(FieldSeparator);
-        // Entries saved before album was added have 4 fields.
-        if (parts.Length == 4)
-            return new RecentlyPlayedItem(Unescape(parts[0]), Unescape(parts[1]), Unescape(parts[2]), "", parts[3] == "1");
-        // Older 6-field entries also carried an artwork path, which is no longer used and is ignored.
-        if (parts.Length != 5 && parts.Length != 6) return null;
-        return new RecentlyPlayedItem(Unescape(parts[0]), Unescape(parts[1]), Unescape(parts[2]), Unescape(parts[3]),
-            parts[4] == "1");
-    }
-
-    // Tabs and newlines would break the record format, so they are stored as escape sequences.
-    private static string Escape(string value) =>
-        value.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r");
-
-    private static string Unescape(string value) =>
-        value.Replace("\\r", "\r").Replace("\\n", "\n").Replace("\\t", "\t").Replace("\\\\", "\\");
 }

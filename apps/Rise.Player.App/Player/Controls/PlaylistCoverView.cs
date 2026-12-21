@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Playlists;
 using Rise.App.Player.Services;
 
@@ -18,6 +18,7 @@ namespace Rise.App.Player.Controls;
 /// </summary>
 public sealed partial class PlaylistCoverView : UserControl
 {
+    private const int MaxCovers = 9;
     private readonly Grid root = new();
     private CancellationTokenSource? loadCts;
     private int loadVersion;
@@ -99,10 +100,10 @@ public sealed partial class PlaylistCoverView : UserControl
         }
     }
 
-    private static async Task<IReadOnlyList<Uri>> FindCoversAsync(SavedPlaylist playlist, CancellationToken token)
+    private static Task<IReadOnlyList<Uri>> FindCoversAsync(SavedPlaylist playlist, CancellationToken token)
     {
         if (!string.IsNullOrWhiteSpace(playlist.CoverPath) && File.Exists(playlist.CoverPath))
-            return new[] { new Uri(playlist.CoverPath) };
+            return Task.FromResult<IReadOnlyList<Uri>>(new[] { new Uri(playlist.CoverPath) });
 
         IReadOnlyList<string> paths;
         try
@@ -111,73 +112,21 @@ public sealed partial class PlaylistCoverView : UserControl
         }
         catch (Exception)
         {
-            return Array.Empty<Uri>();
+            return Task.FromResult<IReadOnlyList<Uri>>(Array.Empty<Uri>());
         }
-
-        var covers = new List<Uri>(9);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in paths)
-        {
-            token.ThrowIfCancellationRequested();
-            if (covers.Count >= 9) break;
-            var uri = await AlbumCardArtwork.LoadForPathAsync(path, PlayerSettingsStore.Instance.CacheAlbumArt).ConfigureAwait(false);
-            if (uri is null) continue;
-            var key = CoverKey(uri);
-            if (key is not null && !seen.Add(key)) continue;
-            covers.Add(uri);
-        }
-        return covers;
-    }
-
-    // Different tracks in one album share identical artwork bytes, so skip duplicates in the collage.
-    private static string? CoverKey(Uri uri)
-    {
-        try
-        {
-            var path = uri.IsFile ? uri.LocalPath : uri.ToString();
-            if (!File.Exists(path)) return path;
-            var bytes = File.ReadAllBytes(path);
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-        }
-        catch (Exception)
-        {
-            return uri.ToString();
-        }
+        return CoverCollage.FindCoversAsync(paths.Select(path => new CoverSource(path)), MaxCovers,
+            PlayerSettingsStore.Instance.CacheAlbumArt, token);
     }
 
     private void Render(IReadOnlyList<Uri> covers)
     {
-        root.Children.Clear();
-        root.RowDefinitions.Clear();
-        root.ColumnDefinitions.Clear();
         if (covers.Count == 0)
         {
             ShowPlaceholder();
             return;
         }
-
         var columns = covers.Count <= 1 ? 1 : covers.Count <= 4 ? 2 : 3;
-        var rows = (covers.Count + columns - 1) / columns;
-        root.ColumnSpacing = columns > 1 ? 2 : 0;
-        root.RowSpacing = rows > 1 ? 2 : 0;
-        for (var c = 0; c < columns; c++)
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        for (var r = 0; r < rows; r++)
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-        for (var i = 0; i < covers.Count; i++)
-        {
-            var image = new Image
-            {
-                Source = new BitmapImage(covers[i]) { DecodePixelWidth = columns > 1 ? 160 : 480 },
-                Stretch = Stretch.UniformToFill,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
-            };
-            Grid.SetColumn(image, i % columns);
-            Grid.SetRow(image, i / columns);
-            root.Children.Add(image);
-        }
+        CoverCollage.Fill(root, covers, columns, covers.Count, columns > 1 ? 160 : 480);
     }
 
     private void ShowPlaceholder()

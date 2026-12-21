@@ -116,17 +116,18 @@ internal static class CdRipper
     {
         try
         {
-            Rise.Library.Native.RiseCoreNative.WriteTags(
-                path,
-                track.Title,
-                track.Artist,
-                disc.Title,
-                disc.Artist,
-                disc.Genre,
-                (uint)Math.Max(0, track.Number),
-                (uint)disc.Tracks.Count,
-                disc.Year,
-                disc.Artwork);
+            var edit = new Rise.Library.Native.TagEdit
+            {
+                Title = track.Title,
+                Artist = track.Artist,
+                Album = disc.Title,
+                AlbumArtist = disc.Artist,
+                Genre = disc.Genre,
+                TrackNumber = (uint)Math.Max(0, track.Number),
+                TrackCount = (uint)disc.Tracks.Count,
+                Year = disc.Year,
+            };
+            Rise.Library.Native.RiseMedia.WriteTags(path, edit, disc.Artwork);
         }
         catch (Exception ex)
         {

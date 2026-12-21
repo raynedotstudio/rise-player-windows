@@ -6,13 +6,15 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
 /// <summary>
-/// Resolves Apple Music song and album links to the 30-second AAC previews published by the iTunes Lookup API,
-/// and looks up Apple Music metadata/artwork for tracks found on other services.
-/// Apple Music itself is DRM-protected, so previews are the only directly playable audio.
+/// Expands Apple Music links into songs, and looks up Apple Music metadata/artwork for tracks found on other services.
+/// Signed in, every kind of link (including playlists, mixes and library items) is read from the Apple Music API and
+/// its songs carry an Apple Music id, so a subscriber hears them in full. Signed out, songs, albums and artists are
+/// read from the public iTunes Lookup API.
 /// </summary>
 internal static class AppleMusicResolver
 {
@@ -27,94 +29,93 @@ internal static class AppleMusicResolver
 
     internal static async Task<AppleMusicResolution> ResolveAsync(string url, CancellationToken cancellationToken = default)
     {
-        var storefront = StorefrontFor(url);
-        if (AppleMusicLinkParser.TryGetLookupId(url, out var lookupId))
-        {
-            if (LookupCache.TryGetValue(lookupId, out var cached))
-                return AppleMusicResolution.Success(cached);
-
-            try
-            {
-                // limit=200 expands albums and artist pages into their full track lists instead of a single result.
-                var uri = new Uri($"{LookupEndpoint}?id={lookupId}&entity=song&limit=200&country={storefront}");
-                var json = await StreamingHttp.GetStringAsync(uri, 2 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-                var tracks = AppleMusicLinkParser.ParseTracks(json);
-                if (tracks.Count > 0)
-                {
-                    var array = tracks.ToArray();
-                    LookupCache[lookupId] = array;
-                    return AppleMusicResolution.Success(array);
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
-            {
-                // Fall through to authenticated AMP API resolution below.
-            }
-        }
-
-        var ampTracks = await TryResolveViaAmpApiAsync(url, storefront, cancellationToken).ConfigureAwait(false);
-        if (ampTracks.Count > 0)
-            return AppleMusicResolution.Success(ampTracks);
-
-        return AppleMusicResolution.Failure("Apple Music returned no playable tracks for this link.");
-    }
-
-    private static async Task<IReadOnlyList<MusicTrack>> TryResolveViaAmpApiAsync(string url, string storefront, CancellationToken cancellationToken)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return Array.Empty<MusicTrack>();
+        if (!AppleMusicLink.TryParse(url, out var link))
+            return AppleMusicResolution.Failure("This Apple Music link doesn't point to a song, album, playlist, artist or station.");
 
         var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
-        if (session is null || string.IsNullOrWhiteSpace(session.AccessToken) || string.IsNullOrWhiteSpace(session.SecondaryToken) || session.IsExpired)
-            return Array.Empty<MusicTrack>();
+        if (link.StationApiPath is { } stationPath)
+            return await ResolveStationAsync(session, stationPath, cancellationToken).ConfigureAwait(false);
+        if (link.TracksApiPath is not { } tracksPath)
+            return AppleMusicResolution.Failure("Apple Music returned no playable tracks for this link.");
 
-        var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length < 2) return Array.Empty<MusicTrack>();
-
-        var id = segments[^1];
-        var kindSegment = segments[^2].ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(id)) return Array.Empty<MusicTrack>();
-
-        string? endpoint = kindSegment switch
+        var sessionExpired = false;
+        if (AppleMusicApi.IsUsable(session))
         {
-            "playlist" when id.StartsWith("p.", StringComparison.OrdinalIgnoreCase) =>
-                $"https://amp-api.music.apple.com/v1/me/library/playlists/{Uri.EscapeDataString(id)}/tracks?limit=100",
-            "playlist" =>
-                $"https://amp-api.music.apple.com/v1/catalog/{storefront}/playlists/{Uri.EscapeDataString(id)}/tracks?limit=100",
-            "album" when id.StartsWith("l.", StringComparison.OrdinalIgnoreCase) =>
-                $"https://amp-api.music.apple.com/v1/me/library/albums/{Uri.EscapeDataString(id)}/tracks?limit=100",
-            "album" =>
-                $"https://amp-api.music.apple.com/v1/catalog/{storefront}/albums/{Uri.EscapeDataString(id)}/tracks?limit=100",
-            _ => null
-        };
-        if (endpoint is null) return Array.Empty<MusicTrack>();
+            try
+            {
+                var tracks = await AppleMusicApi.GetAllTracksAsync(session, tracksPath, cancellationToken).ConfigureAwait(false);
+                if (tracks.Count > 0) return AppleMusicResolution.Success(tracks);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                sessionExpired = true;
+            }
+        }
 
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        if (link.LookupId is { } lookupId)
         {
-            ["Music-User-Token"] = session.SecondaryToken,
-            ["Media-User-Token"] = session.SecondaryToken,
-            ["Accept"] = "application/json",
-            ["Origin"] = "https://music.apple.com",
-            ["Referer"] = "https://music.apple.com/"
-        };
+            var tracks = await LookupAsync(lookupId, link.Storefront, cancellationToken).ConfigureAwait(false);
+            if (tracks.Count > 0) return AppleMusicResolution.Success(tracks);
+        }
 
+        AppLog.Append("streaming.log", $"Apple Music {link.Kind} {link.Id} gave no songs (signed in: {session is not null}, expired: {sessionExpired}).");
+        return AppleMusicResolution.Failure(sessionExpired
+            ? "Your Apple Music sign-in has expired. Sign in again in Settings > Streaming services."
+            : session is null && link.LookupId is null
+                ? "Sign in to Apple Music in Settings > Streaming services to open playlists, mixes and library items."
+                : "Apple Music returned no playable tracks for this link.");
+    }
+
+    // A station is one endless queue item: Apple Music's own player picks each song, so it needs a signed-in subscriber.
+    private static async Task<AppleMusicResolution> ResolveStationAsync(StreamingSession? session, string path, CancellationToken cancellationToken)
+    {
+        if (!AppleMusicApi.IsUsable(session))
+            return AppleMusicResolution.Failure("Sign in to Apple Music in Settings > Streaming services to play radio stations.");
         try
         {
-            var json = await StreamingProviderHttp.TryGetAuthorizedJsonAsync(endpoint, session.AccessToken, headers, cancellationToken)
-                .ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(json)) return Array.Empty<MusicTrack>();
-
-            var parsed = AppleMusicHomeParser.ParseAmpResources(json, StreamingItemKind.Track, storefront);
-            return parsed.Select(item => new MusicTrack(
-                item.Title,
-                item.Subtitle,
-                string.Empty,
-                item.ArtworkUrl,
-                item.PreviewUrl,
-                item.Duration,
-                item.Id)).ToArray();
+            var json = await AppleMusicApi.GetAsync(session, path, cancellationToken).ConfigureAwait(false);
+            if (json is not null && AppleMusicApiParser.ParseStation(json) is { } station)
+                return AppleMusicResolution.Success(new[] { station });
         }
         catch (UnauthorizedAccessException)
+        {
+            return AppleMusicResolution.Failure("Your Apple Music sign-in has expired. Sign in again in Settings > Streaming services.");
+        }
+        AppLog.Append("streaming.log", $"Apple Music station {path} could not be read.");
+        return AppleMusicResolution.Failure("Apple Music couldn't open this station.");
+    }
+
+    /// <summary>A playlist's name, curator, description and artwork; null when signed out or the link is not a playlist.</summary>
+    internal static async Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default)
+    {
+        if (!AppleMusicLink.TryParse(url, out var link) || link.PlaylistApiPath is not { } path) return null;
+        var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
+        if (!AppleMusicApi.IsUsable(session)) return null;
+        try
+        {
+            var json = await AppleMusicApi.GetAsync(session, path, cancellationToken).ConfigureAwait(false);
+            return json is null ? null : AppleMusicApiParser.ParsePlaylist(json);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // The public iTunes Lookup API. limit=200 expands albums and artists into their songs instead of a single result.
+    private static async Task<IReadOnlyList<MusicTrack>> LookupAsync(string lookupId, string storefront, CancellationToken cancellationToken)
+    {
+        var key = $"{storefront}/{lookupId}";
+        if (LookupCache.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            var uri = new Uri($"{LookupEndpoint}?id={lookupId}&entity=song&limit=200&country={storefront}");
+            var json = await StreamingHttp.GetStringAsync(uri, 2 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+            var tracks = AppleMusicLinkParser.ParseTracks(json).ToArray();
+            if (tracks.Length > 0) LookupCache[key] = tracks;
+            return tracks;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             return Array.Empty<MusicTrack>();
         }
@@ -166,13 +167,6 @@ internal static class AppleMusicResolver
         {
             return Array.Empty<MusicTrack>();
         }
-    }
-
-    private static string StorefrontFor(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return "us";
-        var first = uri.AbsolutePath.Trim('/').Split('/', 2)[0];
-        return first.Length == 2 && first.All(char.IsLetter) ? first.ToLowerInvariant() : "us";
     }
 }
 

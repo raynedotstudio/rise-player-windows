@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ namespace Rise.Library.Tests;
 public sealed class LibraryIndexerTests
 {
     private string _root = "";
+    private readonly List<LibraryIndexer> _indexers = [];
 
     [TestInitialize]
     public void Setup()
@@ -22,6 +24,9 @@ public sealed class LibraryIndexerTests
     [TestCleanup]
     public void Cleanup()
     {
+        // Indexers hold the database open until disposed.
+        foreach (var indexer in _indexers) indexer.Dispose();
+        _indexers.Clear();
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
@@ -41,6 +46,27 @@ public sealed class LibraryIndexerTests
             indexer.Items.Select(item => item.Name).ToArray());
         Assert.IsNotNull(indexer.LastIndexed);
         Assert.IsTrue(indexer.Items.All(item => item.Created > DateTimeOffset.MinValue));
+    }
+
+    [TestMethod]
+    public async Task OpenCatalog_BuildsSectionsAndSearchesWithoutHiddenFiles()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        WriteMp3(Path.Combine(mediaFolder, "song.mp3"));
+        WriteMp3(Path.Combine(mediaFolder, "nested", "clip.MP3"));
+        var indexer = CreateIndexer();
+        await indexer.RefreshAsync([mediaFolder]);
+
+        using var catalog = indexer.OpenCatalog([Path.Combine(mediaFolder, "NESTED", "clip.mp3")]);
+        var songs = catalog.Entries(LibraryHubKind.Songs, LibrarySortField.Title);
+        Assert.AreEqual(1, songs.Length);
+        Assert.AreEqual("song.mp3", songs[0].FileName);
+
+        var sections = catalog.Search("song", LibrarySearchFilter.All, LibrarySortField.Title, descending: false);
+        Assert.AreEqual(LibraryHubKind.Songs, sections.Single().Kind);
+        CollectionAssert.AreEqual(new[] { 0 }, sections[0].Entries);
+        Assert.IsTrue(catalog.AvailableFilters("song").SetEquals([LibrarySearchFilter.All, LibrarySearchFilter.Songs]));
+        Assert.AreEqual(0, catalog.Search("clip", LibrarySearchFilter.All, LibrarySortField.Title, descending: false).Length);
     }
 
     [TestMethod]
@@ -73,9 +99,9 @@ public sealed class LibraryIndexerTests
         var mediaFolder = Path.Combine(_root, "media");
         File.WriteAllText(Path.Combine(mediaFolder, "astro.config.ts"), "export default {};");
 
-        var indexer = new LibraryIndexer(
+        var indexer = Track(new LibraryIndexer(
             Path.Combine(_root, "cache", "library-index.json"),
-            [".ts"]);
+            [".ts"]));
         await indexer.RefreshAsync([mediaFolder]);
 
         Assert.AreEqual(0, indexer.Items.Count);
@@ -92,9 +118,9 @@ public sealed class LibraryIndexerTests
         File.WriteAllBytes(Path.Combine(mediaFolder, "corrupt.m4a"), corrupt);
         File.WriteAllText(Path.Combine(mediaFolder, "notes.txt"), "plain");
 
-        var indexer = new LibraryIndexer(
+        var indexer = Track(new LibraryIndexer(
             Path.Combine(_root, "cache", "library-index.json"),
-            [".m4a"]);
+            [".m4a"]));
         await indexer.RefreshAsync([mediaFolder]);
 
         Assert.AreEqual(0, indexer.Items.Count);
@@ -261,7 +287,13 @@ public sealed class LibraryIndexerTests
         if (process.ExitCode != 0) throw new InvalidOperationException($"icacls failed with exit code {process.ExitCode}.");
     }
 
-    private LibraryIndexer CreateIndexer() => new(
+    private LibraryIndexer CreateIndexer() => Track(new(
         Path.Combine(_root, "cache", "library-index.json"),
-        [".mp3", ".mkv"]);
+        [".mp3", ".mkv"]));
+
+    private LibraryIndexer Track(LibraryIndexer indexer)
+    {
+        _indexers.Add(indexer);
+        return indexer;
+    }
 }

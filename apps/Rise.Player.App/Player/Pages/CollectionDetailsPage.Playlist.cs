@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Rise.App.Player.Hub;
+using Rise.App.Player.Services;
+using Rise.Library;
+
+namespace Rise.App.Player;
+
+// The playlist side of the collection page. A saved playlist (from the Playlists hub) can be played, shared and edited;
+// a streaming service's playlist is read-only, with the service's artwork and description, and its songs stream.
+// Behind the hero sits a grid of the items' covers; the cover itself plays animated art when Apple Music has some.
+public sealed partial class CollectionDetailsPage
+{
+    // The hero grid is at most 9 x 9 covers.
+    private const int MaxHeroGridSide = 9;
+    // Saved playlists borrow animated art from their first albums; a few lookups find it without slowing the page.
+    private const int MaxAnimatedArtLookups = 3;
+
+    private SavedPlaylist? savedPlaylist;
+    private readonly StreamingHomeItem? streamingPlaylist;
+
+    internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, SavedPlaylist playlist)
+        : this(viewModel, settings, playlist.Name, isPlaylist: true)
+    {
+        savedPlaylist = playlist;
+        loadContent = LoadSavedPlaylistAsync;
+        reloadOnEveryVisit = true;
+
+        ShowDescription(playlist.Description);
+        ShowPlaylistCover(playlist);
+        PlayButton.Flyout = BuildSavedPlayMenu();
+        AddToButton.Flyout = BuildSavedAddToMenu();
+        ShareButton.Flyout = BuildSavedShareMenu();
+        OptionsButton.Flyout = BuildSavedOptionsMenu();
+        OptionsButton.Visibility = Visibility.Visible;
+        ItemList.RightTapped += OnSavedItemRightTapped;
+    }
+
+    internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, StreamingHomeItem playlist)
+        : this(viewModel, settings, playlist.Title, isPlaylist: true)
+    {
+        streamingPlaylist = playlist;
+        loadContent = LoadStreamingPlaylistAsync;
+        playPaths = string.IsNullOrWhiteSpace(playlist.ExternalUrl) ? [] : new[] { playlist.ExternalUrl };
+
+        ShowDescription(playlist.Subtitle);
+        if (Uri.TryCreate(playlist.ArtworkUrl, UriKind.Absolute, out var cover)) ShowCoverImage(cover);
+        StatsText.Text = Strings.Get("PlaylistDetails_Loading.Text");
+        RemoteMediaBadge.Visibility = Visibility.Visible;
+        AddToButton.Visibility = Visibility.Collapsed;
+        ShareButton.Visibility = Visibility.Collapsed;
+        PlayButton.Flyout = BuildStreamingPlayMenu(playlist);
+    }
+
+    // A saved playlist only; every edit and share of a playlist file goes through this.
+    private SavedPlaylist Saved => savedPlaylist ?? throw new InvalidOperationException("Only a saved playlist can be edited.");
+
+    private async Task LoadSavedPlaylistAsync(CancellationToken ct)
+    {
+        var playlist = Saved;
+        var paths = await viewModel.LoadPlaylistEntriesAsync(playlist);
+        if (ct.IsCancellationRequested) return;
+        playPaths = paths;
+        ShowTracks(LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray());
+        ShowDescription(playlist.Description);
+        ShowPlaylistCover(playlist);
+        // The user's own cover is never replaced by animated art borrowed from an album.
+        var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
+        await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, ct);
+    }
+
+    // The songs come from the service; its details (full description, larger artwork) arrive alongside them.
+    private async Task LoadStreamingPlaylistAsync(CancellationToken ct)
+    {
+        if (streamingPlaylist?.ExternalUrl is not { } url) return;
+        var detailsTask = StreamingService.Instance.GetPlaylistDetailsAsync(url, ct);
+        var collection = await StreamingService.Instance.ResolveCollectionAsync(url, ct);
+        var details = await detailsTask;
+        if (ct.IsCancellationRequested) return;
+
+        if (details is not null)
+        {
+            ShowDescription(string.IsNullOrWhiteSpace(details.Description) ? details.Curator : details.Description);
+            if (Uri.TryCreate(details.ArtworkUrl, UriKind.Absolute, out var cover)) ShowCoverImage(cover);
+        }
+
+        remoteTracks = collection.Tracks;
+        ShowTracks(collection.Tracks.Select((track, index) => new LibraryHubEntry
+        {
+            Title = track.Title,
+            Artist = track.Artist,
+            Album = track.Album,
+            TrackNumber = (uint)(index + 1),
+            Duration = track.Duration,
+            ArtworkUrl = track.ArtworkUrl,
+            Paths = new[] { url },
+        }).ToArray());
+        EmptyView.IsOpen = tracks.Length == 0 && collection.Error is null;
+        if (collection.Error is not null) StatsText.Text = collection.Error;
+
+        // Apple Music gives some playlists their own animated art, on the playlist's page.
+        var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
+            ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, ct)
+            : NoAnimatedArt();
+        await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, ct);
+    }
+
+    private static Task<ArtistHeroMedia?> NoAnimatedArt() => Task.FromResult<ArtistHeroMedia?>(null);
+
+    // The first albums in the playlist with animated art on Apple Music; null when none has any.
+    private Task<ArtistHeroMedia?> FindAlbumAnimatedArtAsync(CancellationToken ct)
+    {
+        if (!settings.AnimatedArt) return NoAnimatedArt();
+        var albums = tracks
+            .Where(t => !t.IsVideo && !string.IsNullOrWhiteSpace(t.Album))
+            .Select(t => (t.Album, t.Artist))
+            .Distinct()
+            .Take(MaxAnimatedArtLookups)
+            .ToArray();
+        return Task.Run(async () =>
+        {
+            foreach (var (album, artist) in albums)
+            {
+                var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings, ct).ConfigureAwait(false);
+                if (media?.Video is not null) return media;
+            }
+            return null;
+        }, ct);
+    }
+
+    // Fills the hero with the items' covers, tints the page from them, and starts any animated art on the cover.
+    private async Task LoadPlaylistHeroAsync(Task<ArtistHeroMedia?> animatedArt, UIElement still, CancellationToken ct)
+    {
+        var sources = tracks.Select(CoverSource.From).ToArray();
+        var maxCovers = MaxHeroGridSide * MaxHeroGridSide;
+        var covers = await Task.Run(() => CoverCollage.FindCoversAsync(sources, maxCovers, settings.CacheAlbumArt, ct), ct);
+        var media = await animatedArt;
+        var colour = media?.BackgroundColor;
+        if (colour is null && covers.Count > 0) colour = await ArtistArtColor.DominantAsync(covers[0]);
+        if (ct.IsCancellationRequested || !IsLoaded) return;
+
+        if (colour is { } source) SetPageBackground(source);
+        ShowHeroCollage(covers);
+        if (media?.Video is { } video) StartAnimatedArt(video, AlbumArtVideo, still);
+    }
+
+    // One cover fills the hero alone; more make a square grid, repeating covers to fill it.
+    private void ShowHeroCollage(IReadOnlyList<Uri> covers)
+    {
+        if (covers.Count == 0) return;
+        if (covers.Count == 1)
+        {
+            ShowHeroImage(covers[0]);
+            return;
+        }
+        var side = Math.Clamp((int)Math.Ceiling(Math.Sqrt(covers.Count)), 2, MaxHeroGridSide);
+        CoverCollage.Fill(HeroCollage, covers, side, side * side, decodePixelWidth: Math.Max(160, 1600 / side));
+        HeroImage.Visibility = Visibility.Collapsed;
+        HeroCollage.Visibility = Visibility.Visible;
+        FadeInElement(HeroMedia);
+    }
+
+    private void ShowDescription(string? description)
+    {
+        DescriptionText.Text = description ?? string.Empty;
+        DescriptionText.Visibility = string.IsNullOrWhiteSpace(description) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // The user's cover, or a grid of the playlist's first covers.
+    private void ShowPlaylistCover(SavedPlaylist playlist)
+    {
+        AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
+        AlbumArtImage.Visibility = Visibility.Collapsed;
+        PlaylistCover.Visibility = Visibility.Visible;
+        PlaylistCover.Playlist = playlist;
+        PlaylistCover.Refresh();
+    }
+
+    // A streaming playlist cannot be queued as files, so the Play menu offers the service's own page instead.
+    private static MenuFlyout BuildStreamingPlayMenu(StreamingHomeItem item)
+    {
+        var flyout = new MenuFlyout();
+        if (Uri.TryCreate(item.ExternalUrl, UriKind.Absolute, out var uri))
+        {
+            var service = item.Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
+            flyout.Items.Add(MenuItem(Strings.Format("Menu_OpenInService.Text", service), Icons.OpenInNewWindow,
+                () => _ = Windows.System.Launcher.LaunchUriAsync(uri)));
+        }
+        return flyout;
+    }
+
+    private MenuFlyout BuildSavedPlayMenu()
+    {
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(playPaths, playNext: true)));
+        return flyout;
+    }
+
+    // Play next first, then the shared Add to submenu, the same as the album page.
+    private MenuFlyout BuildSavedAddToMenu()
+    {
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(playPaths, playNext: true)));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        LibraryContextMenu.AddToItems(flyout.Items, Saved.Name, playPaths, viewModel);
+        return flyout;
+    }
+
+    private MenuFlyout BuildSavedShareMenu()
+    {
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistInfo.Text"), null, () => viewModel.Run(ShareInfoAsync)));
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistFile.Text"), null, () => viewModel.Run(SharePlaylistFileAsync)));
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), null, () =>
+        {
+            if (playPaths.Count > 0) viewModel.Run(() => viewModel.ShareFilesAsync(playPaths, Saved.Name));
+        }));
+        return flyout;
+    }
+
+    private async Task ShareInfoAsync()
+    {
+        var text = Strings.Format("Share_PlaylistInfo.Text", Saved.Name, tracks.Length.ToString(CultureInfo.CurrentCulture));
+        if (!string.IsNullOrWhiteSpace(Saved.Description)) text += Environment.NewLine + Saved.Description;
+        await viewModel.ShareTextAsync(text, Saved.Name);
+    }
+
+    private Task SharePlaylistFileAsync() =>
+        System.IO.File.Exists(Saved.FilePath)
+            ? viewModel.ShareFilesAsync(new[] { Saved.FilePath }, Saved.Name)
+            : Task.CompletedTask;
+
+    private MenuFlyout BuildSavedOptionsMenu()
+    {
+        var flyout = new MenuFlyout();
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_ChangeCover.Text"), Icons.Cover, () => viewModel.Run(ChangeCoverAsync)));
+        var removeCover = MenuItem(Strings.Get("Menu_RemoveCover.Text"), Icons.Delete, () => viewModel.Run(() => ApplyCoverAsync(null)));
+        flyout.Opening += (_, _) => removeCover.IsEnabled = !string.IsNullOrWhiteSpace(Saved.CoverPath);
+        flyout.Items.Add(removeCover);
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_EditDescription.Text"), Icons.Info, () => viewModel.Run(EditDescriptionAsync)));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_ExportPlaylist.Text"), Icons.Export, () => viewModel.Run(ExportAsync)));
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_RenamePlaylist.Text"), Icons.Rename, () => viewModel.Run(RenameAsync)));
+        return flyout;
+    }
+
+    private async Task ChangeCoverAsync()
+    {
+        var picked = await viewModel.PickPlaylistCoverAsync();
+        if (picked is null) return;
+        await ApplyCoverAsync(picked);
+    }
+
+    // A new cover changes the hero too, so the page reloads around it.
+    private async Task ApplyCoverAsync(string? sourcePath)
+    {
+        var updated = await viewModel.SetPlaylistCoverAsync(Saved, sourcePath);
+        if (updated is null) return;
+        savedPlaylist = updated;
+        ReleaseAnimatedArt(AlbumArtVideo);
+        AlbumArtVideo.Visibility = Visibility.Collapsed;
+        Reload();
+    }
+
+    private async Task ExportAsync()
+    {
+        var path = await viewModel.PickPlaylistSaveLocationAsync(Saved.Name);
+        if (path is not null) await viewModel.ExportPlaylistAsync(Saved, path);
+    }
+
+    private async Task EditDescriptionAsync()
+    {
+        var description = await PlaylistDescriptionDialog.ShowAsync(XamlRoot, Saved.Description);
+        if (description is null) return;
+        var updated = await viewModel.SetPlaylistDescriptionAsync(Saved, description);
+        if (updated is null) return;
+        savedPlaylist = updated;
+        ShowDescription(updated.Description);
+    }
+
+    private async Task RenameAsync()
+    {
+        var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_RenameTitle.Text"), Strings.Get("Playlists_RenameConfirm.Text"), Saved.Name);
+        if (name is null || name == Saved.Name) return;
+        viewModel.RenameSavedPlaylist(Saved, name);
+        savedPlaylist = Saved with { Name = name };
+        TitleText.Text = name;
+    }
+
+    private void OnSavedItemRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { } entry) return;
+        var index = Array.IndexOf(tracks, entry);
+        if (index < 0) return;
+        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel, showAlbum: null, showArtist: null, removeFromRecent: null,
+            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, -1))),
+            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, 1))),
+            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_RemoveFromPlaylist.Text"), Icons.Delete, enabled: true, () => EditSaved(() => viewModel.RemovePlaylistEntryAsync(Saved, index))));
+    }
+
+    // Applies a playlist edit, then reloads so the list, counts and covers match the file on disk.
+    private void EditSaved(Func<Task> edit) => viewModel.Run(async () =>
+    {
+        await edit();
+        Reload();
+    });
+}

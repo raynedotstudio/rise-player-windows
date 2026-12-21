@@ -51,7 +51,9 @@ public sealed partial class ShellWindow : Window
         var streaming = StreamingService.Instance;
         InitializeComponent();
         var playback = new MpvPlaybackService(streaming);
-        ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(), streaming);
+        var appleMusicPlayback = new AppleMusicPlaybackService(new AppleMusicWebPlayer(AppleMusicHost));
+        ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
+            streaming, appleMusicPlayback);
         updates = new UpdateViewModel(ViewModel);
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
         updates.ExtensionUpdatesAvailable += OnExtensionUpdatesAvailable;

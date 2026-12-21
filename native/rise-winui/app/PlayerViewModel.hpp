@@ -20,23 +20,19 @@ namespace Rise::UI::ViewModels
     };
 
     /// Pure MVVM view model for media playback, queue navigation, and settings.
-    /// Delegates libmpv, queue, and settings persistence to the Rust core (`rise_core.dll`).
+    /// Delegates the engine (libmpv) and the queue to the shared Rust core (`rise_core.dll`).
     class PlayerViewModel final
 #if RISE_HAS_WINRT_MVVM
         : public Mvvm::ObservableObject<PlayerViewModel>
 #endif
     {
     public:
-        PlayerViewModel() noexcept = default;
+        PlayerViewModel() = default;
 
         bool InitializeMpv(const std::string& libmpvPathUtf8) noexcept
         {
             if (mpv_.IsOpen()) return true;
-            if (!mpv_.Open(libmpvPathUtf8)) return false;
-            mpv_.SetPropertyString("vo", "gpu");
-            mpv_.SetPropertyString("keep-open", "yes");
-            mpv_.SetPropertyString("idle", "yes");
-            return true;
+            return mpv_.Open(libmpvPathUtf8, { { "vo", "gpu" }, { "keep-open", "yes" }, { "idle", "yes" } });
         }
 
         void SetQueue(const std::vector<std::string>& pathsUtf8, size_t startIndex = 0)
@@ -125,6 +121,25 @@ namespace Rise::UI::ViewModels
             }
         }
 
+        // Called when the engine reports the current track finished on its own.
+        void OnTrackEnded()
+        {
+            if (!hasMedia_) return;
+            switch (queue_.TrackEndAction(static_cast<uint8_t>(repeatMode_), isShuffling_))
+            {
+            case RISE_TRACK_END_REPLAY_CURRENT:
+                if (queue_.Index() < queuePaths_.size()) OpenMedia(queuePaths_[queue_.Index()]);
+                break;
+            case RISE_TRACK_END_ADVANCE:
+                NextTrack();
+                break;
+            default:
+                isPlaying_ = false;
+                RaisePropertyChangedIfEnabled(L"IsPlaying");
+                break;
+            }
+        }
+
         void PreviousTrack()
         {
             if (queue_.StepPrevious(repeatMode_ == 1, isShuffling_))
@@ -172,7 +187,7 @@ namespace Rise::UI::ViewModels
 
         void CycleRepeatMode()
         {
-            repeatMode_ = rise_next_repeat_mode(repeatMode_, queue_.Count() > 1 ? 1 : 0);
+            repeatMode_ = Rise::Native::NextRepeatMode(repeatMode_, queue_.Count() > 1);
             RaisePropertyChangedIfEnabled(L"RepeatMode");
         }
 
@@ -184,7 +199,8 @@ namespace Rise::UI::ViewModels
 
         void ToggleFitMode()
         {
-            fitMode_ = rise_toggled_fit_mode(fitMode_);
+            // Fill and Fit (1 and 0) are the two modes the toggle switches between: a view concern.
+            fitMode_ = fitMode_ == 1 ? 0 : 1;
             RaisePropertyChangedIfEnabled(L"FitMode");
         }
 
@@ -265,15 +281,15 @@ namespace Rise::UI::ViewModels
 
         void PreloadAdjacentTracks()
         {
-            const auto nextIdx = queue_.NextIndex(repeatMode_ == 1, isShuffling_);
-            if (nextIdx >= 0 && static_cast<size_t>(nextIdx) < queuePaths_.size())
+            const auto nextIdx = queue_.PreloadIndex(static_cast<uint8_t>(repeatMode_), isShuffling_);
+            if (nextIdx && *nextIdx < queuePaths_.size())
             {
-                const auto& nextPath = queuePaths_[static_cast<size_t>(nextIdx)];
+                const auto& nextPath = queuePaths_[*nextIdx];
                 (void)ReadCachedTags(nextPath);
                 if (mpv_.IsOpen() && preloadedNextPath_ != nextPath)
                 {
                     mpv_.Command({ "playlist-clear" });
-                    if (mpv_.Command({ "loadfile", nextPath, "append" }) >= 0)
+                    if (mpv_.Command({ "loadfile", nextPath, "append" }))
                     {
                         preloadedNextPath_ = nextPath;
                     }

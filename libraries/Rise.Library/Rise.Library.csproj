@@ -9,9 +9,18 @@
 	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
-  <ItemGroup>
-    <Content Include="..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll" Condition="'$(RuntimeIdentifier)' == 'win-arm64' And Exists('..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\native\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll" Condition="'$(RuntimeIdentifier)' == 'win-x64' And Exists('..\..\native\rise-core\target\x86_64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\native\rise-core\target\release\rise_core.dll" Condition="Exists('..\..\native\rise-core\target\release\rise_core.dll') And !Exists('..\..\native\rise-core\target\aarch64-pc-windows-msvc\release\rise_core.dll')" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  <!--
+    rise_core.dll comes from the Rust workspace in native/ (cargo build, release profile, package rise-ffi;
+    pass a target triple when cross-building). A RID-specific build wins over the host build.
+  -->
+  <PropertyGroup>
+    <RiseNativeTarget>$(MSBuildThisFileDirectory)..\..\native\target\</RiseNativeTarget>
+    <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RiseNativeTriple>
+    <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-x64'">x86_64-pc-windows-msvc</RiseNativeTriple>
+    <RiseCoreDll Condition="'$(RiseNativeTriple)' != '' And Exists('$(RiseNativeTarget)$(RiseNativeTriple)\release\rise_core.dll')">$(RiseNativeTarget)$(RiseNativeTriple)\release\rise_core.dll</RiseCoreDll>
+    <RiseCoreDll Condition="'$(RiseCoreDll)' == '' And Exists('$(RiseNativeTarget)release\rise_core.dll')">$(RiseNativeTarget)release\rise_core.dll</RiseCoreDll>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RiseCoreDll)' != ''">
+    <Content Include="$(RiseCoreDll)" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

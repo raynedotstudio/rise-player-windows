@@ -14,7 +14,9 @@ public enum StreamingItemKind
     Album,
     Playlist,
     Artist,
-    Track
+    Track,
+    /// <summary>A radio station: plays songs chosen by the service, one after another, until stopped.</summary>
+    Station
 }
 
 public enum StreamingSectionLayout
@@ -43,6 +45,9 @@ public sealed record StreamingHomeItem(
     uint Year,
     StreamingItemKind Kind,
     StreamingProvider Provider);
+
+/// <summary>What a playlist page shows about a streaming service's playlist besides its songs.</summary>
+public sealed record StreamingPlaylistDetails(string Name, string Curator, string Description, string? ArtworkUrl);
 
 public sealed record StreamingHomeSection(
     string Title,

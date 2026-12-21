@@ -17,7 +17,7 @@ public sealed record PlaylistSummary(SavedPlaylist Playlist, int TrackCount, Tim
     public string Name => Playlist.Name;
 }
 
-// Persists saved playlists in local settings as tab-separated name, path, optional cover path and optional description.
+// Persists saved playlists in the settings file as tab-separated name, path, optional cover path and optional description.
 internal static class PlaylistStore
 {
     private const string Key = "Library.SavedPlaylists";
@@ -42,7 +42,7 @@ internal static class PlaylistStore
     {
         try
         {
-            if (ApplicationData.Current.LocalSettings.Values[Key] is not string raw || raw.Length == 0)
+            if (PlayerSettings.Store.GetString(Key) is not { Length: > 0 } raw)
                 return Array.Empty<SavedPlaylist>();
 
             return raw.Split(RecordSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -131,8 +131,8 @@ internal static class PlaylistStore
                 }
                 return string.Join(FieldSeparator, fields);
             }).ToArray();
-            if (lines.Length == 0) ApplicationData.Current.LocalSettings.Values.Remove(Key);
-            else ApplicationData.Current.LocalSettings.Values[Key] = string.Join(RecordSeparator, lines);
+            if (lines.Length == 0) PlayerSettings.Store.Remove(Key);
+            else PlayerSettings.Store.Set(Key, string.Join(RecordSeparator, lines));
             Changed?.Invoke();
         }
         catch (Exception ex)

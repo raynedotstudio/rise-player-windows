@@ -15,6 +15,9 @@ namespace Rise.App.Player.Hub;
 public interface IContentHubHost : INotifyPropertyChanged
 {
     LibraryIndexer LibraryIndexer { get; }
+
+    // The browsable library (sections and search), or null when the index cannot be read.
+    Rise.Library.Native.RiseHubCatalog? HubCatalog { get; }
     string Error { get; set; }
 
     IReadOnlyList<RecentlyPlayedItem> RecentlyPlayed { get; }

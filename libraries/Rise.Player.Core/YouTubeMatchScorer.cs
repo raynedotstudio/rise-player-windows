@@ -24,7 +24,7 @@ public static class YouTubeMatchScorer
 
         foreach (var candidate in candidates)
         {
-            var score = RiseCoreNative.ScoreYouTubeCandidate(
+            var score = RiseStreaming.ScoreYouTubeCandidate(
                 track.Title,
                 trackDurationMs,
                 candidate.Title,

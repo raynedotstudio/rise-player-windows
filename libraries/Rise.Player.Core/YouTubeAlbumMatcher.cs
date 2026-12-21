@@ -23,7 +23,7 @@ public static class YouTubeAlbumMatcher
     /// True when a YouTube Music album title is the Apple album name, ignoring case, punctuation and edition suffixes such as "(Deluxe Edition)".
     /// </summary>
     public static bool IsSameAlbum(string appleAlbum, string youTubeAlbum) =>
-        RiseCoreNative.IsSameAlbum(appleAlbum, youTubeAlbum);
+        RiseStreaming.IsSameAlbum(appleAlbum, youTubeAlbum);
 
     // Removes a trailing "(...)" edition marker, for example "Southpaw (Deluxe Edition)".
     internal static string StripEdition(string title)
@@ -42,5 +42,5 @@ public static class YouTubeAlbumMatcher
     }
 
     // Lowercase letters and digits only, so "Alone Again (Naturally)" and "alone again naturally" compare equal.
-    public static string Key(string text) => RiseCoreNative.AlbumMatchKey(text);
+    public static string Key(string text) => RiseStreaming.AlbumMatchKey(text);
 }

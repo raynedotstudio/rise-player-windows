@@ -1,0 +1,18 @@
+[package]
+name = "rise-extension"
+description = "SDK for native Rise Player extensions: the C ABI (include/rise_extension.h) and a safe Rust wrapper."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+doctest = false
+
+[build-dependencies]
+cbindgen.workspace = true
+
+[lints]
+workspace = true

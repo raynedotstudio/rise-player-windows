@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
@@ -60,7 +61,10 @@ internal static class StreamingProviderHttp
                     throw new UnauthorizedAccessException($"Provider returned {(int)response.StatusCode}.");
 
                 if (!response.IsSuccessStatusCode)
+                {
+                    AppLog.Append("streaming.log", $"{request.RequestUri?.GetLeftPart(UriPartial.Path)} returned HTTP {(int)response.StatusCode}.");
                     return null;
+                }
 
                 return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             }

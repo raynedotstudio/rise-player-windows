@@ -1,62 +1,36 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
-// Remembers where each file was left so it can be resumed later.
-// Positions near the start or end of a file are not stored; reopening those should start from the beginning.
+// Remembers where each file was left so it can be resumed later. The positions and their rules (which are
+// worth keeping, how many, and how an opened file returns to one) live in the Rust core's settings file.
 internal static class ResumeStore
 {
-    private const long MinStoredMs = 10_000;
-    private const long EndMarginMs = 30_000;
-    private const long SaveStepMs = 5_000;
+    private static PlayerSettingsStore Settings => PlayerSettingsStore.Instance;
 
-    private static Dictionary<string, long>? positions;
+    internal static bool AutoResume => Settings.LoadAutoResume();
 
-    private static IPlayerSettings Settings => PlayerSettingsStore.Instance;
+    internal static void SetAutoResume(bool enabled) => Settings.SaveAutoResume(enabled);
 
-    private static Dictionary<string, long> Positions => positions ??= PlayerSettingsStore.Instance.LoadResumePositions();
-
-    internal static bool AutoResume => PlayerSettingsStore.Instance.LoadAutoResume();
-
-    internal static void SetAutoResume(bool enabled) => PlayerSettingsStore.Instance.SaveAutoResume(enabled);
-
-    // Returns the saved position for a file, or null when there is nothing worth resuming.
-    internal static long? Get(string path)
+    // How a freshly opened file starts. Streams and discs have no stable position, so callers pass resumable: false.
+    internal static ResumeStart StartFor(string path, bool resumable)
     {
-        if (string.IsNullOrEmpty(path) || !Settings.PlaybackPositionHistory) return null;
-        return Positions.TryGetValue(path, out var ms) && ms >= MinStoredMs ? ms : null;
+        var stored = !string.IsNullOrEmpty(path) && Settings.PlaybackPositionHistory
+            ? Settings.LoadResumePosition(path)
+            : null;
+        return RiseResume.Start(stored, AutoResume, resumable);
     }
 
-    // Records the position for a file. Clears the entry when playback reached the end region or never got far enough to matter.
+    // Records the position for a file after a playback tick. The core decides whether anything is written.
     internal static void Update(string path, long positionMs, long durationMs)
     {
-        if (string.IsNullOrEmpty(path) || durationMs <= 0 || !Settings.PlaybackPositionHistory) return;
-        var map = Positions;
-        if (positionMs < MinStoredMs || positionMs > durationMs - EndMarginMs)
-        {
-            if (map.Remove(path)) Persist();
-            return;
-        }
-        // Only write to settings when the position has moved noticeably, since this runs on every refresh tick.
-        if (map.TryGetValue(path, out var previous) && Math.Abs(previous - positionMs) < SaveStepMs) return;
-        map.Remove(path);
-        map[path] = positionMs;
-        Persist();
+        if (string.IsNullOrEmpty(path) || !Settings.PlaybackPositionHistory) return;
+        Settings.UpdateResumePosition(path, positionMs, durationMs);
     }
 
-    internal static void Clear(string path)
-    {
-        if (Positions.Remove(path)) Persist();
-    }
+    internal static void Clear(string path) => Settings.ClearResumePositions(path);
 
-    // Forgets every stored position, both in memory and in settings.
-    internal static void ClearAll()
-    {
-        positions = null;
-        PlayerSettingsStore.Instance.ClearResumePositions();
-    }
-
-    private static void Persist() => PlayerSettingsStore.Instance.SaveResumePositions(Positions);
+    // Forgets every stored position.
+    internal static void ClearAll() => Settings.ClearResumePositions();
 }

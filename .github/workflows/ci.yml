@@ -82,6 +82,38 @@ jobs:
       if: steps.check-step.outcome == 'failure'
       run: exit 1
 
+  rust-core:
+    name: Rust core
+
+    if: github.repository_owner == 'Rise-Software'
+
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+
+    steps:
+
+    - name: Checkout the repository
+      uses: actions/checkout@v4
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - name: Check formatting
+      run: cargo fmt --all --check
+
+    - name: Lint
+      run: cargo clippy --workspace --all-targets -- -D warnings
+
+    - name: Test
+      run: cargo test --workspace
+
+    # build.rs regenerates the C header from the exports; a stale committed header fails here.
+    - name: Check the generated C header is up to date
+      run: git diff --exit-code -- rise-ffi/include/rise_core.h
+
   build:
     name: Build
 
@@ -110,6 +142,20 @@ jobs:
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: 10.x
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    # The app and its tests load rise_core.dll from native/target/release.
+    - name: Build the Rust core
+      working-directory: native
+      run: cargo build --release -p rise-ffi
+
+    - name: Run .NET tests
+      if: env.CONFIGURATION == 'Debug'
+      run: |
+        dotnet test tests/Rise.Library.Tests
+        dotnet test tests/Rise.Player.Core.Tests
 
     - name: Restore NuGet
       shell: pwsh

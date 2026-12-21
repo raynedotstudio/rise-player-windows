@@ -14,10 +14,7 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
 
     public async Task<StreamingHomeFeed> LoadHomeAsync(StreamingSession? session, CancellationToken cancellationToken = default)
     {
-        if (session is not null &&
-            !string.IsNullOrWhiteSpace(session.AccessToken) &&
-            !string.IsNullOrWhiteSpace(session.SecondaryToken) &&
-            !session.IsExpired)
+        if (AppleMusicApi.IsUsable(session))
         {
             try
             {
@@ -39,14 +36,7 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
 
     private static async Task<StreamingHomeFeed> LoadPersonalizedAsync(StreamingSession session, CancellationToken cancellationToken)
     {
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Music-User-Token"] = session.SecondaryToken!,
-            ["Media-User-Token"] = session.SecondaryToken!,
-            ["Accept"] = "application/json",
-            ["Origin"] = "https://music.apple.com",
-            ["Referer"] = "https://music.apple.com/",
-        };
+        var headers = AppleMusicApi.Headers(session);
 
         var storefrontTask = StreamingProviderHttp.TryGetAuthorizedJsonAsync($"{AmpApiBase}/me/storefront", session.AccessToken, headers, cancellationToken);
         var profileTask = SafeGetAuthorizedAsync($"{AmpApiBase}/me/social/profile", session.AccessToken, headers, cancellationToken);

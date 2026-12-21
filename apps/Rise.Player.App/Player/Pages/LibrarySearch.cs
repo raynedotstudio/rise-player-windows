@@ -6,146 +6,54 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-public enum LibrarySearchFilter
-{
-    All,
-    Songs,
-    Albums,
-    Artists,
-    Videos,
-}
-
 public sealed record LibrarySearchSection(LibrarySearchFilter Kind, IReadOnlyList<LibraryHubEntry> Entries);
 
 public sealed record LibrarySearchSuggestion(string Text, LibraryHubKind Kind);
 
-// Pure search over the library index. Results are grouped into sections, and suggestions come from the same matching.
+// Search over the library catalog. Matching, ranking and suggestions run in the Rust core; this class maps the
+// results onto the view objects built once per catalog, so typing never rebuilds rows.
 public static class LibrarySearch
 {
-    private const int SuggestionLimit = 8;
-
-    // Builds the browsable entries for each section once. Search filters these, so typing never rebuilds them.
-    public static IReadOnlyDictionary<LibrarySearchFilter, IReadOnlyList<LibraryHubEntry>> BuildEntries(
-        IEnumerable<IndexedMediaItem> items,
-        IReadOnlySet<string> hiddenPaths)
+    private static readonly (LibraryHubKind Kind, LibrarySearchFilter Section)[] Sections =
     {
-        var snapshot = items.ToList();
-        return SectionKinds.ToDictionary(
-            pair => pair.Section,
-            pair => (IReadOnlyList<LibraryHubEntry>)LibraryHubEntries.Build(pair.Kind, snapshot, hiddenPaths).ToList());
-    }
+        (LibraryHubKind.Songs, LibrarySearchFilter.Songs),
+        (LibraryHubKind.Albums, LibrarySearchFilter.Albums),
+        (LibraryHubKind.Artists, LibrarySearchFilter.Artists),
+        (LibraryHubKind.Videos, LibrarySearchFilter.Videos),
+    };
+
+    // The rows of each section in catalog order, which is the order search results refer to.
+    public static IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> BuildEntries(RiseHubCatalog? catalog) =>
+        Sections.ToDictionary(
+            pair => pair.Kind,
+            pair => (IReadOnlyList<LibraryHubEntry>)LibraryHubEntries.Build(catalog, pair.Kind));
 
     public static IReadOnlyList<LibrarySearchSection> Search(
-        IReadOnlyDictionary<LibrarySearchFilter, IReadOnlyList<LibraryHubEntry>> entries,
+        RiseHubCatalog? catalog,
+        IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> entries,
         string query,
         LibrarySearchFilter filter,
         LibrarySortField sortField,
-        bool descending,
-        IReadOnlyDictionary<string, string>? lyricsByPath = null)
+        bool descending)
     {
-        var term = NormalizeForSearch(query);
-        if (term.Length == 0) return Array.Empty<LibrarySearchSection>();
-
-        var ranked = new List<(LibrarySearchSection Section, int BestScore)>();
-        foreach (var (section, _) in SectionKinds)
-        {
-            if (!Includes(filter, section) || !entries.TryGetValue(section, out var all)) continue;
-            var matches = all.Select(entry => (Entry: entry, Score: Score(entry, term, section == LibrarySearchFilter.Songs ? lyricsByPath : null)))
-                .Where(match => match.Score > 0)
-                .ToList();
-            if (matches.Count == 0) continue;
-
-            // On the All filter the strongest match comes first, so exact artist hits sit above loosely related tracks.
-            var sorted = filter == LibrarySearchFilter.All
-                ? matches.OrderByDescending(match => match.Score).Select(match => match.Entry).ToList()
-                : LibraryHubEntries.Sort(matches.Select(match => match.Entry), sortField, descending).ToList();
-            ranked.Add((new LibrarySearchSection(section, sorted), matches.Max(match => match.Score)));
-        }
-
-        // Stable sort keeps the fixed Songs / Albums / Artists / Videos order for equal best scores.
-        return filter == LibrarySearchFilter.All
-            ? ranked.OrderByDescending(item => item.BestScore).Select(item => item.Section).ToList()
-            : ranked.Select(item => item.Section).ToList();
+        if (catalog is null) return Array.Empty<LibrarySearchSection>();
+        return catalog.Search(query, filter, sortField, descending)
+            .Where(section => entries.ContainsKey(section.Kind))
+            .Select(section => new LibrarySearchSection(
+                SectionOf(section.Kind),
+                section.Entries.Select(position => entries[section.Kind][position]).ToList()))
+            .ToList();
     }
 
     // Which sections have any match for the query, regardless of the active filter. Drives which filter tokens are enabled.
-    public static IReadOnlySet<LibrarySearchFilter> AvailableFilters(
-        IReadOnlyDictionary<LibrarySearchFilter, IReadOnlyList<LibraryHubEntry>> entries,
-        string query,
-        IReadOnlyDictionary<string, string>? lyricsByPath = null)
-    {
-        var term = NormalizeForSearch(query);
-        // Nothing to match against yet, so every filter stays enabled.
-        if (term.Length == 0) return Enum.GetValues<LibrarySearchFilter>().ToHashSet();
-
-        var available = new HashSet<LibrarySearchFilter>();
-        foreach (var (section, _) in SectionKinds)
-        {
-            var lyrics = section == LibrarySearchFilter.Songs ? lyricsByPath : null;
-            if (entries.TryGetValue(section, out var all) && all.Any(e => Score(e, term, lyrics) > 0)) available.Add(section);
-        }
-        if (available.Count > 0) available.Add(LibrarySearchFilter.All);
-        return available;
-    }
-
-    private static readonly (LibrarySearchFilter Section, LibraryHubKind Kind)[] SectionKinds =
-    {
-        (LibrarySearchFilter.Songs, LibraryHubKind.Songs),
-        (LibrarySearchFilter.Albums, LibraryHubKind.Albums),
-        (LibrarySearchFilter.Artists, LibraryHubKind.Artists),
-        (LibrarySearchFilter.Videos, LibraryHubKind.Videos),
-    };
+    public static IReadOnlySet<LibrarySearchFilter> AvailableFilters(RiseHubCatalog? catalog, string query) =>
+        catalog?.AvailableFilters(query) ?? new HashSet<LibrarySearchFilter>();
 
     // Distinct titles, albums and artists that match the query (accent-insensitive), in that order, capped for the dropdown.
-    public static IReadOnlyList<LibrarySearchSuggestion> Suggest(IReadOnlyList<IndexedMediaItem> visible, string query)
-    {
-        var term = NormalizeForSearch(query);
-        if (term.Length == 0) return Array.Empty<LibrarySearchSuggestion>();
+    public static IReadOnlyList<LibrarySearchSuggestion> Suggest(RiseHubCatalog? catalog, string query) =>
+        catalog is null
+            ? Array.Empty<LibrarySearchSuggestion>()
+            : catalog.Suggest(query).Select(s => new LibrarySearchSuggestion(s.Text, s.Kind)).ToList();
 
-        var suggestions = new List<LibrarySearchSuggestion>(SuggestionLimit);
-        var seen = new HashSet<(string Text, LibraryHubKind Kind)>();
-
-        CollectSuggestions(visible, i => i.Title, LibraryHubKind.Songs, term, suggestions, seen);
-        CollectSuggestions(visible, i => i.Album, LibraryHubKind.Albums, term, suggestions, seen);
-        CollectSuggestions(visible, i => i.Artist, LibraryHubKind.Artists, term, suggestions, seen);
-
-        return suggestions;
-    }
-
-    private static void CollectSuggestions(
-        IReadOnlyList<IndexedMediaItem> visible,
-        Func<IndexedMediaItem, string?> selector,
-        LibraryHubKind kind,
-        string term,
-        List<LibrarySearchSuggestion> output,
-        HashSet<(string Text, LibraryHubKind Kind)> seen)
-    {
-        if (output.Count >= SuggestionLimit) return;
-        foreach (var item in visible)
-        {
-            var value = selector(item);
-            if (string.IsNullOrEmpty(value) || !ContainsNormalized(value, term)) continue;
-            if (!seen.Add((value, kind))) continue;
-            output.Add(new LibrarySearchSuggestion(value, kind));
-            if (output.Count >= SuggestionLimit) return;
-        }
-    }
-
-    private static bool Includes(LibrarySearchFilter filter, LibrarySearchFilter section) =>
-        filter == LibrarySearchFilter.All || filter == section;
-
-    // Relevance score: exact/prefix/contains on metadata, then lyrics match, then fuzzy/token match (computed in native Rust).
-    private static int Score(LibraryHubEntry entry, string normalizedTerm, IReadOnlyDictionary<string, string>? lyricsByPath)
-    {
-        string? lyrics = null;
-        if (lyricsByPath is not null && entry.Paths.Count > 0)
-            lyricsByPath.TryGetValue(entry.Paths[0], out lyrics);
-
-        return RiseCoreNative.ScoreSearchEntry(entry.Title, entry.Artist, entry.Album, entry.FileName, lyrics, normalizedTerm);
-    }
-
-    internal static string NormalizeForSearch(string? text) => RiseCoreNative.NormalizeForSearch(text);
-
-    private static bool ContainsNormalized(string? text, string normalizedTerm) =>
-        RiseCoreNative.ContainsNormalized(text, normalizedTerm);
+    private static LibrarySearchFilter SectionOf(LibraryHubKind kind) => Sections.First(pair => pair.Kind == kind).Section;
 }

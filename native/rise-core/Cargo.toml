@@ -1,23 +1,22 @@
 [package]
-name = "rise_core"
-version = "0.1.0"
-edition = "2021"
-description = "Cross-platform native core engine for Rise Media Player (tag parsing, SQLite library indexing, and search)."
-
-[lib]
-name = "rise_core"
-crate-type = ["cdylib", "rlib"]
+name = "rise-core"
+description = "Platform-independent domain core for Rise Player: library, metadata, playback queue, playlists, search and streaming logic."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
-lofty = "0.26"
-rayon = "1.10"
-rusqlite = { version = "0.34", features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-walkdir = "2.5"
+lofty.workspace = true
+quick-xml.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+walkdir.workspace = true
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = "symbols"
+[lints]
+workspace = true
