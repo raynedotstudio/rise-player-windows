@@ -5,12 +5,14 @@ using Rise.Library.Native;
 namespace Rise.App.Player.Services;
 
 // The browsable library the hub pages read: sections, scoped views and search, built in the Rust core.
-// Built on first use and again after the index or the hidden list changes, so pages never rebuild it themselves.
+// Built on first use and again after the index, the hidden list or the fused streaming library changes, so pages
+// never rebuild it themselves.
 internal sealed class LibraryCatalog : IDisposable
 {
     private readonly LibraryIndexer indexer;
     private readonly object gate = new();
     private RiseHubCatalog? current;
+    private int streamingVersion;
     private bool disposed;
 
     internal LibraryCatalog(LibraryIndexer indexer)
@@ -31,10 +33,15 @@ internal sealed class LibraryCatalog : IDisposable
             lock (gate)
             {
                 if (disposed) return null;
-                if (current is not null) return current;
+                // Compared on read rather than on the event, so a page that re-reads first never gets the old songs.
+                var version = StreamingLibraryStore.Version;
+                if (current is not null && version == streamingVersion) return current;
+                current?.Dispose();
+                current = null;
                 try
                 {
-                    return current = indexer.OpenCatalog(LibraryHiddenStore.Paths);
+                    streamingVersion = version;
+                    return current = indexer.OpenCatalog(LibraryHiddenStore.Paths, StreamingLibraryStore.CatalogSongs);
                 }
                 catch (RiseCoreException ex)
                 {

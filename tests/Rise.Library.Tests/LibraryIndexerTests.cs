@@ -70,6 +70,28 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
+    public async Task OpenCatalog_FusesSongsWithoutFilesIntoEverySection()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        WriteMp3(Path.Combine(mediaFolder, "song.mp3"));
+        var indexer = CreateIndexer();
+        await indexer.RefreshAsync([mediaFolder]);
+        RemoteLibrarySong[] streamed =
+        [
+            new("applemusic://song/1", "Cloud Song", "Cloud Album", "Sky Artist", "Pop", 2024, 1, 180_000, 0),
+            new("applemusic://song/2", "Rain Song", "Cloud Album", "Sky Artist", "Pop", 2024, 2, 200_000, 0),
+        ];
+
+        using var catalog = indexer.OpenCatalog(["applemusic://song/2"], streamed);
+
+        Assert.AreEqual(2, catalog.Entries(LibraryHubKind.Songs).Length);
+        var album = catalog.Entries(LibraryHubKind.Albums).Single(entry => entry.Title == "Cloud Album");
+        CollectionAssert.AreEqual(new[] { "applemusic://song/1" }, album.Paths);
+        Assert.IsTrue(catalog.Entries(LibraryHubKind.Artists).Any(entry => entry.Title == "Sky Artist"));
+        Assert.AreEqual(LibraryHubKind.Songs, catalog.Search("cloud song", LibrarySearchFilter.Songs, LibrarySortField.Title, descending: false).Single().Kind);
+    }
+
+    [TestMethod]
     public async Task RefreshAsync_IgnoresMissingFolders()
     {
         var indexer = CreateIndexer();

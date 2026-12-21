@@ -144,7 +144,7 @@ internal static unsafe partial class RiseNative
 
     // Library hub
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_hub_catalog_open(LibraryIndexHandle library, string hiddenJson, out nint catalog);
+    internal static partial RiseStatus rise_hub_catalog_open(LibraryIndexHandle library, string hiddenJson, string extraJson, out nint catalog);
 
     [LibraryImport(Lib)] internal static partial void rise_hub_catalog_close(nint catalog);
 

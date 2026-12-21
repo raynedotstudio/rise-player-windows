@@ -41,6 +41,9 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public partial bool SmartQueue { get; set; }
 
     [ObservableProperty]
+    public partial bool FusedLibrary { get; set; }
+
+    [ObservableProperty]
     public partial PlayerSettings.SubtitleStyle SubtitleStyle { get; set; } = PlayerSettings.SubtitleStyle.Default;
 
     [ObservableProperty]
@@ -76,6 +79,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         AudioDevice = settings.AudioDevice;
         StreamQuality = settings.StreamQuality;
         SmartQueue = settings.SmartQueue;
+        FusedLibrary = settings.FusedLibrary;
         loading = false;
     }
 
@@ -129,6 +133,14 @@ internal sealed partial class SettingsViewModel : ObservableObject
         if (loading) return;
         settings.SmartQueue = value;
         if (value) player.ExtendQueueIfRunningOut();
+    }
+
+    // Turned on, the streaming library is fetched and joins the library; turned off, it leaves at once.
+    partial void OnFusedLibraryChanged(bool value)
+    {
+        if (loading) return;
+        settings.FusedLibrary = value;
+        StreamingLibraryStore.SettingsChanged();
     }
 
     partial void OnSubtitleStyleChanged(PlayerSettings.SubtitleStyle value)

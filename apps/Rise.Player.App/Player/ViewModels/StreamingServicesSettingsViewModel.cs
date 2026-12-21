@@ -21,18 +21,8 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
         this.dispatcher = dispatcher;
         Providers = new[]
         {
-            new StreamingProviderAccountViewModel(
-                StreamingProvider.AppleMusic,
-                "Apple Music",
-                "\uE8D6",
-                authService,
-                SetError),
-            new StreamingProviderAccountViewModel(
-                StreamingProvider.Spotify,
-                "Spotify",
-                "\uEC4F",
-                authService,
-                SetError),
+            new StreamingProviderAccountViewModel(StreamingProvider.AppleMusic, authService, SetError),
+            new StreamingProviderAccountViewModel(StreamingProvider.Spotify, authService, SetError),
         };
         Subscribe();
     }
@@ -46,10 +36,15 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     public Visibility ErrorVisibility =>
         string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>The fused library setting's description: what it does, or while it is on, how its library is coming along.</summary>
+    [ObservableProperty]
+    public partial string FusedLibraryDescription { get; set; } = string.Empty;
+
     public void Subscribe()
     {
         if (subscribed) return;
         StreamingSessionStore.SessionChanged += OnSessionChanged;
+        StreamingLibraryStore.StatusChanged += OnLibraryStatusChanged;
         subscribed = true;
         Refresh();
     }
@@ -58,6 +53,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     {
         if (!subscribed) return;
         StreamingSessionStore.SessionChanged -= OnSessionChanged;
+        StreamingLibraryStore.StatusChanged -= OnLibraryStatusChanged;
         subscribed = false;
     }
 
@@ -65,21 +61,27 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     {
         foreach (var provider in Providers)
             provider.Refresh();
+        FusedLibraryDescription = DescribeFusedLibrary(StreamingLibraryStore.Status);
     }
+
+    private void OnLibraryStatusChanged(object? sender, EventArgs e) =>
+        FusedLibraryDescription = DescribeFusedLibrary(StreamingLibraryStore.Status);
+
+    private static string DescribeFusedLibrary(StreamingLibraryStatus status) => status switch
+    {
+        { Provider: { } provider, IsReading: true } =>
+            Strings.Format("Settings_FusedLibrary_Reading.Text", StreamingProviderNames.Of(provider), status.SongCount.ToString("N0")),
+        { Provider: { } provider, ReadFailed: true } =>
+            Strings.Format("Settings_FusedLibrary_Failed.Text", StreamingProviderNames.Of(provider)),
+        { Provider: { } provider } =>
+            Strings.Format("Settings_FusedLibrary_Ready.Text", status.SongCount.ToString("N0"), StreamingProviderNames.Of(provider)),
+        _ => Strings.Get("Settings_FusedLibrary.Description"),
+    };
 
     private void SetError(string? message) => ErrorMessage = message;
 
-    private void OnSessionChanged(object? sender, StreamingProvider provider)
-    {
-        dispatcher.Enqueue(() =>
-        {
-            foreach (var item in Providers)
-            {
-                if (item.Provider == provider)
-                    item.Refresh();
-            }
-        });
-    }
+    // Signing in or out of one service changes whether the other can be signed in to, so every card refreshes.
+    private void OnSessionChanged(object? sender, StreamingProvider provider) => dispatcher.Enqueue(Refresh);
 }
 
 /// <summary>
@@ -92,14 +94,11 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
 
     internal StreamingProviderAccountViewModel(
         StreamingProvider provider,
-        string name,
-        string iconGlyph,
         IStreamingAuthService authService,
         Action<string?> setError)
     {
         Provider = provider;
-        Name = name;
-        IconGlyph = iconGlyph;
+        Name = StreamingProviderNames.Of(provider);
         this.authService = authService;
         this.setError = setError;
         Refresh();
@@ -107,7 +106,7 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
 
     public StreamingProvider Provider { get; }
     public string Name { get; }
-    public string IconGlyph { get; }
+    public string Logo => StreamingLogos.For(Provider);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusDescription))]
@@ -118,11 +117,27 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanToggleAuth))]
     public partial bool IsBusy { get; set; }
 
-    public string StatusDescription => IsSignedIn ? "Signed in" : "Not signed in";
-    public string ActionButtonText => IsSignedIn ? "Sign out" : "Sign in";
-    public bool CanToggleAuth => !IsBusy;
+    /// <summary>The other service the user is signed in to, which has to be signed out of before this one can be used.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusDescription))]
+    [NotifyPropertyChangedFor(nameof(CanToggleAuth))]
+    public partial string? BlockedBy { get; set; }
 
-    public void Refresh() => IsSignedIn = authService.GetSession(Provider) is not null;
+    public string StatusDescription =>
+        IsSignedIn ? "Signed in"
+        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. Rise uses one streaming service at a time."
+        : "Not signed in";
+
+    public string ActionButtonText => IsSignedIn ? "Sign out" : "Sign in";
+    public bool CanToggleAuth => !IsBusy && (IsSignedIn || BlockedBy is null);
+
+    public void Refresh()
+    {
+        IsSignedIn = authService.GetSession(Provider) is not null;
+        BlockedBy = !IsSignedIn && StreamingSessionStore.SignedInProvider is { } active && active != Provider
+            ? StreamingProviderNames.Of(active)
+            : null;
+    }
 
     [RelayCommand]
     private async Task ToggleAuthAsync()

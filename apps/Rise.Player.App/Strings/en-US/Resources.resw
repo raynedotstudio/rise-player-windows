@@ -3317,4 +3317,37 @@ Song by {1}</value>
   <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
     <value>Smart queue added {0} similar songs.</value>
   </data>
+  <data name="Settings_FusedLibrary.Header" xml:space="preserve">
+    <value>Fused library</value>
+  </data>
+  <data name="Settings_FusedLibrary.Description" xml:space="preserve">
+    <value>Show the songs, albums and artists saved in your Apple Music or Spotify library alongside your own, in your library pages and search</value>
+  </data>
+  <data name="Settings_FusedLibrary_Reading.Text" xml:space="preserve">
+    <value>Reading your {0} library… {1} songs so far</value>
+  </data>
+  <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
+    <value>Couldn't read your {0} library just now. Showing the copy saved last time; Rise tries again when it next starts.</value>
+  </data>
+  <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
+    <value>{0} songs from your {1} library are in your library</value>
+  </data>
+  <data name="SourcePill_Online.Text" xml:space="preserve">
+    <value>Online</value>
+  </data>
+  <data name="SourcePill_Streaming.Text" xml:space="preserve">
+    <value>In your {0} library, not on this device</value>
+  </data>
+  <data name="SourcePill_PartlyLocal.Text" xml:space="preserve">
+    <value>Some songs are on this device, the rest are in your {0} library</value>
+  </data>
+  <data name="Hub_Show.Text" xml:space="preserve">
+    <value>Show:&#160;</value>
+  </data>
+  <data name="Hub_Source_All.Text" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Hub_Source_Local.Text" xml:space="preserve">
+    <value>On this device</value>
+  </data>
 </root>

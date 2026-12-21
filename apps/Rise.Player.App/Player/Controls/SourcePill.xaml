@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="Rise.App.Player.Controls.SourcePill"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalAlignment="Left"
+    VerticalAlignment="Top"
+    Visibility="Collapsed">
+
+    <!-- Matches the album page's Online pill: a subtle rounded chip with the service's logo and name. -->
+    <Border
+        x:Name="Chip"
+        Height="22"
+        Padding="5,0,8,0"
+        CornerRadius="11"
+        Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+        BorderThickness="1">
+        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <Image x:Name="LogoImage" Width="12" Height="12" VerticalAlignment="Center" Visibility="Collapsed" />
+            <FontIcon x:Name="OnlineIcon" Glyph="&#xE753;" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" />
+            <TextBlock x:Name="LabelText" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" TextLineBounds="Tight" />
+        </StackPanel>
+    </Border>
+</UserControl>

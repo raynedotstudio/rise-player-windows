@@ -152,10 +152,12 @@ public sealed class LibraryIndexer : IDisposable
         EnsureDb().Query(offset, limit, search, out totalCount);
 
     /// <summary>
-    /// Builds the browsable library (sections, search) from the index, leaving out <paramref name="hiddenPaths"/>.
+    /// Builds the browsable library (sections, search) from the index plus <paramref name="extraSongs"/>, songs with
+    /// no file such as a streaming service's library, leaving out <paramref name="hiddenPaths"/>.
     /// The caller owns the result; build a new one after <see cref="IndexChanged"/>.
     /// </summary>
-    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths) => EnsureDb().OpenCatalog(hiddenPaths);
+    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths, IEnumerable<RemoteLibrarySong>? extraSongs = null) =>
+        EnsureDb().OpenCatalog(hiddenPaths, extraSongs);
 
     /// <summary>
     /// Rescans the folders; the index changes only when files were added, modified or removed.

@@ -32,6 +32,7 @@ public sealed partial class HubSongsPage : UserControl, IHubEmptyAware
             IndexingRing,
             SortByText,
             emptyView: EmptyView);
+        hub.AttachSourceFilter(SourceButton, SourceText);
         SortButton.Flyout = hub.BuildSortMenu(
             (Strings.Get("Hub_Sort_Title"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_Album"), LibrarySortField.Album),

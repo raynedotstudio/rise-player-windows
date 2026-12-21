@@ -106,6 +106,8 @@ public sealed partial class SongRowControl : UserControl
         if (entry is null) return;
         TrackNumberText.Text = entry.TrackNumberText;
         TitleText.Text = entry.Title;
+        SourceBadge.Source = entry.Source;
+        SourceBadge.PartlyLocal = entry.PartlyLocal;
         ArtistText.Text = entry.Artist;
         AlbumText.Text = entry.Album;
         GenreText.Text = entry.Genre;

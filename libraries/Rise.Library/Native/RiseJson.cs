@@ -74,6 +74,7 @@ internal sealed record CdTocDto(int FirstTrack, int LastTrack, int LeadOutLba, C
 [JsonSerializable(typeof(YouTubeTrackDto))]
 [JsonSerializable(typeof(CatalogTrack[]))]
 [JsonSerializable(typeof(CdTocDto))]
+[JsonSerializable(typeof(RemoteLibrarySong[]))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int[]))]
 [JsonSerializable(typeof(string))]

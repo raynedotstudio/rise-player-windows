@@ -8,6 +8,16 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
+/// <summary>Where a library item's songs come from: files on this device, or a streaming service's library.</summary>
+public enum LibraryItemSource
+{
+    Local,
+    AppleMusic,
+    Spotify,
+    /// <summary>Another online source, such as a YouTube link.</summary>
+    Online,
+}
+
 public sealed class LibraryHubEntry
 {
     public string Title { get; init; } = string.Empty;
@@ -27,6 +37,11 @@ public sealed class LibraryHubEntry
 
     // Cover of a streaming service's song, which has no file to read artwork from.
     public string? ArtworkUrl { get; init; }
+
+    // Where the songs come from. An album or artist with songs on this device and in a streaming library is
+    // that service's, and PartlyLocal.
+    public LibraryItemSource Source { get; init; }
+    public bool PartlyLocal { get; init; }
 
     public string YearText => Year == 0 ? string.Empty : Year.ToString();
     public string TrackNumberText => TrackNumber == 0 ? string.Empty : TrackNumber.ToString();
@@ -61,6 +76,7 @@ public static class LibraryHubEntries
             ? paths.Select(path => new LibraryHubEntry { Title = Path.GetFileName(path), FileName = Path.GetFileName(path), TrackCount = 1, Paths = new[] { path } }).ToList()
             : catalog.RowsForPaths(paths).Select(FromCore).ToList();
 
+    // A fused streaming song has no file to read a cover from, so it carries its service's cover.
     public static LibraryHubEntry FromCore(HubEntry entry) => new()
     {
         Title = entry.Title,
@@ -77,7 +93,27 @@ public static class LibraryHubEntries
         FileName = entry.FileName,
         Paths = entry.Paths,
         IsVideo = entry.IsVideo,
+        Source = SourceOf(entry.Paths, out var partlyLocal),
+        PartlyLocal = partlyLocal,
+        ArtworkUrl = entry.Paths.Length > 0 && StreamingLibraryStore.TryGetArtworkUrl(entry.Paths[0], out var cover) ? cover : null,
     };
+
+    private static LibraryItemSource SourceOf(IReadOnlyList<string> paths, out bool partlyLocal)
+    {
+        var source = LibraryItemSource.Local;
+        var hasLocal = false;
+        foreach (var path in paths)
+        {
+            var online = MediaSource.IsAppleMusic(path) ? LibraryItemSource.AppleMusic
+                : MediaSource.IsSpotify(path) ? LibraryItemSource.Spotify
+                : MediaSource.IsOnline(path) ? LibraryItemSource.Online
+                : LibraryItemSource.Local;
+            if (online == LibraryItemSource.Local) hasLocal = true;
+            else if (source == LibraryItemSource.Local) source = online;
+        }
+        partlyLocal = hasLocal && source != LibraryItemSource.Local;
+        return source;
+    }
 
     private static DateTimeOffset FromUnixMs(long ms) => ms == 0 ? default : DateTimeOffset.FromUnixTimeMilliseconds(ms);
 

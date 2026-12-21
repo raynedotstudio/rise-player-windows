@@ -47,6 +47,39 @@ internal sealed class StreamingSessionStore
         SessionChanged?.Invoke(null, session.Provider);
     }
 
+    /// <summary>
+    /// The one streaming service the user is signed in to, or null. Rise uses one service at a time, so signing in
+    /// to another first needs a sign-out.
+    /// </summary>
+    internal static StreamingProvider? SignedInProvider
+    {
+        get
+        {
+            lock (SyncLock)
+            {
+                var all = ReadAllUnsafe();
+                foreach (var provider in Enum.GetValues<StreamingProvider>())
+                    if (all.ContainsKey(provider.ToString())) return provider;
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps one streaming service signed in. Earlier versions allowed both at once; Apple Music is kept, as the
+    /// service listed first.
+    /// </summary>
+    internal static void EnforceSingleProvider()
+    {
+        if (SignedInProvider is not { } kept) return;
+        foreach (var provider in Enum.GetValues<StreamingProvider>())
+        {
+            if (provider == kept || !HasSignedIn(provider)) continue;
+            AppLog.Append("streaming.log", $"Signed out of {provider}: only one streaming service can be signed in at a time.");
+            Clear(provider);
+        }
+    }
+
     /// <summary>True when the user signed in, even if the saved token has since expired and needs refreshing.</summary>
     internal static bool HasSignedIn(StreamingProvider provider)
     {

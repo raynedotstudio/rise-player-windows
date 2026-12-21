@@ -85,6 +85,12 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveSmartQueue(value);
     }
 
+    public bool FusedLibrary
+    {
+        get => PlayerSettings.LoadFusedLibrary();
+        set => PlayerSettings.SaveFusedLibrary(value);
+    }
+
     public PlayerSettings.SubtitleStyle SubtitleStyle
     {
         get => PlayerSettings.LoadSubtitleStyle();

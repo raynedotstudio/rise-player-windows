@@ -5,6 +5,7 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App.Player"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:vm="using:Rise.App.Player.ViewModels">
 
     <UserControl.Resources>
@@ -28,10 +29,8 @@
         <DataTemplate x:Key="StreamingProviderCardTemplate" x:DataType="vm:StreamingProviderAccountViewModel">
             <controls:SettingsCard
                 Header="{x:Bind Name}"
-                Description="{x:Bind StatusDescription, Mode=OneWay}">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="{x:Bind IconGlyph}" />
-                </controls:SettingsCard.HeaderIcon>
+                Description="{x:Bind StatusDescription, Mode=OneWay}"
+                HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(Logo)}">
                 <Button
                     Content="{x:Bind ActionButtonText, Mode=OneWay}"
                     Command="{x:Bind ToggleAuthCommand}"
@@ -103,6 +102,13 @@
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
             </ItemsControl>
+
+            <controls:SettingsCard x:Uid="Settings_FusedLibrary" Description="{x:Bind StreamingServices.FusedLibraryDescription, Mode=OneWay}">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8F1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
+            </controls:SettingsCard>
 
             <InfoBar
                 IsOpen="True"

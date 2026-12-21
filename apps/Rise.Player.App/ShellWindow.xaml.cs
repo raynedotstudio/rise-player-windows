@@ -58,6 +58,8 @@ public sealed partial class ShellWindow : Window
         ];
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
+        StreamingSessionStore.EnforceSingleProvider();
+        StreamingLibraryStore.Start(new UiDispatcher(DispatcherQueue));
         updates = new UpdateViewModel(ViewModel);
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
         updates.ExtensionUpdatesAvailable += OnExtensionUpdatesAvailable;

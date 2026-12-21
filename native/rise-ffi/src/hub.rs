@@ -9,7 +9,7 @@ use std::ffi::c_char;
 use std::sync::Mutex;
 
 use rise_core::library::hub::{self, read_sidecar_lyrics};
-use rise_core::library::{HubCatalog, HubKind, HubScope, SearchRequest, SortField};
+use rise_core::library::{HubCatalog, HubKind, HubScope, IndexedItem, SearchRequest, SortField};
 use serde::Deserialize;
 
 use crate::abi::{
@@ -34,6 +34,51 @@ struct EntriesRequest {
     scope: Option<HubScope>,
 }
 
+/// A song with no file, such as one saved in a streaming service's library. It joins the
+/// catalog's sections and search as if it were indexed.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtraItem {
+    path: String,
+    title: String,
+    #[serde(default)]
+    album: Option<String>,
+    #[serde(default)]
+    artist: Option<String>,
+    #[serde(default)]
+    genre: Option<String>,
+    #[serde(default)]
+    year: u32,
+    #[serde(default)]
+    track_number: u32,
+    #[serde(default)]
+    duration_ms: i64,
+    #[serde(default)]
+    added_ms: i64,
+}
+
+impl From<ExtraItem> for IndexedItem {
+    fn from(extra: ExtraItem) -> Self {
+        Self {
+            path: extra.path,
+            name: extra.title.clone(),
+            extension: String::new(),
+            size_bytes: 0,
+            modified_ms: extra.added_ms,
+            created_ms: extra.added_ms,
+            title: Some(extra.title),
+            album: extra.album,
+            artist: extra.artist,
+            genre: extra.genre,
+            year: extra.year,
+            duration_ms: extra.duration_ms,
+            rating: None,
+            track_number: extra.track_number,
+            is_video: false,
+        }
+    }
+}
+
 /// # Safety
 /// `catalog` must be null or a live handle.
 unsafe fn with_catalog<T>(
@@ -45,26 +90,33 @@ unsafe fn with_catalog<T>(
     f(&mut lock(&catalog.0))
 }
 
-/// Builds a catalog from everything in the library, leaving out `hidden_json` (a JSON array of
-/// paths, compared without regard to case). Release it with `rise_hub_catalog_close`.
+/// Builds a catalog from everything in the library plus `extra_json`, leaving out `hidden_json`
+/// (a JSON array of paths, compared without regard to case). `extra_json` is a JSON array of
+/// songs that have no file, `{path, title, album?, artist?, genre?, year?, trackNumber?,
+/// durationMs?, addedMs?}`, such as a streaming service's library. Release the catalog with
+/// `rise_hub_catalog_close`.
 ///
 /// # Safety
-/// `library` must be a live handle; `hidden_json` a valid string argument; `out` writable.
+/// `library` must be a live handle; `hidden_json` and `extra_json` valid string arguments; `out`
+/// writable.
 #[no_mangle]
 pub unsafe extern "C" fn rise_hub_catalog_open(
     library: *const RiseLibrary,
     hidden_json: *const c_char,
+    extra_json: *const c_char,
     out: *mut *mut RiseHubCatalog,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let (library, hidden) = unsafe {
+        let (library, hidden, extra) = unsafe {
             (
                 handle_arg(library, "library")?,
                 json_arg::<Vec<String>>(hidden_json, "hidden_json")?,
+                json_arg::<Vec<ExtraItem>>(extra_json, "extra_json")?,
             )
         };
-        let items = library.all_items()?;
+        let mut items = library.all_items()?;
+        items.extend(extra.into_iter().map(IndexedItem::from));
         let catalog = Box::new(RiseHubCatalog(Mutex::new(HubCatalog::new(items, &hidden))));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(catalog), "out") }

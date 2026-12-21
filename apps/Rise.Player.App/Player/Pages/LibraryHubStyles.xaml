@@ -311,6 +311,7 @@
             <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="6" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
                 <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
@@ -423,6 +424,7 @@
             <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="4" Compact="True" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
                 <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
@@ -449,6 +451,7 @@
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                     <FontIcon Glyph="&#xE77B;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 </Grid>
+                <playerctl:SourcePill HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-4" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
                 <Button x:Name="PlayButton" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
@@ -484,6 +487,7 @@
                 <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                 <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="32" HorizontalAlignment="Left" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="0,4,0,0" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
             </StackPanel>
         </Grid>
     </DataTemplate>

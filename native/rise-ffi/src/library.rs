@@ -227,7 +227,12 @@ mod tests {
             let hidden = CString::new("[]").expect("json");
             let mut catalog = std::ptr::null_mut();
             assert_eq!(
-                crate::hub::rise_hub_catalog_open(library, hidden.as_ptr(), &mut catalog),
+                crate::hub::rise_hub_catalog_open(
+                    library,
+                    hidden.as_ptr(),
+                    hidden.as_ptr(),
+                    &mut catalog
+                ),
                 RiseStatus::Ok
             );
             let songs = CString::new(r#"{"kind":"songs","sort":"title"}"#).expect("json");
@@ -254,6 +259,40 @@ mod tests {
                 sections.as_array().map(Vec::len),
                 Some(usize::from(total > 0))
             );
+            // Songs without files, such as a streaming library, join the sections.
+            let extra = CString::new(
+                r#"[{"path":"applemusic://song/1","title":"Fused tune","album":"Cloud","artist":"Sky","year":2024}]"#,
+            )
+            .expect("json");
+            let mut fused = std::ptr::null_mut();
+            assert_eq!(
+                crate::hub::rise_hub_catalog_open(
+                    library,
+                    hidden.as_ptr(),
+                    extra.as_ptr(),
+                    &mut fused
+                ),
+                RiseStatus::Ok
+            );
+            let mut buffer = RiseBuffer::empty();
+            assert_eq!(
+                crate::hub::rise_hub_catalog_entries(fused, songs.as_ptr(), &mut buffer),
+                RiseStatus::Ok
+            );
+            let fused_songs: serde_json::Value =
+                serde_json::from_str(&take_text(buffer)).expect("entries");
+            assert_eq!(
+                fused_songs.as_array().map(Vec::len),
+                usize::try_from(total + 1).ok()
+            );
+            let albums = CString::new(r#"{"kind":"albums"}"#).expect("json");
+            let mut buffer = RiseBuffer::empty();
+            assert_eq!(
+                crate::hub::rise_hub_catalog_entries(fused, albums.as_ptr(), &mut buffer),
+                RiseStatus::Ok
+            );
+            assert!(take_text(buffer).contains(r#""title":"Cloud""#));
+            crate::hub::rise_hub_catalog_close(fused);
             let bad = CString::new(r#"{"kind":"podcasts"}"#).expect("json");
             assert_eq!(
                 crate::hub::rise_hub_catalog_entries(

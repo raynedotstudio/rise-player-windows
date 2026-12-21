@@ -59,6 +59,8 @@ internal static class PlayerSettings
     private const string KeyStreamQuality = "Player.Stream.Quality";
     private const string KeyBrowserCookies = "Player.Stream.BrowserCookies";
     private const string KeySmartQueue = "Player.Stream.SmartQueue";
+    private const string KeyFusedLibrary = "Player.Stream.FusedLibrary";
+    private const string KeyLibrarySourceFilter = "Library.SourceFilter";
     private const string KeyAutoResume = "Player.Resume.Auto";
     private const string KeyPreferredAudioLanguages = "Player.Tracks.PreferredAudio";
     private const string KeyPreferredSubtitleLanguages = "Player.Tracks.PreferredSubtitles";
@@ -301,6 +303,17 @@ internal static class PlayerSettings
     internal static bool LoadSmartQueue() => Bool(KeySmartQueue);
 
     internal static void SaveSmartQueue(bool enabled) => Write(KeySmartQueue, enabled);
+
+    // When on, the songs saved in the signed-in streaming service join the library's pages and search.
+    internal static bool LoadFusedLibrary() => Bool(KeyFusedLibrary);
+
+    internal static void SaveFusedLibrary(bool enabled) => Write(KeyFusedLibrary, enabled);
+
+    // Which songs the library pages show while the fused library is on: all, this device's, or the streaming service's.
+    internal static LibrarySourceFilter LoadLibrarySourceFilter() =>
+        Enum.IsDefined((LibrarySourceFilter)Int(KeyLibrarySourceFilter)) ? (LibrarySourceFilter)Int(KeyLibrarySourceFilter) : LibrarySourceFilter.All;
+
+    internal static void SaveLibrarySourceFilter(LibrarySourceFilter filter) => Write(KeyLibrarySourceFilter, (int)filter);
 
     // When on, yt-dlp reads cookies from the installed Edge browser so signed-in streams work.
     internal static bool LoadBrowserCookies() => Bool(KeyBrowserCookies);

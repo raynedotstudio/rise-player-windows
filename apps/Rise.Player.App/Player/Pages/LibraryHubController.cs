@@ -42,6 +42,9 @@ public sealed class LibraryHubController
     private RadioMenuFlyoutItem? ascendingItem;
     private RadioMenuFlyoutItem? descendingItem;
     private ToggleMenuFlyoutItem? groupItem;
+    private DropDownButton? sourceButton;
+    private Run? sourceText;
+    private readonly Dictionary<LibrarySourceFilter, RadioMenuFlyoutItem> sourceItems = new();
     private IReadOnlyList<LibraryHubEntry> entries = Array.Empty<LibraryHubEntry>();
 
     public IReadOnlyList<LibraryHubEntry> Entries => entries;
@@ -83,10 +86,57 @@ public sealed class LibraryHubController
         viewModel.LibraryIndexer.IndexingStarted += OnIndexingStarted;
         viewModel.LibraryIndexer.IndexingFinished += OnIndexingFinished;
         LibraryHiddenStore.Changed += OnIndexChanged;
+        StreamingLibraryStore.Changed += OnIndexChanged;
+        LibrarySourceFilterStore.Changed += OnIndexChanged;
         zoom.ViewChangeCompleted += OnViewChangeCompleted;
         ShowIndexingState(viewModel.LibraryIndexer.IsIndexing);
         Refresh();
     }
+
+    /// <summary>
+    /// Lets <paramref name="button"/> choose whose songs the page shows: all, this device's, or the streaming
+    /// service's. The button shows only while the fused library adds songs.
+    /// </summary>
+    public void AttachSourceFilter(DropDownButton button, Run label)
+    {
+        sourceButton = button;
+        sourceText = label;
+        var flyout = new MenuFlyout();
+        var group = $"SourceFilter_{kind}";
+        foreach (var filter in Enum.GetValues<LibrarySourceFilter>())
+        {
+            var item = new RadioMenuFlyoutItem { GroupName = group };
+            item.Click += (_, _) => LibrarySourceFilterStore.Set(filter);
+            flyout.Items.Add(item);
+            sourceItems[filter] = item;
+        }
+        flyout.Opening += (_, _) => SyncSourceFilter();
+        button.Flyout = flyout;
+        SyncSourceFilter();
+    }
+
+    private void SyncSourceFilter()
+    {
+        if (sourceButton is null) return;
+        var provider = StreamingLibraryStore.ActiveProvider;
+        sourceButton.Visibility = provider is null ? Visibility.Collapsed : Visibility.Visible;
+        if (provider is not { } service) return;
+
+        foreach (var (filter, item) in sourceItems)
+        {
+            item.Text = SourceLabel(filter, service);
+            item.IsChecked = filter == LibrarySourceFilterStore.Current;
+            item.Icon = filter == LibrarySourceFilter.Streaming ? Controls.ServiceIcons.FromLogo(StreamingLogos.For(service)) : null;
+        }
+        if (sourceText is not null) sourceText.Text = SourceLabel(LibrarySourceFilterStore.Current, service);
+    }
+
+    private static string SourceLabel(LibrarySourceFilter filter, StreamingProvider service) => filter switch
+    {
+        LibrarySourceFilter.Local => Strings.Get("Hub_Source_Local.Text"),
+        LibrarySourceFilter.Streaming => StreamingProviderNames.Of(service),
+        _ => Strings.Get("Hub_Source_All.Text"),
+    };
 
     public MenuFlyout BuildSortMenu(params (string Label, LibrarySortField Field)[] fields)
     {
@@ -401,7 +451,8 @@ public sealed class LibraryHubController
 
     private void Refresh()
     {
-        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending);
+        var scope = LibrarySourceFilterStore.ScopeFor(viewModel.LibraryIndexer.Items.Select(item => item.Path));
+        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, scope);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
 
         zoom.CanChangeViews = grouped;
@@ -422,6 +473,7 @@ public sealed class LibraryHubController
         }
 
         if (sortByText is not null) sortByText.Text = SortLabelFor(sortField);
+        SyncSourceFilter();
         UpdateLayout();
         EntriesRefreshed?.Invoke(this, EventArgs.Empty);
     }

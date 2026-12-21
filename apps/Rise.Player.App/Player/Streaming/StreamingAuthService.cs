@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
@@ -18,6 +19,10 @@ internal sealed class StreamingAuthService : IStreamingAuthService
 
     public async Task<StreamingSession?> SignInAsync(StreamingProvider provider, CancellationToken cancellationToken = default)
     {
+        // One streaming service at a time: another one must be signed out of first.
+        if (StreamingSessionStore.SignedInProvider is { } other && other != provider)
+            throw new InvalidOperationException($"Sign out of {StreamingProviderNames.Of(other)} before signing in to {StreamingProviderNames.Of(provider)}.");
+
         var xamlRoot = getXamlRoot();
         if (xamlRoot is null) return null;
 

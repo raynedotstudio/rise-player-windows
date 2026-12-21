@@ -2,6 +2,7 @@
     x:Class="Rise.App.Player.SongRowControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     HorizontalAlignment="Stretch">
 
     <Grid XYFocusKeyboardNavigation="Enabled">
@@ -65,14 +66,19 @@
             </FontIcon>
         </Grid>
 
-        <TextBlock
-            x:Name="TitleText"
-            Grid.Column="2"
-            Margin="8,0,0,0"
-            VerticalAlignment="Center"
-            FontSize="{StaticResource CaptionTextBlockFontSize}"
-            
-            TextTrimming="CharacterEllipsis" />
+        <Grid Grid.Column="2" Margin="8,0,0,0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="TitleText"
+                VerticalAlignment="Center"
+                FontSize="{StaticResource CaptionTextBlockFontSize}"
+                TextTrimming="CharacterEllipsis" />
+            <!--  A song from a streaming library shows its service's logo at the end of the title column.  -->
+            <playerctl:SourcePill x:Name="SourceBadge" Grid.Column="1" Compact="True" VerticalAlignment="Center" IsHitTestVisible="True" />
+        </Grid>
 
         <HyperlinkButton
             x:Name="ArtistButton"

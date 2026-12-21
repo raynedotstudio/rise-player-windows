@@ -30,7 +30,7 @@
                 <controls:TokenView.ItemTemplate>
                     <DataTemplate x:DataType="vm:HomeSourceToken">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" />
+                            <ContentPresenter Width="16" Height="16" Content="{x:Bind playerctl:ServiceIcons.Create(Logo, Glyph)}" />
                             <TextBlock Text="{x:Bind Label}" />
                         </StackPanel>
                     </DataTemplate>

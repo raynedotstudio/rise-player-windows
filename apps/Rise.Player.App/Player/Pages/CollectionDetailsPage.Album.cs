@@ -59,6 +59,11 @@ public sealed partial class CollectionDetailsPage
             RemoteMediaBadge.Visibility = Visibility.Visible;
             AddToButton.Visibility = Visibility.Collapsed;
         }
+        LibrarySourcePill.Source = album.Source;
+        LibrarySourcePill.PartlyLocal = album.PartlyLocal;
+        // Saved playlists hold files, so an album wholly in a streaming library has nothing to add.
+        if (album.Source != LibraryItemSource.Local && !album.PartlyLocal)
+            AddToButton.Visibility = Visibility.Collapsed;
         if (isDisc)
         {
             AddToButton.Visibility = Visibility.Collapsed;

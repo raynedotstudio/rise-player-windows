@@ -237,6 +237,7 @@ public sealed partial class SettingsPlaybackPage : UserControl
         UpdateStreamingPanelState();
         if (initializing) return;
         Preferences.StreamingEnabled = StreamingEnabledToggle.IsOn;
+        StreamingLibraryStore.SettingsChanged();
     }
 
     private void UpdateStreamingPanelState()

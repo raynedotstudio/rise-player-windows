@@ -3327,4 +3327,37 @@ n del dispositivo</value>
   <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
     <value>La cola inteligente ha añadido {0} canciones similares.</value>
   </data>
+  <data name="Settings_FusedLibrary.Header" xml:space="preserve">
+    <value>Biblioteca fusionada</value>
+  </data>
+  <data name="Settings_FusedLibrary.Description" xml:space="preserve">
+    <value>Muestra las canciones, álbumes y artistas guardados en tu biblioteca de Apple Music o Spotify junto a los tuyos, en las páginas de la biblioteca y en la búsqueda</value>
+  </data>
+  <data name="Settings_FusedLibrary_Reading.Text" xml:space="preserve">
+    <value>Leyendo tu biblioteca de {0}… {1} canciones por ahora</value>
+  </data>
+  <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
+    <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez; Rise lo intentará de nuevo al iniciarse.</value>
+  </data>
+  <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
+    <value>{0} canciones de tu biblioteca de {1} están en tu biblioteca</value>
+  </data>
+  <data name="SourcePill_Online.Text" xml:space="preserve">
+    <value>En línea</value>
+  </data>
+  <data name="SourcePill_Streaming.Text" xml:space="preserve">
+    <value>En tu biblioteca de {0}, no en este dispositivo</value>
+  </data>
+  <data name="SourcePill_PartlyLocal.Text" xml:space="preserve">
+    <value>Algunas canciones están en este dispositivo y el resto en tu biblioteca de {0}</value>
+  </data>
+  <data name="Hub_Show.Text" xml:space="preserve">
+    <value>Mostrar:&#160;</value>
+  </data>
+  <data name="Hub_Source_All.Text" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="Hub_Source_Local.Text" xml:space="preserve">
+    <value>En este dispositivo</value>
+  </data>
 </root>

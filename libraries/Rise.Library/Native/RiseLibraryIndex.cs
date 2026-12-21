@@ -72,8 +72,11 @@ public sealed class RiseLibraryIndex : IDisposable
         }
     }
 
-    /// <summary>Builds the browsable library from everything indexed, leaving out <paramref name="hiddenPaths"/>.</summary>
-    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths) => RiseHubCatalog.Open(_handle, hiddenPaths);
+    /// <summary>
+    /// Builds the browsable library from everything indexed plus <paramref name="extraSongs"/>, leaving out <paramref name="hiddenPaths"/>.
+    /// </summary>
+    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths, IEnumerable<RemoteLibrarySong>? extraSongs = null) =>
+        RiseHubCatalog.Open(_handle, hiddenPaths, extraSongs ?? Array.Empty<RemoteLibrarySong>());
 
     public void Dispose() => _handle.Dispose();
 

@@ -312,13 +312,18 @@ RiseStatus rise_extension_manifest_parse(const char *json,
 // `hex` must be a valid string argument; `out` writable.
 RiseStatus rise_extension_glyph(const char *hex, RiseBuffer *out);
 
-// Builds a catalog from everything in the library, leaving out `hidden_json` (a JSON array of
-// paths, compared without regard to case). Release it with `rise_hub_catalog_close`.
+// Builds a catalog from everything in the library plus `extra_json`, leaving out `hidden_json`
+// (a JSON array of paths, compared without regard to case). `extra_json` is a JSON array of
+// songs that have no file, `{path, title, album?, artist?, genre?, year?, trackNumber?,
+// durationMs?, addedMs?}`, such as a streaming service's library. Release the catalog with
+// `rise_hub_catalog_close`.
 //
 // # Safety
-// `library` must be a live handle; `hidden_json` a valid string argument; `out` writable.
+// `library` must be a live handle; `hidden_json` and `extra_json` valid string arguments; `out`
+// writable.
 RiseStatus rise_hub_catalog_open(const RiseLibrary *library,
                                  const char *hidden_json,
+                                 const char *extra_json,
                                  RiseHubCatalog **out);
 
 // Releases a catalog. Null is ignored.

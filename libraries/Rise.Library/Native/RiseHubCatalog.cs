@@ -57,9 +57,13 @@ public sealed class RiseHubCatalog : IDisposable
 
     private RiseHubCatalog(HubCatalogHandle handle) => _handle = handle;
 
-    internal static RiseHubCatalog Open(LibraryIndexHandle library, IEnumerable<string> hiddenPaths)
+    internal static RiseHubCatalog Open(LibraryIndexHandle library, IEnumerable<string> hiddenPaths, IEnumerable<RemoteLibrarySong> extraSongs)
     {
-        Check(RiseNative.rise_hub_catalog_open(library, Json(hiddenPaths.ToArray(), RiseJsonContext.Default.StringArray), out var raw));
+        Check(RiseNative.rise_hub_catalog_open(
+            library,
+            Json(hiddenPaths.ToArray(), RiseJsonContext.Default.StringArray),
+            Json(extraSongs.ToArray(), RiseJsonContext.Default.RemoteLibrarySongArray),
+            out var raw));
         var handle = new HubCatalogHandle();
         Marshal.InitHandle(handle, raw);
         return new RiseHubCatalog(handle);

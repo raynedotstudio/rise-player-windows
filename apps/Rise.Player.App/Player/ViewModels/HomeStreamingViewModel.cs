@@ -15,16 +15,17 @@ public enum HomeSourceKind
     AppleMusic
 }
 
-public sealed record HomeSourceToken(HomeSourceKind Kind, string Glyph, string Label);
+/// <summary>A source on the home page selector, shown with its service logo, or with a glyph when it has none.</summary>
+public sealed record HomeSourceToken(HomeSourceKind Kind, string Label, string? Glyph = null, string? Logo = null);
 
 /// <summary>
 /// Manages the home page source selector (Local, Spotify, Apple Music) and the active streaming feeds.
 /// </summary>
 public sealed partial class HomeStreamingViewModel : ObservableObject
 {
-    private static readonly HomeSourceToken LocalToken = new(HomeSourceKind.Local, "\uE8B7", "Local");
-    private static readonly HomeSourceToken SpotifyToken = new(HomeSourceKind.Spotify, "\uEC4F", "Spotify");
-    private static readonly HomeSourceToken AppleMusicToken = new(HomeSourceKind.AppleMusic, "\uE8D6", "Apple Music");
+    private static readonly HomeSourceToken LocalToken = new(HomeSourceKind.Local, "Local", Glyph: "\uE8B7");
+    private static readonly HomeSourceToken SpotifyToken = new(HomeSourceKind.Spotify, "Spotify", Logo: StreamingLogos.Spotify);
+    private static readonly HomeSourceToken AppleMusicToken = new(HomeSourceKind.AppleMusic, "Apple Music", Logo: StreamingLogos.AppleMusic);
 
     private readonly IStreamingAuthService authService;
     private readonly IUiDispatcher dispatcher;

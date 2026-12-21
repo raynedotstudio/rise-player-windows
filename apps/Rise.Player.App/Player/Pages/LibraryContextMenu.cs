@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
@@ -181,8 +182,8 @@ public static class LibraryContextMenu
         var links = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShareLink.Text") };
         var online = NetworkStatus.HasInternetAccess();
         links.IsEnabled = online;
-        links.Items.Add(Item(Strings.Get("Menu_ShareAppleMusicLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
-        links.Items.Add(Item(Strings.Get("Menu_ShareSpotifyLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareAppleMusicLink.Text"), StreamingLogos.AppleMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareSpotifyLink.Text"), StreamingLogos.Spotify, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));
         links.Items.Add(Item(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
         items.Add(links);
     }
@@ -286,6 +287,14 @@ public static class LibraryContextMenu
     }
 
     private static MenuFlyoutItem Item(string text, string? glyph, Action onClick) => MenuIcons.Item(text, glyph, onClick);
+
+    // A menu item for a music service, shown with the service's logo.
+    private static MenuFlyoutItem ServiceItem(string text, string logo, Action onClick)
+    {
+        var item = Item(text, null, onClick);
+        item.Icon = ServiceIcons.FromLogo(logo);
+        return item;
+    }
 
     // Play next uses a glyph from the Media Player Fluent Icons font, so it is set on the icon.
     public static MenuFlyoutItem PlaylistItem(string text, string glyph, bool enabled, Action onClick)

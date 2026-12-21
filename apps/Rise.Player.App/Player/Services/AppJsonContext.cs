@@ -75,6 +75,7 @@ internal sealed record SpotifyPathfinderRequest(
 [JsonSerializable(typeof(MediaDescriptionPayload))]
 [JsonSerializable(typeof(OperationResultPayload))]
 [JsonSerializable(typeof(SpotifyPathfinderRequest))]
+[JsonSerializable(typeof(StreamingLibraryCache))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class AppJsonContext : JsonSerializerContext

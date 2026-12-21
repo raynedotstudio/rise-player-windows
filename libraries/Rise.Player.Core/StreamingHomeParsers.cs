@@ -497,7 +497,7 @@ public static class SpotifyHomeParser
         return false;
     }
 
-    private static string JoinPathfinderArtistNames(JsonElement element)
+    internal static string JoinPathfinderArtistNames(JsonElement element)
     {
         var items = element.ReadObject("artists")?.ReadArray("items");
         if (items is null) return string.Empty;
@@ -507,7 +507,7 @@ public static class SpotifyHomeParser
         return string.Join(", ", names);
     }
 
-    private static string? ReadBestSourceUrl(JsonElement? imageContainer)
+    internal static string? ReadBestSourceUrl(JsonElement? imageContainer)
     {
         if (imageContainer is not { } container) return null;
         string? bestUrl = null;

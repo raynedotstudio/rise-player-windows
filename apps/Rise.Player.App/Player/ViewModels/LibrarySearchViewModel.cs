@@ -70,6 +70,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
 
         host.LibraryIndexer.IndexChanged += OnLibraryChanged;
         LibraryHiddenStore.Changed += OnLibraryChanged;
+        StreamingLibraryStore.Changed += OnLibraryChanged;
         RebuildSnapshot();
     }
 
@@ -213,5 +214,6 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         suggestTimer.Stop();
         host.LibraryIndexer.IndexChanged -= OnLibraryChanged;
         LibraryHiddenStore.Changed -= OnLibraryChanged;
+        StreamingLibraryStore.Changed -= OnLibraryChanged;
     }
 }

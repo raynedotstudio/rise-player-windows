@@ -65,6 +65,8 @@ internal static class AlbumCardArtwork
 
     private static async Task<Uri?> GetArtworkUriAsync(string mediaPath, bool cacheToDisk)
     {
+        if (StreamingLibraryStore.TryGetArtworkUrl(mediaPath, out var cover))
+            return Uri.TryCreate(cover, UriKind.Absolute, out var remote) ? remote : null;
         if (MediaSource.IsStream(mediaPath)) return null;
         if (MediaSource.IsDisc(mediaPath))
             return await AudioCdRegistry.LoadArtworkUriAsync(mediaPath, cacheToDisk).ConfigureAwait(false);
