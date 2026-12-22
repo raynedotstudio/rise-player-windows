@@ -257,6 +257,7 @@ internal static class ExtensionStore
     }
 
     // Validates a .rmpx archive and installs it. Returns the installed manifest, or throws InvalidDataException.
+    // The caller loads it afterwards. Reads, verifies and unpacks the whole package, so keep it off the UI thread.
     internal static ExtensionManifest Install(string packagePath)
     {
         using var archive = ZipFile.OpenRead(packagePath);
@@ -498,9 +499,7 @@ internal static class ExtensionStore
                 response.EnsureSuccessStatusCode();
                 await File.WriteAllBytesAsync(temp, await response.Content.ReadAsByteArrayAsync());
             }
-            var manifest = Install(temp);
-            LoadInstalled();
-            return manifest;
+            return await Task.Run(() => Install(temp));
         }
         finally
         {
@@ -535,14 +534,6 @@ internal static class ExtensionStore
             System.Diagnostics.Debug.WriteLine($"Could not read package {path}: {ex.Message}");
             return null;
         }
-    }
-
-    // Installs a local .rmpx file after the caller has confirmed it.
-    internal static ExtensionManifest InstallLocalPackage(string path)
-    {
-        var manifest = Install(path);
-        LoadInstalled();
-        return manifest;
     }
 
     // The shared manifest rules (id, entry, runtime, API version). Throws InvalidDataException with a message fit to show.

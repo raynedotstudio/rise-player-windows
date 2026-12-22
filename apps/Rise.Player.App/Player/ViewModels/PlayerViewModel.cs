@@ -690,7 +690,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     // Reported by the lyrics extension. The player only needs to know whether any lyric lines exist, to gate its controls.
     public bool HasLyrics { get; private set; }
-    public bool IsLoadingLyrics { get; private set; }
 
     [RelayCommand]
     private void ToggleFullScreen()
@@ -1361,7 +1360,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 return;
             }
 
-            if (DiscHelper.GetOpticalDrives().Count > 0)
+            if (await Task.Run(() => DiscHelper.GetOpticalDrives().Count > 0))
                 WaitForDiscRequested?.Invoke(this, false);
             else
                 Error = Strings.Get("Vm_No_Optical_Drive.Text");
@@ -1373,23 +1372,25 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (IsBusy) return;
         Error = "";
-        var drive = DiscHelper.FindReadyDrive(true);
-        if (drive != null)
+        // Asking a drive whether it is ready can wait for the disc to spin up.
+        var (driveName, kind, hasDrive) = await Task.Run(() =>
         {
-            var kind = DiscHelper.IsBluRay(drive) ? DiscHelper.DiscKind.BluRay : DiscHelper.DiscKind.Dvd;
-            await GuardAsync(() => PlayDiscDriveAsync(kind, drive.Name));
+            var ready = DiscHelper.FindReadyDrive(true);
+            if (ready is null) return ((string?)null, DiscHelper.DiscKind.Dvd, DiscHelper.GetOpticalDrives().Count > 0);
+            return (ready.Name, DiscHelper.IsBluRay(ready) ? DiscHelper.DiscKind.BluRay : DiscHelper.DiscKind.Dvd, true);
+        });
+        if (disposed) return;
+        if (driveName is not null)
+        {
+            await GuardAsync(() => PlayDiscDriveAsync(kind, driveName));
             return;
         }
 
-        if (DiscHelper.GetOpticalDrives().Count > 0)
+        if (hasDrive)
             WaitForDiscRequested?.Invoke(this, true);
         else
             Error = Strings.Get("Vm_No_Optical_Drive.Text");
     }
-
-    // Polls for a ready drive without blocking the UI thread. Returns the drive name, or null if none appeared.
-    internal static Task<string?> FindReadyDriveNameAsync(bool dvd) =>
-        Task.Run(() => DiscHelper.FindReadyDrive(dvd)?.Name);
 
     [RelayCommand]
     private Task OpenAudioCdAsync() => OpenDiscAsync(dvd: false);
@@ -1487,8 +1488,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             LibraryIndexer.StartWatching(folders);
         }, ex => Error = Strings.Format("Vm_Library_Index_Failed.Text", ex.Message));
     }
-
-    public Task AddLibraryFolderAsync() => AddFolderAsync();
 
     public async Task AddLibraryFoldersAsync(IEnumerable<string> paths)
     {
@@ -1620,7 +1619,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         var scanToken = ++folderScanVersion;
         queue.Replace(selected, 0);
         ApplyQueueReplacement();
-        RebuildQueueItems();
         await OpenCurrentAsync();
         if (scanFolderTarget != null && !disposed)
             _ = ScanFolderInBackgroundAsync(scanFolderTarget, scanToken);
@@ -1655,7 +1653,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (!HasNext) return;
         if (playback is IContinuousPlayback { CanSkip: true } continuous)
         {
-            await continuous.SkipAsync();
+            await GuardAsync(continuous.SkipAsync);
             return;
         }
         LastNavigationDirection = 1;
@@ -1667,7 +1665,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void OpenSettings() => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
     public IReadOnlyList<string> QueuePaths => queue.Files;
-    public int QueueIndex => queue.Index;
     public event EventHandler? QueueChanged;
     public event EventHandler? QueueShuffleChanging;
 
@@ -1765,18 +1762,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         NotifyNavigation();
     }
 
-    public Task PlayQueueIndexAsync(int targetIndex)
-    {
-        if (targetIndex < 0 || targetIndex >= QueueItems.Count) return Task.CompletedTask;
-        return PlayQueueItemAsync(QueueItems[targetIndex]);
-    }
-
-    public Task RemoveQueueIndexAsync(int targetIndex)
-    {
-        if (targetIndex < 0 || targetIndex >= QueueItems.Count) return Task.CompletedTask;
-        return RemoveQueueItemAsync(QueueItems[targetIndex]);
-    }
-
     // A queue row's play button starts that row when it is not the current track; otherwise it toggles pause.
     public void PlayOrTogglePauseQueueItem(QueueItem? item)
     {
@@ -1870,17 +1855,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     // Queue, lyrics, and settings share the sidebar, so opening one closes the others.
     [ObservableProperty] public partial bool ShowSettingsPanel { get; set; }
-
-    [RelayCommand]
-    private void ToggleSettingsPanel()
-    {
-        ShowSettingsPanel = !ShowSettingsPanel;
-        if (!ShowSettingsPanel) return;
-        ShowQueue = false;
-        SetLyricsOpen(false);
-    }
-
-    public long CurrentPositionMs => HasMedia && !IsBusy && !disposed ? playback.GetState().Position : 0;
 
     // Tells every extension whether the sidebar is open. Each extension decides what to render.
     public void RaiseSidebarVisibility(bool open)
@@ -2047,17 +2021,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool CanShowSidebar => ExtensionRegistry.HasSidebar && IsMusic;
 
     // Installs a local package that the caller has already confirmed with the user.
-    public bool InstallLocalExtension(string path)
-    {
-        var installed = false;
-        Guard(() =>
-        {
-            var manifest = ExtensionStore.InstallLocalPackage(path);
-            OnExtensionInstalled(manifest);
-            installed = true;
-        });
-        return installed;
-    }
+    // Installs a local .rmpx file after the caller has confirmed it.
+    public Task InstallLocalExtensionAsync(string path) =>
+        GuardAsync(async () => OnExtensionInstalled(await Task.Run(() => ExtensionStore.Install(path))));
 
     internal async Task<bool> InstallFromCatalogAsync(CatalogEntry entry)
     {
@@ -2870,11 +2836,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         var snapshot = paths.ToArray();
         await GuardAsync(async () =>
         {
-            var file = Path.Combine(PlaylistStore.FolderPath, $"{PlaylistStore.SafeFileName(name)}.m3u8");
-            await Task.Run(() =>
+            var file = await Task.Run(() =>
             {
                 Directory.CreateDirectory(PlaylistStore.FolderPath);
-                PlaylistWriter.Write(file, snapshot);
+                var path = PlaylistStore.FreePath(name);
+                PlaylistWriter.Write(path, snapshot);
+                return path;
             });
             created = new SavedPlaylist(name, file);
             PlaylistStore.Add(created);

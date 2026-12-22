@@ -38,6 +38,16 @@ internal static class PlaylistStore
         return clean.Length == 0 ? "Playlist" : clean;
     }
 
+    // A path for a new playlist of this name that no file has yet, so a second "Party" never replaces the first.
+    public static string FreePath(string name)
+    {
+        var safeName = SafeFileName(name);
+        var path = Path.Combine(FolderPath, $"{safeName}.m3u8");
+        for (var number = 2; File.Exists(path); number++)
+            path = Path.Combine(FolderPath, $"{safeName} ({number}).m3u8");
+        return path;
+    }
+
     public static IReadOnlyList<SavedPlaylist> Load()
     {
         try

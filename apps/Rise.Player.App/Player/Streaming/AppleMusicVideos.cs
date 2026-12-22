@@ -74,13 +74,6 @@ internal static class AppleMusicVideos
         Known[video.Id] = video;
     }
 
-    /// <summary>
-    /// A video as the one item that plays it. It carries its catalog id but no Apple Music song id: it is not a song
-    /// Apple Music's player can be handed.
-    /// </summary>
-    internal static MusicTrack ToTrack(StreamingHomeItem video) =>
-        new(video.Title, video.Subtitle, Album: string.Empty, video.ArtworkUrl, video.PreviewUrl, video.Duration, video.Id) { IsVideo = true };
-
     // null is a lookup that could not be made; an empty list is an album Apple Music lists no videos for.
     private static async Task<IReadOnlyList<StreamingHomeItem>?> LookUpAsync(StreamingSession session, string storefront, AppleMusicAlbumQuery query)
     {

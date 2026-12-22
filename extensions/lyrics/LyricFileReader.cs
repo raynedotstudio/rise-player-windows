@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -25,7 +26,11 @@ internal static class LyricFileReader
                 if (!string.IsNullOrWhiteSpace(lrcPath) && File.Exists(lrcPath))
                     return LrcParser.Parse(File.ReadAllText(lrcPath));
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Locked or unreadable sidecar: the next source is tried.
+                Debug.WriteLine($"Sidecar lyrics for '{mediaPath}' could not be read: {ex.Message}");
+            }
         }
 
         try
@@ -35,7 +40,7 @@ internal static class LyricFileReader
             if (!string.IsNullOrWhiteSpace(embedded))
                 return LrcParser.Parse(embedded);
         }
-        catch { }
+        catch (Exception ex) { LogTagFailure("read lyrics from", mediaPath, ex); }
 
         return Array.Empty<LyricLine>();
     }
@@ -48,7 +53,11 @@ internal static class LyricFileReader
             using var tagFile = TagLib.File.Create(path);
             return tagFile.Tag.Composers?.Where(w => !string.IsNullOrWhiteSpace(w)).ToArray() ?? Array.Empty<string>();
         }
-        catch { return Array.Empty<string>(); }
+        catch (Exception ex)
+        {
+            LogTagFailure("read composers from", path, ex);
+            return Array.Empty<string>();
+        }
     }
 
     internal static int GetDurationSeconds(string path)
@@ -59,7 +68,11 @@ internal static class LyricFileReader
             using var file = TagLib.File.Create(path);
             return (int)Math.Round(file.Properties?.Duration.TotalSeconds ?? 0);
         }
-        catch { return 0; }
+        catch (Exception ex)
+        {
+            LogTagFailure("read the duration of", path, ex);
+            return 0;
+        }
     }
 
     // Writes line-level LRC into the file's lyrics tag. Only runs when the file has no lyrics yet.
@@ -77,6 +90,11 @@ internal static class LyricFileReader
             file.Tag.Lyrics = syncedText;
             file.Save();
         }
-        catch { }
+        catch (Exception ex) { LogTagFailure("embed lyrics in", path, ex); }
     }
+
+    // Every TagLib call above catches all exceptions: on damaged files TagLib throws index, null and format errors
+    // as well as its own types, and unreadable tags must never stop lyrics from showing.
+    private static void LogTagFailure(string action, string path, Exception ex) =>
+        Debug.WriteLine($"Could not {action} '{path}': {ex.Message}");
 }

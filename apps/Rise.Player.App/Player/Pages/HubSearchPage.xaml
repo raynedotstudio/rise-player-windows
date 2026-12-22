@@ -62,6 +62,9 @@
             </DropDownButton>
         </playerctl:WrapPanel>
 
+        <!-- Shown while the streaming service's catalogue is still being searched; the library's results are already in. -->
+        <ProgressBar x:Name="OnlineProgress" x:Uid="Search_OnlineProgress" Grid.Row="2" IsIndeterminate="True" Visibility="Collapsed" />
+
         <local:ContentUnavailableView
             x:Name="StartView"
             Grid.Row="3"

@@ -60,22 +60,14 @@ public sealed class DeviceSupportExtension : IRiseExtension
 
         host.Handle("devices.openDevice", payload => OnUiAsync(async () =>
         {
-            if (payload is not { ValueKind: JsonValueKind.Object } obj ||
-                !obj.TryGetProperty("id", out var idEl) ||
-                idEl.GetString() is not { Length: > 0 } id)
-                return;
-
-            var info = service.GetDevice(id);
-            if (info is null) return;
+            if (ReadDeviceId(payload) is not { } id || service.GetDevice(id) is not { } info) return;
             var vm = new MediaDeviceItemViewModel(info, bridge);
             await devicesViewModel.OpenDeviceCommand.ExecuteAsync(vm);
         }));
 
         host.Handle("devices.eject", async payload =>
         {
-            if (payload is not { ValueKind: JsonValueKind.Object } obj ||
-                !obj.TryGetProperty("id", out var idEl) ||
-                idEl.GetString() is not { Length: > 0 } id)
+            if (ReadDeviceId(payload) is not { } id)
                 return JsonSerializer.SerializeToElement(false);
 
             var info = service.GetDevice(id);
@@ -109,22 +101,18 @@ public sealed class DeviceSupportExtension : IRiseExtension
         bridge.Raise("devices.navigateDetails");
     }
 
-    private Task<JsonElement?> OnUiAsync(Action action)
-    {
-        if (uiQueue is null || uiQueue.HasThreadAccess)
-        {
-            action();
-            return Task.FromResult<JsonElement?>(null);
-        }
+    private static string? ReadDeviceId(JsonElement? payload) =>
+        payload is { ValueKind: JsonValueKind.Object } request &&
+        request.TryGetProperty("id", out var value) &&
+        value.GetString() is { Length: > 0 } id
+            ? id
+            : null;
 
-        var tcs = new TaskCompletionSource<JsonElement?>();
-        uiQueue.TryEnqueue(() =>
-        {
-            try { action(); tcs.SetResult(null); }
-            catch (Exception ex) { tcs.SetException(ex); }
-        });
-        return tcs.Task;
-    }
+    private Task<JsonElement?> OnUiAsync(Action action) => OnUiAsync(() =>
+    {
+        action();
+        return Task.CompletedTask;
+    });
 
     private Task<JsonElement?> OnUiAsync(Func<Task> action)
     {
@@ -135,7 +123,8 @@ public sealed class DeviceSupportExtension : IRiseExtension
             catch (Exception ex) { tcs.SetException(ex); }
         };
         if (uiQueue is null || uiQueue.HasThreadAccess) _ = run();
-        else uiQueue.TryEnqueue(() => _ = run());
+        // The queue refuses work once the window is closing. The caller must still get an answer.
+        else if (!uiQueue.TryEnqueue(() => _ = run())) tcs.SetResult(null);
         return tcs.Task;
     }
 }

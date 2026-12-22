@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -51,8 +52,10 @@ internal static class AppleDeviceWallpapers
             PruneCache(folder, keep: path);
             return path;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // A bundled wallpaper stands in when this one cannot be stored.
+            Debug.WriteLine($"Device wallpaper could not be cached: {ex.Message}");
             return null;
         }
     }
@@ -67,8 +70,11 @@ internal static class AppleDeviceWallpapers
         foreach (var file in stale)
         {
             try { file.Delete(); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Still shown by a page, most likely. The next prune tries it again.
+                Debug.WriteLine($"Old wallpaper could not be deleted: {ex.Message}");
+            }
         }
     }
 

@@ -99,7 +99,7 @@ internal static class AppleMusicResolver
         try
         {
             if (await AppleMusicVideos.FindAsync(link, session, cancellationToken).ConfigureAwait(false) is { } video)
-                return AppleMusicResolution.Success(new[] { AppleMusicVideos.ToTrack(video) });
+                return AppleMusicResolution.Success(new[] { video.ToTrack() });
         }
         catch (UnauthorizedAccessException)
         {
@@ -141,12 +141,7 @@ internal static class AppleMusicResolver
             if (albumUrl is not null && AppleMusicLink.TryParse(albumUrl, out var link) &&
                 link.Kind == AppleMusicLinkKind.Album && link.LookupId is { } albumId)
                 artistId = (await GetCatalogAlbumAsync(session, storefront, albumId, cancellationToken).ConfigureAwait(false))?.ArtistId;
-            if (artistId is null)
-            {
-                var term = Uri.EscapeDataString(artistName.Trim());
-                var searchJson = await AppleMusicApi.GetAsync(session, $"catalog/{storefront}/search?types=artists&limit=5&term={term}", cancellationToken).ConfigureAwait(false);
-                if (searchJson is not null) artistId = AppleMusicApiParser.ParseArtistSearch(searchJson, artistName);
-            }
+            artistId ??= await AppleMusicApi.FindArtistIdAsync(session, storefront, artistName, cancellationToken).ConfigureAwait(false);
             if (artistId is null) return Array.Empty<CatalogAlbum>();
 
             var albums = new List<CatalogAlbum>();

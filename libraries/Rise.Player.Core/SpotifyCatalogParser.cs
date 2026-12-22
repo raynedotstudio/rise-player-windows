@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
@@ -30,6 +31,43 @@ public static class SpotifyCatalogParser
         return new StreamingItemOrigin(ReadAlbum(album, "tracksV2", artist), artist);
     });
 
+    /// <summary>
+    /// The songs of a <c>getAlbum</c> response, in album order. The songs do not repeat their album or its cover, so
+    /// each is given them. Songs Spotify cannot play here are included: they can still be found elsewhere.
+    /// </summary>
+    public static IReadOnlyList<StreamingHomeItem> ParseAlbumSongs(string json) => ParseSongs(json, "albumUnion", album =>
+    {
+        var title = album.ReadString("name");
+        var cover = SpotifyEntityReader.ReadImage(album.ReadObject("coverArt"));
+        return (album.ReadObject("tracksV2")?.ReadArray("items") ?? [])
+            .Select(item => item.ReadObject("track") is { } track ? SpotifyEntityReader.ReadTrack(track) : null)
+            .OfType<StreamingHomeItem>()
+            .Select(song => song with
+            {
+                Album = song.Album.Length > 0 ? song.Album : title,
+                ArtworkUrl = song.ArtworkUrl ?? cover
+            });
+    });
+
+    /// <summary>The songs of a <c>fetchPlaylist</c> response, in playlist order.</summary>
+    public static IReadOnlyList<StreamingHomeItem> ParsePlaylistSongs(string json) => ParseSongs(json, "playlistV2", playlist =>
+        (playlist.ReadObject("content")?.ReadArray("items") ?? [])
+            .Select(item => item.ReadObject("itemV2")?.ReadObject("data") is { } track ? SpotifyEntityReader.ReadTrack(track) : null)
+            .OfType<StreamingHomeItem>());
+
+    private static IReadOnlyList<StreamingHomeItem> ParseSongs(string json, string unionName, Func<JsonElement, IEnumerable<StreamingHomeItem>> read)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ReadObject("data")?.ReadObject(unionName) is { } union ? read(union).ToArray() : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
     private static StreamingItemOrigin? Parse(string json, string unionName, Func<JsonElement, StreamingItemOrigin> read)
     {
         try
@@ -56,8 +94,8 @@ public static class SpotifyCatalogParser
             title,
             artist?.Name ?? string.Empty,
             $"https://open.spotify.com/album/{id}",
-            SpotifyHomeParser.ReadBestSourceUrl(album.ReadObject("coverArt")),
-            StreamingJsonHelpers.ParseReleaseYear(album.ReadObject("date")?.ReadString("isoString")),
+            SpotifyEntityReader.ReadImage(album.ReadObject("coverArt")),
+            SpotifyEntityReader.ReadYear(album.ReadObject("date")),
             album.ReadObject(tracksName)?.ReadInt("totalCount") ?? 0);
     }
 

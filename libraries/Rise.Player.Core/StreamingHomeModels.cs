@@ -46,7 +46,32 @@ public sealed record StreamingHomeItem(
     int TrackCount,
     uint Year,
     StreamingItemKind Kind,
-    StreamingProvider Provider);
+    StreamingProvider Provider)
+{
+    /// <summary>The album a song is on, when its service named it; empty for anything else.</summary>
+    public string Album { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The path that plays a song in its service's own player, which is also how the fused library lists it; null for
+    /// anything else.
+    /// </summary>
+    public string? QueuePath => Kind != StreamingItemKind.Track ? null
+        : Provider == StreamingProvider.Spotify
+            ? SpotifyTrackUri.IsTrackId(Id) ? SpotifyTrackUri.Create(Id) : null
+            : AppleMusicTrackUri.IsSongId(Id) ? AppleMusicTrackUri.Create(Id) : null;
+
+    /// <summary>
+    /// A song or music video as the item that plays it. A video carries its id only as a label: it is not a song a
+    /// service's player can be handed.
+    /// </summary>
+    public MusicTrack ToTrack()
+    {
+        var track = new MusicTrack(Title, Subtitle, Album, ArtworkUrl, PreviewUrl, Duration, Id);
+        if (Kind == StreamingItemKind.MusicVideo) return track with { IsVideo = true };
+        if (QueuePath is null) return track;
+        return Provider == StreamingProvider.Spotify ? track with { SpotifyId = Id } : track with { AppleMusicId = Id };
+    }
+}
 
 /// <summary>What a playlist page shows about a streaming service's playlist besides its songs.</summary>
 public sealed record StreamingPlaylistDetails(string Name, string Curator, string Description, string? ArtworkUrl);

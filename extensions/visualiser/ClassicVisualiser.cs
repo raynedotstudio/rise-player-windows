@@ -35,6 +35,13 @@ internal sealed class ClassicVisualiser
 
     internal void SetCustomPreset(string? path) => customPresetPath = path;
 
+    // Shows a preset that was just imported, even when it replaced a file of the same name.
+    internal void SetImportedPreset(string path)
+    {
+        customPresetPath = path;
+        customRenderer.Invalidate();
+    }
+
     private static double[] BuildTrig(int count, Func<double, double> fn)
     {
         var table = new double[count + 1];
@@ -121,8 +128,7 @@ internal sealed class ClassicVisualiser
             case CustomEffect:
                 var mid = (levels[6] + levels[7] + levels[8] + levels[9] + levels[10] + levels[11]) / 6f;
                 var treb = (levels[16] + levels[17] + levels[18] + levels[19] + levels[20]) / 5f;
-                customRenderer.Draw(customPresetPath, pixels, feedback, levels, phase, bass, mid, treb,
-                    ZoomRotateAndFade, (x, y, c) => BlendPixel(x, y, c), DrawSegment);
+                customRenderer.Draw(customPresetPath, pixels, feedback, levels, phase, bass, mid, treb);
                 break;
         }
 
@@ -212,57 +218,6 @@ internal sealed class ClassicVisualiser
         }
     }
 
-    private void ZoomRotateAndFade(float zoom, float decay, float rot)
-    {
-        if (Math.Abs(rot) < 0.0005f) { ZoomAndFade(zoom, decay); return; }
-        Array.Copy(pixels, feedback, pixels.Length);
-        var invZoom = 1f / zoom;
-        var cos = MathF.Cos(rot) * invZoom;
-        var sin = MathF.Sin(rot) * invZoom;
-        var decayFixed = (uint)(decay * 256f);
-        const float cx = Width * 0.5f;
-        const float cy = Height * 0.5f;
-
-        for (var y = 0; y < Height; y++)
-        {
-            var dy = y - cy;
-            var dstRow = y * Width;
-            for (var x = 0; x < Width; x++)
-            {
-                var dx = x - cx;
-                var sx = (int)(dx * cos - dy * sin + cx);
-                var sy = (int)(dx * sin + dy * cos + cy);
-                if ((uint)sx >= Width || (uint)sy >= Height)
-                {
-                    pixels[dstRow + x] = 0xff000000u;
-                    continue;
-                }
-                var c = feedback[sy * Width + sx];
-                if (c == 0xff000000u)
-                {
-                    pixels[dstRow + x] = 0xff000000u;
-                    continue;
-                }
-                var r = (((c >> 16) & 0xff) * decayFixed) >> 8;
-                var g = (((c >> 8) & 0xff) * decayFixed) >> 8;
-                var b = ((c & 0xff) * decayFixed) >> 8;
-                pixels[dstRow + x] = 0xff000000u | (r << 16) | (g << 8) | b;
-            }
-        }
-    }
-
-    private void DrawSegment(int x0, int y0, int x1, int y1, uint color)
-    {
-        var steps = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0));
-        if (steps == 0) { BlendPixel(x0, y0, color); return; }
-        for (var i = 0; i <= steps; i++)
-        {
-            var x = x0 + (x1 - x0) * i / steps;
-            var y = y0 + (y1 - y0) * i / steps;
-            BlendPixel(x, y, color);
-        }
-    }
-
     private void BlendPixel(int x, int y, uint color, float alpha = 1f)
     {
         if ((uint)x >= Width || (uint)y >= Height) return;
@@ -280,23 +235,8 @@ internal sealed class ClassicVisualiser
 
     private static uint HsvColor(double h, double s = 0.9, double v = 1.0)
     {
-        h = (h % 360 + 360) % 360;
-        var c = v * s;
-        var x = c * (1 - Math.Abs((h / 60) % 2 - 1));
-        var m = v - c;
-        var (r1, g1, b1) = h switch
-        {
-            < 60 => (c, x, 0d),
-            < 120 => (x, c, 0d),
-            < 180 => (0d, c, x),
-            < 240 => (0d, x, c),
-            < 300 => (x, 0d, c),
-            _ => (c, 0d, x)
-        };
-        var r = (uint)Math.Clamp((r1 + m) * 255, 0, 255);
-        var g = (uint)Math.Clamp((g1 + m) * 255, 0, 255);
-        var b = (uint)Math.Clamp((b1 + m) * 255, 0, 255);
-        return 0xff000000u | (r << 16) | (g << 8) | b;
+        var (r, g, b) = VisualiserPalette.HsvToRgb((h % 360 + 360) % 360, s, v);
+        return 0xff000000u | ((uint)r << 16) | ((uint)g << 8) | b;
     }
 
     // Darkest album colour, lifted so the background is tinted rather than pure black.

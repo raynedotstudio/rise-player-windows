@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,21 +11,12 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class StreamMetadata
 {
-    private static readonly ConcurrentDictionary<string, Lazy<Task<RemoteTrackInfo?>>> Cache = new(StringComparer.Ordinal);
+    private static readonly SessionLookupCache<RemoteTrackInfo> Cache = new(capacity: 4096);
 
-    internal static Task<RemoteTrackInfo?> ResolveAsync(string url, CancellationToken cancellationToken = default)
-    {
-        if (!MediaSource.IsYouTube(url)) return Task.FromResult<RemoteTrackInfo?>(null);
-        var lazy = Cache.GetOrAdd(url, key => new Lazy<Task<RemoteTrackInfo?>>(
-            () => ResolveCoreAsync(key), LazyThreadSafetyMode.ExecutionAndPublication));
-        var task = lazy.Value;
-        _ = task.ContinueWith(completed =>
-        {
-            if (completed.IsCompletedSuccessfully && completed.Result is null)
-                Cache.TryRemove(new System.Collections.Generic.KeyValuePair<string, Lazy<Task<RemoteTrackInfo?>>>(url, lazy));
-        }, TaskScheduler.Default);
-        return cancellationToken.CanBeCanceled ? task.WaitAsync(cancellationToken) : task;
-    }
+    internal static Task<RemoteTrackInfo?> ResolveAsync(string url, CancellationToken cancellationToken = default) =>
+        MediaSource.IsYouTube(url)
+            ? Cache.GetOrAddAsync(url, () => ResolveCoreAsync(url), cancellationToken)
+            : Task.FromResult<RemoteTrackInfo?>(null);
 
     private static async Task<RemoteTrackInfo?> ResolveCoreAsync(string url)
     {

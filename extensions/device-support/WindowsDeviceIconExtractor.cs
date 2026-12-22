@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -66,7 +67,11 @@ internal static class WindowsDeviceIconExtractor
                 }
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The card falls back to a glyph.
+            Debug.WriteLine($"Device icon could not be cached: {ex.Message}");
+        }
         finally { FreeLibrary(hMod); }
 
         return string.Empty;

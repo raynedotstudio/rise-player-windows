@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -23,7 +24,7 @@ internal static partial class LibimobiledeviceBridge
         try
         {
             if (!TryOpenDevice(udid, out device) ||
-                sbservices_client_start_service(device, out springboard, "RiseMediaPlayer") != 0 || springboard == IntPtr.Zero)
+                sbservices_client_start_service(device, out springboard, ClientLabel) != 0 || springboard == IntPtr.Zero)
                 return;
 
             foreach (var bundleId in bundleIds)
@@ -70,6 +71,35 @@ internal static partial class LibimobiledeviceBridge
         return idevice_new(out device, null) == 0 && device != IntPtr.Zero;
     }
 
+    private static (bool IsFolder, long Size, DateTimeOffset? Modified)? ReadAfcFileInfo(IntPtr afc, string path)
+    {
+        if (afc_get_file_info(afc, path, out var info) != 0 || info == IntPtr.Zero) return null;
+        try
+        {
+            bool isFolder = false;
+            long size = 0;
+            DateTimeOffset? modified = null;
+            // A null-terminated list of alternating keys and values.
+            for (var i = 0; Marshal.ReadIntPtr(info, i * IntPtr.Size) is var keyPtr && keyPtr != IntPtr.Zero; i += 2)
+            {
+                var value = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(info, (i + 1) * IntPtr.Size));
+                switch (Marshal.PtrToStringUTF8(keyPtr))
+                {
+                    case "st_ifmt": isFolder = value == "S_IFDIR"; break;
+                    case "st_size": long.TryParse(value, out size); break;
+                    case "st_mtime" when long.TryParse(value, out var ns):
+                        modified = DateTimeOffset.FromUnixTimeMilliseconds(ns / 1_000_000);
+                        break;
+                }
+            }
+            return (isFolder, size, modified);
+        }
+        finally
+        {
+            afc_dictionary_free(info);
+        }
+    }
+
     // One app's Documents folder, reached through house_arrest as iTunes does. Paths are device paths under /Documents.
     // A session holds one AFC connection, which is not thread-safe: callers run one operation at a time.
     internal sealed class AppDocuments : IDisposable
@@ -96,7 +126,7 @@ internal static partial class LibimobiledeviceBridge
             try
             {
                 if (!TryOpenDevice(udid, out device) ||
-                    house_arrest_client_start_service(device, out houseArrest, "RiseMediaPlayer") != 0 || houseArrest == IntPtr.Zero ||
+                    house_arrest_client_start_service(device, out houseArrest, ClientLabel) != 0 || houseArrest == IntPtr.Zero ||
                     house_arrest_send_command(houseArrest, "VendDocuments", bundleId) != 0 ||
                     !CommandSucceeded(houseArrest) ||
                     afc_client_new_from_house_arrest_client(houseArrest, out afc) != 0 || afc == IntPtr.Zero)
@@ -106,8 +136,9 @@ internal static partial class LibimobiledeviceBridge
                 }
                 return new AppDocuments(device, houseArrest, afc);
             }
-            catch
+            catch (Exception ex)
             {
+                Debug.WriteLine($"App documents could not be opened: {ex}");
                 Release(device, houseArrest, afc);
                 return null;
             }
@@ -125,7 +156,7 @@ internal static partial class LibimobiledeviceBridge
                     var name = Marshal.PtrToStringUTF8(namePtr);
                     if (string.IsNullOrEmpty(name) || name is "." or "..") continue;
                     var path = $"{folder.TrimEnd('/')}/{name}";
-                    if (ReadInfo(path) is { } info)
+                    if (ReadAfcFileInfo(afc, path) is { } info)
                         entries.Add(new AppleAppFileEntry(name, path, info.IsFolder, info.Size, info.Modified));
                 }
             }
@@ -143,7 +174,7 @@ internal static partial class LibimobiledeviceBridge
         public void Download(AppleAppFileEntry entry, string localFolder, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var target = Path.Combine(localFolder, entry.Name);
+            var target = Path.Combine(localFolder, ToLocalName(entry.Name));
             if (entry.IsFolder)
             {
                 Directory.CreateDirectory(target);
@@ -172,13 +203,18 @@ internal static partial class LibimobiledeviceBridge
             }
         }
 
+        // iOS allows names Windows does not. A backslash or colon would also let a name lead outside the chosen folder.
+        private static string ToLocalName(string name) =>
+            string.Join('_', name.Split(Path.GetInvalidFileNameChars()));
+
         // Copies a local file into a folder on the device, replacing a file of the same name.
         public void Upload(string localPath, string folder, CancellationToken cancellationToken)
         {
+            // Opened first: opening the device file empties it, which must not happen when there is nothing to copy.
+            using var input = File.OpenRead(localPath);
             var handle = OpenFile($"{folder.TrimEnd('/')}/{Path.GetFileName(localPath)}", AfcWriteOnly);
             try
             {
-                using var input = File.OpenRead(localPath);
                 var buffer = new byte[TransferChunkBytes];
                 int count;
                 while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
@@ -217,35 +253,6 @@ internal static partial class LibimobiledeviceBridge
             if (afc_file_open(afc, path, mode, out var handle) != 0)
                 throw new IOException($"Could not open {Path.GetFileName(path)}.");
             return handle;
-        }
-
-        private (bool IsFolder, long Size, DateTimeOffset? Modified)? ReadInfo(string path)
-        {
-            if (afc_get_file_info(afc, path, out var info) != 0 || info == IntPtr.Zero) return null;
-            try
-            {
-                bool isFolder = false;
-                long size = 0;
-                DateTimeOffset? modified = null;
-                // A null-terminated list of alternating keys and values.
-                for (var i = 0; Marshal.ReadIntPtr(info, i * IntPtr.Size) is var keyPtr && keyPtr != IntPtr.Zero; i += 2)
-                {
-                    var value = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(info, (i + 1) * IntPtr.Size));
-                    switch (Marshal.PtrToStringUTF8(keyPtr))
-                    {
-                        case "st_ifmt": isFolder = value == "S_IFDIR"; break;
-                        case "st_size": long.TryParse(value, out size); break;
-                        case "st_mtime" when long.TryParse(value, out var ns):
-                            modified = DateTimeOffset.FromUnixTimeMilliseconds(ns / 1_000_000);
-                            break;
-                    }
-                }
-                return (isFolder, size, modified);
-            }
-            finally
-            {
-                afc_dictionary_free(info);
-            }
         }
 
         private static bool CommandSucceeded(IntPtr houseArrest)

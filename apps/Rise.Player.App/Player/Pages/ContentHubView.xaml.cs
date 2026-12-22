@@ -643,14 +643,16 @@ public sealed partial class ContentHubView : UserControl
                 viewModel.OpenAudioCdCommand.Execute(null);
                 break;
             case AddPlaylistTag:
-                viewModel.Run(async () =>
-                {
-                    var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
-                    if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
-                });
+                CreateNewPlaylist();
                 break;
         }
     }
+
+    private void CreateNewPlaylist() => viewModel.Run(async () =>
+    {
+        var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
+        if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
+    });
 
     private MenuFlyout? openMediaMenu;
 
@@ -672,11 +674,7 @@ public sealed partial class ContentHubView : UserControl
                 viewModel.OpenAudioCdCommand.Execute(null);
                 break;
             case AddPlaylistTag:
-                viewModel.Run(async () =>
-                {
-                    var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
-                    if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
-                });
+                CreateNewPlaylist();
                 break;
         }
     }
@@ -859,6 +857,7 @@ public sealed partial class ContentHubView : UserControl
         var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items, serviceArtist);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        details.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         details.ShowAlbumRequested += OnShowAlbumRequested;
         details.TintRequested += (_, color) => SetArtistTint(color);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
@@ -877,6 +876,9 @@ public sealed partial class ContentHubView : UserControl
     private HubSearchPage CreateSearchPage()
     {
         var page = new HubSearchPage(viewModel, hubSettings);
+        page.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        page.ArtistOpened += (_, name) => OpenArtistPage(name);
+        page.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         page.ShowAlbumRequested += OnShowAlbumRequested;
         page.ShowArtistRequested += OnShowArtistRequested;
         return page;
@@ -1242,6 +1244,11 @@ public sealed partial class ContentHubView : UserControl
             isAddingDroppedFolders = true;
             ShowFolderDropProgress(folders.Count == 1 ? System.IO.Path.GetFileName(folders[0]) : null);
             await viewModel.AddLibraryFoldersAsync(folders);
+        }
+        catch (Exception ex)
+        {
+            // The items can go away under the drop (a disconnected drive, a zip's contents).
+            viewModel.Error = ex.Message;
         }
         finally
         {

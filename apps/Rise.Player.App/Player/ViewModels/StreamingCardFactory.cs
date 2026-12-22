@@ -24,15 +24,19 @@ internal static class StreamingCardFactory
 
     /// <summary>
     /// The card for <paramref name="item"/>. Its play button runs <paramref name="play"/>. Clicking it opens an album
-    /// through <paramref name="openAlbum"/> and a playlist through <paramref name="openPlaylist"/>; anything else, and
-    /// an album or playlist given no way to open, plays.
+    /// through <paramref name="openAlbum"/>, a playlist through <paramref name="openPlaylist"/> and an artist through
+    /// <paramref name="openArtist"/>; anything else, and one of those given no way to open, plays.
+    /// <paramref name="showSource"/> puts the service's logo on the card, for a page that mixes it with the library.
     /// </summary>
     internal static LibraryHubEntry Create(
         StreamingHomeItem item,
         LibraryCardSize cardSize,
         Action<StreamingHomeItem> play,
         Action<LibraryHubEntry>? openAlbum = null,
-        Action<StreamingHomeItem>? openPlaylist = null)
+        Action<StreamingHomeItem>? openPlaylist = null,
+        Action<LibraryHubEntry>? openArtist = null,
+        bool showSource = false,
+        int trackNumber = 0)
     {
         var playCommand = new RelayCommand(() => play(item));
         var isVideo = item.Kind == StreamingItemKind.MusicVideo;
@@ -40,8 +44,9 @@ internal static class StreamingCardFactory
         {
             Title = item.Title,
             Artist = item.Subtitle,
-            // Only an album card names an album; a song's is found from the song when it is asked for.
-            Album = item.Kind == StreamingItemKind.Album ? item.Title : string.Empty,
+            // A song names its album when its service did; otherwise the album is found from the song when it is asked for.
+            Album = item.Kind == StreamingItemKind.Album ? item.Title : item.Album,
+            TrackNumber = (uint)trackNumber,
             TrackCount = item.TrackCount,
             Year = item.Year,
             Duration = item.Duration,
@@ -51,14 +56,15 @@ internal static class StreamingCardFactory
                 ? Array.Empty<string>()
                 : new[] { item.ExternalUrl },
             PlayCommand = playCommand,
+            Source = showSource ? LibraryHubEntries.SourceOfProvider(item.Provider) : LibraryItemSource.Local,
+            InLibrary = !showSource,
         };
-        // Albums open the album page and playlists the playlist page; anything else (artists, songs, stations, videos)
-        // just plays.
         entry.OpenCommand = entry.Paths.Count == 0
             ? playCommand
             : item.Kind switch
             {
                 StreamingItemKind.Album when openAlbum is not null => new RelayCommand(() => openAlbum(entry)),
+                StreamingItemKind.Artist when openArtist is not null => new RelayCommand(() => openArtist(entry)),
                 StreamingItemKind.Playlist when openPlaylist is not null => new RelayCommand(() => openPlaylist(item)),
                 _ => playCommand
             };
@@ -83,6 +89,11 @@ internal static class StreamingCardFactory
     /// </summary>
     internal static void Play(IContentHubHost host, StreamingHomeItem item)
     {
+        if (item.QueuePath is not null || IsSpotifyVideo(item))
+        {
+            host.Run(() => host.OpenRemoteTracksAsync(new[] { item.ToTrack() }, 0));
+            return;
+        }
         var target = !string.IsNullOrWhiteSpace(item.ExternalUrl)
             ? item.ExternalUrl
             : item.PreviewUrl;
@@ -106,11 +117,15 @@ internal static class StreamingCardFactory
             StreamingItemKind.Artist => new StreamingMenuTarget(entry, LibraryHubKind.Artists, PlayAndShare),
             StreamingItemKind.Station => new StreamingMenuTarget(entry, LibraryHubKind.Songs, PlayAndShare),
             StreamingItemKind.Playlist => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All & ~MediaActions.Details),
-            StreamingItemKind.MusicVideo => new StreamingMenuTarget(entry, LibraryHubKind.Videos, VideoActions),
+            StreamingItemKind.MusicVideo => new StreamingMenuTarget(entry, LibraryHubKind.Videos, IsSpotifyVideo(item) ? MediaActions.ShareLink : VideoActions),
             _ => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All)
         },
         _ => null
     };
+
+    // Spotify's link to a music video plays its song, so the link can be shared but the video has to be found by name.
+    private static bool IsSpotifyVideo(StreamingHomeItem item) =>
+        item is { Kind: StreamingItemKind.MusicVideo, Provider: StreamingProvider.Spotify };
 
     /// <summary>
     /// For a list's ContainerContentChanging: readies the container of a card as every hub card's is, and starts

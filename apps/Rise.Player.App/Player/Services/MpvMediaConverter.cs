@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,9 +29,35 @@ internal sealed class MpvMediaConverter
     private const int EndReasonError = 4;
 
     public Task ConvertAsync(MpvConvertRequest request, IProgress<double> progress, CancellationToken cancellationToken) =>
-        Task.Run(() => ConvertCore(request, progress, cancellationToken), cancellationToken);
+        Task.Run(() => ConvertToDestination(request, progress, cancellationToken), cancellationToken);
 
-    private static void ConvertCore(MpvConvertRequest request, IProgress<double> progress, CancellationToken cancellationToken)
+    // Written aside and moved into place once finished. A conversion that fails or is cancelled leaves nothing behind,
+    // and a file that already has the destination's name stays as it was.
+    private static void ConvertToDestination(MpvConvertRequest request, IProgress<double> progress, CancellationToken cancellationToken)
+    {
+        var partialPath = request.DestinationPath + ".part";
+        try
+        {
+            ConvertCore(request, partialPath, progress, cancellationToken);
+            File.Move(partialPath, request.DestinationPath, overwrite: true);
+        }
+        catch
+        {
+            TryDelete(partialPath);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Could not delete the unfinished '{path}': {ex.Message}");
+        }
+    }
+
+    private static void ConvertCore(MpvConvertRequest request, string outputPath, IProgress<double> progress, CancellationToken cancellationToken)
     {
         var handle = MpvNative.mpv_create();
         if (handle == IntPtr.Zero)
@@ -45,7 +72,8 @@ internal sealed class MpvMediaConverter
             SetOption(handle, "terminal", "no");
             SetOption(handle, "vo", "null");
             SetOption(handle, "ao", "null");
-            SetOption(handle, "o", request.DestinationPath);
+            SetOption(handle, "o", outputPath);
+            // Named here because the unfinished file's extension does not say.
             SetOption(handle, "of", request.Profile.ContainerFormat);
 
             if (request.Profile.IsVideoOutput)

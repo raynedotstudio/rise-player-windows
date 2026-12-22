@@ -17,8 +17,6 @@ internal static class LibraryHiddenStore
 
     internal static void Unhide(IEnumerable<string> paths) => Change(() => PlayerSettings.Store.ListRemove(Key, paths));
 
-    internal static void UnhideAll() => Change(() => PlayerSettings.Store.Remove(Key));
-
     private static IReadOnlyList<string> Load()
     {
         try

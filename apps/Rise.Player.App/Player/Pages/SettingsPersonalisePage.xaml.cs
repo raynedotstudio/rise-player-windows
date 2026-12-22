@@ -581,8 +581,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
         ("Blue", "#0000FF"),
     ];
 
-    internal void SetSubtitleStyleFromSettings() => SyncSubtitleControls(Settings.SubtitleStyle);
-
     // Subtitle font and colour controls must be filled before any change event can save the style.
     private void SyncSubtitleControls(PlayerSettings.SubtitleStyle style)
     {

@@ -372,7 +372,7 @@ public sealed partial class CollectionDetailsPage
                 var entry = LibraryHubEntries.FromCatalogAlbum(remote);
                 entry.Card.SetSize(LibraryCardSize.Small);
                 entry.Card.ArtistVisibility = Visibility.Collapsed;
-                LibraryHubController.AttachCommands(entry, _ => PlayRemoteAlbum(remote.Url), _ => AlbumOpened?.Invoke(this, entry));
+                LibraryHubController.AttachCommands(entry, _ => PlayPaths(new[] { remote.Url }), _ => AlbumOpened?.Invoke(this, entry));
                 moreRemoteAlbums.Add(entry);
             }
 
@@ -439,20 +439,6 @@ public sealed partial class CollectionDetailsPage
 
     private void PlayPaths(IReadOnlyList<string> paths) =>
         viewModel.Run(() => viewModel.OpenAsync(paths, scanFolder: false));
-
-    private void PlayRemoteAlbum(string url)
-    {
-        viewModel.Run(async () =>
-        {
-            var collection = await StreamingService.Instance.ResolveCollectionAsync(url);
-            if (collection.Tracks.Count == 0) return;
-            var first = collection.Tracks[0];
-            var playable = await StreamingService.Instance.ResolvePlayableUrlAsync(first);
-            if (string.IsNullOrWhiteSpace(playable)) return;
-            StreamingService.Instance.Register(playable, new RemoteTrackInfo(first.Title, first.Artist, first.Album, first.ArtworkUrl));
-            await viewModel.OpenAsync(new[] { playable }, scanFolder: false);
-        });
-    }
 
     private async Task LoadMoreInLibraryAlbumArtAsync(LibraryHubEntry entry, CancellationToken ct)
     {

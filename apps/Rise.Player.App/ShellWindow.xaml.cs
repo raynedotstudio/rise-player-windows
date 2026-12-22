@@ -630,8 +630,6 @@ public sealed partial class ShellWindow : Window
 
     private AnimatedIcon ActiveBackIcon => nowPlayingFromHub ? CollapseNowPlayingAnimatedIcon : BackAnimatedIcon;
 
-    private Grid EnsureNowPlayingOverlay() => NowPlayingOverlay ?? (Grid)WindowLayout.FindName(nameof(NowPlayingOverlay));
-
     private void AnimateNowPlayingOpen()
     {
         nowPlayingStoryboard?.Stop();
@@ -1038,7 +1036,7 @@ public sealed partial class ShellWindow : Window
         }
     }
 
-    private string? lastMetadataPath;
+    private (string Path, string? Title, string? Artist, string? Album, byte[]? AlbumArt) lastMetadata;
 
     private bool? lastMediaControlsPlaying;
     private bool? lastMediaControlsHasMedia;
@@ -1055,9 +1053,12 @@ public sealed partial class ShellWindow : Window
             mediaControls.SetPlaybackStatus(playing, hasMedia);
         }
         var props = ViewModel.Properties;
-        if (props != null && props.Path != lastMetadataPath)
+        if (props is null) return;
+        // A stream's title and cover arrive after it starts, and a radio station's change while it plays.
+        var metadata = (props.Path, props.Title, props.Artist, props.Album, props.AlbumArt);
+        if (metadata != lastMetadata)
         {
-            lastMetadataPath = props.Path;
+            lastMetadata = metadata;
             mediaControls.SetMetadata(props.Title, props.Artist, props.Album, props.AlbumArt, props.IsStream);
         }
     }

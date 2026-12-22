@@ -86,18 +86,10 @@ internal static class CdRipper
             onProgress?.Invoke(new CdRipProgress(track.Number, total, track.Title, trackStart));
             var request = new MpvConvertRequest(track.Path, outputPath, options.Profile, 0, false,
                 options.IsLossless ? 0 : options.BitrateKbps);
-            try
-            {
-                await converter.ConvertAsync(request, new InlineProgress<double>(percent =>
-                    onProgress?.Invoke(new CdRipProgress(track.Number, total, track.Title,
-                        trackStart + trackSpan * Math.Clamp(percent, 0, 100) / 100))), cancellationToken).ConfigureAwait(false);
-                WriteTags(outputPath, disc, track);
-            }
-            catch
-            {
-                TryDelete(outputPath);
-                throw;
-            }
+            await converter.ConvertAsync(request, new InlineProgress<double>(percent =>
+                onProgress?.Invoke(new CdRipProgress(track.Number, total, track.Title,
+                    trackStart + trackSpan * Math.Clamp(percent, 0, 100) / 100))), cancellationToken).ConfigureAwait(false);
+            WriteTags(outputPath, disc, track);
         }
         onProgress?.Invoke(new CdRipProgress(disc.Tracks[^1].Number, total, disc.Tracks[^1].Title, 100));
     }
@@ -133,13 +125,6 @@ internal static class CdRipper
         {
             Debug.WriteLine($"Unable to tag ripped track '{path}': {ex.Message}");
         }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>

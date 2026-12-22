@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -20,7 +22,12 @@ internal static class VisualiserPalette
                     var accent = new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
                     return AccentShades(accent.R, accent.G, accent.B);
                 }
-                catch { return null; }
+                catch (Exception ex)
+                {
+                    // UISettings can fail with several WinRT errors. The effect's own colours are used instead.
+                    Debug.WriteLine($"Visualiser accent colour unavailable: {ex.Message}");
+                    return null;
+                }
             case "Custom":
                 var parsed = customColours
                     .Select(TryParseHex)
@@ -72,8 +79,10 @@ internal static class VisualiserPalette
             }
             return ExtractPalette(samples, PaletteSize);
         }
-        catch
+        catch (Exception ex)
         {
+            // Covers come from arbitrary files and the decoder reports bad ones with many WinRT errors. No palette is a normal result.
+            Debug.WriteLine($"Visualiser album-art palette failed: {ex.Message}");
             return null;
         }
     }
@@ -98,13 +107,9 @@ internal static class VisualiserPalette
         var text = hex.TrimStart('#');
         if (text.Length == 8) text = text[2..];
         if (text.Length != 6) return null;
-        try
-        {
-            return ((byte)Convert.ToInt32(text[..2], 16),
-                    (byte)Convert.ToInt32(text[2..4], 16),
-                    (byte)Convert.ToInt32(text[4..6], 16));
-        }
-        catch { return null; }
+        return uint.TryParse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb)
+            ? ((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)
+            : null;
     }
 
     private static void RgbToHsv(byte r, byte g, byte b, out double h, out double s, out double v)
@@ -122,7 +127,8 @@ internal static class VisualiserPalette
         if (h < 0) h += 360;
     }
 
-    private static (byte R, byte G, byte B) HsvToRgb(double h, double s, double v)
+    // h is in degrees, from 0 up to but not including 360. s and v are 0 to 1.
+    internal static (byte R, byte G, byte B) HsvToRgb(double h, double s, double v)
     {
         double c = v * s, x = c * (1 - Math.Abs((h / 60) % 2 - 1)), m = v - c;
         (double r1, double g1, double b1) = h switch

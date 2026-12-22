@@ -106,7 +106,7 @@ public static class StreamingLibraryParser
                 (uint)Math.Max(0, track.ReadInt("trackNumber")),
                 Math.Max(0, track.ReadObject("duration")?.ReadInt("totalMilliseconds") ?? 0),
                 ParseTimeMs(entry.ReadObject("addedAt")?.ReadString("isoString")),
-                SpotifyHomeParser.ReadBestSourceUrl(album?.ReadObject("coverArt"))));
+                SpotifyEntityReader.ReadImage(album?.ReadObject("coverArt"))));
         }
         var total = library.ReadInt("totalCount", -1);
         var hasMore = count > 0 && (total < 0 || offset + count < total);

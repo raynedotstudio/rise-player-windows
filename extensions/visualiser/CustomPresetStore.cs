@@ -35,16 +35,21 @@ internal sealed class CustomPresetStore
     {
         if (!IsSupported(source)) return null;
 
-        foreach (var old in Directory.EnumerateFiles(folder).Where(IsSupported).ToArray())
+        // Copied before the old preset is deleted, so a failed copy does not leave the user without one.
+        var dest = Path.Combine(folder, Path.GetFileName(source));
+        if (!SamePath(source, dest)) File.Copy(source, dest, overwrite: true);
+
+        foreach (var old in Directory.EnumerateFiles(folder).Where(file => IsSupported(file) && !SamePath(file, dest)).ToArray())
         {
             try { File.Delete(old); } catch (Exception ex) { Debug.WriteLine($"Could not delete old preset '{old}': {ex}"); }
         }
 
-        var dest = Path.Combine(folder, Path.GetFileName(source));
-        File.Copy(source, dest, overwrite: true);
         activePath = dest;
         return dest;
     }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsSupported(string path) =>
         SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());

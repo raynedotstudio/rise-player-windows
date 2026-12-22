@@ -89,12 +89,14 @@ internal sealed class StreamingService : IStreamingService
         return MusicCollection.Failure("This link is not a supported music service link.");
     }
 
+    // A song in the library plays from there.
     // A music video is found somewhere it plays as video (MusicVideoResolver): no service's song player shows one.
     // A Spotify track plays in full in Spotify's own player for a signed-in listener, unless Spotify has said it cannot
     // here. A signed-in Apple Music subscriber hears Apple Music songs in full from Apple Music itself. Anything else
     // is matched to a full YouTube Music upload, falling back to the service's preview clip.
     public Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default)
     {
+        if (track.LibraryPath is { } own) return Task.FromResult<string?>(own);
         if (track.IsVideo) return MusicVideoResolver.ResolveAsync(track, cancellationToken);
         if (track.SpotifyId is { } spotifyId && SpotifyTrackUri.IsTrackId(spotifyId) &&
             SpotifyPlaybackAvailability.CanPlay && StreamingSessionStore.HasSignedIn(StreamingProvider.Spotify))

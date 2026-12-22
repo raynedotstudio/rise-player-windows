@@ -161,9 +161,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
     internal void ApplyComponentStates(bool equaliserInstalled) =>
         EqualiserSection.Visibility = equaliserInstalled.ToVisibility();
 
-    internal void SetSoundProfileTag(string tag) => ComboBoxTagHelper.SelectByTag(SoundProfileCombo, tag, selectFirstWhenMissing: true);
-
-
     internal void SetInitializing(bool value) => initializing = value;
 
 

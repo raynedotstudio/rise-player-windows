@@ -55,6 +55,14 @@ internal static class AppleMusicApi
         return match is null ? null : AppleMusicApiParser.ParseResourceIds(match).FirstOrDefault();
     }
 
+    /// <summary>The catalog id of the artist with exactly this name; null when none has it or the request fails.</summary>
+    internal static async Task<string?> FindArtistIdAsync(StreamingSession session, string storefront, string name, CancellationToken cancellationToken = default)
+    {
+        var term = Uri.EscapeDataString(name.Trim());
+        var json = await GetAsync(session, $"catalog/{storefront}/search?types=artists&limit=5&term={term}", cancellationToken).ConfigureAwait(false);
+        return json is null ? null : AppleMusicApiParser.ParseArtistSearch(json, name);
+    }
+
     /// <summary>Reads every page of a song list, up to <see cref="MaxTracks"/> songs.</summary>
     internal static async Task<IReadOnlyList<MusicTrack>> GetAllTracksAsync(StreamingSession session, string path, CancellationToken cancellationToken = default)
     {

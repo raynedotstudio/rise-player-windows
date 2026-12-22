@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -32,6 +33,8 @@ internal sealed record AppleDeviceStorageSegment(
 
 internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, IDisposable
 {
+    private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IMediaDeviceService service;
     private readonly DeviceHostBridge bridge;
     private readonly MediaDeviceItemViewModel device;
@@ -40,6 +43,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     private CancellationTokenSource? firmwareCts;
     private AppleDeviceHardwareInfo? latestHardware;
     private bool appIconsRequested;
+    // Set once the page has been left, so a device that is ejected and then reported unplugged navigates back once.
+    private bool hasLeft;
 
     [ObservableProperty]
     public partial bool IsLoading { get; set; } = true;
@@ -56,9 +61,6 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     // The device's own wallpaper, or a bundled one for its iOS version when it cannot be read. Null for iPods.
     [ObservableProperty]
     public partial string? WallpaperPath { get; set; }
-
-    [ObservableProperty]
-    public partial int SelectedTabIndex { get; set; }
 
     [ObservableProperty]
     public partial bool IsFirmwareBusy { get; set; }
@@ -84,7 +86,6 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         var rel = AppleDeviceParser.ResolveIconRelativePath(
             device.Hardware ?? new AppleDeviceHardwareInfo(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty));
         DeviceIconBitmap = device.IconBitmap ?? (string.IsNullOrEmpty(rel) ? null : bridge.LoadIconBitmap(rel));
-        service.DeviceRemoved += OnServiceDeviceRemoved;
     }
 
     private bool IsPad => DeviceType.Contains("iPad", StringComparison.OrdinalIgnoreCase);
@@ -168,8 +169,13 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     public event EventHandler? Ejected;
     public event EventHandler? Disconnected;
 
-    public async Task LoadAsync(bool forceRefresh = false)
+    // Runs each time the page is shown. Dispose undoes it each time the page is left.
+    public async Task LoadAsync()
     {
+        hasLeft = false;
+        service.DeviceRemoved -= OnServiceDeviceRemoved;
+        service.DeviceRemoved += OnServiceDeviceRemoved;
+
         if (service.GetDevice(device.Id) is null)
         {
             IsLoading = false;
@@ -178,29 +184,24 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             return;
         }
 
-        if (!forceRefresh && service.TryGetCachedSnapshot(device.Id) is { } cached)
-        {
-            await ApplySnapshotAsync(cached);
-            IsLoading = false;
-            OnPropertyChanged(nameof(HasMusic));
-            RaiseStateChanged();
-            return;
-        }
-
-        loadCts?.Cancel();
-        loadCts?.Dispose();
-        loadCts = new CancellationTokenSource();
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(loadCts.Token, timeoutCts.Token);
-        var token = linkedCts.Token;
-
-        IsLoading = true;
-        RaiseStateChanged();
-
+        CancelLoad();
+        // Held locally: a later load or Dispose replaces the field while this one is still running.
+        var cts = loadCts = new CancellationTokenSource();
         try
         {
-            var snapshot = await AppleDeviceLibraryService.LoadAsync(device.Id, device.Name, device.Model, device.RootPath, device.Hardware, token);
-            if (loadCts.Token.IsCancellationRequested) return;
+            if (service.TryGetCachedSnapshot(device.Id) is { } cached)
+            {
+                await ApplySnapshotAsync(cached);
+                return;
+            }
+
+            IsLoading = true;
+            RaiseStateChanged();
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            timeoutCts.CancelAfter(LoadTimeout);
+            var snapshot = await AppleDeviceLibraryService.LoadAsync(device.Id, device.Name, device.Model, device.RootPath, device.Hardware, timeoutCts.Token);
+            if (cts.IsCancellationRequested) return;
             if (service.GetDevice(device.Id) is null)
             {
                 RaiseDisconnected();
@@ -212,21 +213,40 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         }
         catch (OperationCanceledException)
         {
-            BuildDetailRows(new AppleDeviceLibrarySnapshot(
-                DeviceName,
-                device.Hardware ?? new AppleDeviceHardwareInfo(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty),
-                Array.Empty<AppleDeviceMediaItem>(),
-                Array.Empty<AppleDeviceMediaItem>(),
-                Array.Empty<AppleDeviceMediaItem>(),
-                Array.Empty<AppleDevicePhotoItem>()));
+            // Out of time rather than left: show what is already known about the device.
+            if (!cts.IsCancellationRequested)
+            {
+                BuildDetailRows(new AppleDeviceLibrarySnapshot(
+                    DeviceName,
+                    device.Hardware ?? new AppleDeviceHardwareInfo(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty),
+                    Array.Empty<AppleDeviceMediaItem>(),
+                    Array.Empty<AppleDeviceMediaItem>(),
+                    Array.Empty<AppleDeviceMediaItem>(),
+                    Array.Empty<AppleDevicePhotoItem>()));
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Kept broad: a device unplugged mid-load fails anywhere, and the page then shows its empty states.
+            Debug.WriteLine($"Device details could not be loaded: {ex}");
+        }
         finally
         {
-            IsLoading = false;
-            OnPropertyChanged(nameof(HasMusic));
-            RaiseStateChanged();
+            // A load that was replaced must not end the loading state of the one that replaced it.
+            if (!cts.IsCancellationRequested)
+            {
+                IsLoading = false;
+                OnPropertyChanged(nameof(HasMusic));
+                RaiseStateChanged();
+            }
         }
+    }
+
+    private void CancelLoad()
+    {
+        loadCts?.Cancel();
+        loadCts?.Dispose();
+        loadCts = null;
     }
 
     private async Task ApplySnapshotAsync(AppleDeviceLibrarySnapshot snapshot)
@@ -270,7 +290,6 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         appIconsRequested = true;
 
         var cacheFolder = Path.Combine(bridge.DataFolder, "appicons");
-        Directory.CreateDirectory(cacheFolder);
         var missing = new List<AppleDeviceAppItem>();
         foreach (var app in AppItems)
         {
@@ -287,6 +306,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         {
             try
             {
+                Directory.CreateDirectory(cacheFolder);
                 LibimobiledeviceBridge.ReadAppIcons(udid, byBundle.Keys, (bundleId, png) =>
                 {
                     var path = AppIconPath(cacheFolder, bundleId);
@@ -294,9 +314,12 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
                     dispatcher?.TryEnqueue(() => byBundle[bundleId].IconPath = path);
                 }, token);
             }
-            // Icons are decoration: a disconnect or a full disk leaves the placeholders.
-            catch (OperationCanceledException) { }
-            catch (IOException) { }
+            catch (OperationCanceledException) { /* The page was left. The rest are fetched on the next visit. */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Icons are decoration: a full disk leaves the placeholders.
+                Debug.WriteLine($"App icons could not be cached: {ex.Message}");
+            }
         }, CancellationToken.None);
     }
 
@@ -335,33 +358,38 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             RaiseDisconnected();
     }
 
-    private void RaiseDisconnected()
+    private void RaiseDisconnected() => RunOnUi(() => LeaveOnce(Disconnected));
+
+    // On the UI thread only, which is what guards hasLeft.
+    private void LeaveOnce(EventHandler? reason)
     {
-        if (dispatcher is null || dispatcher.HasThreadAccess)
-            Disconnected?.Invoke(this, EventArgs.Empty);
-        else
-            dispatcher.TryEnqueue(() => Disconnected?.Invoke(this, EventArgs.Empty));
+        if (hasLeft) return;
+        hasLeft = true;
+        reason?.Invoke(this, EventArgs.Empty);
     }
 
-    private void RaiseStateChanged()
+    private void RaiseStateChanged() => RunOnUi(() => StateChanged?.Invoke(this, EventArgs.Empty));
+
+    private void RunOnUi(Action action)
     {
-        if (dispatcher is null || dispatcher.HasThreadAccess)
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        else
-            dispatcher.TryEnqueue(() => StateChanged?.Invoke(this, EventArgs.Empty));
+        if (dispatcher is null || dispatcher.HasThreadAccess) action();
+        else dispatcher.TryEnqueue(() => action());
     }
+
+    private string[] MusicPaths() =>
+        MusicItems.Select(item => item.FilePath).OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
 
     [RelayCommand]
     private async Task PlayAllMusicAsync()
     {
-        var paths = MusicItems.Select(m => m.FilePath).Where(p => !string.IsNullOrWhiteSpace(p)).Cast<string>().ToArray();
+        var paths = MusicPaths();
         if (paths.Length > 0) await bridge.QueuePathsAsync(paths, 0);
     }
 
     [RelayCommand]
     private async Task ShuffleMusicAsync()
     {
-        var paths = MusicItems.Select(m => m.FilePath).Where(p => !string.IsNullOrWhiteSpace(p)).Cast<string>().ToArray();
+        var paths = MusicPaths();
         if (paths.Length > 0) await bridge.ShufflePathsAsync(paths);
     }
 
@@ -373,7 +401,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         {
             if (item.Category == AppleDeviceMediaCategory.Music)
             {
-                var paths = MusicItems.Select(m => m.FilePath).Where(p => !string.IsNullOrWhiteSpace(p)).Cast<string>().ToArray();
+                var paths = MusicPaths();
                 var index = Array.IndexOf(paths, item.FilePath);
                 if (index >= 0)
                 {
@@ -387,20 +415,29 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         }
 
         if (item.StorageFile is not null)
-            await Windows.System.Launcher.LaunchFileAsync(item.StorageFile);
+            await LaunchAsync(() => Task.FromResult(item.StorageFile));
+    }
+
+    // Opens a file in its default app. A device unplugged meanwhile fails with any HRESULT, and nothing opens.
+    private static async Task LaunchAsync(Func<Task<StorageFile>> getFile)
+    {
+        try
+        {
+            await Windows.System.Launcher.LaunchFileAsync(await getFile());
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Device file could not be opened: {ex.Message}");
+        }
     }
 
     [RelayCommand]
     private static async Task OpenPhotoAsync(AppleDevicePhotoItem? photo)
     {
-        if (photo is null) return;
-        try
-        {
-            var file = photo.StorageFile ?? (photo.FilePath is not null ? await StorageFile.GetFileFromPathAsync(photo.FilePath) : null);
-            if (file is not null)
-                await Windows.System.Launcher.LaunchFileAsync(file);
-        }
-        catch { }
+        if (photo?.StorageFile is { } file)
+            await LaunchAsync(() => Task.FromResult(file));
+        else if (photo?.FilePath is { } path)
+            await LaunchAsync(() => StorageFile.GetFileFromPathAsync(path).AsTask());
     }
 
     [RelayCommand]
@@ -412,7 +449,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         if (await service.EjectDeviceAsync(device.Id, device.RootPath))
         {
             await bridge.ShowNoticeAsync(ResourceStrings.Get("Devices_SafeToDisconnect"), "\uF847");
-            Ejected?.Invoke(this, EventArgs.Empty);
+            LeaveOnce(Ejected);
         }
     }
 
@@ -498,7 +535,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     {
         var (ok, message) = await AppleFirmwareService.RunRestoreAsync(ActiveHardware?.Udid, ipswPath, eraseRestore, progress, ct);
         await bridge.ShowNoticeAsync(message, ok ? "\uE73E" : "\uE783");
-        if (ok) _ = LoadAsync();
+        // Leaving the page cancels the token, and a page that is gone must not be loaded again.
+        if (ok && !ct.IsCancellationRequested) _ = LoadAsync();
     }
 
     private CancellationToken BeginFirmwareOperation(string status, bool indeterminate)
@@ -541,10 +579,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
     public void Dispose()
     {
+        hasLeft = true;
         service.DeviceRemoved -= OnServiceDeviceRemoved;
-        loadCts?.Cancel();
-        loadCts?.Dispose();
-        loadCts = null;
+        CancelLoad();
         firmwareCts?.Cancel();
         firmwareCts?.Dispose();
         firmwareCts = null;

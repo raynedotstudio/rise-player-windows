@@ -31,7 +31,7 @@ internal static class SpotifyAccount
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
-            foreach (KeyValuePair<string, string> header in SpotifyHomeProvider.CreateWebPlayerHeaders(session))
+            foreach (KeyValuePair<string, string> header in SpotifyPathfinder.Headers(session))
                 request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             using var response = await StreamingHttp.Shared.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)

@@ -16,12 +16,15 @@
         </Style>
 
         <!-- The strip fills each column downwards before starting the next, so its rows are set on the panel:
-             one row of cards, or two rows of compact ones. -->
+             one row of cards, or two or three rows of compact ones. -->
         <ItemsPanelTemplate x:Key="OneRowPanel">
             <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="1" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="TwoRowPanel">
             <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="2" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="ThreeRowPanel">
+            <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="3" />
         </ItemsPanelTemplate>
     </UserControl.Resources>
 

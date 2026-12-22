@@ -47,17 +47,6 @@ internal static class AccentColourService
             Apply(PlayerSettings.AccentColourAdaptive);
     }
 
-    internal static Task UpdateFromAlbumArtElementAsync(UIElement element)
-    {
-        var mode = PlayerSettings.LoadAccentColour();
-        if (!string.Equals(mode, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) &&
-            !(string.Equals(mode, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) && lastPageColor is null))
-            return Task.CompletedTask;
-
-        // Re-use the same media accent extraction as HubMediaBar so Adaptive/AlbumArt stay identical.
-        return ApplyFromMediaAsync(lastMedia, ++mediaVersion);
-    }
-
     internal static void UpdateFromMedia(MediaProperties? properties)
     {
         lastMedia = properties;

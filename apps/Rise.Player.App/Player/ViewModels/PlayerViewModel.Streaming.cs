@@ -22,11 +22,24 @@ public sealed partial class PlayerViewModel
         previous.Dispose();
     }
 
-    // Expands a music service link (Apple Music, Spotify) into playable tracks. Playback starts as soon as the
-    // first track resolves; remaining tracks are resolved one at a time in the background and join the queue as
-    // they become ready, so the next track is usable quickly and playback is never starved by parallel searches.
-    private async Task OpenCollectionAsync(string url)
+    // Expands a music service link (Apple Music, Spotify) into playable tracks and plays them from the first.
+    private Task OpenCollectionAsync(string url) => PlayTracksAsync(0, async token =>
     {
+        var collection = await streaming.ResolveCollectionAsync(url, token);
+        if (!token.IsCancellationRequested && (collection.Error is not null || collection.Tracks.Count == 0))
+            Error = collection.Error ?? "No playable tracks were found for this link.";
+        return collection.Error is null ? collection.Tracks : Array.Empty<MusicTrack>();
+    });
+
+    public Task OpenRemoteTracksAsync(IReadOnlyList<MusicTrack> tracks, int startIndex) =>
+        tracks.Count == 0 ? Task.CompletedTask : PlayTracksAsync(startIndex, _ => Task.FromResult(tracks));
+
+    // Playback starts as soon as one track resolves: the one asked for, or else the first that plays. The remaining
+    // tracks are resolved in the background and join the queue as they become ready, so the next track is usable
+    // quickly and playback is never starved by parallel searches.
+    private async Task PlayTracksAsync(int startIndex, Func<CancellationToken, Task<IReadOnlyList<MusicTrack>>> getTracks)
+    {
+        if (disposed) return;
         CancelCollectionResolution();
         if (!PlayerSettingsStore.Instance.StreamingEnabled)
         {
@@ -36,97 +49,57 @@ public sealed partial class PlayerViewModel
         var cts = new CancellationTokenSource();
         collectionResolutionCts = cts;
         var token = cts.Token;
+        var version = currentOpenVersion;
+        var opened = false;
+        var expanding = false;
         IsBusy = true;
         try
         {
-            var collection = await streaming.ResolveCollectionAsync(url, token);
-            if (disposed || token.IsCancellationRequested) return;
-            if (collection.Error != null || collection.Tracks.Count == 0)
-            {
-                Error = collection.Error ?? "No playable tracks were found for this link.";
-                return;
-            }
+            var tracks = await getTracks(token);
+            if (disposed || token.IsCancellationRequested || tracks.Count == 0) return;
 
-            // Only resolve the first usable track before playback starts.
-            var firstIndex = -1;
-            string? firstPath = null;
-            for (var i = 0; i < collection.Tracks.Count && firstPath is null; i++)
+            var firstIndex = Math.Clamp(startIndex, 0, tracks.Count - 1);
+            var firstPath = await ResolvePlayableSafeAsync(tracks[firstIndex], token);
+            for (var i = 0; i < tracks.Count && firstPath is null; i++)
             {
-                firstPath = await ResolvePlayableSafeAsync(collection.Tracks[i], token);
-                if (firstPath is not null) firstIndex = i;
                 if (disposed || token.IsCancellationRequested) return;
+                if (i == startIndex) continue;
+                firstPath = await ResolvePlayableSafeAsync(tracks[i], token);
+                firstIndex = i;
             }
+            if (disposed || token.IsCancellationRequested) return;
             if (firstPath is null)
             {
-                Error = collection.Tracks is [{ IsVideo: true }] ? MusicVideoUnavailableMessage() : "No playable tracks were found for this link.";
-                return;
-            }
-
-            RegisterResolvedTrack(collection.Tracks[firstIndex], firstPath);
-            folderScanVersion++;
-            queue.Replace(new[] { firstPath }, 0);
-            ApplyQueueReplacement();
-            RebuildQueueItems();
-            await OpenCurrentAsync();
-            if (!disposed && !token.IsCancellationRequested && collection.Tracks.Count > 1)
-                _ = ExpandCollectionQueueAsync(collection.Tracks, firstIndex, firstPath, cts);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Report(ex); }
-        finally
-        {
-            if (IsBusy) IsBusy = false;
-        }
-    }
-
-    public async Task OpenRemoteTracksAsync(IReadOnlyList<MusicTrack> tracks, int startIndex)
-    {
-        if (disposed || tracks.Count == 0) return;
-        CancelCollectionResolution();
-        if (!PlayerSettingsStore.Instance.StreamingEnabled)
-        {
-            Error = Strings.Get("Vm_Streaming_Disabled.Text");
-            return;
-        }
-        var cts = new CancellationTokenSource();
-        collectionResolutionCts = cts;
-        var token = cts.Token;
-        var targetIndex = Math.Clamp(startIndex, 0, tracks.Count - 1);
-        IsBusy = true;
-        try
-        {
-            var firstPath = await ResolvePlayableSafeAsync(tracks[targetIndex], token);
-            var firstIndex = targetIndex;
-            if (firstPath is null)
-            {
-                for (var i = 0; i < tracks.Count && firstPath is null; i++)
-                {
-                    if (i == targetIndex) continue;
-                    firstPath = await ResolvePlayableSafeAsync(tracks[i], token);
-                    if (firstPath is not null) firstIndex = i;
-                    if (disposed || token.IsCancellationRequested) return;
-                }
-            }
-            if (firstPath is null)
-            {
-                Error = "No playable tracks were found for this album.";
+                Error = tracks is [{ IsVideo: true }] ? MusicVideoUnavailableMessage() : "No playable tracks were found.";
                 return;
             }
 
             RegisterResolvedTrack(tracks[firstIndex], firstPath);
+            // Songs swapped in an earlier queue say nothing about this one.
+            queueSubstitutions.Clear();
             folderScanVersion++;
             queue.Replace(new[] { firstPath }, 0);
             ApplyQueueReplacement();
-            RebuildQueueItems();
+            opened = true;
             await OpenCurrentAsync();
-            if (!disposed && !token.IsCancellationRequested && tracks.Count > 1)
-                _ = ExpandCollectionQueueAsync(tracks, firstIndex, firstPath, cts);
+            if (disposed || token.IsCancellationRequested || tracks.Count == 1) return;
+            expanding = true;
+            _ = ExpandCollectionQueueAsync(tracks, firstIndex, firstPath, cts);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Report(ex); }
         finally
         {
-            if (IsBusy) IsBusy = false;
+            var current = ReferenceEquals(collectionResolutionCts, cts);
+            if (!expanding && current)
+            {
+                collectionResolutionCts = null;
+                cts.Dispose();
+            }
+            // Opening the song ends the busy state itself. Before that it is this request's to end, unless a newer
+            // request or song has taken it over.
+            if (!opened && collectionResolutionCts is null && version == currentOpenVersion) IsBusy = false;
+            if (!expanding && current) ExtendQueueIfRunningOut();
         }
     }
 
@@ -220,12 +193,16 @@ public sealed partial class PlayerViewModel
         }
     }
 
-    private void RegisterResolvedTrack(MusicTrack track, string path) =>
+    private void RegisterResolvedTrack(MusicTrack track, string path)
+    {
+        // The library already knows its own songs.
+        if (track.LibraryPath is not null) return;
         streaming.Register(path, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl)
         {
             // A music video that could only be given as its service's short preview is marked, so playing it says so.
             IsVideoPreview = track.IsVideo && path == track.PreviewUrl
         });
+    }
 
     // Why a music video has nothing to play: no yt-dlp to play it from YouTube with, or no upload of it found there.
     private string MusicVideoUnavailableMessage() =>
@@ -331,8 +308,12 @@ public sealed partial class PlayerViewModel
             Properties = props;
             HasMedia = true;
             var recordedProps = Properties;
-            _ = Task.Run(() => RecentlyPlayedStore.Record(recordedProps));
-            RefreshRecentlyPlayed();
+            // The list is read again once the item is in it.
+            _ = Task.Run(() =>
+            {
+                RecentlyPlayedStore.Record(recordedProps);
+                dispatcher.Enqueue(() => { if (!disposed) RefreshRecentlyPlayed(); });
+            });
             if (!string.IsNullOrEmpty(Properties.ArtworkError)) Error = Properties.ArtworkError;
             OfferOrResume(path);
             CanSetVolume = playback.CanSetVolume;
@@ -371,24 +352,28 @@ public sealed partial class PlayerViewModel
             fallbackPath = await ResolveFallbackSafeAsync(path);
             if (fallbackPath is null) Report(ex);
         }
+        catch (Exception ex) when (disposed || openVersion != currentOpenVersion)
+        {
+            // It failed after another track took its place, whose state it must not touch.
+            Debug.WriteLine(ex);
+        }
         catch (Exception ex)
         {
             HasMedia = false;
             Properties = null;
             Report(ex);
         }
-        finally
+        if (disposed || openVersion != currentOpenVersion) return;
+
+        IsBusy = false;
+        SyncCurrentQueueItem();
+        NotifyNavigation();
+        UpdateNextPath();
+        Refresh();
+        if (HasMedia && !IsPlaying)
         {
-            IsBusy = false;
-            SyncCurrentQueueItem();
-            NotifyNavigation();
-            UpdateNextPath();
+            await GuardAsync(playback.TogglePauseAsync);
             Refresh();
-            if (HasMedia && !IsPlaying)
-            {
-                await playback.TogglePauseAsync();
-                Refresh();
-            }
         }
         if (fallbackPath is not null && !disposed && openVersion == currentOpenVersion &&
             string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase))

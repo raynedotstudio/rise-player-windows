@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Xml;
 using System.Xml.Linq;
 
 namespace Rise.DeviceSupport;
@@ -31,7 +33,6 @@ internal static class AppleLockdownClient
     private const int MuxPort = 27015;
     private const int LockdownPortNetworkOrder = 32498; // htons(62078)
     private const int ConnectTimeoutMs = 1000;
-    private static readonly XmlReaderSettings PlistReaderSettings = new() { DtdProcessing = DtdProcessing.Ignore };
 
     public static async Task<LockdownDeviceInfo?> TryQueryByUdidAsync(string? udid)
     {
@@ -41,7 +42,7 @@ internal static class AppleLockdownClient
             if (deviceId is null) return null;
 
             using var client = new TcpClient();
-            using var cts = new System.Threading.CancellationTokenSource(ConnectTimeoutMs);
+            using var cts = new CancellationTokenSource(ConnectTimeoutMs);
             await client.ConnectAsync(MuxHost, MuxPort, cts.Token).ConfigureAwait(false);
             client.ReceiveTimeout = 1500;
             client.SendTimeout = 1500;
@@ -49,7 +50,7 @@ internal static class AppleLockdownClient
             using var stream = client.GetStream();
             var connectXml = $"<plist version=\"1.0\"><dict><key>MessageType</key><string>Connect</string><key>DeviceID</key><integer>{deviceId.Value}</integer><key>PortNumber</key><integer>{LockdownPortNetworkOrder}</integer></dict></plist>";
             SendMux(stream, 2, connectXml);
-            var connResp = ParsePlistDict(ReadMux(stream));
+            var connResp = ApplePlist.ParseFlatDict(ReadMux(stream));
             if (connResp.TryGetValue("Number", out var num) && num != "0")
                 return null;
 
@@ -78,8 +79,10 @@ internal static class AppleLockdownClient
                 ModelNumber: Get(values, "ModelNumber"),
                 UniqueDeviceId: Get(values, "UniqueDeviceID"));
         }
-        catch
+        catch (Exception ex)
         {
+            // Usual without Apple's device service or with the device locked: the caller has other sources for all of this.
+            Debug.WriteLine($"Lockdown query failed: {ex.Message}");
             return null;
         }
     }
@@ -110,7 +113,7 @@ internal static class AppleLockdownClient
         for (var attempt = 0; attempt < 2; attempt++)
         {
             using var client = new TcpClient();
-            using var cts = new System.Threading.CancellationTokenSource(ConnectTimeoutMs);
+            using var cts = new CancellationTokenSource(ConnectTimeoutMs);
             await client.ConnectAsync(MuxHost, MuxPort, cts.Token).ConfigureAwait(false);
             client.ReceiveTimeout = 1500;
             client.SendTimeout = 1500;
@@ -119,14 +122,13 @@ internal static class AppleLockdownClient
             SendMux(stream, 1, "<plist version=\"1.0\"><dict><key>MessageType</key><string>ListDevices</string></dict></plist>");
             var listXml = ReadMux(stream);
 
-            var doc = ParseXml(listXml);
-            var array = doc?.Root?.Element("dict")?.Element("array");
+            var array = ApplePlist.ParseRoot(listXml)?.Element("dict")?.Element("array");
             if (array is not null)
             {
                 int? firstId = null;
                 foreach (var devDict in array.Elements("dict"))
                 {
-                    var top = ReadDictFlat(devDict);
+                    var top = ApplePlist.ReadFlatDict(devDict);
                     if (!top.TryGetValue("DeviceID", out var idStr) || !int.TryParse(idStr, out var devId))
                         continue;
                     firstId ??= devId;
@@ -137,7 +139,7 @@ internal static class AppleLockdownClient
                     var propsDict = devDict.Element("dict");
                     if (propsDict is not null)
                     {
-                        var props = ReadDictFlat(propsDict);
+                        var props = ApplePlist.ReadFlatDict(propsDict);
                         if (props.TryGetValue("SerialNumber", out var serial) &&
                             string.Equals(serial.Replace("-", string.Empty).Trim(), normalizedTarget, StringComparison.OrdinalIgnoreCase))
                             return devId;
@@ -190,73 +192,15 @@ internal static class AppleLockdownClient
         }
     }
 
-    private static XDocument? ParseXml(string xml)
-    {
-        try
-        {
-            using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            return XDocument.Load(reader);
-        }
-        catch { return null; }
-    }
+    // Lockdown answers with its result under "Value": a dictionary for the whole domain, a scalar for a single key.
+    private static XElement? FindValue(string xml) =>
+        ApplePlist.Entries(ApplePlist.ParseRoot(xml)?.Element("dict")).FirstOrDefault(entry => entry.Key == "Value").Value;
 
-    private static Dictionary<string, string> ParsePlistDict(string xml)
-    {
-        var dict = ParseXml(xml)?.Root?.Element("dict");
-        return dict is null ? new() : ReadDictFlat(dict);
-    }
+    private static Dictionary<string, string> ParseLockdownValueDict(string xml) =>
+        FindValue(xml) is { Name.LocalName: "dict" } dict ? ApplePlist.ReadFlatDict(dict) : new();
 
-    private static Dictionary<string, string> ParseLockdownValueDict(string xml)
-    {
-        var rootDict = ParseXml(xml)?.Root?.Element("dict");
-        if (rootDict is null) return new();
-
-        string? pendingKey = null;
-        foreach (var el in rootDict.Elements())
-        {
-            if (el.Name == "key") pendingKey = el.Value.Trim();
-            else if (pendingKey == "Value" && el.Name == "dict")
-                return ReadDictFlat(el);
-            else pendingKey = null;
-        }
-        return new();
-    }
-
-    private static string ParseLockdownScalarValue(string xml)
-    {
-        var rootDict = ParseXml(xml)?.Root?.Element("dict");
-        if (rootDict is null) return string.Empty;
-
-        string? pendingKey = null;
-        foreach (var el in rootDict.Elements())
-        {
-            if (el.Name == "key") pendingKey = el.Value.Trim();
-            else if (pendingKey == "Value" && el.Name is { LocalName: "string" or "integer" })
-                return el.Value.Trim();
-            else pendingKey = null;
-        }
-        return string.Empty;
-    }
-
-    private static Dictionary<string, string> ReadDictFlat(XElement dict)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string? pendingKey = null;
-        foreach (var el in dict.Elements())
-        {
-            if (el.Name == "key")
-            {
-                pendingKey = el.Value.Trim();
-            }
-            else if (pendingKey is not null)
-            {
-                if (el.Name is { LocalName: "string" or "integer" })
-                    result[pendingKey] = el.Value.Trim();
-                pendingKey = null;
-            }
-        }
-        return result;
-    }
+    private static string ParseLockdownScalarValue(string xml) =>
+        FindValue(xml) is { Name.LocalName: "string" or "integer" } value ? value.Value.Trim() : string.Empty;
 
     private static string Get(Dictionary<string, string> dict, string key) =>
         dict.TryGetValue(key, out var v) ? v : string.Empty;

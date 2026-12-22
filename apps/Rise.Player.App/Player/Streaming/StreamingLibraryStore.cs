@@ -118,15 +118,19 @@ internal static class StreamingLibraryStore
             if (IsWanted()) StartRefresh();
             return;
         }
-        // Signed out: that service's songs leave the library and the disk.
-        if (cache?.Provider != provider)
+        // Signed out: a read in progress stops, and that service's songs leave the library and the disk.
+        CancelRefresh();
+        if (cache?.Provider == provider)
+        {
+            TryDeleteCache();
+            Apply(null);
+        }
+        else
         {
             SetStatus(SettledStatus());
-            return;
         }
-        CancelRefresh();
-        TryDeleteCache();
-        Apply(null);
+        // The read that was stopped may have been the other service's.
+        if (IsWanted()) StartRefresh();
     }
 
     private static bool IsWanted() =>
@@ -180,7 +184,12 @@ internal static class StreamingLibraryStore
             }
 
             var fresh = new StreamingLibraryCache(provider.Value, DateTimeOffset.UtcNow, songs, CacheFormat);
-            WriteCache(fresh);
+            lock (Gate)
+            {
+                // A sign-out in the meantime has deleted the saved copy, which must not come back.
+                if (cancellationToken.IsCancellationRequested) return;
+                WriteCache(fresh);
+            }
             Apply(fresh);
             AppLog.Append("streaming.log", $"Fused library: read {songs.Length} songs from {provider}.");
         }
@@ -217,18 +226,15 @@ internal static class StreamingLibraryStore
     {
         var session = StreamingSessionStore.Load(StreamingProvider.Spotify);
         if (session is null || string.IsNullOrWhiteSpace(session.AccessToken)) return null;
-        var headers = SpotifyHomeProvider.CreateWebPlayerHeaders(session);
 
         var songs = new List<StreamingLibrarySong>();
         for (var offset = 0; songs.Count < MaxSongs; offset += SpotifyPageSize)
         {
             if (offset > 0) await Task.Delay(SpotifyPagePause, cancellationToken).ConfigureAwait(false);
-            var json = await SpotifyHomeProvider.QueryPathfinderAsync(
+            var json = await SpotifyPathfinder.QueryAsync(
+                session,
                 "fetchLibraryTracks",
                 new Dictionary<string, object?> { ["offset"] = offset, ["limit"] = SpotifyPageSize },
-                session.AccessToken,
-                headers,
-                throwOnUnauthorized: false,
                 cancellationToken).ConfigureAwait(false);
             if (json is null) return null;
             var page = StreamingLibraryParser.ParseSpotifyLikedSongs(json, offset);

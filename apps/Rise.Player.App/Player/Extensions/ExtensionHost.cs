@@ -105,8 +105,6 @@ internal sealed class ExtensionHost : IExtensionHost
 
     internal bool Handles(string name) => handlers.ContainsKey(name);
 
-    internal bool HasView(string slot) => views.ContainsKey(slot);
-
     internal bool Subscribes(string name) => subscribers.ContainsKey(name);
 
     internal string Id => extensionId;

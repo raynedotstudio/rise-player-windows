@@ -29,6 +29,12 @@ public sealed record MusicTrack(string Title, string Artist, string Album, strin
     /// </summary>
     public bool IsVideo { get; init; }
 
+    /// <summary>
+    /// The song's own place in the user's library, when it has one: it plays from there as it is, with nothing to look
+    /// up. This lets one queue hold the library's songs and a service's.
+    /// </summary>
+    public string? LibraryPath { get; init; }
+
     internal static MusicTrack FromCatalog(CatalogTrack track) => new(
         track.Title, track.Artist, track.Album, track.ArtworkUrl, track.PreviewUrl,
         TimeSpan.FromMilliseconds(track.DurationMs), track.TrackId);

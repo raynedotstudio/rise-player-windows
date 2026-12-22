@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
 using System.ComponentModel;
 
 namespace Rise.Amm;
@@ -30,9 +29,7 @@ public sealed class SongLyricsPage : Page
         TextWrapping = TextWrapping.WrapWholeWords
     };
 
-    private SongPropertiesViewModel? viewModel;
-
-    public SongPropertiesViewModel ViewModel => viewModel!;
+    public SongPropertiesViewModel ViewModel { get; }
 
     public SongLyricsPage(SongPropertiesViewModel vm)
     {
@@ -114,31 +111,31 @@ public sealed class SongLyricsPage : Page
         contentGrid.Children.Add(lrcPanel);
         contentGrid.Children.Add(staticLyricsText);
 
-        var card = new Border
-        {
-            MinHeight = 280,
-            Background = UiHelpers.Theme<Brush>("CardBackgroundFillColorDefaultBrush"),
-            BorderBrush = UiHelpers.Theme<Brush>("CardStrokeColorDefaultBrush"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16),
-            Child = contentGrid
-        };
+        var card = UiHelpers.Card(contentGrid);
+        card.MinHeight = 280;
 
         var root = new StackPanel { Orientation = Orientation.Vertical, Spacing = 10 };
         root.Children.Add(actionsPanel);
         root.Children.Add(card);
         Content = root;
-        Attach(vm);
+
+        ViewModel = vm;
+        Bind();
+
+        // A new page is built each time the tab is opened, and the view model outlives them all.
+        // Listening only while shown lets old pages be collected and stops them rebuilding their lines.
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
-    private void Attach(SongPropertiesViewModel vm)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        viewModel = vm;
-        vm.PropertyChanged += OnViewModelPropertyChanged;
-        Bind();
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         RebuildLrcLines();
     }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
     private void Bind()
     {
@@ -172,12 +169,7 @@ public sealed class SongLyricsPage : Page
     private void RebuildLrcLines()
     {
         lrcPanel.Children.Clear();
-        if (viewModel is null)
-        {
-            return;
-        }
-
-        foreach (var line in viewModel.FormattedLrcLines)
+        foreach (var line in ViewModel.FormattedLrcLines)
         {
             var text = new TextBlock
             {

@@ -352,8 +352,6 @@ public sealed partial class PlaybackTransport : UserControl
 
     public void ShowChaptersFlyout() => chaptersFlyout.ShowAt(chaptersButton);
 
-    public void OpenOptionsMenu() => optionsButton.Flyout?.ShowAt(optionsButton);
-
     public void ShowVideoFitMenu(FlyoutBase flyout)
     {
         videoFitButton.IsChecked = ViewModel?.IsZoomedToFill ?? false;
@@ -366,13 +364,9 @@ public sealed partial class PlaybackTransport : UserControl
         RefreshLayout(rearrange: false);
     }
 
-    public FrameworkElement OptionsButtonAnchor => optionsButton;
-
     public FrameworkElement CastAnchor => slots[TransportControl.Cast].Element;
 
     public FrameworkElement OpenAnchor => slots[TransportControl.Open].Element;
-
-    public FrameworkElement VideoFitAnchor => videoFitButton;
 
     public FrameworkElement TracksAnchor => tracksButton;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Windows.Graphics.Imaging;
@@ -29,6 +30,8 @@ internal static partial class LibimobiledeviceBridge
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            // A bundled wallpaper stands in for one that cannot be read.
+            Debug.WriteLine($"Device wallpaper failed: {ex}");
             return null;
         }
         finally
@@ -43,7 +46,7 @@ internal static partial class LibimobiledeviceBridge
         IntPtr png = IntPtr.Zero;
         try
         {
-            if (sbservices_client_start_service(device, out client, "RiseMediaPlayer") != 0 || client == IntPtr.Zero)
+            if (sbservices_client_start_service(device, out client, ClientLabel) != 0 || client == IntPtr.Zero)
                 return null;
             if (sbservices_get_home_screen_wallpaper_pngdata(client, out png, out var size) != 0 ||
                 png == IntPtr.Zero || size == 0 || size > int.MaxValue)
@@ -70,7 +73,7 @@ internal static partial class LibimobiledeviceBridge
         IntPtr response = IntPtr.Zero;
         try
         {
-            if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
+            if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
                 return null;
             if (lockdownd_start_service(lockdown, SpringBoardService, out service) != 0 || service == IntPtr.Zero)
                 return null;

@@ -14,6 +14,9 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class StreamingHttp
 {
+    // The client's own timeout ends once the headers arrive; this one covers the body, so a server that goes quiet
+    // part way cannot hold a request open for ever.
+    private static readonly TimeSpan BodyTimeout = TimeSpan.FromSeconds(30);
     private static readonly HttpClient Client = CreateClient();
 
     internal static HttpClient Shared => Client;
@@ -32,20 +35,25 @@ internal static class StreamingHttp
         if (userAgent is not null) request.Headers.UserAgent.ParseAdd(userAgent);
         using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var buffer = new char[Math.Min(maxChars, 65536)];
-        var builder = new StringBuilder();
-        var total = 0;
-        while (total < maxChars)
-        {
-            var read = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxChars - total)), cancellationToken).ConfigureAwait(false);
-            if (read <= 0) break;
-            builder.Append(buffer, 0, read);
-            total += read;
-        }
-        return builder.ToString();
+        return await ReadTextAsync(response.Content, maxChars, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Reads at most <paramref name="maxChars"/> of a response whose headers have arrived.</summary>
+    internal static Task<string> ReadTextAsync(HttpContent content, int maxChars, CancellationToken cancellationToken = default) =>
+        ReadBodyAsync(async token =>
+        {
+            await using var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var buffer = new char[Math.Min(maxChars, 65536)];
+            var text = new StringBuilder();
+            while (text.Length < maxChars)
+            {
+                var read = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxChars - text.Length)), token).ConfigureAwait(false);
+                if (read <= 0) break;
+                text.Append(buffer, 0, read);
+            }
+            return text.ToString();
+        }, cancellationToken);
 
     internal static async Task<byte[]?> GetBytesAsync(string url, int maxBytes, CancellationToken cancellationToken = default)
     {
@@ -53,19 +61,39 @@ internal static class StreamingHttp
         if (!response.IsSuccessStatusCode) return null;
         var length = response.Content.Headers.ContentLength;
         if (length > maxBytes) return null;
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var memory = new MemoryStream(length is > 0 ? (int)length : 4096);
-        var buffer = new byte[16384];
-        var total = 0;
-        while (true)
+        return await ReadBodyAsync(async token =>
         {
-            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read <= 0) break;
-            total += read;
-            if (total > maxBytes) return null;
-            memory.Write(buffer, 0, read);
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var memory = new MemoryStream(length is > 0 ? (int)length : 4096);
+            var buffer = new byte[16384];
+            while (true)
+            {
+                var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+                if (read <= 0) return memory.ToArray();
+                if (memory.Length + read > maxBytes) return null;
+                memory.Write(buffer, 0, read);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Runs a body read under the body timeout. It fails the way a request does, so callers have one set of errors to
+    // expect: a dropped connection is an HttpRequestException and a timeout a TaskCanceledException.
+    private static async Task<T> ReadBodyAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(BodyTimeout);
+        try
+        {
+            return await read(timeout.Token).ConfigureAwait(false);
         }
-        return memory.ToArray();
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TaskCanceledException("The server stopped sending its answer.", ex);
+        }
+        catch (IOException ex)
+        {
+            throw new HttpRequestException("The connection was lost while reading the answer.", ex);
+        }
     }
 
     private static HttpClient CreateClient()

@@ -192,7 +192,9 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
         OnPropertyChanged(nameof(FormattedLrcLines));
     }
 
-    [RelayCommand]
+    // These commands call the player, which can fail (a file that cannot be read or written, no app to open it).
+    // Without FlowExceptionsToTaskScheduler the command rethrows on the UI thread and closes the player.
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task PickArtworkAsync()
     {
         if (!IsLocal || IsVideo) return;
@@ -202,7 +204,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
         artworkChanged = true;
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ExportArtworkAsync()
     {
         if (Artwork == null || Artwork.Length == 0) return;
@@ -210,7 +212,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
         await host.ExportArtworkAsync(Artwork, string.IsNullOrWhiteSpace(suggested) ? ResourceStrings.Get("Properties_Default_Cover_Name") : suggested);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ImportLrcLyricsAsync()
     {
         if (!SupportsEmbeddedLyrics) return;
@@ -229,7 +231,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
     }
 
     // Fills the editor only. Nothing is written to the file until the user saves.
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task FetchOnlineLyricsAsync()
     {
         if (!SupportsEmbeddedLyrics || !lyricsAvailable) return;
@@ -283,15 +285,19 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
         datesChanged = true;
     }
 
-    [RelayCommand]
-    private Task OpenFileLocationAsync() =>
-        IsLocal ? host.OpenFileLocationAsync(PathLocation) : Task.CompletedTask;
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
+    private async Task OpenFileLocationAsync()
+    {
+        if (IsLocal) await host.OpenFileLocationAsync(PathLocation);
+    }
 
-    [RelayCommand]
-    private Task OpenWindowsPropertiesAsync() =>
-        IsLocal ? host.OpenWindowsPropertiesAsync(PathLocation) : Task.CompletedTask;
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
+    private async Task OpenWindowsPropertiesAsync()
+    {
+        if (IsLocal) await host.OpenWindowsPropertiesAsync(PathLocation);
+    }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ChangeOpensWithAsync()
     {
         if (!IsLocal) return;

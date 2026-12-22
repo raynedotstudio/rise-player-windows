@@ -35,7 +35,8 @@ internal static class RemoteTrackRegistry
         if (Artwork.TryGetValue(info.ArtworkUrl, out var cached))
             return Task.FromResult<byte[]?>(cached);
 
-        var task = ArtworkTasks.GetOrAdd(info.ArtworkUrl, FetchArtworkAsync);
+        // Started off this thread, so the download is registered before it can finish and take itself off the list.
+        var task = ArtworkTasks.GetOrAdd(info.ArtworkUrl, static url => Task.Run(() => FetchArtworkAsync(url)));
         return cancellationToken.CanBeCanceled ? task.WaitAsync(cancellationToken) : task;
     }
 
@@ -58,8 +59,12 @@ internal static class RemoteTrackRegistry
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
         }
-        // Failed downloads are forgotten so a later attempt can retry.
-        ArtworkTasks.TryRemove(url, out _);
+        finally
+        {
+            // The picture itself is kept in Artwork while there is room. A download is only shared while it runs, so
+            // a failed one can be tried again and a dropped picture does not stay in memory through its task.
+            ArtworkTasks.TryRemove(url, out _);
+        }
         return null;
     }
 }

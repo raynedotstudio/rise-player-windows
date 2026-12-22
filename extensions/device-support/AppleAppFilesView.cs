@@ -38,10 +38,10 @@ internal sealed class AppleAppFilesView : UserControl
         breadcrumb = new BreadcrumbBar { VerticalAlignment = VerticalAlignment.Center };
         breadcrumb.ItemClicked += OnBreadcrumbClicked;
 
-        addButton = CommandButton("\uE710", "AppleDevice_Files_Add", async () => await AddFromPickerAsync());
-        saveButton = CommandButton("\uE74E", "AppleDevice_Files_Save", async () => await SaveSelectionAsync());
-        deleteButton = CommandButton("\uE74D", "AppleDevice_Files_Delete", async () => await DeleteSelectionAsync());
-        refreshButton = CommandButton("\uE72C", "AppleDevice_Files_Refresh", async () => await viewModel.RefreshAsync());
+        addButton = CommandButton("\uE710", "AppleDevice_Files_Add", AddFromPickerAsync);
+        saveButton = CommandButton("\uE74E", "AppleDevice_Files_Save", SaveSelectionAsync);
+        deleteButton = CommandButton("\uE74D", "AppleDevice_Files_Delete", DeleteSelectionAsync);
+        refreshButton = CommandButton("\uE72C", "AppleDevice_Files_Refresh", viewModel.RefreshAsync);
         var commandBar = new CommandBar
         {
             DefaultLabelPosition = CommandBarDefaultLabelPosition.Right,
@@ -169,7 +169,7 @@ internal sealed class AppleAppFilesView : UserControl
         if (e.Key == VirtualKey.Delete && deleteButton.IsEnabled)
         {
             e.Handled = true;
-            _ = DeleteSelectionAsync();
+            UiTask.Run(DeleteSelectionAsync);
         }
         else if (e.Key == VirtualKey.Enter && SelectedItems() is [{ Entry.IsFolder: true } folder])
         {
@@ -185,7 +185,9 @@ internal sealed class AppleAppFilesView : UserControl
         e.DragUIOverride.Caption = ResourceStrings.Format("AppleDevice_Files_DropFormat", viewModel.App.Name);
     }
 
-    private async void OnDrop(object sender, DragEventArgs e)
+    private void OnDrop(object sender, DragEventArgs e) => UiTask.Run(() => AddDroppedAsync(e));
+
+    private async Task AddDroppedAsync(DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var deferral = e.GetDeferral();
@@ -235,10 +237,10 @@ internal sealed class AppleAppFilesView : UserControl
             await viewModel.DeleteAsync(items);
     }
 
-    private static AppBarButton CommandButton(string glyph, string labelKey, Action onClick)
+    private static AppBarButton CommandButton(string glyph, string labelKey, Func<Task> onClick)
     {
         var button = new AppBarButton { Icon = new FontIcon { Glyph = glyph }, Label = ResourceStrings.Get(labelKey) };
-        button.Click += (_, _) => onClick();
+        button.Click += (_, _) => UiTask.Run(onClick);
         return button;
     }
 

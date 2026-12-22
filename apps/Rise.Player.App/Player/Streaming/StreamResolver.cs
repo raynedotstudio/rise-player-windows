@@ -40,23 +40,30 @@ internal static class StreamResolver
         if (ResolutionCache.TryGetValue(url, out var cached) && cached.ExpiresAtUtc > DateTime.UtcNow)
             return cached.Value;
 
+        // A request every caller stopped waiting for stays listed after it ends. Its answer is in the cache if it is
+        // still good, so what is left here is out of date.
+        if (InFlight.TryGetValue(url, out var earlier) && earlier.IsCompleted)
+            InFlight.TryRemove(KeyValuePair.Create(url, earlier));
+
         // Shared by every caller, so a skip that cancels its wait leaves the request running for a preload.
-        var task = InFlight.GetOrAdd(url, static key => ResolveUncachedAsync(key));
+        var task = InFlight.GetOrAdd(url, static key => ResolveAndCacheAsync(key));
         try
         {
-            var result = await task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            if (result.Error is null)
-            {
-                if (ResolutionCache.Count >= MaxCacheEntries)
-                    ResolutionCache.Clear();
-                ResolutionCache[url] = new CacheEntry(result, DateTime.UtcNow + CacheTtl);
-            }
-            return result;
+            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            if (task.IsCompleted) InFlight.TryRemove(new KeyValuePair<string, Task<ResolvedStream>>(url, task));
+            if (task.IsCompleted) InFlight.TryRemove(KeyValuePair.Create(url, task));
         }
+    }
+
+    private static async Task<ResolvedStream> ResolveAndCacheAsync(string url)
+    {
+        var result = await ResolveUncachedAsync(url).ConfigureAwait(false);
+        if (result.Error is not null) return result;
+        if (ResolutionCache.Count >= MaxCacheEntries) ResolutionCache.Clear();
+        ResolutionCache[url] = new CacheEntry(result, DateTime.UtcNow + CacheTtl);
+        return result;
     }
 
     // The shared core decides what each URL needs; only the HTTP requests happen here.
@@ -93,14 +100,14 @@ internal static class StreamResolver
             switch (kind)
             {
                 case StreamResponseKind.Xml:
-                    var xml = await ReadBoundedAsync(response.Content, 2 * 1024 * 1024).ConfigureAwait(false);
+                    var xml = await StreamingHttp.ReadTextAsync(response.Content, 2 * 1024 * 1024).ConfigureAwait(false);
                     if (!SmoothStreamingConverter.IsSmoothStreamingManifest(xml))
                         return new ResolvedStream(finalUri.AbsoluteUri, null);
                     if (SmoothStreamingConverter.HasDrmProtection(xml))
                         return new ResolvedStream(uri.AbsoluteUri, null, "This Smooth Streaming manifest uses DRM encryption, which libmpv cannot decrypt.");
                     return new ResolvedStream(SmoothStreamingConverter.ConvertToDashMpdFile(xml, finalUri), null);
                 case StreamResponseKind.Html:
-                    var html = await ReadBoundedAsync(response.Content, 1024 * 1024).ConfigureAwait(false);
+                    var html = await StreamingHttp.ReadTextAsync(response.Content, 1024 * 1024).ConfigureAwait(false);
                     return RiseStreams.ExtractMediaUrl(html, finalUri.AbsoluteUri) is { } extracted
                         ? new ResolvedStream(extracted, finalUri.AbsoluteUri)
                         : new ResolvedStream(uri.AbsoluteUri, null);
@@ -134,7 +141,7 @@ internal static class StreamResolver
             using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return $"The stream URL returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}). The stream may be unavailable or expired.";
-            var text = await ReadBoundedAsync(response.Content, 512 * 1024).ConfigureAwait(false);
+            var text = await StreamingHttp.ReadTextAsync(response.Content, 512 * 1024).ConfigureAwait(false);
             return RiseStreams.HasDrm(text)
                 ? "This stream is protected with Widevine, PlayReady, or FairPlay DRM. Encrypted DRM streams cannot be decrypted without a licensed CDM."
                 : null;
@@ -155,20 +162,5 @@ internal static class StreamResolver
         {
             return $"Unable to check the stream at '{uri.Host}': {ex.Message}";
         }
-    }
-
-    private static async Task<string> ReadBoundedAsync(HttpContent content, int maxChars)
-    {
-        await using var stream = await content.ReadAsStreamAsync().ConfigureAwait(false);
-        using var reader = new StreamReader(stream);
-        var buffer = new char[Math.Min(maxChars, 65536)];
-        var text = new StringBuilder();
-        while (text.Length < maxChars)
-        {
-            var read = await reader.ReadAsync(buffer, 0, Math.Min(buffer.Length, maxChars - text.Length)).ConfigureAwait(false);
-            if (read <= 0) break;
-            text.Append(buffer, 0, read);
-        }
-        return text.ToString();
     }
 }

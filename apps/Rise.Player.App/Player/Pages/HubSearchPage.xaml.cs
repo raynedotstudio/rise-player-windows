@@ -1,13 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -23,18 +21,25 @@ internal sealed partial class HubSearchPage : UserControl
     private readonly IContentHubHost host;
     private readonly IPlayerSettings settings;
     private readonly LibrarySearchViewModel viewModel;
-    private CancellationTokenSource? coverCts;
+    // The groups on the page and what each shows, so one that has not changed stays as it is when others arrive.
+    private readonly List<(SearchSection Section, bool HasHeading, UIElement View)> shownSections = new();
     private bool filterBarShown;
     private Storyboard? filterBarAnimation;
 
     private readonly SearchFilterToken[] filterTokens =
     {
-        new(LibrarySearchFilter.All, "Search_Filter_All.Content"),
-        new(LibrarySearchFilter.Songs, "Search_Filter_Songs.Content", "\uEC4F"),
-        new(LibrarySearchFilter.Albums, "Search_Filter_Albums.Content", "\uED3B", UsesMediaPlayerIcons: true),
-        new(LibrarySearchFilter.Artists, "Search_Filter_Artists.Content", "\uE716"),
-        new(LibrarySearchFilter.Videos, "Search_Filter_Videos.Content", "\uE8B2"),
+        new(SearchCategory.All, "Search_Filter_All.Content"),
+        new(SearchCategory.Songs, "Search_Filter_Songs.Content", "\uEC4F"),
+        new(SearchCategory.Albums, "Search_Filter_Albums.Content", "\uED3B", UsesMediaPlayerIcons: true),
+        new(SearchCategory.Artists, "Search_Filter_Artists.Content", "\uE716"),
+        new(SearchCategory.Videos, "Search_Filter_Videos.Content", "\uE8B2"),
+        new(SearchCategory.Playlists, "Search_Filter_Playlists.Content", "\uE93F", UsesMediaPlayerIcons: true),
     };
+
+    // Raised when a result is clicked: an album or artist of the library or a service, or a service's playlist.
+    public event EventHandler<LibraryHubEntry>? AlbumOpened;
+    public event EventHandler<string>? ArtistOpened;
+    public event EventHandler<StreamingHomeItem>? PlaylistOpened;
 
     // Raised by a result's Show album and Show artist menu items, with the song or album the menu was opened on.
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
@@ -45,10 +50,15 @@ internal sealed partial class HubSearchPage : UserControl
         InitializeComponent();
         this.host = host;
         this.settings = settings;
-        viewModel = new LibrarySearchViewModel(host);
+        // A service's artist goes the way its menu's Show artist does, which opens it by its id there.
+        viewModel = new LibrarySearchViewModel(host, new SearchNavigation(
+            OpenAlbum: album => AlbumOpened?.Invoke(this, album),
+            OpenArtist: artist => ShowArtistRequested?.Invoke(this, artist),
+            OpenPlaylist: playlist => PlaylistOpened?.Invoke(this, playlist)));
         viewModel.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(LibrarySearchViewModel.Sections) or nameof(LibrarySearchViewModel.HasResults)) ApplyResults();
+            if (e.PropertyName == nameof(LibrarySearchViewModel.Sections)) ApplyResults();
+            if (e.PropertyName == nameof(LibrarySearchViewModel.IsSearchingOnline)) UpdateSearchState();
             if (e.PropertyName == nameof(LibrarySearchViewModel.AvailableFilters)) UpdateFilterAvailability();
             if (e.PropertyName == nameof(LibrarySearchViewModel.Query)) UpdateSearchState();
         };
@@ -60,7 +70,6 @@ internal sealed partial class HubSearchPage : UserControl
         SortButton.Flyout = BuildSortMenu();
         UpdateSortLabel();
         UpdateSearchState();
-        Unloaded += (_, _) => CancelCovers();
     }
 
     // Results update as the user types. The view model debounces the query.
@@ -79,12 +88,12 @@ internal sealed partial class HubSearchPage : UserControl
     private void OnFilterSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (FilterTokens.SelectedItem is not SearchFilterToken token) return;
-        viewModel.Filter = token.Filter;
+        viewModel.Filter = token.Category;
     }
 
-    private void SelectFilter(LibrarySearchFilter filter)
+    private void SelectFilter(SearchCategory filter)
     {
-        var token = filterTokens.FirstOrDefault(t => t.Filter == filter);
+        var token = filterTokens.FirstOrDefault(t => t.Category == filter);
         if (token is not null) FilterTokens.SelectedItem = token;
     }
 
@@ -96,7 +105,7 @@ internal sealed partial class HubSearchPage : UserControl
         {
             if (FilterTokens.ContainerFromItem(token) is Control container)
             {
-                container.IsEnabled = available is null || available.Contains(token.Filter);
+                container.IsEnabled = available.Contains(token.Category);
             }
         }
     }
@@ -190,154 +199,195 @@ internal sealed partial class HubSearchPage : UserControl
     private void UpdateSearchState()
     {
         var hasQuery = !string.IsNullOrWhiteSpace(viewModel.Query);
-        var showResults = hasQuery && viewModel.HasResults;
 
         SetFilterBarShown(hasQuery);
         StartView.IsOpen = !hasQuery;
+        OnlineProgress.Visibility = hasQuery && viewModel.IsSearchingOnline ? Visibility.Visible : Visibility.Collapsed;
         if (!hasQuery) NoResultsView.IsOpen = false;
-        ResultsHost.Visibility = showResults ? Visibility.Visible : Visibility.Collapsed;
+        ResultsHost.Visibility = hasQuery && viewModel.HasResults ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyResults()
     {
-        ResultsSections.Children.Clear();
-        CancelCovers();
-        foreach (var section in viewModel.Sections) ResultsSections.Children.Add(BuildSection(section));
+        var sections = viewModel.Sections;
+        var next = new List<(SearchSection Section, bool HasHeading, UIElement View)>(sections.Count);
+        foreach (var section in sections)
+        {
+            // A filter's one group needs no heading: the filter bar already names it.
+            var hasHeading = viewModel.Filter == SearchCategory.All || sections.Count > 1 || section.Provider is not null;
+            var shown = shownSections.FirstOrDefault(earlier => earlier.HasHeading == hasHeading && IsSameSection(earlier.Section, section));
+            next.Add((section, hasHeading, shown.View ?? BuildSection(section, hasHeading)));
+        }
+        shownSections.Clear();
+        shownSections.AddRange(next);
+        ShowSectionViews(next.Select(section => section.View).ToList());
+
         UpdateSearchState();
-        // Only a completed search can report no results, so this is not set while the debounce is pending.
-        NoResultsView.IsOpen = !string.IsNullOrWhiteSpace(viewModel.Query) && !viewModel.HasResults;
+        // Only a finished search can report no results, so this is not set while the debounce is pending or the
+        // service has yet to answer.
+        NoResultsView.IsOpen = !string.IsNullOrWhiteSpace(viewModel.Query) && !viewModel.HasResults && !viewModel.IsSearchingOnline;
     }
 
-    // Each section uses its own default presentation: Songs as a list, Albums/Artists/Videos as cards.
-    private UIElement BuildSection(LibrarySearchSection section)
+    private static bool IsSameSection(SearchSection first, SearchSection second) =>
+        first.Category == second.Category && first.Provider == second.Provider && first.HasMore == second.HasMore &&
+        first.Entries.SequenceEqual(second.Entries);
+
+    // Moves only what has to move: a view taken out and put back would play its entrance again.
+    private void ShowSectionViews(IReadOnlyList<UIElement> views)
+    {
+        var children = ResultsSections.Children;
+        for (var i = children.Count - 1; i >= 0; i--)
+        {
+            if (!views.Contains(children[i])) children.RemoveAt(i);
+        }
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (i < children.Count && ReferenceEquals(children[i], views[i])) continue;
+            children.Remove(views[i]);
+            children.Insert(i, views[i]);
+        }
+    }
+
+    // Each section uses its own default presentation: Songs as a list, everything else as cards.
+    private UIElement BuildSection(SearchSection section, bool hasHeading)
     {
         var panel = new StackPanel { Spacing = 12 };
-        if (viewModel.Filter == LibrarySearchFilter.All)
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = Strings.Get(SectionKey(section.Kind)),
-                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-                Margin = new Thickness(0, 4, 0, 0),
-            });
-        }
+        if (hasHeading) panel.Children.Add(BuildHeading(section));
 
-        var hubKind = HubKindFor(section.Kind);
-        if (section.Kind == LibrarySearchFilter.Songs)
-        {
-            var list = new ListView
+        var isSongs = section.Category == SearchCategory.Songs;
+        ListViewBase list = isSongs
+            ? new ListView
             {
-                SelectionMode = ListViewSelectionMode.None,
-                IsItemClickEnabled = true,
                 ItemTemplate = (DataTemplate)Resources["SearchSongRowTemplate"],
                 Style = (Style)Application.Current.Resources["MediaListViewStyle"],
-                ItemsSource = section.Entries,
-            };
-            ScrollViewer.SetIsVerticalScrollChainingEnabled(list, false);
-            list.ItemClick += OnItemClick;
-            list.RightTapped += (_, args) => OnSectionItemRightTapped(args, list, hubKind);
-            // A row's play button runs its entry's command, attached as the row is realised, like a card's.
-            list.ContainerContentChanging += (_, args) =>
+            }
+            : new GridView
             {
-                if (args.Item is LibraryHubEntry entry) LibraryHubController.AttachCommands(entry, Play, _ => { });
+                ItemTemplate = CardTemplateFor(section.Category),
+                ItemContainerStyle = (Style)Application.Current.Resources["GridViewItemMediaCardStyle"],
             };
-            panel.Children.Add(list);
-            return panel;
-        }
-
-        var grid = new GridView
+        list.SelectionMode = ListViewSelectionMode.None;
+        list.IsItemClickEnabled = true;
+        ScrollViewer.SetIsVerticalScrollChainingEnabled(list, false);
+        list.ItemClick += OnItemClick;
+        list.RightTapped += (_, args) => OnSectionItemRightTapped(args, list, section);
+        // The library's items get their commands as they are realised; a service's come with theirs.
+        list.ContainerContentChanging += (_, args) =>
         {
-            SelectionMode = ListViewSelectionMode.None,
-            IsItemClickEnabled = true,
-            ItemTemplate = CardTemplateFor(section.Kind),
-            ItemContainerStyle = (Style)Application.Current.Resources["GridViewItemMediaCardStyle"],
-            ItemsSource = section.Entries,
+            if (args.Item is LibraryHubEntry entry) LibraryHubController.AttachCommands(entry, Play, item => Open(item, section.Category));
+            if (isSongs) return;
+            if (section.Provider is null) OnLibraryCardContentChanging(args, section.Category);
+            else StreamingCardFactory.PrepareCard(args);
         };
-        ScrollViewer.SetIsVerticalScrollChainingEnabled(grid, false);
-        grid.ItemClick += OnItemClick;
-        grid.RightTapped += (_, args) => OnSectionItemRightTapped(args, grid, hubKind);
-        grid.ContainerContentChanging += (_, args) => OnGridContainerContentChanging(args, section.Kind);
-        panel.Children.Add(grid);
+        list.ItemsSource = section.Entries;
+        panel.Children.Add(list);
         return panel;
     }
 
-    private DataTemplate CardTemplateFor(LibrarySearchFilter kind) => (DataTemplate)Application.Current.Resources[kind switch
+    private UIElement BuildHeading(SearchSection section)
     {
-        LibrarySearchFilter.Videos => "SharedWideVideoCardTemplate",
-        LibrarySearchFilter.Artists => "SharedArtistCardTemplate",
+        var name = Strings.Get(SectionKey(section.Category));
+        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
+        heading.Children.Add(new TextBlock
+        {
+            Text = section.Provider is { } provider
+                ? Strings.Format("Search_Section_OnService", name, StreamingProviderNames.Of(provider))
+                : name,
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (section.HasMore)
+        {
+            var showAll = new HyperlinkButton { Content = Strings.Get("Search_ShowAll"), VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(showAll, $"{showAll.Content}, {name}");
+            showAll.Click += (_, _) => SelectFilter(section.Category);
+            heading.Children.Add(showAll);
+        }
+        return heading;
+    }
+
+    private DataTemplate CardTemplateFor(SearchCategory kind) => (DataTemplate)Application.Current.Resources[kind switch
+    {
+        SearchCategory.Videos => "SharedWideVideoCardTemplate",
+        SearchCategory.Artists => "SharedArtistCardTemplate",
         _ => "SharedAlbumCardTemplate",
     }];
 
     // Card covers load as each card is realised, so only visible cards decode art.
-    private void OnGridContainerContentChanging(ContainerContentChangingEventArgs args, LibrarySearchFilter kind)
+    private void OnLibraryCardContentChanging(ContainerContentChangingEventArgs args, SearchCategory kind)
     {
         if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
 
-        LibraryHubController.AttachCommands(entry, Play, _ => { });
-        if (kind == LibrarySearchFilter.Videos)
+        if (kind == SearchCategory.Videos)
         {
             entry.Card.SetSize(LibraryCardSize.Small);
             entry.Card.RuntimeVisibility = Visibility.Visible;
         }
-        else if (kind == LibrarySearchFilter.Artists)
+        else if (kind == SearchCategory.Artists)
         {
             entry.Card.TrackCountVisibility = Visibility.Visible;
         }
-        coverCts ??= new CancellationTokenSource();
-        host.Run(() => LoadCoverAsync(entry, kind, coverCts.Token));
+        host.Run(() => LoadCoverAsync(entry, kind));
     }
 
-    private async Task LoadCoverAsync(LibraryHubEntry entry, LibrarySearchFilter kind, CancellationToken ct)
+    private async Task LoadCoverAsync(LibraryHubEntry entry, SearchCategory kind)
     {
-        var uri = await LoadCoverUriAsync(entry, kind).WaitAsync(ct);
-        if (uri is null || ct.IsCancellationRequested) return;
-        LibraryHubController.ApplyCover(entry.Card, uri);
+        if (await LoadCoverUriAsync(entry, kind) is { } uri) LibraryHubController.ApplyCover(entry.Card, uri);
     }
 
-    private Task<Uri?> LoadCoverUriAsync(LibraryHubEntry entry, LibrarySearchFilter kind) => kind switch
+    private Task<Uri?> LoadCoverUriAsync(LibraryHubEntry entry, SearchCategory kind) => kind switch
     {
-        LibrarySearchFilter.Videos => VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails),
-        LibrarySearchFilter.Artists => ArtistCardArtwork.LoadAsync(entry.Title, ArtistArtKind.Photo, settings),
+        SearchCategory.Videos => VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails),
+        SearchCategory.Artists => ArtistCardArtwork.LoadAsync(entry.Title, ArtistArtKind.Photo, settings),
         _ => AlbumCardArtwork.LoadAsync(entry, settings.CacheAlbumArt),
     };
 
     private void Play(LibraryHubEntry entry) => host.Run(() => host.OpenAsync(entry.Paths, scanFolder: false));
 
-    private void CancelCovers()
+    // A click opens what has a page of its own and plays the rest.
+    private void Open(LibraryHubEntry entry, SearchCategory kind)
     {
-        coverCts?.Cancel();
-        coverCts?.Dispose();
-        coverCts = null;
+        if (kind == SearchCategory.Albums) AlbumOpened?.Invoke(this, entry);
+        else if (kind == SearchCategory.Artists) ArtistOpened?.Invoke(this, entry.Title);
+        else Play(entry);
     }
 
     private const double FilterBarSlideDistance = 16;
 
-    private static string SectionKey(LibrarySearchFilter kind) => kind switch
+    private static string SectionKey(SearchCategory kind) => kind switch
     {
-        LibrarySearchFilter.Songs => "Search_Section_Songs",
-        LibrarySearchFilter.Albums => "Search_Section_Albums",
-        LibrarySearchFilter.Artists => "Search_Section_Artists",
+        SearchCategory.Songs => "Search_Section_Songs",
+        SearchCategory.Albums => "Search_Section_Albums",
+        SearchCategory.Artists => "Search_Section_Artists",
+        SearchCategory.Playlists => "Search_Section_Playlists",
         _ => "Search_Section_Videos",
     };
 
-    private static LibraryHubKind HubKindFor(LibrarySearchFilter kind) => kind switch
+    private static LibraryHubKind HubKindFor(SearchCategory kind) => kind switch
     {
-        LibrarySearchFilter.Albums => LibraryHubKind.Albums,
-        LibrarySearchFilter.Artists => LibraryHubKind.Artists,
-        LibrarySearchFilter.Videos => LibraryHubKind.Videos,
+        SearchCategory.Albums => LibraryHubKind.Albums,
+        SearchCategory.Artists => LibraryHubKind.Artists,
+        SearchCategory.Videos => LibraryHubKind.Videos,
         _ => LibraryHubKind.Songs,
     };
 
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry entry) Play(entry);
+        if (e.ClickedItem is LibraryHubEntry entry) entry.OpenCommand?.Execute(null);
     }
 
     // An artist's menu keeps its Artist info item as it was: there the artist callback means that item, not a song's artist.
-    private void OnSectionItemRightTapped(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind kind)
+    private void OnSectionItemRightTapped(RightTappedRoutedEventArgs e, UIElement anchor, SearchSection section)
     {
-        LibraryContextMenu.Show(e, anchor, kind, host,
-            showAlbum: item => ShowAlbumRequested?.Invoke(this, item),
-            showArtist: kind == LibraryHubKind.Artists ? null : item => ShowArtistRequested?.Invoke(this, item));
+        void ShowAlbum(LibraryHubEntry item) => ShowAlbumRequested?.Invoke(this, item);
+        void ShowArtist(LibraryHubEntry item) => ShowArtistRequested?.Invoke(this, item);
+
+        if (section.Provider is not null)
+        {
+            LibraryContextMenu.ShowStreamingItem(e, anchor, host, ShowAlbum, ShowArtist);
+            return;
+        }
+        var kind = HubKindFor(section.Category);
+        LibraryContextMenu.Show(e, anchor, kind, host, ShowAlbum, kind == LibraryHubKind.Artists ? null : ShowArtist);
     }
 }

@@ -72,30 +72,17 @@ internal static class SpotifyResolver
         }
     }
 
-    /// <summary>The Spotify URIs of an album's tracks (its first 50), in album order. Empty when it cannot be read.</summary>
-    internal static async Task<IReadOnlyList<string>> GetAlbumTrackUrisAsync(string albumId, StreamingSession session, CancellationToken cancellationToken)
+    /// <summary>An album's songs (its first 50), in album order. Empty when it cannot be read.</summary>
+    internal static async Task<IReadOnlyList<StreamingHomeItem>> GetAlbumSongsAsync(string albumId, StreamingSession session, CancellationToken cancellationToken)
     {
         var json = await QueryAlbumAsync(albumId, session, AlbumTrackLimit, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(json)) return Array.Empty<string>();
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            var items = doc.RootElement.ReadObject("data")?.ReadObject("albumUnion")?.ReadObject("tracksV2")?.ReadArray("items");
-            return items is null
-                ? Array.Empty<string>()
-                : items.Select(item => item.ReadObject("track")?.ReadString("uri") ?? "")
-                    .Where(SpotifyTrackUri.IsSpotifyTrack)
-                    .ToArray();
-        }
-        catch (JsonException)
-        {
-            return Array.Empty<string>();
-        }
+        return json is null ? Array.Empty<StreamingHomeItem>() : SpotifyCatalogParser.ParseAlbumSongs(json);
     }
 
     /// <summary>The web player's album response with its first <paramref name="limit"/> tracks; null when it cannot be read.</summary>
     internal static Task<string?> QueryAlbumAsync(string albumId, StreamingSession session, int limit, CancellationToken cancellationToken) =>
-        SpotifyHomeProvider.QueryPathfinderAsync(
+        SpotifyPathfinder.QueryAsync(
+            session,
             "getAlbum",
             new Dictionary<string, object?>
             {
@@ -104,34 +91,28 @@ internal static class SpotifyResolver
                 ["offset"] = 0,
                 ["limit"] = limit
             },
-            session.AccessToken,
-            SpotifyHomeProvider.CreateWebPlayerHeaders(session),
-            throwOnUnauthorized: false,
             cancellationToken);
 
     /// <summary>The web player's track response, which names the track's album and artists; null when it cannot be read.</summary>
     internal static Task<string?> QueryTrackAsync(string trackId, StreamingSession session, CancellationToken cancellationToken) =>
-        SpotifyHomeProvider.QueryPathfinderAsync(
+        SpotifyPathfinder.QueryAsync(
+            session,
             "getTrack",
             new Dictionary<string, object?> { ["uri"] = SpotifyTrackUri.Create(trackId) },
-            session.AccessToken,
-            SpotifyHomeProvider.CreateWebPlayerHeaders(session),
-            throwOnUnauthorized: false,
             cancellationToken);
 
     private static Task<string?> QueryPlaylistAsync(string playlistId, StreamingSession session, int limit, CancellationToken cancellationToken) =>
-        SpotifyHomeProvider.QueryPathfinderAsync(
+        SpotifyPathfinder.QueryAsync(
+            session,
             "fetchPlaylist",
             new Dictionary<string, object?>
             {
                 ["uri"] = $"spotify:playlist:{playlistId}",
                 ["offset"] = 0,
                 ["limit"] = limit,
-                ["enableWatchFeedEntrypoint"] = false
+                ["enableWatchFeedEntrypoint"] = false,
+                ["includeEpisodeContentRatingsV2"] = false
             },
-            session.AccessToken,
-            SpotifyHomeProvider.CreateWebPlayerHeaders(session),
-            throwOnUnauthorized: false,
             cancellationToken);
 
     // Every track keeps the Spotify id that plays it in Spotify's own player; a track link names its one track.
@@ -149,97 +130,20 @@ internal static class SpotifyResolver
         if (session is null || string.IsNullOrWhiteSpace(session.AccessToken) || session.IsExpired)
             return Array.Empty<MusicTrack>();
 
-        try
+        IReadOnlyList<StreamingHomeItem> songs;
+        switch (link.Kind)
         {
-            switch (link.Kind)
-            {
-                case SpotifyLinkKind.Album:
-                {
-                    var json = await QueryAlbumAsync(link.Id, session, AlbumTrackLimit, cancellationToken).ConfigureAwait(false);
-                    if (string.IsNullOrWhiteSpace(json)) return Array.Empty<MusicTrack>();
-                    using var doc = JsonDocument.Parse(json);
-                    var album = doc.RootElement.ReadObject("data")?.ReadObject("albumUnion");
-                    if (album is not { } a) return Array.Empty<MusicTrack>();
-                    var albumName = a.ReadString("name");
-                    var artwork = ReadBestSourceUrl(a.ReadObject("coverArt"));
-                    var items = a.ReadObject("tracksV2")?.ReadArray("items");
-                    if (items is null) return Array.Empty<MusicTrack>();
-                    return items
-                        .Select(item => item.ReadObject("track"))
-                        .Where(t => t is not null)
-                        .Select(t => ParsePathfinderTrack(t!.Value, albumName, artwork))
-                        .Where(t => t is not null)
-                        .Select(t => t!)
-                        .ToArray();
-                }
-                case SpotifyLinkKind.Playlist:
-                {
-                    var json = await QueryPlaylistAsync(link.Id, session, limit: 50, cancellationToken).ConfigureAwait(false);
-                    if (string.IsNullOrWhiteSpace(json)) return Array.Empty<MusicTrack>();
-                    using var doc = JsonDocument.Parse(json);
-                    var items = doc.RootElement
-                        .ReadObject("data")?
-                        .ReadObject("playlistV2")?
-                        .ReadObject("content")?
-                        .ReadArray("items");
-                    if (items is null) return Array.Empty<MusicTrack>();
-                    return items
-                        .Select(item => item.ReadObject("itemV2")?.ReadObject("data"))
-                        .Where(t => t is not null)
-                        .Select(t => ParsePathfinderTrack(t!.Value, null, null))
-                        .Where(t => t is not null)
-                        .Select(t => t!)
-                        .ToArray();
-                }
-                default:
-                    return Array.Empty<MusicTrack>();
-            }
+            case SpotifyLinkKind.Album:
+                songs = await GetAlbumSongsAsync(link.Id, session, cancellationToken).ConfigureAwait(false);
+                break;
+            case SpotifyLinkKind.Playlist:
+                var json = await QueryPlaylistAsync(link.Id, session, limit: 50, cancellationToken).ConfigureAwait(false);
+                songs = json is null ? Array.Empty<StreamingHomeItem>() : SpotifyCatalogParser.ParsePlaylistSongs(json);
+                break;
+            default:
+                return Array.Empty<MusicTrack>();
         }
-        catch (UnauthorizedAccessException)
-        {
-            return Array.Empty<MusicTrack>();
-        }
-    }
-
-    private static MusicTrack? ParsePathfinderTrack(JsonElement track, string? fallbackAlbum, string? fallbackArtwork)
-    {
-        var title = track.ReadString("name");
-        if (string.IsNullOrWhiteSpace(title)) return null;
-
-        var artistItems = track.ReadObject("artists")?.ReadArray("items");
-        var artists = artistItems is null
-            ? string.Empty
-            : string.Join(", ", artistItems
-                .Select(a => a.ReadObject("profile")?.ReadString("name") ?? string.Empty)
-                .Where(n => !string.IsNullOrWhiteSpace(n)));
-
-        var albumObj = track.ReadObject("albumOfTrack");
-        var album = albumObj?.ReadString("name") ?? fallbackAlbum ?? string.Empty;
-        var artwork = ReadBestSourceUrl(albumObj?.ReadObject("coverArt")) ?? fallbackArtwork;
-        var durationMs = track.ReadObject("duration")?.ReadInt("totalMilliseconds") ?? 0;
-        return new MusicTrack(title, artists, album, artwork, PreviewUrl: null, TimeSpan.FromMilliseconds(Math.Max(0, durationMs)))
-        {
-            SpotifyId = SpotifyTrackUri.IdFromUri(track.ReadString("uri"))
-        };
-    }
-
-    private static string? ReadBestSourceUrl(JsonElement? imageContainer)
-    {
-        if (imageContainer is not { } container) return null;
-        string? bestUrl = null;
-        var bestWidth = -1;
-        foreach (var source in container.ReadArray("sources"))
-        {
-            var url = source.ReadString("url");
-            if (string.IsNullOrWhiteSpace(url)) continue;
-            var width = source.ReadInt("width");
-            if (bestUrl is null || width > bestWidth)
-            {
-                bestUrl = url;
-                bestWidth = width;
-            }
-        }
-        return bestUrl;
+        return songs.Select(song => song.ToTrack()).ToArray();
     }
 
     private static async Task<MusicTrack?> ReadOEmbedTrackAsync(string url, CancellationToken cancellationToken)

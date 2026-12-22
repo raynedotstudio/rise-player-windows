@@ -11,7 +11,7 @@ using Windows.System;
 namespace Rise.App.Player.Controls;
 
 /// <summary>
-/// A titled strip of cards that scrolls sideways: a heading, an optional line under it, and one or two rows of cards
+/// A titled strip of cards that scrolls sideways: a heading, an optional line under it, and up to three rows of cards
 /// with arrow buttons and page dots. The streaming home's shelves and the album page's music videos are all this
 /// control, so a strip pages the same way wherever it is. Its cards are a service's items
 /// (<see cref="StreamingCardFactory"/>): the strip opens the one clicked and loads each card's picture itself, and
@@ -85,7 +85,7 @@ public sealed partial class MediaStripSection : UserControl
         set => SetValue(ItemTemplateProperty, value);
     }
 
-    /// <summary>How many rows of cards the strip has: one, or two for compact cards.</summary>
+    /// <summary>How many rows of cards the strip has: one, or two or three for compact cards.</summary>
     public int Rows
     {
         get => (int)GetValue(RowsProperty);
@@ -113,7 +113,12 @@ public sealed partial class MediaStripSection : UserControl
     private static void OnRowsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var section = (MediaStripSection)d;
-        section.Strip.ItemsPanel = (ItemsPanelTemplate)section.Resources[(int)e.NewValue >= 2 ? "TwoRowPanel" : "OneRowPanel"];
+        section.Strip.ItemsPanel = (ItemsPanelTemplate)section.Resources[(int)e.NewValue switch
+        {
+            >= 3 => "ThreeRowPanel",
+            2 => "TwoRowPanel",
+            _ => "OneRowPanel",
+        }];
     }
 
     private static void OnTextBrushChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

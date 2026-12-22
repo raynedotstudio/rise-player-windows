@@ -115,39 +115,63 @@ internal static partial class AppleFirmwareService
         var tempPath = destinationPath + ".part";
         if (File.Exists(tempPath)) File.Delete(tempPath);
 
+        try
+        {
+            await DownloadToFileAsync(url, tempPath, progress, cancellationToken).ConfigureAwait(false);
+            File.Move(tempPath, destinationPath, overwrite: true);
+        }
+        catch
+        {
+            // Firmware runs to several gigabytes, and a stopped download is never resumed.
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next download of the same firmware deletes it.
+            Debug.WriteLine($"Could not delete {path}: {ex.Message}");
+        }
+    }
+
+    private static async Task DownloadToFileAsync(
+        string url,
+        string path,
+        IProgress<AppleFirmwareProgress>? progress,
+        CancellationToken cancellationToken)
+    {
         using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         var totalBytes = resp.Content.Headers.ContentLength;
         await using var source = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using (var target = File.Create(tempPath))
+        await using var target = File.Create(path);
+        var buffer = new byte[81920];
+        long received = 0;
+        int read;
+        var lastReport = DateTime.UtcNow;
+
+        while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            var buffer = new byte[81920];
-            long received = 0;
-            int read;
-            var lastReport = DateTime.UtcNow;
+            await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            received += read;
 
-            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            var now = DateTime.UtcNow;
+            if ((now - lastReport).TotalMilliseconds >= 150)
             {
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                received += read;
-
-                var now = DateTime.UtcNow;
-                if ((now - lastReport).TotalMilliseconds >= 150)
-                {
-                    lastReport = now;
-                    var pct = totalBytes is > 0 ? Math.Clamp(received * 100.0 / totalBytes.Value, 0, 100) : (double?)null;
-                    var mb = received / (1024.0 * 1024.0);
-                    var status = totalBytes is > 0
-                        ? $"Downloading firmware ({mb:F0} / {totalBytes.Value / (1024.0 * 1024.0):F0} MB)..."
-                        : $"Downloading firmware ({mb:F0} MB)...";
-                    progress?.Report(new AppleFirmwareProgress(pct, status));
-                }
+                lastReport = now;
+                var pct = totalBytes is > 0 ? Math.Clamp(received * 100.0 / totalBytes.Value, 0, 100) : (double?)null;
+                var mb = received / (1024.0 * 1024.0);
+                var status = totalBytes is > 0
+                    ? $"Downloading firmware ({mb:F0} / {totalBytes.Value / (1024.0 * 1024.0):F0} MB)..."
+                    : $"Downloading firmware ({mb:F0} MB)...";
+                progress?.Report(new AppleFirmwareProgress(pct, status));
             }
         }
-
-        if (File.Exists(destinationPath)) File.Delete(destinationPath);
-        File.Move(tempPath, destinationPath);
     }
 
     public static string? FindWinUsbDriverDir()
@@ -198,7 +222,11 @@ internal static partial class AppleFirmwareService
                     return (true, string.Empty);
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Without an answer the driver is installed again, which does no harm.
+            Debug.WriteLine($"Installed drivers could not be listed: {ex.Message}");
+        }
 
         progress?.Report(new AppleFirmwareProgress(null, "Installing Recovery/DFU USB driver..."));
 
@@ -230,7 +258,7 @@ internal static partial class AppleFirmwareService
         {
             return (false, "Administrator permission is required to install the Recovery/DFU USB driver.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return (false, $"Recovery/DFU USB driver installation failed: {ex.Message}");
         }
@@ -296,19 +324,22 @@ internal static partial class AppleFirmwareService
         process.OutputDataReceived += (_, e) => HandleLine(e.Data, isError: false);
         process.ErrorDataReceived += (_, e) => HandleLine(e.Data, isError: true);
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (!process.Start())
             return (false, "Failed to start idevicerestore.");
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
-        using var reg = cancellationToken.Register(() =>
+        try
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch { }
-        });
-
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            KillTree(process);
+            throw;
+        }
 
         if (process.ExitCode == 0)
             return (true, eraseRestore ? "Device restore completed." : "Device update completed.");
@@ -322,6 +353,16 @@ internal static partial class AppleFirmwareService
         }
 
         return (false, string.IsNullOrWhiteSpace(detail) ? $"idevicerestore exited with code {process.ExitCode}." : detail);
+    }
+
+    private static void KillTree(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            // It exited by itself first, or Windows refused to end one of its processes.
+            Debug.WriteLine($"idevicerestore could not be stopped: {ex.Message}");
+        }
     }
 
     private static Version? ParseOsVersion(string? raw)

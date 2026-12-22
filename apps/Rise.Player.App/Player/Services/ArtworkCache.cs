@@ -70,7 +70,7 @@ internal static class ArtworkCache
         {
             Directory.Delete(folder, recursive: true);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             System.Diagnostics.Debug.WriteLine(ex);
         }
@@ -82,7 +82,7 @@ internal static class ArtworkCache
         {
             File.Delete(file);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             System.Diagnostics.Debug.WriteLine(ex);
         }

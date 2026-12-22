@@ -1,9 +1,16 @@
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Path = System.IO.Path;
 
 namespace Rise.Amm;
 
@@ -12,16 +19,23 @@ internal static class UiHelpers
     public static T Theme<T>(string key) where T : class =>
         (T)Application.Current.Resources[key];
 
-    public static Style CardStyle() => new(typeof(Border))
+    public static Border Card(UIElement child) => new()
     {
-        Setters =
-        {
-            new Setter(Border.BackgroundProperty, Theme<Brush>("CardBackgroundFillColorDefaultBrush")),
-            new Setter(Border.BorderBrushProperty, Theme<Brush>("CardStrokeColorDefaultBrush")),
-            new Setter(Border.BorderThicknessProperty, new Thickness(1)),
-            new Setter(Border.CornerRadiusProperty, new CornerRadius(8)),
-            new Setter(Border.PaddingProperty, new Thickness(16))
-        }
+        Background = Theme<Brush>("CardBackgroundFillColorDefaultBrush"),
+        BorderBrush = Theme<Brush>("CardStrokeColorDefaultBrush"),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(16),
+        Child = child
+    };
+
+    // A line across the full width of a card, so it cancels the card's side padding.
+    public static Rectangle CardDivider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(-16, 0, -16, 0),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        Fill = Theme<Brush>("DividerStrokeColorDefaultBrush")
     };
 
     public static Style InlineFlyoutButtonStyle() => new(typeof(Button))
@@ -49,12 +63,63 @@ internal static class UiHelpers
         }
     };
 
-    // Applies the player's window background now and keeps it in step with later changes.
-    public static async void ApplyWindowBackdrop(Window window, AmmHostServices host)
+    // Sets the player's icon and gives the window its size, which is also its minimum. Sizes are in effective pixels.
+    public static void SetUpFrame(Window window, int baseWidth, int baseHeight)
     {
-        window.SystemBackdrop = CreateBackdrop(await host.GetWindowBackdropAsync());
-        host.WindowBackdropChanged += material =>
-            window.DispatcherQueue.TryEnqueue(() => window.SystemBackdrop = CreateBackdrop(material));
+        var appWindow = window.AppWindow;
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
+        if (File.Exists(iconPath))
+            appWindow.SetIcon(iconPath);
+
+        var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        var width = (int)Math.Round(baseWidth * scale);
+        var height = (int)Math.Round(baseHeight * scale);
+        appWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+
+        if (appWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = width;
+            presenter.PreferredMinimumHeight = height;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    // Applies the player's window background now and keeps it in step with later changes until the window closes.
+    public static void ApplyWindowBackdrop(Window window, AmmHostServices host)
+    {
+        var queue = window.DispatcherQueue;
+        var closed = false;
+
+        void OnBackdropChanged(string material) => queue.TryEnqueue(() =>
+        {
+            // The window can close between the event and this call, and a closed window throws when it is changed.
+            if (!closed) window.SystemBackdrop = CreateBackdrop(material);
+        });
+
+        async Task ApplyCurrentAsync()
+        {
+            try
+            {
+                var material = await host.GetWindowBackdropAsync();
+                if (!closed) window.SystemBackdrop = CreateBackdrop(material);
+            }
+            catch (Exception ex)
+            {
+                // The request runs player code, so any type can arrive. The window still works without the backdrop.
+                Debug.WriteLine($"Window background could not be applied: {ex}");
+            }
+        }
+
+        window.Closed += (_, _) =>
+        {
+            closed = true;
+            host.WindowBackdropChanged -= OnBackdropChanged;
+        };
+        host.WindowBackdropChanged += OnBackdropChanged;
+        _ = ApplyCurrentAsync();
     }
 
     private static SystemBackdrop CreateBackdrop(string material) => material switch

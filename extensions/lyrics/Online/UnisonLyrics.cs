@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using Rise.Lyrics.Online;
 
@@ -16,9 +18,6 @@ public static class UnisonLyrics
     private const string LookupUrl = "https://unison.betterlyrics.org/lyrics";
 
     public sealed record Result(IReadOnlyList<LyricLine> Lines, string Submitter, string SubmitterKeyId, string VideoId);
-
-    public static Task<Result?> TryFetchAsync(string title, string artist, string album, IReadOnlyList<string>? referenceLines = null, CancellationToken cancellationToken = default) =>
-        TryFetchAsync(title, artist, album, _ => Task.FromResult(referenceLines), cancellationToken);
 
     public static async Task<Result?> TryFetchAsync(string title, string artist, string album, Func<CancellationToken, Task<IReadOnlyList<string>?>>? fetchReferenceLines, CancellationToken cancellationToken = default)
     {
@@ -70,12 +69,14 @@ public static class UnisonLyrics
             }
             return lines.Count == 0 ? null : new Result(lines, submitter, keyId, videoId);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // Includes HttpClient timeouts, which also arrive as cancellations. A slow provider counts as no match, so the next one is still tried.
+            Debug.WriteLine($"Unison lookup failed: {ex.Message}");
             return null;
         }
     }
@@ -95,7 +96,10 @@ public static class UnisonLyrics
                 }
             }
         }
-        catch { }
+        catch (XmlException)
+        {
+            // ParseTtml gives no lines for malformed XML, so spacing does not matter.
+        }
         return false;
     }
 
@@ -122,7 +126,7 @@ public static class UnisonLyrics
         var lines = new List<LyricLine>();
         XDocument doc;
         try { doc = XDocument.Parse(ttml); }
-        catch { return lines; }
+        catch (XmlException) { return lines; }
 
         var reference = BuildReferenceMap(referenceLines);
 

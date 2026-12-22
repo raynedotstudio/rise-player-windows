@@ -1,8 +1,7 @@
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Storage.Streams;
+using System.IO;
 
 namespace Rise.Amm;
 
@@ -12,10 +11,9 @@ public sealed class ArtworkBitmapConverter : IValueConverter
     {
         if (value is not byte[] bytes || bytes.Length == 0) return null;
         var image = new BitmapImage();
-        var stream = new InMemoryRandomAccessStream();
-        stream.WriteAsync(bytes.AsBuffer()).AsTask().GetAwaiter().GetResult();
-        stream.Seek(0);
-        image.SetSource(stream);
+        // Wraps the bytes that are already in memory, so nothing is copied or waited for on the UI thread.
+        // The image may read the stream after this returns. It holds no native resources, so it is left to the garbage collector.
+        image.SetSource(new MemoryStream(bytes, writable: false).AsRandomAccessStream());
         return image;
     }
 

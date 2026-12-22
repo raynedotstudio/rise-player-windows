@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -63,8 +63,20 @@ internal sealed class DeviceHostBridge
         {
             using var stream = typeof(DeviceHostBridge).Assembly.GetManifestResourceStream(resourceName);
             if (stream is null) return string.Empty;
-            using var fs = File.Create(cached);
-            stream.CopyTo(fs);
+            // Written aside and moved into place, so an interrupted copy is not taken for the icon from then on.
+            var partial = cached + ".part";
+            try
+            {
+                using (var file = File.Create(partial))
+                    stream.CopyTo(file);
+                File.Move(partial, cached, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The device list is built on the UI thread, so a full disk must cost only the picture.
+                Debug.WriteLine($"Device icon could not be cached: {ex.Message}");
+                return string.Empty;
+            }
         }
         return cached;
     }
@@ -124,11 +136,7 @@ internal sealed class MediaDeviceItemViewModel
         RootPath = info.RootPath;
         Kind = info.Kind;
         Hardware = info.Hardware;
-        KindLabel = info.Kind == MediaDeviceKind.AppleDevice && info.Hardware is not null
-            ? (info.Hardware.Generation.StartsWith(info.Hardware.DeviceType, StringComparison.OrdinalIgnoreCase)
-                ? info.Hardware.Generation
-                : info.Hardware.DeviceType)
-            : FormatKind(info.Kind);
+        KindLabel = FormatKindLabel(info);
         Subtitle = string.IsNullOrWhiteSpace(info.Manufacturer) ||
                    info.Name.Contains(info.Manufacturer, StringComparison.OrdinalIgnoreCase)
             ? KindLabel
@@ -140,17 +148,13 @@ internal sealed class MediaDeviceItemViewModel
         StorageUsedPercent = info.TotalBytes is > 0 && info.FreeBytes is not null && info.FreeBytes <= info.TotalBytes
             ? Math.Clamp(100.0 * (info.TotalBytes.Value - info.FreeBytes.Value) / info.TotalBytes.Value, 0, 100)
             : 0;
-        (Glyph, IconPath) = ResolveGlyphAndIconPath(info, bridge, KindLabel);
+        (Glyph, IconPath) = ResolveGlyphAndIconPath(info, bridge);
         IconBitmap = string.IsNullOrEmpty(IconPath) ? null : new BitmapImage(new Uri(IconPath));
     }
 
-    public static (string Glyph, string IconPath) ResolveGlyphAndIconPath(MediaDeviceInfo info, DeviceHostBridge bridge, string? kindLabel = null)
+    public static (string Glyph, string IconPath) ResolveGlyphAndIconPath(MediaDeviceInfo info, DeviceHostBridge bridge)
     {
-        var label = kindLabel ?? (info.Kind == MediaDeviceKind.AppleDevice && info.Hardware is not null
-            ? (info.Hardware.Generation.StartsWith(info.Hardware.DeviceType, StringComparison.OrdinalIgnoreCase)
-                ? info.Hardware.Generation
-                : info.Hardware.DeviceType)
-            : FormatKind(info.Kind));
+        var label = FormatKindLabel(info);
 
         var glyph = info.Kind switch
         {
@@ -187,6 +191,12 @@ internal sealed class MediaDeviceItemViewModel
     public BitmapImage? IconBitmap { get; }
     public bool HasImage => IconBitmap is not null;
     public Visibility GlyphVisibility => HasImage ? Visibility.Collapsed : Visibility.Visible;
+
+    // An Apple device goes by its generation when that names the product ("iPhone 15 Pro"), and by its type otherwise.
+    private static string FormatKindLabel(MediaDeviceInfo info) =>
+        info.Kind != MediaDeviceKind.AppleDevice || info.Hardware is not { } hardware ? FormatKind(info.Kind)
+        : hardware.Generation.StartsWith(hardware.DeviceType, StringComparison.OrdinalIgnoreCase) ? hardware.Generation
+        : hardware.DeviceType;
 
     private static string FormatKind(MediaDeviceKind kind) => kind switch
     {
@@ -272,7 +282,11 @@ internal sealed partial class DevicesViewModel : ObservableObject
             var folder = await Task.Run(() => StorageDevice.FromId(item.Id));
             await Windows.System.Launcher.LaunchFolderAsync(folder);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Kept broad: a device unplugged before the click fails with any HRESULT, and no window opens.
+            Debug.WriteLine($"Device could not be opened in Explorer: {ex.Message}");
+        }
     }
 
     private void OnServiceDevicesChanged(object? sender, EventArgs e) =>

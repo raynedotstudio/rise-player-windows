@@ -45,8 +45,6 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
         return manifest;
     }
 
-    public void InstallLocalExtension(string path) => player.InstallLocalExtension(path);
-
     // Picks a local package, confirms it with the user, and installs it. Used by Settings and the welcome screen.
     public async Task ImportLocalAsync(Func<string, string, Task<bool>> confirmInstall)
     {
@@ -55,7 +53,7 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
         var manifest = ReadLocalPackage(path);
         if (manifest == null) return;
         if (!await confirmInstall(manifest.Name, manifest.Version)) return;
-        InstallLocalExtension(path);
+        await player.InstallLocalExtensionAsync(path);
     }
 
     public bool RemoveExtension(string id, string name) => player.RemoveExtension(id, name);

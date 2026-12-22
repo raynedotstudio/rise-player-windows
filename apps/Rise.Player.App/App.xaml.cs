@@ -166,6 +166,8 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         }
 
         window.CompleteStartup();
+        // Covers left by an earlier run with artwork caching off.
+        _ = System.Threading.Tasks.Task.Run(ArtworkCache.ClearTransient);
         if (opening == null)
         {
             // First run shows the welcome in the shell, so the content hub waits until onboarding is done.

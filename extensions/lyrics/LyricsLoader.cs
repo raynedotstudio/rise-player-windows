@@ -7,30 +7,44 @@ using System.Threading.Tasks;
 namespace Rise.Lyrics;
 
 // Owns the whole lyric load for one track: local file, online fallback, embed, credits and display rows.
+// What has been loaded is one immutable object swapped under a lock, so the highlight timer never sees half of a newer load.
 internal sealed class LyricsLoader
 {
     internal const string UnisonSource = "Unison";
     internal const string LrcmuxSource = "lrcmux";
     internal const string LrclibSource = "LRCLIB";
 
-    private int version;
-    private CancellationTokenSource? activeLoad;
-    private IReadOnlyList<LyricLine> lines = Array.Empty<LyricLine>();
-    private IReadOnlyList<LyricLineDto> displayLines = Array.Empty<LyricLineDto>();
-    private int[] timedDisplayIndices = Array.Empty<int>();
-    private string source = "";
-    private string sourceName = "";
-    private string sourceUrl = "";
-    private string submitter = "";
-    private string submitterKeyId = "";
-    private string videoId = "";
+    // Lines from one place, with the attribution to show for them.
+    private sealed record SourcedLyrics(
+        IReadOnlyList<LyricLine> Lines,
+        string Source = "",
+        string SourceName = "",
+        string SourceUrl = "",
+        string Submitter = "",
+        string SubmitterKeyId = "",
+        string VideoId = "")
+    {
+        internal static readonly SourcedLyrics None = new(Array.Empty<LyricLine>());
+    }
 
-    internal string PlainText => string.Join(Environment.NewLine, lines.Select(l => l.Text));
+    private sealed record LoadedLyrics(SourcedLyrics Lyrics, IReadOnlyList<LyricLineDto> DisplayLines, int[] TimedDisplayIndices)
+    {
+        internal static readonly LoadedLyrics Empty = new(SourcedLyrics.None, Array.Empty<LyricLineDto>(), Array.Empty<int>());
+    }
+
+    private readonly object sync = new();
+    private CancellationTokenSource? activeLoad;
+    private volatile LoadedLyrics current = LoadedLyrics.Empty;
+
+    internal string PlainText => string.Join(Environment.NewLine, current.Lyrics.Lines.Select(l => l.Text));
+
+    internal int DisplayLineCount => current.DisplayLines.Count;
 
     // Index of the last timed display row that has started at this position, or -1 before the first one.
     internal int ActiveIndex(long positionMs)
     {
-        var indices = timedDisplayIndices;
+        var loaded = current;
+        var indices = loaded.TimedDisplayIndices;
         if (indices.Length == 0) return -1;
 
         var lo = 0;
@@ -40,7 +54,7 @@ internal sealed class LyricsLoader
         {
             var mid = lo + ((hi - lo) / 2);
             var displayIdx = indices[mid];
-            if (displayLines[displayIdx].TimeMs <= positionMs)
+            if (loaded.DisplayLines[displayIdx].TimeMs <= positionMs)
             {
                 result = displayIdx;
                 lo = mid + 1;
@@ -53,65 +67,84 @@ internal sealed class LyricsLoader
         return result;
     }
 
-    internal async Task<LyricsStateDto> LoadAsync(LoadRequest request, Action<LyricsStateDto>? onLoading = null)
+    // Returns null when a newer load replaced this one. The caller must then leave the panel alone, because the newer load owns it.
+    internal async Task<LyricsStateDto?> LoadAsync(LoadRequest request, Action<LyricsStateDto>? onLoading = null)
     {
-        var token = ++version;
-        var previous = activeLoad;
         var cts = new CancellationTokenSource();
-        activeLoad = cts;
-        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
         var ct = cts.Token;
+        CancellationTokenSource? previous;
+        lock (sync)
+        {
+            previous = activeLoad;
+            activeLoad = cts;
+            current = LoadedLyrics.Empty;
+        }
+        // The previous load can finish and dispose its source just before this.
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
+
         try
         {
-            lines = Array.Empty<LyricLine>();
-            displayLines = Array.Empty<LyricLineDto>();
-            timedDisplayIndices = Array.Empty<int>();
-            source = sourceName = sourceUrl = submitter = submitterKeyId = videoId = "";
+            var isRemote = IsRemote(request.Path);
+            var lyrics = isRemote
+                ? SourcedLyrics.None
+                : new SourcedLyrics(await Task.Run(() => LyricFileReader.Load(request.Path)));
+            if (!IsActive(cts)) return null;
 
-            var isRemote = !string.IsNullOrWhiteSpace(request.Path) && request.Path.Contains("://", StringComparison.Ordinal);
-            var local = isRemote
-                ? Array.Empty<LyricLine>()
-                : await Task.Run(() => LyricFileReader.Load(request.Path));
-            if (token != version || ct.IsCancellationRequested) return Snapshot();
-            lines = local;
-
-            var untimedOnly = request.InternetUntimed && lines.Count > 0 && !lines.Any(l => l.HasTimestamp);
-            var needsOnline = lines.Count == 0 || untimedOnly;
+            var untimedOnly = request.InternetUntimed && lyrics.Lines.Count > 0 && !lyrics.Lines.Any(l => l.HasTimestamp);
+            var needsOnline = lyrics.Lines.Count == 0 || untimedOnly;
             if (needsOnline && request.InternetFallback && !string.IsNullOrWhiteSpace(request.Title))
             {
                 // Untimed text is replaced, not kept as a fallback, so it is dropped before the online lookup.
-                if (untimedOnly) lines = Array.Empty<LyricLine>();
-                onLoading?.Invoke(Snapshot(isLoading: true));
+                lyrics = SourcedLyrics.None;
+                onLoading?.Invoke(ToState(LoadedLyrics.Empty, isLoading: true));
                 try
                 {
-                    await FetchOnlineAsync(request, ct);
+                    lyrics = await FetchOnlineAsync(request, isRemote, ct) ?? SourcedLyrics.None;
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    return Snapshot();
+                    return null;
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine($"Online lyrics failed: {ex}");
                 }
-                if (token != version || ct.IsCancellationRequested) return Snapshot();
             }
 
-            displayLines = BuildDisplayLines(request);
-            timedDisplayIndices = BuildTimedIndices(displayLines);
-            return Snapshot();
+            // Credits read the composers from the file, so the rows are built off the caller's (UI) thread.
+            var lines = lyrics.Lines;
+            var rows = await Task.Run(() => BuildDisplayLines(request, lines));
+            var loaded = new LoadedLyrics(lyrics, rows, BuildTimedIndices(rows));
+            lock (sync)
+            {
+                if (!ReferenceEquals(activeLoad, cts)) return null;
+                current = loaded;
+            }
+            return ToState(loaded);
         }
         finally
         {
-            if (ReferenceEquals(activeLoad, cts)) activeLoad = null;
+            lock (sync)
+            {
+                if (ReferenceEquals(activeLoad, cts)) activeLoad = null;
+            }
+            // Stops lookups that were still running when another provider's result was used.
+            cts.Cancel();
             cts.Dispose();
         }
     }
 
-    // Tries Unison, lrcmux and LRCLIB in parallel so streamed tracks never wait sequentially on multiple HTTP round-trips.
-    private async Task FetchOnlineAsync(LoadRequest request, CancellationToken ct)
+    private bool IsActive(CancellationTokenSource load)
     {
-        var isRemote = !string.IsNullOrWhiteSpace(request.Path) && request.Path.Contains("://", StringComparison.Ordinal);
+        lock (sync) return ReferenceEquals(activeLoad, load);
+    }
+
+    private static bool IsRemote(string path) =>
+        !string.IsNullOrWhiteSpace(path) && path.Contains("://", StringComparison.Ordinal);
+
+    // Tries Unison, lrcmux and LRCLIB in parallel so streamed tracks never wait sequentially on multiple HTTP round-trips.
+    private static async Task<SourcedLyrics?> FetchOnlineAsync(LoadRequest request, bool isRemote, CancellationToken ct)
+    {
         var duration = isRemote ? 0 : await Task.Run(() => LyricFileReader.GetDurationSeconds(request.Path), ct);
 
         var unisonTask = request.Unison
@@ -119,11 +152,7 @@ internal sealed class LyricsLoader
                 request.Title,
                 request.Artist,
                 request.Album,
-                async token =>
-                {
-                    var plain = await OnlineLyrics.TryFetchPlainAsync(request.Title, request.Artist, request.Album, duration, token);
-                    return plain?.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries);
-                },
+                token => OnlineLyrics.TryFetchPlainLinesAsync(request.Title, request.Artist, request.Album, duration, token),
                 ct)
             : Task.FromResult<UnisonLyrics.Result?>(null);
 
@@ -135,48 +164,31 @@ internal sealed class LyricsLoader
             ? OnlineLyrics.TryFetchAsync(request.Title, request.Artist, request.Album, duration, ct)
             : Task.FromResult<OnlineLyrics.Result?>(null);
 
-        if (request.Unison)
+        var unison = await unisonTask;
+        ct.ThrowIfCancellationRequested();
+        if (unison != null)
         {
-            var unison = await unisonTask;
-            ct.ThrowIfCancellationRequested();
-            if (unison != null)
-            {
-                lines = unison.Lines;
-                source = UnisonSource;
-                submitter = unison.Submitter;
-                submitterKeyId = unison.SubmitterKeyId;
-                videoId = unison.VideoId;
-                return;
-            }
+            return new SourcedLyrics(
+                unison.Lines,
+                UnisonSource,
+                Submitter: unison.Submitter,
+                SubmitterKeyId: unison.SubmitterKeyId,
+                VideoId: unison.VideoId);
         }
 
-        if (request.Lrcmux)
+        var lrcmux = await lrcmuxTask;
+        ct.ThrowIfCancellationRequested();
+        if (lrcmux != null)
         {
-            var lrcmux = await lrcmuxTask;
-            ct.ThrowIfCancellationRequested();
-            if (lrcmux != null)
-            {
-                lines = lrcmux.Lines;
-                source = LrcmuxSource;
-                sourceName = lrcmux.SourceName;
-                sourceUrl = lrcmux.SourceUrl;
-                TryEmbedInBackground(request, isRemote, lrcmux.SyncedText);
-                return;
-            }
+            TryEmbedInBackground(request, isRemote, lrcmux.SyncedText);
+            return new SourcedLyrics(lrcmux.Lines, LrcmuxSource, lrcmux.SourceName, lrcmux.SourceUrl);
         }
 
-        if (request.Lrclib)
-        {
-            var online = await lrclibTask;
-            ct.ThrowIfCancellationRequested();
-            if (online != null)
-            {
-                lines = online.Lines;
-                source = LrclibSource;
-                sourceUrl = "https://lrclib.net";
-                TryEmbedInBackground(request, isRemote, online.SyncedText);
-            }
-        }
+        var online = await lrclibTask;
+        ct.ThrowIfCancellationRequested();
+        if (online == null) return null;
+        TryEmbedInBackground(request, isRemote, online.SyncedText);
+        return new SourcedLyrics(online.Lines, LrclibSource, SourceUrl: "https://lrclib.net");
     }
 
     private static void TryEmbedInBackground(LoadRequest request, bool isRemote, string syncedText)
@@ -186,7 +198,7 @@ internal sealed class LyricsLoader
     }
 
     // Leading "..." when the first lyric starts after 0, and a credits block after the last lyric. Display only, never saved.
-    private IReadOnlyList<LyricLineDto> BuildDisplayLines(LoadRequest request)
+    private static IReadOnlyList<LyricLineDto> BuildDisplayLines(LoadRequest request, IReadOnlyList<LyricLine> lines)
     {
         var rows = new List<LyricLineDto>();
         if (lines.Count == 0) return rows;
@@ -229,16 +241,16 @@ internal sealed class LyricsLoader
         return string.Join(Environment.NewLine, parts);
     }
 
-    private LyricsStateDto Snapshot(bool isLoading = false) => new(
-        displayLines,
+    private static LyricsStateDto ToState(LoadedLyrics loaded, bool isLoading = false) => new(
+        loaded.DisplayLines,
         IsLoading: isLoading,
         HasMedia: true,
-        Source: source,
-        SourceName: sourceName,
-        SourceUrl: sourceUrl,
-        VideoId: videoId,
-        Submitter: submitter,
-        SubmitterKeyId: submitterKeyId);
+        Source: loaded.Lyrics.Source,
+        SourceName: loaded.Lyrics.SourceName,
+        SourceUrl: loaded.Lyrics.SourceUrl,
+        VideoId: loaded.Lyrics.VideoId,
+        Submitter: loaded.Lyrics.Submitter,
+        SubmitterKeyId: loaded.Lyrics.SubmitterKeyId);
 }
 
 // What the player asks for when a track starts. Settings are passed in so the extension does not read the player's settings file.

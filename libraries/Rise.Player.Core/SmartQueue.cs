@@ -102,35 +102,6 @@ public static partial class SpotifyRecommendationParser
         return ids;
     }
 
-    /// <summary>The Spotify id of the track with this title by this artist in a <c>searchDesktop</c> response; null when none.</summary>
-    public static string? FindTrackId(string json, string title, string artist)
-    {
-        var wantedTitle = SmartQueuePicker.Normalize(title);
-        var wantedArtist = SmartQueuePicker.Normalize(artist);
-        if (wantedTitle.Length == 0) return null;
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            var items = document.RootElement.ReadObject("data")?.ReadObject("searchV2")?.ReadObject("tracksV2")?.ReadArray("items");
-            if (items is null) return null;
-            foreach (var item in items)
-            {
-                var track = item.ReadObject("item")?.ReadObject("data") ?? item.ReadObject("data") ?? item;
-                if (SmartQueuePicker.Normalize(track.ReadString("name")) != wantedTitle) continue;
-                var artists = track.ReadObject("artists")?.ReadArray("items")
-                    .Select(a => SmartQueuePicker.Normalize(a.ReadObject("profile")?.ReadString("name") ?? "")) ?? [];
-                if (wantedArtist.Length > 0 && !artists.Any(name => name.Length > 0 && (wantedArtist.Contains(name) || name.Contains(wantedArtist))))
-                    continue;
-                if (SpotifyTrackUri.IdFromUri(track.ReadString("uri")) is { } id) return id;
-            }
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
     [GeneratedRegex(@"spotify:track:([A-Za-z0-9]{22})")]
     private static partial Regex TrackUri();
 }

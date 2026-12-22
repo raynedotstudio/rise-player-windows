@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -74,12 +75,14 @@ public static class LrcmuxLyrics
 
             return new Result(lines, LrcParser.Format(lines), sourceName, sourceUrl);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // Includes HttpClient timeouts, which also arrive as cancellations. A slow provider counts as no match, so the next one is still tried.
+            Debug.WriteLine($"lrcmux lookup failed: {ex.Message}");
             return null;
         }
     }

@@ -135,7 +135,7 @@ internal static class ArtistCardArtwork
     internal static Task<string?> FindAppleMusicArtistUrlAsync(string artistName, CancellationToken ct = default)
     {
         var name = artistName.Trim();
-        return FindAppleMusicLinkAsync(name, "musicArtist", "artistName", "artistLinkUrl", name, ct);
+        return FindAppleMusicLinkAsync(Uri.EscapeDataString(name), "musicArtist", "artistName", "artistLinkUrl", name, ct);
     }
 
     // Apple Music page for an album, or null when offline or when iTunes has no exact title match.
@@ -624,13 +624,8 @@ internal static class ArtistCardArtwork
 
     private static async Task<Uri?> FindArtistImageAsync(string pageUrl, ArtistArtKind kind)
     {
-        var html = await SendStringAsync(new Uri(pageUrl)).ConfigureAwait(false);
-        if (html is null) return null;
-
-        var match = Regex.Match(html, @"<script type=""application/json"" id=""serialized-server-data"">(.*?)</script>", RegexOptions.Singleline);
-        if (!match.Success) return null;
-
-        using var document = JsonDocument.Parse(match.Groups[1].Value);
+        using var document = await FetchPageDataAsync(pageUrl, CancellationToken.None).ConfigureAwait(false);
+        if (document is null) return null;
         return kind == ArtistArtKind.Logo
             ? BuildUri(FindArtworkTemplate(document.RootElement, "artistLogo"), 1600, 600, "bb", "png")
             : BuildUri(FindArtworkTemplate(document.RootElement, "circleArtwork"), 1050, 1050, "cc", "jpg");

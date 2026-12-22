@@ -81,8 +81,8 @@ public sealed class SmartQueueTests
               {"item":{"data":{"uri":"spotify:track:2222222222222222222222","name":"Song","artists":{"items":[{"profile":{"name":"Band"}}]}}}}
             ]}}}}
             """;
-        Assert.AreEqual("2222222222222222222222", SpotifyRecommendationParser.FindTrackId(json, "Song", "Band"));
-        Assert.IsNull(SpotifyRecommendationParser.FindTrackId(json, "Song", "Nobody"));
+        Assert.AreEqual("2222222222222222222222", SpotifySearchParser.FindTrackId(json, "Song", "Band"));
+        Assert.IsNull(SpotifySearchParser.FindTrackId(json, "Song", "Nobody"));
     }
 
     [TestMethod]

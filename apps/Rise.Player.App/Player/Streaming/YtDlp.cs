@@ -33,7 +33,7 @@ internal static class YtDlp
     // Searches that ran are kept whether or not they found the video, so one with no official upload goes straight
     // to its preview the next time. A search that could not run is not kept, and is tried again.
     private static readonly SessionLookupCache<VideoSearch> VideoCache = new();
-    private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<AlbumEntry>>>> AlbumCache = new(StringComparer.Ordinal);
+    private static readonly SessionLookupCache<IReadOnlyList<AlbumEntry>> AlbumCache = new();
     private static readonly ConcurrentDictionary<string, (DirectStream Stream, DateTimeOffset UsableUntil)> DirectCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Task<DirectStream?>> DirectInFlight = new(StringComparer.Ordinal);
     private static readonly Lazy<RiseResolutionCache?> Matches = new(OpenMatches);
@@ -180,10 +180,8 @@ internal static class YtDlp
     {
         if (string.IsNullOrWhiteSpace(track.Album)) return null;
         var key = $"{track.Artist}\n{track.Album}".ToLowerInvariant();
-        var lazy = AlbumCache.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<AlbumEntry>>>(
-            () => LoadAlbumEntriesAsync(track.Artist, track.Album), LazyThreadSafetyMode.ExecutionAndPublication));
-        var albums = await lazy.Value.ConfigureAwait(false);
-        foreach (var album in albums)
+        var albums = await AlbumCache.GetOrAddAsync(key, () => LoadAlbumEntriesAsync(track.Artist, track.Album)).ConfigureAwait(false);
+        foreach (var album in albums ?? Array.Empty<AlbumEntry>())
         {
             if (!YouTubeAlbumMatcher.IsSameAlbum(track.Album, album.Name)) continue;
             var trackId = YouTubeAlbumMatcher.FindTrackId(track.Title, album.Tracks);
@@ -192,11 +190,13 @@ internal static class YtDlp
         return null;
     }
 
-    private static async Task<IReadOnlyList<AlbumEntry>> LoadAlbumEntriesAsync(string artist, string album)
+    // Null when the search itself gave nothing, which is tried again next time.
+    private static async Task<IReadOnlyList<AlbumEntry>?> LoadAlbumEntriesAsync(string artist, string album)
     {
         var albumQuery = $"{artist} {album}";
         var hits = await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", "--playlist-end", "5",
             YouTubeMusicSearch.SearchUrl(albumQuery)]).ConfigureAwait(false);
+        if (hits.Count == 0) return null;
         var albumUrls = hits.Select(hit => hit.Url)
             .Where(url => url.Contains("/browse/MPRE", StringComparison.Ordinal))
             .Take(3)
@@ -357,14 +357,22 @@ internal static class YtDlp
             catch (OperationCanceledException)
             {
                 TryKill(process);
+                if (!cancellationToken.IsCancellationRequested) AppLog.Append("streaming.log", "yt-dlp took too long and was stopped.");
                 return null;
             }
             var stdout = await output.ConfigureAwait(false);
-            _ = await errors.ConfigureAwait(false);
-            return process.ExitCode == 0 ? stdout : null;
+            var stderr = await errors.ConfigureAwait(false);
+            if (process.ExitCode == 0) return stdout;
+            AppLog.Append("streaming.log", $"yt-dlp failed ({process.ExitCode}): {LastLine(stderr)}");
+            return null;
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append("streaming.log", $"yt-dlp could not run: {ex.Message}");
             return null;
         }
         finally
@@ -372,6 +380,10 @@ internal static class YtDlp
             slots.Release();
         }
     }
+
+    // yt-dlp ends with the reason it failed; what comes before is progress.
+    private static string LastLine(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "no reason given";
 
     private static void TryKill(Process process)
     {

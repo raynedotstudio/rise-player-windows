@@ -50,10 +50,8 @@ public sealed class LibraryHubEntry
     public string YearText => Year == 0 ? string.Empty : Year.ToString();
     public string TrackNumberText => TrackNumber == 0 ? string.Empty : TrackNumber.ToString();
     public string TrackCountText => TrackCount == 1 ? "1 track" : $"{TrackCount} tracks";
-    public string CreatedText => FormatDate(Created);
     public string ModifiedText => FormatDate(Modified);
     public string LengthText => Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss") : Duration.ToString(@"m\:ss");
-    public string RatingText => Rating is double stars ? $"{stars:0.#} / 5" : string.Empty;
     public double RatingValue => Rating ?? 0;
 
     // Album card state. The album page sets these from its View menu and cover loader.

@@ -1,5 +1,4 @@
 using CommunityToolkit.WinUI.Controls;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,16 +7,11 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
-using System.IO;
-using System.Runtime.InteropServices;
 
 namespace Rise.Amm;
 
 public sealed class ConvertWindow : Window
 {
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
     private const int BaseWidth = 420;
     private const int BaseHeight = 560;
 
@@ -41,7 +35,6 @@ public sealed class ConvertWindow : Window
         bool isVideo,
         AmmHostServices host)
     {
-        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         ViewModel = new ConvertViewModel(sourcePath, isVideo, host);
         ViewModel.ConvertSucceeded += OnConvertSucceeded;
         ViewModel.ConvertFailed += OnConvertFailed;
@@ -55,21 +48,7 @@ public sealed class ConvertWindow : Window
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
 
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
-        if (File.Exists(iconPath))
-            AppWindow.SetIcon(iconPath);
-
-        var dpi = GetDpiForWindow(handle);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var width = (int)Math.Round(BaseWidth * scale);
-        var height = (int)Math.Round(BaseHeight * scale);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
-
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = width;
-            presenter.PreferredMinimumHeight = height;
-        }
+        UiHelpers.SetUpFrame(this, BaseWidth, BaseHeight);
 
         Closed += OnClosed;
     }
@@ -117,16 +96,6 @@ public sealed class ConvertWindow : Window
         return rootGrid;
     }
 
-    private static Border Card(UIElement child) => new()
-    {
-        Background = UiHelpers.Theme<Brush>("CardBackgroundFillColorDefaultBrush"),
-        BorderBrush = UiHelpers.Theme<Brush>("CardStrokeColorDefaultBrush"),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(16),
-        Child = child
-    };
-
     private static TextBlock Label(string text) => new()
     {
         Foreground = UiHelpers.Theme<Brush>("TextFillColorSecondaryBrush"),
@@ -166,7 +135,7 @@ public sealed class ConvertWindow : Window
         sourceGrid.Children.Add(sourceName);
         sourceGrid.Children.Add(sourceType);
 
-        var sourceCard = Card(new StackPanel
+        var sourceCard = UiHelpers.Card(new StackPanel
         {
             Spacing = 10,
             Children = { Strong(ResourceStrings.Get("Convert_Source")), sourceGrid }
@@ -203,7 +172,7 @@ public sealed class ConvertWindow : Window
         deinterlace.SetBinding(Control.IsEnabledProperty, UiHelpers.Bind(ViewModel, nameof(ViewModel.CanEditOptions)));
         deinterlace.SetBinding(UIElement.VisibilityProperty, UiHelpers.BindVisibility(ViewModel, nameof(ViewModel.ShowDeinterlace)));
 
-        var settingsCard = Card(new StackPanel
+        var settingsCard = UiHelpers.Card(new StackPanel
         {
             Spacing = 12,
             Children =
@@ -233,7 +202,7 @@ public sealed class ConvertWindow : Window
         suffix.SetBinding(ToggleButton.IsCheckedProperty, UiHelpers.Bind(ViewModel, nameof(ViewModel.AppendConvertedSuffix), BindingMode.TwoWay));
         suffix.SetBinding(Control.IsEnabledProperty, UiHelpers.Bind(ViewModel, nameof(ViewModel.CanEditOptions)));
 
-        var destinationCard = Card(new StackPanel
+        var destinationCard = UiHelpers.Card(new StackPanel
         {
             Spacing = 10,
             Children = { Strong(ResourceStrings.Get("Convert_Destination")), destinationRow, suffix }
@@ -277,7 +246,7 @@ public sealed class ConvertWindow : Window
         };
         eta.SetBinding(TextBlock.TextProperty, UiHelpers.Bind(ViewModel, nameof(ViewModel.EstimatedTimeRemainingText)));
 
-        var card = Card(new StackPanel
+        var card = UiHelpers.Card(new StackPanel
         {
             Spacing = 14,
             Padding = new Thickness(8, 20, 8, 20),
@@ -334,7 +303,7 @@ public sealed class ConvertWindow : Window
             Children = { new FontIcon { FontSize = 15, Glyph = "\uEC50" }, new TextBlock { Text = ResourceStrings.Get("Common_Open_File_Location") } }
         };
 
-        var card = Card(new StackPanel
+        var card = UiHelpers.Card(new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             Spacing = 12,

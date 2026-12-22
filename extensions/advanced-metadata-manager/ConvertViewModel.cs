@@ -142,7 +142,9 @@ public sealed partial class ConvertViewModel : ObservableObject
         DestinationPath = candidate;
     }
 
-    [RelayCommand]
+    // The player's pickers and shell calls can fail. Without FlowExceptionsToTaskScheduler the command
+    // rethrows on the UI thread and closes the player.
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task BrowseDestinationAsync()
     {
         var baseName = Path.GetFileNameWithoutExtension(DestinationPath);
@@ -179,7 +181,7 @@ public sealed partial class ConvertViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            try { if (File.Exists(DestinationPath)) File.Delete(DestinationPath); } catch { }
+            // The player removes its unfinished file. One that was already at the destination is not this command's to delete.
         }
         catch (Exception ex)
         {
@@ -195,14 +197,14 @@ public sealed partial class ConvertViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenConvertedFileAsync()
     {
         if (File.Exists(DestinationPath))
             await host.OpenFileAsync(DestinationPath);
     }
 
-    [RelayCommand]
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task OpenConvertedLocationAsync()
     {
         if (File.Exists(DestinationPath))

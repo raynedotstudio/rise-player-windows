@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
@@ -18,12 +19,17 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-// Artist page reached by clicking an artist in the hub. Shows a hero with Play/Shuffle and that artist's albums.
+// Artist page reached by clicking an artist in the hub. Shows a hero with Play/Shuffle and that artist's albums and
+// songs in the library. While the libraries are fused it shows everything the streaming service has as well (Catalog).
 public sealed partial class HubArtistDetailsPage : UserControl
 {
     // The hero image moves at a fraction of the scroll speed to give a parallax effect.
     private const double ParallaxFactor = 0.8;
     private const double HeroHeight = 240;
+    // Below this width the latest release goes above the top songs instead of beside them.
+    private const double WideHighlightsWidth = 800;
+    // A longer song list scrolls by itself, so only the rows in view are built.
+    private const int MaxUnscrolledSongs = 150;
 
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
@@ -31,16 +37,22 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private readonly IReadOnlyList<string> artistPaths;
     private readonly IReadOnlyList<LibraryHubEntry> albums;
     private readonly IReadOnlyList<LibraryHubEntry> songs;
-    private readonly List<LibraryHubEntry> displayedSongs;
+    private List<LibraryHubEntry> displayedSongs;
     private readonly List<IndexedMediaItem> libraryMusic;
     private Windows.UI.Color? sourceColor;
     private CancellationTokenSource? loadCts;
+    private CancellationTokenSource? songsCts;
+    private bool catalogRequested;
+    private bool allSongsShown;
 
     // Raised when a related artist is clicked, so the hub can open that artist's page.
     public event EventHandler<string>? ArtistOpened;
 
     // Raised when an album is clicked, so the hub can open that album's page.
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
+
+    // Raised when one of the artist's playlists on the streaming service is clicked.
+    public event EventHandler<StreamingHomeItem>? PlaylistOpened;
 
     // Raised by the song menu's Show album item, with the song the menu was opened on.
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
@@ -56,8 +68,15 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // items: its id tells apart artists who share a name. Null when the page was opened by name alone.
     internal StreamingArtistRef? ServiceArtist { get; }
 
+    // What the streaming service has for the artist. Stays empty while the libraries are not fused.
+    internal ArtistCatalogViewModel Catalog { get; }
+
     internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IEnumerable<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null)
     {
+        // Set before the page's bindings are.
+        Catalog = new ArtistCatalogViewModel(viewModel, artistName, serviceArtist,
+            openAlbum: album => AlbumOpened?.Invoke(this, album),
+            openPlaylist: playlist => PlaylistOpened?.Invoke(this, playlist));
         InitializeComponent();
         this.viewModel = viewModel;
         this.settings = settings;
@@ -70,6 +89,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
             .ToList();
         artistPaths = tracks.Select(t => t.Path).ToList();
         ShareButton.Flyout = BuildShareMenu();
+        // Sharing goes by the artist's songs in the library, so without any there is nothing on the menu.
+        ShareButton.Visibility = artistPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Albums come from the same aggregation as the Albums hub, limited to this artist's files.
         albums = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums, scope: new HubScope(Artist: artistName))
@@ -102,6 +123,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         CommandBar.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         ContentSwitch.SelectionChanged += OnContentSwitchChanged;
         Loaded += OnLoaded;
+        Loaded += (_, _) => ResumeCatalog();
         Unloaded += OnUnloaded;
         Hero.SizeChanged += (_, e) => HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
     }
@@ -110,6 +132,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         loadCts?.Cancel();
+        songsCts?.Cancel();
         var player = HeroVideo.MediaPlayer;
         if (player is null) return;
         player.Pause();
@@ -134,6 +157,66 @@ public sealed partial class HubArtistDetailsPage : UserControl
         viewModel.Run(() => LoadRelatedArtistsAsync(token));
         viewModel.Run(() => LoadArtistInfoAsync(token));
         if (scrollToInfoOnLoad) ScrollToArtistInfo();
+    }
+
+    // Runs each time the page is shown: starts loading the service's side of the page, and carries on with the song
+    // list if the page was left while it was loading.
+    private void ResumeCatalog()
+    {
+        if (!settings.FusedLibrary) return;
+        if (!Catalog.IsLoaded) viewModel.Run(LoadCatalogAsync);
+        else if (ContentSwitch.SelectedIndex == 1) viewModel.Run(LoadAllSongsAsync);
+    }
+
+    // The lookup is not stopped when the page is left: it is kept for the session, and one service page is all it reads.
+    private async Task LoadCatalogAsync()
+    {
+        if (catalogRequested) return;
+        catalogRequested = true;
+        try
+        {
+            if (await Catalog.LoadAsync(albums) is not { } allAlbums) return;
+            AlbumsList.ItemsSource = allAlbums;
+            if (allAlbums.Count > 0) DiscographySection.Visibility = Visibility.Visible;
+            // An artist with nothing in the library plays from the service's top songs.
+            if (Catalog.TopSongs.Count > 0) CommandBar.Visibility = Visibility.Visible;
+            if (ContentSwitch.SelectedIndex == 1) await LoadAllSongsAsync();
+        }
+        finally
+        {
+            catalogRequested = false;
+        }
+    }
+
+    // Replaces the library's songs with every song the artist has released, the first time the song list is shown.
+    private async Task LoadAllSongsAsync()
+    {
+        if (allSongsShown || Catalog.IsLoadingSongs || !Catalog.IsLoaded) return;
+        songsCts?.Dispose();
+        songsCts = new CancellationTokenSource();
+        if (await Catalog.LoadSongsAsync(songs, songsCts.Token) is not { } groups)
+        {
+            viewModel.ShowStatusNotice(Strings.Get("Hub_ArtistSongsFailed"));
+            return;
+        }
+        allSongsShown = true;
+        ShowSongs(groups);
+    }
+
+    private void ShowSongs(IReadOnlyList<LibraryHubGroup> groups)
+    {
+        displayedSongs = groups.SelectMany(group => group).ToList();
+        SongsList.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = groups }.View;
+        UpdateSongsHeight();
+    }
+
+    // Inside the page's own scrolling a list builds every row at once, which takes seconds for a whole discography.
+    // A long one gets the height of the page instead, and hands the scrolling back at its ends.
+    private void UpdateSongsHeight()
+    {
+        var isLong = displayedSongs.Count > MaxUnscrolledSongs;
+        SongsList.MaxHeight = isLong ? Math.Max(HeroHeight, Root.ActualHeight - HeroHeight) : double.PositiveInfinity;
+        ScrollViewer.SetIsVerticalScrollChainingEnabled(SongsList, isLong);
     }
 
     // Loads the Apple biography into the Info flyout. Skipped, and the button hidden, when artist info is off.
@@ -242,6 +325,10 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         if (libraryMusic is not null) ApplyRelatedFilter();
     }
+
+    // The library's covers are loaded by the page; the service's albums bring the address of theirs.
+    private void OnAlbumContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
+        StreamingCardFactory.PrepareCard(args);
 
     private void OnCardContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
         LibraryHubController.PrepareCard(args);
@@ -439,17 +526,20 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         HeroMedia.Height = Math.Max(HeroHeight, Hero.ActualHeight) * 2.5;
         HeroMedia.Width = e.NewSize.Width;
+        var isWide = e.NewSize.Width >= WideHighlightsWidth;
+        Grid.SetRow(TopSongsSection, isWide ? 0 : 1);
+        Grid.SetColumn(TopSongsSection, isWide ? 1 : 0);
+        Grid.SetColumnSpan(TopSongsSection, isWide ? 1 : 2);
+        UpdateSongsHeight();
     }
 
     private void OnInfoClick(object sender, RoutedEventArgs e) => ScrollToArtistInfo();
 
-    private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e) =>
-        LibraryContextMenu.Show(e, SongsList, LibraryHubKind.Songs, viewModel,
-            showAlbum: song => ShowAlbumRequested?.Invoke(this, song),
-            showArtist: null);
+    private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e) => ShowMenu(e, LibraryHubKind.Songs, SongsList);
 
-    private void OnAlbumRightTapped(object sender, RightTappedRoutedEventArgs e) =>
-        ShowMenu(e, LibraryHubKind.Albums, AlbumsList);
+    // The albums and strips mix the service's items with the library's albums.
+    private void OnCatalogItemRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        ShowMenu(e, LibraryHubKind.Albums, (UIElement)sender);
 
     private void OnRelatedArtistRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
@@ -459,10 +549,14 @@ public sealed partial class HubArtistDetailsPage : UserControl
             showArtist: artist => ArtistOpened?.Invoke(this, artist.Title));
     }
 
-    private void ShowMenu(RightTappedRoutedEventArgs e, LibraryHubKind kind, UIElement anchor) =>
-        LibraryContextMenu.Show(e, anchor, kind, viewModel,
-            showAlbum: null,
-            showArtist: null);
+    // Opens a service's item's own menu, or the menu for the kind of library item the list holds.
+    private void ShowMenu(RightTappedRoutedEventArgs e, LibraryHubKind kind, UIElement anchor)
+    {
+        void ShowAlbum(LibraryHubEntry song) => ShowAlbumRequested?.Invoke(this, song);
+
+        LibraryContextMenu.ShowStreamingItem(e, anchor, viewModel, ShowAlbum, showArtist: null);
+        if (!e.Handled) LibraryContextMenu.Show(e, anchor, kind, viewModel, ShowAlbum, showArtist: null);
+    }
 
     private MenuFlyout BuildShareMenu()
     {
@@ -472,13 +566,25 @@ public sealed partial class HubArtistDetailsPage : UserControl
         return flyout;
     }
 
-    private void OnPlayClick(SplitButton sender, SplitButtonClickEventArgs args) => PlayPaths(artistPaths);
+    // The hero's buttons play what the library has by the artist, or the service's top songs when it has nothing.
+    private void OnPlayClick(SplitButton sender, SplitButtonClickEventArgs args)
+    {
+        if (artistPaths.Count > 0) PlayPaths(artistPaths);
+        else Catalog.PlayTopSongs();
+    }
 
-    private void OnShuffleClick(object sender, RoutedEventArgs e) => viewModel.Run(() => viewModel.OpenShuffledAsync(artistPaths.ToArray()));
+    private void OnShuffleClick(object sender, RoutedEventArgs e)
+    {
+        if (artistPaths.Count > 0) viewModel.Run(() => viewModel.OpenShuffledAsync(artistPaths.ToArray()));
+        else Catalog.ShuffleTopSongs();
+    }
 
-    private void OnPlayNextClick(object sender, RoutedEventArgs e) => viewModel.EnqueuePaths(artistPaths.ToArray(), playNext: true);
+    private void OnPlayNextClick(object sender, RoutedEventArgs e) => viewModel.EnqueuePaths(PathsToQueue(), playNext: true);
 
-    private void OnAddToQueueClick(object sender, RoutedEventArgs e) => viewModel.EnqueuePaths(artistPaths.ToArray(), playNext: false);
+    private void OnAddToQueueClick(object sender, RoutedEventArgs e) => viewModel.EnqueuePaths(PathsToQueue(), playNext: false);
+
+    private string[] PathsToQueue() =>
+        (artistPaths.Count > 0 ? artistPaths : Catalog.TopSongs.SelectMany(song => song.Paths)).ToArray();
 
     internal bool TryStartBackAlbumArt(LibraryHubEntry album) =>
         LibraryHubController.TryStartBackAlbumArt(AlbumsList, album);
@@ -494,7 +600,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry song) PlaySong(song);
+        if (e.ClickedItem is LibraryHubEntry song) song.PlayCommand?.Execute(null);
     }
 
     private void PlaySong(LibraryHubEntry song)
@@ -511,6 +617,6 @@ public sealed partial class HubArtistDetailsPage : UserControl
         var showSongs = ContentSwitch.SelectedIndex == 1;
         AlbumsList.Visibility = showSongs ? Visibility.Collapsed : Visibility.Visible;
         SongsList.Visibility = showSongs ? Visibility.Visible : Visibility.Collapsed;
+        if (showSongs) viewModel.Run(LoadAllSongsAsync);
     }
-
 }

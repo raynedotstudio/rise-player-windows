@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -15,7 +14,7 @@ internal static class AudioCdService
     private const int MetadataTimeoutMs = 2500;
     private const int MaxLookupChars = 4_000_000;
     private const int MaxArtworkBytes = 8 * 1024 * 1024;
-    private static readonly ConcurrentDictionary<string, Task<MusicBrainzLookup?>> Lookups = new(StringComparer.Ordinal);
+    private static readonly SessionLookupCache<MusicBrainzLookup> Lookups = new();
 
     private sealed record LocalTrack(int Number, TimeSpan Duration, string Path);
 
@@ -31,7 +30,7 @@ internal static class AudioCdService
         var local = await Task.Run(() => ReadLocal(device), cancellationToken);
         if (local.Tracks.Count == 0) throw new InvalidOperationException(Strings.Get("Cd_NoAudioTracks.Text"));
         MusicBrainzLookup? lookup = null;
-        if (enrichOnline && local.DiscId.Length > 0 && HasInternetAccess())
+        if (enrichOnline && local.DiscId.Length > 0 && NetworkStatus.HasInternetAccess())
             lookup = await GetLookupAsync(local.DiscId, local.Tracks.Count, cancellationToken);
 
         var release = lookup?.Release;
@@ -75,12 +74,9 @@ internal static class AudioCdService
 
     private static async Task<MusicBrainzLookup?> GetLookupAsync(string discId, int trackCount, CancellationToken cancellationToken)
     {
-        var task = Lookups.GetOrAdd(discId, id => FetchLookupAsync(id, trackCount));
         try
         {
-            return cancellationToken.CanBeCanceled
-                ? await task.WaitAsync(cancellationToken).ConfigureAwait(false)
-                : await task.ConfigureAwait(false);
+            return await Lookups.GetOrAddAsync(discId, () => FetchLookupAsync(discId, trackCount), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { return null; }
     }
@@ -112,16 +108,6 @@ internal static class AudioCdService
         {
             Debug.WriteLine(ex);
             return null;
-        }
-    }
-
-    private static bool HasInternetAccess()
-    {
-        try { return NetworkStatus.HasInternetAccess(); }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(ex);
-            return false;
         }
     }
 

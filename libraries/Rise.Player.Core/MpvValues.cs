@@ -23,7 +23,5 @@ public static class MpvValues
     public static bool TryParseFinite(string value, out double parsed) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && double.IsFinite(parsed);
 
-    public static string FormatSpeed(double speed) => speed.ToString("0.##", CultureInfo.InvariantCulture);
-
     public static string FormatDelay(double seconds) => seconds.ToString("0.###", CultureInfo.InvariantCulture);
 }

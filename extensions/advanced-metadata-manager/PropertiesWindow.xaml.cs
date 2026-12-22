@@ -1,21 +1,15 @@
 using CommunityToolkit.WinUI.Controls;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System;
-using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace Rise.Amm;
 
 public sealed class PropertiesWindow : Window
 {
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
     private const int BaseWidth = 380;
     private const int BaseHeight = 560;
 
@@ -34,7 +28,6 @@ public sealed class PropertiesWindow : Window
         Func<MediaTagUpdate, Task<(bool Success, string? Error)>> saveAsync,
         bool lyricsAvailable)
     {
-        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         ViewModel = new SongPropertiesViewModel(data, host, saveAsync, lyricsAvailable);
         ViewModel.SaveSucceeded += OnSaveSucceeded;
         ViewModel.SaveFailed += OnSaveFailed;
@@ -129,21 +122,7 @@ public sealed class PropertiesWindow : Window
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
 
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
-        if (File.Exists(iconPath))
-            AppWindow.SetIcon(iconPath);
-
-        var dpi = GetDpiForWindow(handle);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var width = (int)Math.Round(BaseWidth * scale);
-        var height = (int)Math.Round(BaseHeight * scale);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
-
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = width;
-            presenter.PreferredMinimumHeight = height;
-        }
+        UiHelpers.SetUpFrame(this, BaseWidth, BaseHeight);
 
         lyricsItem.Visibility = lyricsAvailable && ViewModel.SupportsEmbeddedLyrics ? Visibility.Visible : Visibility.Collapsed;
         Closed += OnClosed;
@@ -168,7 +147,6 @@ public sealed class PropertiesWindow : Window
             _ => new SongDetailsPage(ViewModel)
         };
     }
-
 
     private void OnSaveSucceeded(object? sender, EventArgs e) => Close();
 

@@ -70,97 +70,6 @@ public static class SpotifyHomeParser
         return new StreamingAccountProfile(StreamingProvider.Spotify, IsSignedIn: true, displayName, subtitle, avatar);
     }
 
-    public static IReadOnlyList<StreamingHomeItem> ParseAlbums(string json, bool wrappedInSavedObject)
-    {
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-        var arrayRoot = root.ReadObject("albums") ?? root;
-        var items = new List<StreamingHomeItem>();
-
-        foreach (var raw in arrayRoot.ReadArray("items"))
-        {
-            var album = wrappedInSavedObject ? raw.ReadObject("album") : raw;
-            if (album is { } a && TryParseAlbum(a, out var parsed))
-                items.Add(parsed);
-        }
-
-        return items;
-    }
-
-    public static IReadOnlyList<StreamingHomeItem> ParsePlaylists(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-        var arrayRoot = root.ReadObject("playlists") ?? root;
-        var items = new List<StreamingHomeItem>();
-
-        foreach (var playlist in arrayRoot.ReadArray("items"))
-        {
-            if (playlist.ValueKind != JsonValueKind.Object) continue;
-            var id = playlist.ReadString("id");
-            var title = playlist.ReadString("name");
-            if (string.IsNullOrWhiteSpace(title)) continue;
-
-            var owner = playlist.ReadObject("owner")?.ReadString("display_name") ?? "Spotify";
-            var tracksCount = playlist.ReadObject("tracks")?.ReadInt("total") ?? 0;
-            var externalUrl = playlist.ReadObject("external_urls")?.ReadString("spotify");
-            if (string.IsNullOrWhiteSpace(externalUrl) && !string.IsNullOrWhiteSpace(id))
-                externalUrl = $"https://open.spotify.com/playlist/{id}";
-
-            items.Add(new StreamingHomeItem(
-                id,
-                title,
-                owner,
-                playlist.ReadFirstImageUrl(),
-                externalUrl,
-                PreviewUrl: null,
-                TimeSpan.Zero,
-                tracksCount,
-                Year: 0,
-                StreamingItemKind.Playlist,
-                StreamingProvider.Spotify));
-        }
-
-        return items;
-    }
-
-    public static IReadOnlyList<StreamingHomeItem> ParseArtists(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-        var arrayRoot = root.ReadObject("artists") ?? root;
-        var items = new List<StreamingHomeItem>();
-
-        foreach (var artist in arrayRoot.ReadArray("items"))
-        {
-            var id = artist.ReadString("id");
-            var name = artist.ReadString("name");
-            if (string.IsNullOrWhiteSpace(name)) continue;
-
-            var genre = artist.ReadArray("genres").FirstOrDefault().ValueKind == JsonValueKind.String
-                ? artist.ReadArray("genres").First().GetString() ?? "Artist"
-                : "Artist";
-            var externalUrl = artist.ReadObject("external_urls")?.ReadString("spotify");
-            if (string.IsNullOrWhiteSpace(externalUrl) && !string.IsNullOrWhiteSpace(id))
-                externalUrl = $"https://open.spotify.com/artist/{id}";
-
-            items.Add(new StreamingHomeItem(
-                id,
-                name,
-                genre,
-                artist.ReadFirstImageUrl(),
-                externalUrl,
-                PreviewUrl: null,
-                TimeSpan.Zero,
-                TrackCount: 0,
-                Year: 0,
-                StreamingItemKind.Artist,
-                StreamingProvider.Spotify));
-        }
-
-        return items;
-    }
-
     public static IReadOnlyList<StreamingHomeItem> ParseTracks(string json, bool wrappedInPlayHistory)
     {
         using var document = JsonDocument.Parse(json);
@@ -203,35 +112,6 @@ public static class SpotifyHomeParser
         return items;
     }
 
-    private static bool TryParseAlbum(JsonElement album, out StreamingHomeItem item)
-    {
-        var id = album.ReadString("id");
-        var title = album.ReadString("name");
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            item = null!;
-            return false;
-        }
-
-        var externalUrl = album.ReadObject("external_urls")?.ReadString("spotify");
-        if (string.IsNullOrWhiteSpace(externalUrl) && !string.IsNullOrWhiteSpace(id))
-            externalUrl = $"https://open.spotify.com/album/{id}";
-
-        item = new StreamingHomeItem(
-            id,
-            title,
-            JoinArtistNames(album),
-            album.ReadFirstImageUrl(),
-            externalUrl,
-            PreviewUrl: null,
-            TimeSpan.Zero,
-            album.ReadInt("total_tracks"),
-            StreamingJsonHelpers.ParseReleaseYear(album.ReadString("release_date")),
-            StreamingItemKind.Album,
-            StreamingProvider.Spotify);
-        return true;
-    }
-
     private static string JoinArtistNames(JsonElement element)
     {
         var names = element.ReadArray("artists")
@@ -254,7 +134,7 @@ public static class SpotifyHomeParser
             name = p.ReadString("username");
         if (string.IsNullOrWhiteSpace(name)) return null;
 
-        var avatar = ReadBestSourceUrl(p.ReadObject("avatar"));
+        var avatar = SpotifyEntityReader.ReadImage(p.ReadObject("avatar"));
         var username = p.ReadString("username");
         var subtitle = string.IsNullOrWhiteSpace(username) ? "Spotify" : $"Spotify • {username}";
         return new StreamingAccountProfile(StreamingProvider.Spotify, IsSignedIn: true, name, subtitle, avatar);
@@ -366,135 +246,31 @@ public static class SpotifyHomeParser
 
         foreach (var entry in rawItems)
         {
-            var trackWrapper = entry.ReadObject("track");
-            var t = trackWrapper?.ReadObject("data");
-            if (t is not { } track) continue;
-
-            var uri = trackWrapper?.ReadString("_uri");
-            var id = ExtractSpotifyId(uri);
-            var title = track.ReadString("name");
-            if (string.IsNullOrWhiteSpace(title)) continue;
-            if (!string.IsNullOrWhiteSpace(id) && !seenIds.Add(id)) continue;
-
-            var artists = JoinPathfinderArtistNames(track);
-            var album = track.ReadObject("albumOfTrack");
-            var artwork = ReadBestSourceUrl(album?.ReadObject("coverArt"));
-            var durationMs = track.ReadObject("duration")?.ReadInt("totalMilliseconds") ?? 0;
-            var externalUrl = !string.IsNullOrWhiteSpace(id) ? $"https://open.spotify.com/track/{id}" : null;
-
-            items.Add(new StreamingHomeItem(
-                id,
-                title,
-                string.IsNullOrWhiteSpace(artists) ? album?.ReadString("name") ?? "" : artists,
-                artwork,
-                externalUrl,
-                PreviewUrl: null,
-                TimeSpan.FromMilliseconds(Math.Max(0, durationMs)),
-                TrackCount: 1,
-                Year: 0,
-                StreamingItemKind.Track,
-                StreamingProvider.Spotify));
+            var wrapper = entry.ReadObject("track");
+            if (wrapper?.ReadObject("data") is not { } data ||
+                SpotifyEntityReader.ReadTrack(data, wrapper.Value.ReadString("_uri")) is not { } track) continue;
+            if (track.Id.Length == 0 || seenIds.Add(track.Id)) items.Add(track);
         }
 
         return items;
     }
 
+    // Home and library lists wrap each item in an object that says what it is.
     private static bool TryParsePathfinderWrapper(JsonElement wrapper, out StreamingHomeItem item)
     {
-        var wrapperType = wrapper.ReadString("__typename");
-        if (wrapper.ReadObject("data") is not { } data)
-        {
-            item = null!;
-            return false;
-        }
-
-        switch (wrapperType)
-        {
-            case "PlaylistResponseWrapper":
-            {
-                var uri = data.ReadString("uri");
-                if (string.IsNullOrWhiteSpace(uri)) uri = wrapper.ReadString("_uri");
-                var id = ExtractSpotifyId(uri);
-                var title = data.ReadString("name");
-                if (string.IsNullOrWhiteSpace(title)) break;
-
-                var owner = data.ReadObject("ownerV2")?.ReadObject("data")?.ReadString("name") ?? "Spotify";
-                var trackCount = data.ReadObject("content")?.ReadInt("totalCount") ?? 0;
-                var artwork = data.ReadObject("images")?.ReadArray("items")
-                    .Select(img => ReadBestSourceUrl(img))
-                    .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
-                var externalUrl = !string.IsNullOrWhiteSpace(id) ? $"https://open.spotify.com/playlist/{id}" : null;
-
-                item = new StreamingHomeItem(
-                    id,
-                    title,
-                    owner,
-                    artwork,
-                    externalUrl,
-                    PreviewUrl: null,
-                    TimeSpan.Zero,
-                    trackCount,
-                    Year: 0,
-                    StreamingItemKind.Playlist,
-                    StreamingProvider.Spotify);
-                return true;
-            }
-            case "AlbumResponseWrapper":
-            {
-                var uri = data.ReadString("uri");
-                if (string.IsNullOrWhiteSpace(uri)) uri = wrapper.ReadString("_uri");
-                var id = ExtractSpotifyId(uri);
-                var title = data.ReadString("name");
-                if (string.IsNullOrWhiteSpace(title)) break;
-
-                var artists = JoinPathfinderArtistNames(data);
-                var artwork = ReadBestSourceUrl(data.ReadObject("coverArt"));
-                var year = StreamingJsonHelpers.ParseReleaseYear(data.ReadObject("date")?.ReadString("isoString"));
-                var externalUrl = !string.IsNullOrWhiteSpace(id) ? $"https://open.spotify.com/album/{id}" : null;
-
-                item = new StreamingHomeItem(
-                    id,
-                    title,
-                    artists,
-                    artwork,
-                    externalUrl,
-                    PreviewUrl: null,
-                    TimeSpan.Zero,
-                    TrackCount: 0,
-                    year,
-                    StreamingItemKind.Album,
-                    StreamingProvider.Spotify);
-                return true;
-            }
-            case "ArtistResponseWrapper":
-            {
-                var uri = data.ReadString("uri");
-                if (string.IsNullOrWhiteSpace(uri)) uri = wrapper.ReadString("_uri");
-                var id = ExtractSpotifyId(uri);
-                var name = data.ReadObject("profile")?.ReadString("name") ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(name)) break;
-
-                var artwork = ReadBestSourceUrl(data.ReadObject("visuals")?.ReadObject("avatarImage"));
-                var externalUrl = !string.IsNullOrWhiteSpace(id) ? $"https://open.spotify.com/artist/{id}" : null;
-
-                item = new StreamingHomeItem(
-                    id,
-                    name,
-                    "Artist",
-                    artwork,
-                    externalUrl,
-                    PreviewUrl: null,
-                    TimeSpan.Zero,
-                    TrackCount: 0,
-                    Year: 0,
-                    StreamingItemKind.Artist,
-                    StreamingProvider.Spotify);
-                return true;
-            }
-        }
-
         item = null!;
-        return false;
+        if (wrapper.ReadObject("data") is not { } data) return false;
+        var uri = wrapper.ReadString("_uri");
+        var read = wrapper.ReadString("__typename") switch
+        {
+            "PlaylistResponseWrapper" => SpotifyEntityReader.ReadPlaylist(data, uri),
+            "AlbumResponseWrapper" => SpotifyEntityReader.ReadAlbum(data, uri),
+            "ArtistResponseWrapper" => SpotifyEntityReader.ReadArtist(data, uri),
+            _ => null
+        };
+        if (read is null) return false;
+        item = read;
+        return true;
     }
 
     internal static string JoinPathfinderArtistNames(JsonElement element)
@@ -505,32 +281,6 @@ public static class SpotifyHomeParser
             .Select(a => a.ReadObject("profile")?.ReadString("name") ?? string.Empty)
             .Where(n => !string.IsNullOrWhiteSpace(n));
         return string.Join(", ", names);
-    }
-
-    internal static string? ReadBestSourceUrl(JsonElement? imageContainer)
-    {
-        if (imageContainer is not { } container) return null;
-        string? bestUrl = null;
-        var bestWidth = -1;
-        foreach (var source in container.ReadArray("sources"))
-        {
-            var url = source.ReadString("url");
-            if (string.IsNullOrWhiteSpace(url)) continue;
-            var width = source.ReadInt("width");
-            if (bestUrl is null || width > bestWidth)
-            {
-                bestUrl = url;
-                bestWidth = width;
-            }
-        }
-        return bestUrl;
-    }
-
-    private static string ExtractSpotifyId(string? uri)
-    {
-        if (string.IsNullOrWhiteSpace(uri)) return string.Empty;
-        var lastColon = uri.LastIndexOf(':');
-        return lastColon >= 0 && lastColon + 1 < uri.Length ? uri[(lastColon + 1)..] : uri;
     }
 }
 
@@ -757,7 +507,10 @@ public static class AppleMusicHomeParser
             trackCount,
             StreamingJsonHelpers.ParseReleaseYear(a.ReadString("releaseDate")),
             kind,
-            StreamingProvider.AppleMusic);
+            StreamingProvider.AppleMusic)
+        {
+            Album = kind == StreamingItemKind.Track ? a.ReadString("albumName") : string.Empty
+        };
         return true;
     }
 

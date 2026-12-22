@@ -29,8 +29,6 @@ public sealed class TransportLayoutModel
         [TransportSection.Overflow] = new()
     };
 
-    public static IReadOnlyList<TransportControl> MovableControls => Movable;
-
     public IReadOnlyList<TransportControl> Items(TransportSection section) => sections[section];
 
     public static TransportLayoutModel Default()

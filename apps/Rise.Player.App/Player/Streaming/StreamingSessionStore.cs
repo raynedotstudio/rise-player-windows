@@ -21,6 +21,10 @@ internal sealed class StreamingSessionStore
 
     private static readonly object SyncLock = new();
 
+    // The sessions last read, and the file they came from. The settings window can be another process, so a changed
+    // file is read again.
+    private static (DateTime WrittenAtUtc, Dictionary<string, StreamingSession> Sessions)? lastRead;
+
     internal static event EventHandler<StreamingProvider>? SessionChanged;
 
     internal static bool IsSignedIn(StreamingProvider provider) => Load(provider) is not null;
@@ -116,12 +120,21 @@ internal sealed class StreamingSessionStore
             SessionChanged?.Invoke(null, provider);
     }
 
+    // Returns a copy, which the caller may change and write back.
     private static Dictionary<string, StreamingSession> ReadAllUnsafe()
     {
         try
         {
             if (File.Exists(StorePath))
-                return Parse(Encoding.UTF8.GetString(UserDataProtection.Unprotect(File.ReadAllBytes(StorePath))));
+            {
+                var writtenAt = File.GetLastWriteTimeUtc(StorePath);
+                if (lastRead is not { } known || known.WrittenAtUtc != writtenAt)
+                {
+                    known = (writtenAt, Parse(Encoding.UTF8.GetString(UserDataProtection.Unprotect(File.ReadAllBytes(StorePath)))));
+                    lastRead = known;
+                }
+                return new Dictionary<string, StreamingSession>(known.Sessions, StringComparer.Ordinal);
+            }
             if (File.Exists(LegacyPlainPath))
             {
                 var sessions = Parse(File.ReadAllText(LegacyPlainPath));
@@ -151,6 +164,7 @@ internal sealed class StreamingSessionStore
             var temp = StorePath + ".tmp";
             File.WriteAllBytes(temp, UserDataProtection.Protect(Encoding.UTF8.GetBytes(json)));
             File.Move(temp, StorePath, overwrite: true);
+            lastRead = null;
             return true;
         }
         catch (Exception ex)

@@ -124,8 +124,8 @@ public sealed class LyricsExtension : IRiseExtension
 
         host.Handle("lyrics.load", async payload =>
         {
-            var state = await LoadAsync(payload);
-            return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = state.DisplayLines.Count }, Wire);
+            await LoadAsync(payload);
+            return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = loader.DisplayLineCount }, Wire);
         });
 
         host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader.PlainText }, Wire)));
@@ -233,7 +233,7 @@ public sealed class LyricsExtension : IRiseExtension
         await LoadAsync(payload);
     }
 
-    private async Task<LyricsStateDto> LoadAsync(JsonElement? payload)
+    private async Task LoadAsync(JsonElement? payload)
     {
         var request = new LoadRequest(
             Path: ReadString(payload, "path"),
@@ -252,6 +252,9 @@ public sealed class LyricsExtension : IRiseExtension
             lastState = loadingState;
             ui?.TryEnqueue(() => view?.ApplyState(loadingState));
         });
+        // A newer load took over and shows its own state. Applying this one would clear that load's progress or show the wrong song.
+        if (state is null) return;
+
         lastState = state;
         activeIndex = loader.ActiveIndex(CurrentPosition());
         var index = activeIndex;
@@ -260,7 +263,6 @@ public sealed class LyricsExtension : IRiseExtension
             view?.ApplyState(state);
             view?.ApplyActive(index);
         });
-        return state;
     }
 
     private static async Task<JsonElement?> FetchOnlineAsync(JsonElement? payload)
@@ -289,11 +291,7 @@ public sealed class LyricsExtension : IRiseExtension
                 title,
                 artist,
                 album,
-                async ct =>
-                {
-                    var plain = await OnlineLyrics.TryFetchPlainAsync(title, artist, album, duration, ct);
-                    return plain?.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries);
-                });
+                ct => OnlineLyrics.TryFetchPlainLinesAsync(title, artist, album, duration, ct));
             return unison == null ? null : WriteOnline(unison.Lines, "", unison.Submitter, unison.SubmitterKeyId, unison.VideoId);
         }
 

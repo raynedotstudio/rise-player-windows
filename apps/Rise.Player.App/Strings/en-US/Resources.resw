@@ -1441,7 +1441,7 @@
     <value>Search</value>
   </data>
   <data name="Search_Box.PlaceholderText" xml:space="preserve">
-    <value>Search your library</value>
+    <value>Search your library and streaming service</value>
   </data>
   <data name="Search_Filter_All.Content" xml:space="preserve">
     <value>All</value>
@@ -1480,7 +1480,7 @@
     <value>Start searching</value>
   </data>
   <data name="Search_Start.Message" xml:space="preserve">
-    <value>Search your library for songs, albums, artists and videos.</value>
+    <value>Search for songs, albums, artists, videos and playlists in your library and on the streaming service you are signed in to.</value>
   </data>
   <data name="Search_Empty.Title" xml:space="preserve">
     <value>No results</value>
@@ -3403,5 +3403,44 @@ Song by {1}</value>
   </data>
   <data name="Vm_AppleMusic_LinkNotSupported.Text" xml:space="preserve">
     <value>This Apple Music link doesn't point to a song, album, playlist, artist, station or music video.</value>
+  </data>
+  <data name="Search_Filter_Playlists.Content" xml:space="preserve">
+    <value>Playlists</value>
+  </data>
+  <data name="Search_Section_Playlists" xml:space="preserve">
+    <value>Playlists</value>
+  </data>
+  <data name="Search_Section_OnService" xml:space="preserve">
+    <value>{0} on {1}</value>
+  </data>
+  <data name="Search_ShowAll" xml:space="preserve">
+    <value>Show all</value>
+  </data>
+  <data name="Search_OnlineProgress.AutomationProperties.Name" xml:space="preserve">
+    <value>Searching your streaming service</value>
+  </data>
+  <data name="Hub_LatestRelease.Title" xml:space="preserve">
+    <value>Latest release</value>
+  </data>
+  <data name="Hub_TopSongs.Title" xml:space="preserve">
+    <value>Top songs</value>
+  </data>
+  <data name="Hub_ArtistPlaylists" xml:space="preserve">
+    <value>Artist playlists</value>
+  </data>
+  <data name="Hub_SinglesAndEps" xml:space="preserve">
+    <value>Singles and EPs</value>
+  </data>
+  <data name="Hub_LiveAlbums" xml:space="preserve">
+    <value>Live albums</value>
+  </data>
+  <data name="Hub_Compilations" xml:space="preserve">
+    <value>Compilations</value>
+  </data>
+  <data name="Hub_AppearsOn" xml:space="preserve">
+    <value>Appears on</value>
+  </data>
+  <data name="Hub_ArtistSongsFailed" xml:space="preserve">
+    <value>Couldn't load every song. Showing the ones in your library.</value>
   </data>
 </root>

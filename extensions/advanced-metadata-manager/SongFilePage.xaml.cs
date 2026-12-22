@@ -3,8 +3,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
-using Microsoft.UI.Xaml.Shapes;
 using System;
 
 namespace Rise.Amm;
@@ -70,22 +68,18 @@ public sealed class SongFilePage : Page
 
 	private UIElement BuildContent()
 	{
-		var card = new Border
+		var card = UiHelpers.Card(new StackPanel
 		{
-			Style = UiHelpers.CardStyle(),
-			Child = new StackPanel
+			Spacing = 14,
+			Children =
 			{
-				Spacing = 14,
-				Children =
-				{
-					BuildTopGrid(),
-					Divider(),
-					BuildLocationGrid(),
-					Divider(),
-					BuildDatesGrid()
-				}
+				BuildTopGrid(),
+				UiHelpers.CardDivider(),
+				BuildLocationGrid(),
+				UiHelpers.CardDivider(),
+				BuildDatesGrid()
 			}
-		};
+		});
 
 		var actions = new StackPanel
 		{
@@ -220,14 +214,6 @@ public sealed class SongFilePage : Page
 
 	private void OnCancelModifiedDateClick(object sender, RoutedEventArgs e) => modifiedFlyout.Hide();
 
-	private static Rectangle Divider() => new()
-	{
-		Height = 1,
-		Margin = new Thickness(-16, 0, -16, 0),
-		HorizontalAlignment = HorizontalAlignment.Stretch,
-		Fill = UiHelpers.Theme<Brush>("DividerStrokeColorDefaultBrush")
-	};
-
 	private static Button FullWidthButton(Button button, char? glyph, string text, int iconSize, bool pathIcon = false)
 	{
 		button.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -250,22 +236,22 @@ public sealed class SongFilePage : Page
 		return button;
 	}
 
-	// Two-column label/value grid; each row is a fixed height, or Auto when null.
-    private static Geometry FourSquaresGeometry()
-    {
-        var geometry = new PathGeometry();
-        foreach (var (x, y) in new[] { (0.0, 0.0), (7.5, 0.0), (0.0, 7.5), (7.5, 7.5) })
-        {
-            var figure = new PathFigure { StartPoint = new Windows.Foundation.Point(x, y), IsClosed = true };
-            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + 6.5, y) });
-            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + 6.5, y + 6.5) });
-            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, y + 6.5) });
-            geometry.Figures.Add(figure);
-        }
-        return geometry;
-    }
+	private static Geometry FourSquaresGeometry()
+	{
+		var geometry = new PathGeometry();
+		foreach (var (x, y) in new[] { (0.0, 0.0), (7.5, 0.0), (0.0, 7.5), (7.5, 7.5) })
+		{
+			var figure = new PathFigure { StartPoint = new Windows.Foundation.Point(x, y), IsClosed = true };
+			figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + 6.5, y) });
+			figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + 6.5, y + 6.5) });
+			figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, y + 6.5) });
+			geometry.Figures.Add(figure);
+		}
+		return geometry;
+	}
 
-    private static Grid LabelValueGrid(params double?[] rowHeights)
+	// Two-column label/value grid; each row is a fixed height, or Auto when null.
+	private static Grid LabelValueGrid(params double?[] rowHeights)
 	{
 		var grid = new Grid { ColumnSpacing = 12, RowSpacing = 4 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });

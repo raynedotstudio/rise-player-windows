@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
@@ -16,9 +17,9 @@ public static class OnlineLyrics
 
     public sealed record Result(IReadOnlyList<LyricLine> Lines, string SyncedText);
 
-    // Returns LRCLIB's plain (unsynced) lyrics for the track, which keep the spaces between words. Used as a spacing reference.
+    // Returns the lines of LRCLIB's plain (unsynced) lyrics for the track, which keep the spaces between words. Used as a spacing reference.
     // durationSeconds is optional; LRCLIB uses it to pick the closest match when given.
-    public static async Task<string?> TryFetchPlainAsync(string title, string artist, string album, int durationSeconds = 0, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<string>?> TryFetchPlainLinesAsync(string title, string artist, string album, int durationSeconds = 0, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) return null;
 
@@ -30,11 +31,13 @@ public static class OnlineLyrics
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             return root.TryGetProperty("plainLyrics", out var plain) && plain.ValueKind == JsonValueKind.String
-                ? plain.GetString()
+                ? plain.GetString()?.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries)
                 : null;
         }
-        catch
+        catch (Exception ex)
         {
+            // Any failure, cancellation included, only means there is no spacing reference. The caller checks for cancellation itself.
+            Debug.WriteLine($"LRCLIB plain lookup failed: {ex.Message}");
             return null;
         }
     }
@@ -70,8 +73,10 @@ public static class OnlineLyrics
             var lines = LrcParser.Parse(synced);
             return lines.Count == 0 ? null : new Result(lines, synced);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            // Any failure, cancellation included, counts as no match. The caller checks for cancellation itself.
+            Debug.WriteLine($"LRCLIB lookup failed: {ex.Message}");
             return null;
         }
     }

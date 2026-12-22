@@ -6,8 +6,6 @@ namespace Rise.App.Player.Extensions;
 // The checks themselves live in ExtensionPackage (Rise.Player.Core), where they are unit tested.
 internal static class ExtensionSignature
 {
-    internal const string SignatureEntryName = ExtensionPackage.SignatureName;
-
     // Public half of the release signing key (RSA 2048, SubjectPublicKeyInfo DER, base64).
     // The matching private key is kept outside this repository.
     internal const string TrustedPublicKeyBase64 =

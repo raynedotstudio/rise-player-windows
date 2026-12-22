@@ -6,6 +6,7 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App.Player"
     xmlns:extensions="using:CommunityToolkit.WinUI"
+    xmlns:vm="using:Rise.App.Player.ViewModels"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
 
@@ -13,6 +14,15 @@
         <SolidColorBrush x:Name="TextBrush" />
         <DataTemplate x:Key="ArtistSongRowTemplate" x:DataType="local:LibraryHubEntry">
             <local:SongRowControl Entry="{x:Bind}" ShowAlbum="False" TextBrush="{StaticResource TextBrush}" />
+        </DataTemplate>
+        <DataTemplate x:Key="ArtistStripTemplate" x:DataType="vm:ArtistStrip">
+            <playerctl:MediaStripSection
+                Margin="56,16,56,0"
+                Title="{x:Bind Title}"
+                TextBrush="{StaticResource TextBrush}"
+                ItemsSource="{x:Bind Cards}"
+                ItemTemplate="{x:Bind CardTemplate}"
+                RightTapped="OnCatalogItemRightTapped" />
         </DataTemplate>
     </UserControl.Resources>
 
@@ -136,6 +146,38 @@
                 </StackPanel>
             </Grid>
 
+            <!-- With the libraries fused: the artist's latest release and most played songs on the streaming service.
+                 They sit side by side, or one above the other on a narrow page (OnRootSizeChanged). -->
+            <Grid x:Name="Highlights" Margin="56,32,56,0" ColumnSpacing="32" RowSpacing="16" Visibility="{x:Bind Catalog.HighlightsVisibility, Mode=OneWay}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <playerctl:MediaStripSection
+                    x:Name="LatestReleaseSection"
+                    x:Uid="Hub_LatestRelease"
+                    HorizontalAlignment="Left"
+                    TextBrush="{StaticResource TextBrush}"
+                    ItemsSource="{x:Bind Catalog.LatestRelease, Mode=OneWay}"
+                    ItemTemplate="{StaticResource SharedAlbumCardTemplate}"
+                    Visibility="{x:Bind Catalog.LatestReleaseVisibility, Mode=OneWay}"
+                    RightTapped="OnCatalogItemRightTapped" />
+                <playerctl:MediaStripSection
+                    x:Name="TopSongsSection"
+                    x:Uid="Hub_TopSongs"
+                    Grid.Column="1"
+                    Rows="3"
+                    TextBrush="{StaticResource TextBrush}"
+                    ItemsSource="{x:Bind Catalog.TopSongs, Mode=OneWay}"
+                    ItemTemplate="{StaticResource SharedHorizontalAlbumCardTemplate}"
+                    Visibility="{x:Bind Catalog.TopSongsVisibility, Mode=OneWay}"
+                    RightTapped="OnCatalogItemRightTapped" />
+            </Grid>
+
             <!-- Albums by this artist (one flat grid, no grouping) or the artist's songs, picked with the segmented control. -->
             <StackPanel x:Name="DiscographySection" Margin="56,32,56,0" Spacing="12">
                 <TextBlock x:Uid="Hub_Discography" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
@@ -149,9 +191,10 @@
                     SelectionMode="None"
                     IsItemClickEnabled="True"
                     ItemClick="OnAlbumClick"
-                    RightTapped="OnAlbumRightTapped"
-                    ContainerContentChanging="OnCardContainerContentChanging"
+                    RightTapped="OnCatalogItemRightTapped"
+                    ContainerContentChanging="OnAlbumContainerContentChanging"
                     ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
+                <ProgressBar IsIndeterminate="True" Visibility="{x:Bind Catalog.LoadingSongsVisibility, Mode=OneWay}" />
                 <ListView
                     x:Name="SongsList"
                     Visibility="Collapsed"
@@ -173,6 +216,9 @@
                     </ListView.GroupStyle>
                 </ListView>
             </StackPanel>
+
+            <!-- With the libraries fused: the artist's music videos, playlists and other releases on the service. -->
+            <ItemsControl ItemsSource="{x:Bind Catalog.Strips, Mode=OneWay}" ItemTemplate="{StaticResource ArtistStripTemplate}" />
 
             <!-- Artists sharing the main genre, plus artists Apple lists as similar, split by whether they are in the library. -->
             <StackPanel x:Name="RelatedArtistsSection" Margin="56,0" Spacing="12" Visibility="Collapsed">

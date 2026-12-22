@@ -2,13 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
 using Rise.Library;
 using Rise.Library.Native;
-using Windows.Networking.Connectivity;
 
 namespace Rise.App.Player;
 
@@ -54,7 +52,7 @@ public sealed partial class PlayerViewModel
 
     private async Task<IReadOnlyList<string>> SuggestSmartQueueAsync(SongTraits seed, HashSet<string> exclude, LibraryCatalog catalogSource)
     {
-        if (PlayerSettingsStore.Instance.StreamingEnabled && HasInternet())
+        if (PlayerSettingsStore.Instance.StreamingEnabled && NetworkStatus.HasInternetAccess())
         {
             var tracks = await SmartQueueRecommender.RecommendAsync(seed, exclude, SmartQueueBatch, CancellationToken.None);
             var resolved = await Task.WhenAll(tracks.Select(async track => (Track: track, Path: await ResolvePlayableSafeAsync(track, CancellationToken.None))));
@@ -136,17 +134,5 @@ public sealed partial class PlayerViewModel
         NotifyNavigation();
         UpdateNextPath();
         ShowStatusNotice(Strings.Format("Vm_SmartQueue_Added.Text", paths.Count), "\uE8B1");
-    }
-
-    private static bool HasInternet()
-    {
-        try
-        {
-            return NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
-        }
-        catch (COMException)
-        {
-            return false;
-        }
     }
 }

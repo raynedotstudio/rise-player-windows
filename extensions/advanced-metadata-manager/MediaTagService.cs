@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -62,7 +63,11 @@ public static class MediaTagService
                 createdDate = new DateTimeOffset(info.CreationTime);
                 modifiedDate = new DateTimeOffset(info.LastWriteTime);
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The file went away or is protected. The size and dates sent by the player are shown instead.
+                Debug.WriteLine($"File details for '{path}' could not be read: {ex.Message}");
+            }
 
             try
             {
@@ -115,7 +120,12 @@ public static class MediaTagService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // TagLib throws index, null and format errors on damaged files as well as its own types.
+                // Whatever was read before the failure, and the player's own details, are still shown.
+                Debug.WriteLine($"Tags of '{path}' could not be read: {ex.Message}");
+            }
         }
 
         if (resolution == "—" && input.IsVideo)
@@ -246,7 +256,11 @@ public static class MediaTagService
 
             dst.Save();
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // The conversion itself succeeded, so a container that rejects these tags must not turn it into a failure.
+            Debug.WriteLine($"Tags could not be copied to '{destinationPath}': {ex.Message}");
+        }
     }
 
     private static uint ParseUint(string raw) =>
@@ -273,15 +287,13 @@ public static class MediaTagService
         if (file.GetTag(TagLib.TagTypes.Xiph, create: false) is TagLib.Ogg.XiphComment xiph)
         {
             var raw = xiph.GetField("RATING").FirstOrDefault();
-            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val) && val > 0)
-                return val > 5 ? Math.Clamp(Math.Round(val / 20.0), 1, 5) : Math.Clamp(val, 1, 5);
+            if (ParsePercentRating(raw) is { } stars) return stars;
         }
 
         if (file.GetTag(TagLib.TagTypes.Apple, create: false) is TagLib.Mpeg4.AppleTag apple)
         {
             var raw = apple.GetDashBox("com.apple.iTunes", "RATING");
-            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var val) && val > 0)
-                return val > 5 ? Math.Clamp(Math.Round(val / 20.0), 1, 5) : Math.Clamp(val, 1, 5);
+            if (ParsePercentRating(raw) is { } stars) return stars;
         }
 
         if (file.GetTag(TagLib.TagTypes.Asf, create: false) is TagLib.Asf.Tag asf)
@@ -292,6 +304,13 @@ public static class MediaTagService
         }
 
         return -1;
+    }
+
+    // "RATING" holds either stars (up to 5) or a percentage.
+    private static double? ParsePercentRating(string? raw)
+    {
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value <= 0) return null;
+        return Math.Clamp(value > 5 ? Math.Round(value / 20.0) : value, 1, 5);
     }
 
     private static void WriteRating(TagLib.File file, double rating)

@@ -67,7 +67,7 @@ internal static class SmartQueueRecommender
 
         // What Spotify plays by itself once a queue ends: its radio for the track.
         var seedUri = SpotifyTrackUri.Create(seedId);
-        var headers = SpotifyHomeProvider.CreateWebPlayerHeaders(session);
+        var headers = SpotifyPathfinder.Headers(session);
         var json = await StreamingProviderHttp.TryGetAuthorizedJsonAsync(
                        $"{SpotifyRadioBase}/stations/{seedUri}?autoplay=true&count=20", session.AccessToken, headers, cancellationToken).ConfigureAwait(false)
                    ?? await StreamingProviderHttp.TryGetAuthorizedJsonAsync(
@@ -86,25 +86,8 @@ internal static class SmartQueueRecommender
     private static async Task<string?> FindSpotifyTrackAsync(SongTraits seed, StreamingSession session, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(seed.Title)) return null;
-        var json = await SpotifyHomeProvider.QueryPathfinderAsync(
-            "searchDesktop",
-            new Dictionary<string, object?>
-            {
-                ["searchTerm"] = $"{seed.Title} {seed.Artist}".Trim(),
-                ["offset"] = 0,
-                ["limit"] = 10,
-                ["numberOfTopResults"] = 5,
-                ["includeAudiobooks"] = false,
-                ["includeArtistHasConcertsField"] = false,
-                ["includePreReleases"] = false,
-                ["includeLocalConcertsField"] = false,
-                ["includeAuthors"] = false
-            },
-            session.AccessToken,
-            SpotifyHomeProvider.CreateWebPlayerHeaders(session),
-            throwOnUnauthorized: false,
-            cancellationToken).ConfigureAwait(false);
-        return json is null ? null : SpotifyRecommendationParser.FindTrackId(json, seed.Title, seed.Artist);
+        var json = await SpotifyPathfinder.SearchAsync(session, $"{seed.Title} {seed.Artist}".Trim(), limit: 10, cancellationToken).ConfigureAwait(false);
+        return json is null ? null : SpotifySearchParser.FindTrackId(json, seed.Title, seed.Artist);
     }
 
     // The track's title, artist and artwork, with its Spotify id so it plays in Spotify's own player.

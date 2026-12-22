@@ -6,54 +6,55 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-public sealed record LibrarySearchSection(LibrarySearchFilter Kind, IReadOnlyList<LibraryHubEntry> Entries);
-
-public sealed record LibrarySearchSuggestion(string Text, LibraryHubKind Kind);
-
-// Search over the library catalog. Matching, ranking and suggestions run in the Rust core; this class maps the
-// results onto the view objects built once per catalog, so typing never rebuilds rows.
-public static class LibrarySearch
+// Search over the library catalog. Matching and ranking run in the Rust core; this class maps the results onto the
+// view objects built once per catalog, so typing never rebuilds rows.
+internal static class LibrarySearch
 {
-    private static readonly (LibraryHubKind Kind, LibrarySearchFilter Section)[] Sections =
+    // What each category is called in the library. The library has no playlists to search.
+    private static readonly (SearchCategory Category, LibraryHubKind Kind, LibrarySearchFilter Filter)[] Categories =
     {
-        (LibraryHubKind.Songs, LibrarySearchFilter.Songs),
-        (LibraryHubKind.Albums, LibrarySearchFilter.Albums),
-        (LibraryHubKind.Artists, LibrarySearchFilter.Artists),
-        (LibraryHubKind.Videos, LibrarySearchFilter.Videos),
+        (SearchCategory.Songs, LibraryHubKind.Songs, LibrarySearchFilter.Songs),
+        (SearchCategory.Albums, LibraryHubKind.Albums, LibrarySearchFilter.Albums),
+        (SearchCategory.Artists, LibraryHubKind.Artists, LibrarySearchFilter.Artists),
+        (SearchCategory.Videos, LibraryHubKind.Videos, LibrarySearchFilter.Videos),
     };
 
-    // The rows of each section in catalog order, which is the order search results refer to.
+    // The rows of each category in catalog order, which is the order search results refer to.
     public static IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> BuildEntries(RiseHubCatalog? catalog) =>
-        Sections.ToDictionary(
-            pair => pair.Kind,
-            pair => (IReadOnlyList<LibraryHubEntry>)LibraryHubEntries.Build(catalog, pair.Kind));
+        Categories.ToDictionary(
+            category => category.Kind,
+            category => (IReadOnlyList<LibraryHubEntry>)LibraryHubEntries.Build(catalog, category.Kind));
 
-    public static IReadOnlyList<LibrarySearchSection> Search(
+    // Every match by category, most relevant category first.
+    public static IReadOnlyList<(SearchCategory Category, IReadOnlyList<LibraryHubEntry> Entries)> Search(
         RiseHubCatalog? catalog,
         IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> entries,
         string query,
-        LibrarySearchFilter filter,
+        SearchCategory category,
         LibrarySortField sortField,
         bool descending)
     {
-        if (catalog is null) return Array.Empty<LibrarySearchSection>();
+        if (catalog is null || FilterFor(category) is not { } filter) return [];
         return catalog.Search(query, filter, sortField, descending)
             .Where(section => entries.ContainsKey(section.Kind))
-            .Select(section => new LibrarySearchSection(
-                SectionOf(section.Kind),
-                section.Entries.Select(position => entries[section.Kind][position]).ToList()))
+            .Select(section => (
+                Categories.First(known => known.Kind == section.Kind).Category,
+                (IReadOnlyList<LibraryHubEntry>)section.Entries.Select(position => entries[section.Kind][position]).ToList()))
             .ToList();
     }
 
-    // Which sections have any match for the query, regardless of the active filter. Drives which filter tokens are enabled.
-    public static IReadOnlySet<LibrarySearchFilter> AvailableFilters(RiseHubCatalog? catalog, string query) =>
-        catalog?.AvailableFilters(query) ?? new HashSet<LibrarySearchFilter>();
+    // Which categories have any match for the query, whatever the active filter is.
+    public static IEnumerable<SearchCategory> AvailableCategories(RiseHubCatalog? catalog, string query)
+    {
+        if (catalog is null) return [];
+        var filters = catalog.AvailableFilters(query);
+        return Categories.Where(category => filters.Contains(category.Filter)).Select(category => category.Category);
+    }
 
-    // Distinct titles, albums and artists that match the query (accent-insensitive), in that order, capped for the dropdown.
-    public static IReadOnlyList<LibrarySearchSuggestion> Suggest(RiseHubCatalog? catalog, string query) =>
-        catalog is null
-            ? Array.Empty<LibrarySearchSuggestion>()
-            : catalog.Suggest(query).Select(s => new LibrarySearchSuggestion(s.Text, s.Kind)).ToList();
-
-    private static LibrarySearchFilter SectionOf(LibraryHubKind kind) => Sections.First(pair => pair.Kind == kind).Section;
+    private static LibrarySearchFilter? FilterFor(SearchCategory category) => category switch
+    {
+        SearchCategory.All => LibrarySearchFilter.All,
+        SearchCategory.Playlists => null,
+        _ => Categories.First(known => known.Category == category).Filter,
+    };
 }

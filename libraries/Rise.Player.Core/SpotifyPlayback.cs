@@ -152,7 +152,7 @@ public static class SpotifyCollectionParser
             if (string.IsNullOrWhiteSpace(name)) return null;
             var curator = p.ReadObject("ownerV2")?.ReadObject("data")?.ReadString("name") ?? "";
             var description = System.Net.WebUtility.HtmlDecode(StripTags(p.ReadString("description")));
-            var artwork = BestSource(p.ReadObject("images")?.ReadArray("items").FirstOrDefault());
+            var artwork = SpotifyEntityReader.ReadImage(p.ReadObject("images")?.ReadArray("items").FirstOrDefault());
             return new StreamingPlaylistDetails(name, curator, description, artwork);
         }
         catch (JsonException)
@@ -164,17 +164,6 @@ public static class SpotifyCollectionParser
     // Spotify's descriptions can carry links to other playlists as HTML; only their text is shown.
     private static string StripTags(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", "");
-
-    private static string? BestSource(JsonElement? image)
-    {
-        if (image is not { ValueKind: JsonValueKind.Object } container) return null;
-        return container.ReadArray("sources")
-            .Select(source => (Url: source.ReadString("url"), Width: source.ReadInt("width")))
-            .Where(source => source.Url.Length > 0)
-            .OrderByDescending(source => source.Width)
-            .Select(source => source.Url)
-            .FirstOrDefault();
-    }
 }
 
 /// <summary>The Spotify plan an account is on, as far as Rise Media Player needs to know.</summary>

@@ -3,8 +3,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
-using Microsoft.UI.Xaml.Shapes;
 using System;
 using System.Collections.Generic;
 
@@ -22,14 +20,14 @@ public sealed class SongDetailsPage : Page
 
     public SongDetailsPage(SongPropertiesViewModel vm)
     {
-        var primary = Card(new StackPanel
+        var primary = UiHelpers.Card(new StackPanel
         {
             Orientation = Orientation.Vertical,
             Spacing = 16,
             Children =
             {
                 BuildHeader(),
-                Divider(),
+                UiHelpers.CardDivider(),
                 Track(BuildAudioMetadata(), audioOnly),
                 Track(BuildVideoMetadata(), videoOnly)
             }
@@ -42,11 +40,11 @@ public sealed class SongDetailsPage : Page
             Children =
             {
                 primary,
-                Track(Card(BuildAudioSecondary()), audioOnly),
-                Track(Card(BuildVideoTechnical()), videoOnly),
-                Track(Card(BuildAudioExtra()), audioOnly),
-                Track(Card(BuildVideoExtra()), videoOnly),
-                Card(BuildComment())
+                Track(UiHelpers.Card(BuildAudioSecondary()), audioOnly),
+                Track(UiHelpers.Card(BuildVideoTechnical()), videoOnly),
+                Track(UiHelpers.Card(BuildAudioExtra()), audioOnly),
+                Track(UiHelpers.Card(BuildVideoExtra()), videoOnly),
+                UiHelpers.Card(BuildComment())
             }
         };
         ApplyViewModel(vm);
@@ -197,9 +195,8 @@ public sealed class SongDetailsPage : Page
 
         bindings.Add(vm =>
         {
-            void UpdateBitrate() => bitrate.Text = vm.Bitrate + " kbps";
-            UpdateBitrate();
-            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Bitrate)) UpdateBitrate(); };
+            // The bitrate is read once and never changes, so there is nothing to observe.
+            bitrate.Text = vm.Bitrate + " kbps";
             rating.Value = (int)Math.Round(vm.Rating);
             rating.IsReadOnly = vm.IsReadOnly;
             rating.ValueChanged += (_, _) => vm.Rating = rating.Value;
@@ -307,24 +304,6 @@ public sealed class SongDetailsPage : Page
         group.Add(element);
         return element;
     }
-
-    private static Border Card(FrameworkElement child) => new()
-    {
-        Background = UiHelpers.Theme<Brush>("CardBackgroundFillColorDefaultBrush"),
-        BorderBrush = UiHelpers.Theme<Brush>("CardStrokeColorDefaultBrush"),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(16),
-        Child = child
-    };
-
-    private static Rectangle Divider() => new()
-    {
-        Height = 1,
-        Margin = new Thickness(-16, 0, -16, 0),
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        Fill = UiHelpers.Theme<Brush>("DividerStrokeColorDefaultBrush")
-    };
 
     // A row height of 0 means Auto.
     private static Grid LabelValueGrid(params double[] rowHeights)

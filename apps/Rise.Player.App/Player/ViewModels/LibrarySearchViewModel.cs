@@ -15,16 +15,23 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player.ViewModels;
 
-// State for the media search page: the query, filter, sort and view choices, and the grouped results.
-// Search runs on the library catalog in the Rust core; rows are built once per catalog, so typing only maps results.
+// State for the media search page: the query, filter and sort choices, and the grouped results.
+// The library is searched in the Rust core, whose rows are built once per catalog, so its results show at once. The
+// streaming service's whole catalogue is searched as well (CatalogSearchViewModel), and joins them when it answers.
 internal sealed partial class LibrarySearchViewModel : ObservableObject, IDisposable
 {
     private const int DebounceMilliseconds = 250;
+    // How many of each category are listed while every category is shown. Its own filter lists them all.
+    private const int OverviewRows = 8;
+    private const int OverviewCards = 12;
+
+    private static readonly SearchCategory[] CategoryOrder =
+        [SearchCategory.Songs, SearchCategory.Albums, SearchCategory.Artists, SearchCategory.Videos, SearchCategory.Playlists];
 
     private readonly IContentHubHost host;
     private readonly DispatcherQueue dispatcher;
     private readonly DispatcherQueueTimer searchTimer;
-    private readonly DispatcherQueueTimer suggestTimer;
+    private readonly CatalogSearchViewModel online;
     private RiseHubCatalog? catalog;
     private IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> entries = new Dictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>>();
     private readonly ConcurrentDictionary<string, string> extensionLyrics = new(StringComparer.OrdinalIgnoreCase);
@@ -34,7 +41,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     public partial string Query { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial LibrarySearchFilter Filter { get; set; } = LibrarySearchFilter.All;
+    public partial SearchCategory Filter { get; set; } = SearchCategory.All;
 
     [ObservableProperty]
     public partial LibrarySortField SortField { get; set; } = LibrarySortField.Title;
@@ -43,30 +50,27 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     public partial bool Descending { get; set; }
 
     [ObservableProperty]
-    public partial IReadOnlyList<LibrarySearchSection> Sections { get; set; } = Array.Empty<LibrarySearchSection>();
+    public partial IReadOnlyList<SearchSection> Sections { get; private set; } = [];
 
     [ObservableProperty]
-    public partial bool HasResults { get; set; }
+    public partial IReadOnlySet<SearchCategory> AvailableFilters { get; private set; } = new HashSet<SearchCategory>();
 
-    [ObservableProperty]
-    public partial IReadOnlySet<LibrarySearchFilter> AvailableFilters { get; set; } = new HashSet<LibrarySearchFilter>();
+    public bool HasResults => Sections.Count > 0;
 
-    [ObservableProperty]
-    public partial IReadOnlyList<LibrarySearchSuggestion> Suggestions { get; set; } = Array.Empty<LibrarySearchSuggestion>();
+    // True until the streaming service has answered, when there is one to ask.
+    public bool IsSearchingOnline => online.IsSearching;
 
-    public LibrarySearchViewModel(IContentHubHost host)
+    public LibrarySearchViewModel(IContentHubHost host, SearchNavigation navigation)
     {
         this.host = host;
+        online = new CatalogSearchViewModel(host, navigation);
+        online.Changed += (_, _) => ShowResults();
+        online.PropertyChanged += (_, _) => OnPropertyChanged(nameof(IsSearchingOnline));
         dispatcher = DispatcherQueue.GetForCurrentThread();
         searchTimer = dispatcher.CreateTimer();
         searchTimer.Interval = TimeSpan.FromMilliseconds(DebounceMilliseconds);
         searchTimer.IsRepeating = false;
         searchTimer.Tick += (_, _) => ApplySearch();
-
-        suggestTimer = dispatcher.CreateTimer();
-        suggestTimer.Interval = TimeSpan.FromMilliseconds(DebounceMilliseconds);
-        suggestTimer.IsRepeating = false;
-        suggestTimer.Tick += (_, _) => ApplySuggestions();
 
         host.LibraryIndexer.IndexChanged += OnLibraryChanged;
         LibraryHiddenStore.Changed += OnLibraryChanged;
@@ -74,22 +78,15 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         RebuildSnapshot();
     }
 
-    partial void OnQueryChanged(string value) => RestartTimers();
+    partial void OnQueryChanged(string value) => RestartSearch();
 
-    partial void OnFilterChanged(LibrarySearchFilter value) => RestartSearch();
+    partial void OnFilterChanged(SearchCategory value) => RestartSearch();
 
     partial void OnSortFieldChanged(LibrarySortField value) => RestartSearch();
 
     partial void OnDescendingChanged(bool value) => RestartSearch();
 
-    // Results and suggestions wait for typing to pause, so each keystroke does not run a search.
-    private void RestartTimers()
-    {
-        RestartSearch();
-        suggestTimer.Stop();
-        suggestTimer.Start();
-    }
-
+    // Results wait for typing to pause, so each keystroke does not run a search.
     private void RestartSearch()
     {
         searchTimer.Stop();
@@ -100,7 +97,6 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     {
         RebuildSnapshot();
         ApplySearch();
-        ApplySuggestions();
     }
 
     // The rows are built once per catalog, not per keystroke. A catalog that has been replaced since
@@ -184,25 +180,52 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         }
     }
 
-    private void ApplySuggestions()
-    {
-        Suggestions = LibrarySearch.Suggest(CurrentCatalog(), Query);
-    }
-
     private void ApplySearch()
     {
+        host.Run(() => online.SearchAsync(Query));
+        ShowResults();
+    }
+
+    // Lists the library's matches, each category followed by the service's. A category only the service has comes after.
+    private void ShowResults()
+    {
         var current = CurrentCatalog();
-        Sections = LibrarySearch.Search(current, entries, Query, Filter, SortField, Descending);
-        HasResults = Sections.Count > 0;
-        AvailableFilters = LibrarySearch.AvailableFilters(current, Query);
+        var library = LibrarySearch.Search(current, entries, Query, Filter, SortField, Descending);
+        var sections = new List<SearchSection>();
+        foreach (var (category, matches) in library)
+        {
+            AddSection(sections, category, null, matches);
+            AddOnlineSection(sections, category, matches);
+        }
+        foreach (var category in CategoryOrder)
+        {
+            if (Filter is not SearchCategory.All && Filter != category) continue;
+            if (!library.Any(section => section.Category == category)) AddOnlineSection(sections, category, []);
+        }
+        Sections = sections;
+
+        var available = LibrarySearch.AvailableCategories(current, Query)
+            .Concat(CategoryOrder.Where(category => online.ResultsFor(category).Count > 0))
+            .ToHashSet();
+        if (available.Count > 0) available.Add(SearchCategory.All);
+        AvailableFilters = available;
+    }
+
+    private void AddOnlineSection(List<SearchSection> sections, SearchCategory category, IReadOnlyList<LibraryHubEntry> owned) =>
+        AddSection(sections, category, online.Provider, SearchResultMatcher.Except(online.ResultsFor(category), owned, category));
+
+    private void AddSection(List<SearchSection> sections, SearchCategory category, StreamingProvider? provider, IReadOnlyList<LibraryHubEntry> matches)
+    {
+        if (matches.Count == 0) return;
+        var limit = Filter != SearchCategory.All ? int.MaxValue : category == SearchCategory.Songs ? OverviewRows : OverviewCards;
+        var hasMore = matches.Count > limit;
+        sections.Add(new SearchSection(category, provider, hasMore ? matches.Take(limit).ToArray() : matches, hasMore));
     }
 
     // Runs the search at once, without waiting for the debounce. Used when the page opens with a query.
     public void SearchNow()
     {
         searchTimer.Stop();
-        suggestTimer.Stop();
-        ApplySuggestions();
         ApplySearch();
     }
 
@@ -211,7 +234,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         lyricsIndexCts?.Cancel();
         lyricsIndexCts?.Dispose();
         searchTimer.Stop();
-        suggestTimer.Stop();
+        online.Dispose();
         host.LibraryIndexer.IndexChanged -= OnLibraryChanged;
         LibraryHiddenStore.Changed -= OnLibraryChanged;
         StreamingLibraryStore.Changed -= OnLibraryChanged;

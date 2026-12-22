@@ -17,7 +17,7 @@ namespace Rise.Lyrics;
 
 // Renders the synced lyrics panel. Built in code so the extension does not need XAML compilation.
 // State arrives as JSON from the player and seeks are sent back through the seek callback.
-internal sealed class LyricsView
+internal sealed partial class LyricsView
 {
     private const double HeaderHeight = 40;
 
@@ -350,7 +350,11 @@ internal sealed class LyricsView
         if (!string.IsNullOrWhiteSpace(settings.FontFamily))
         {
             try { lyricFont = new FontFamily(settings.FontFamily); }
-            catch (Exception) { lyricFont = null; }
+            catch (Exception ex)
+            {
+                // WinUI rejects malformed family names with several exception types. The default font is used instead.
+                System.Diagnostics.Debug.WriteLine($"Lyrics font '{settings.FontFamily}' rejected: {ex.Message}");
+            }
         }
         lyricFontSize = settings.FontSize;
         lyricFontWeight = SystemFonts.ParseFontWeight(settings.FontWeight);
@@ -618,55 +622,33 @@ internal sealed class LyricsView
         if (activeIndex < 0 || activeIndex >= visuals.Count) return;
         try
         {
-            var pt = visuals[activeIndex].RowHost.TransformToVisual(stack).TransformPoint(new Point(0, 0));
-            resyncIcon.Glyph = pt.Y < scroll.VerticalOffset ? "\uE70E" : "\uE70D";
+            resyncIcon.Glyph = RowTop(visuals[activeIndex].RowHost) < scroll.VerticalOffset ? "\uE70E" : "\uE70D";
         }
-        catch { }
+        catch (Exception)
+        {
+            // WinUI throws, with varying types, once a rebuild or unload has taken the row out of the tree.
+            // This runs from event handlers, where an escaped exception would close the app, and the next scroll corrects the icon.
+        }
     }
 
-    private Brush? ResourceBrush(string key)
+    private void ScrollToRow(Border row)
     {
         try
         {
-            var isDark = root.ActualTheme == ElementTheme.Dark
-                || (root.ActualTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
-            if (FindThemeBrush(Application.Current.Resources, isDark, key) is { } themed)
-                return themed;
-
-            return key switch
-            {
-                "TextFillColorPrimaryBrush" => new SolidColorBrush(isDark ? Colors.White : Windows.UI.Color.FromArgb(0xE4, 0, 0, 0)),
-                "TextFillColorSecondaryBrush" => new SolidColorBrush(isDark ? Windows.UI.Color.FromArgb(0xC5, 255, 255, 255) : Windows.UI.Color.FromArgb(0x9E, 0, 0, 0)),
-                "AccentTextFillColorPrimaryBrush" => new SolidColorBrush(isDark ? Windows.UI.Color.FromArgb(255, 0x60, 0xCD, 0xFF) : Windows.UI.Color.FromArgb(255, 0x00, 0x5F, 0xB8)),
-                _ => Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null,
-            };
+            var topOffset = Math.Max(0, RowTop(row) - 4);
+            if (Math.Abs(topOffset - scroll.VerticalOffset) < 1) return;
+            scroll.ChangeView(null, topOffset, null, disableAnimation: false);
         }
-        catch (Exception) { return null; }
-    }
-
-    private static Brush? FindThemeBrush(ResourceDictionary dict, bool isDark, string key)
-    {
-        var primaryKey = isDark ? "Dark" : "Light";
-        if (TryGetThemeDictionaryBrush(dict, primaryKey, key) is { } primary)
-            return primary;
-        if (isDark && TryGetThemeDictionaryBrush(dict, "Default", key) is { } def)
-            return def;
-
-        for (var i = dict.MergedDictionaries.Count - 1; i >= 0; i--)
+        catch (Exception)
         {
-            if (FindThemeBrush(dict.MergedDictionaries[i], isDark, key) is { } mergedBrush)
-                return mergedBrush;
+            // Same as UpdateResyncChevron: the row can leave the tree before this queued call runs.
         }
-
-        return null;
     }
 
-    private static Brush? TryGetThemeDictionaryBrush(ResourceDictionary dict, string themeKey, string key) =>
-        dict.ThemeDictionaries.TryGetValue(themeKey, out var themeObj) &&
-        themeObj is ResourceDictionary themeDict &&
-        themeDict.TryGetValue(key, out var value)
-            ? value as Brush
-            : null;
+    // The row's offset inside the scrolled content. Throws when the row is no longer in the tree.
+    private double RowTop(Border row) => row.TransformToVisual(stack).TransformPoint(new Point(0, 0)).Y;
+
+    private Brush? ResourceBrush(string key) => LyricsThemeBrushes.Find(root, key);
 
     private Brush AccentBrush() => ResourceBrush("AccentTextFillColorPrimaryBrush")
         ?? new SolidColorBrush(Colors.DodgerBlue);
@@ -792,17 +774,7 @@ internal sealed class LyricsView
         if (activeHost != null && open && !userScrolling)
         {
             // Scroll after the current layout pass; changing the offset mid-layout re-enters layout and can cycle.
-            root.DispatcherQueue.TryEnqueue(() =>
-            {
-                try
-                {
-                    var pt = activeHost.TransformToVisual(stack).TransformPoint(new Point(0, 0));
-                    var topOffset = Math.Max(0, pt.Y - 4);
-                    if (Math.Abs(topOffset - scroll.VerticalOffset) < 1) return;
-                    scroll.ChangeView(null, topOffset, null, disableAnimation: false);
-                }
-                catch { }
-            });
+            root.DispatcherQueue.TryEnqueue(() => ScrollToRow(activeHost));
         }
     }
 
@@ -882,75 +854,4 @@ internal sealed class LyricsView
         HorizontalAlignment.Right => TextAlignment.Right,
         _ => TextAlignment.Left,
     };
-
-    private sealed class WordWrapPanel : Panel
-    {
-        internal HorizontalAlignment Alignment { get; set; } = HorizontalAlignment.Left;
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            double x = 0, y = 0, rowHeight = 0, maxWidth = 0;
-            var limit = double.IsInfinity(availableSize.Width) ? double.MaxValue : availableSize.Width;
-            foreach (var child in Children)
-            {
-                child.Measure(new Size(limit, availableSize.Height));
-                var sz = child.DesiredSize;
-                if (x > 0 && x + sz.Width > limit)
-                {
-                    maxWidth = Math.Max(maxWidth, x);
-                    x = 0;
-                    y += rowHeight + 4;
-                    rowHeight = 0;
-                }
-                x += sz.Width;
-                rowHeight = Math.Max(rowHeight, sz.Height);
-            }
-            maxWidth = Math.Max(maxWidth, x);
-            // Never report more width than the parent offered, otherwise the parent re-measures and the layout can cycle.
-            var width = double.IsInfinity(availableSize.Width) ? maxWidth : Math.Min(maxWidth, availableSize.Width);
-            return new Size(width, y + rowHeight);
-        }
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            var rows = new List<(List<UIElement> Items, double Width, double Height)>();
-            var current = new List<UIElement>();
-            double rowWidth = 0, rowHeight = 0;
-
-            foreach (var child in Children)
-            {
-                var sz = child.DesiredSize;
-                if (current.Count > 0 && rowWidth + sz.Width > finalSize.Width)
-                {
-                    rows.Add((current, rowWidth, rowHeight));
-                    current = new List<UIElement>();
-                    rowWidth = 0;
-                    rowHeight = 0;
-                }
-                current.Add(child);
-                rowWidth += sz.Width;
-                rowHeight = Math.Max(rowHeight, sz.Height);
-            }
-            if (current.Count > 0) rows.Add((current, rowWidth, rowHeight));
-
-            double y = 0;
-            foreach (var (items, width, height) in rows)
-            {
-                double x = Alignment switch
-                {
-                    HorizontalAlignment.Center => Math.Max(0, (finalSize.Width - width) / 2),
-                    HorizontalAlignment.Right => Math.Max(0, finalSize.Width - width),
-                    _ => 0,
-                };
-                foreach (var item in items)
-                {
-                    var sz = item.DesiredSize;
-                    item.Arrange(new Rect(x, y, sz.Width, sz.Height));
-                    x += sz.Width;
-                }
-                y += height + 4;
-            }
-            return finalSize;
-        }
-    }
 }

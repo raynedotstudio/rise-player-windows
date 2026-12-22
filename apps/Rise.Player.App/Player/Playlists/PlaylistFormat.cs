@@ -16,8 +16,6 @@ public static class PlaylistFormats
 {
     public static readonly string[] Extensions = [".m3u", ".m3u8", ".pls", ".xspf"];
 
-    public static bool IsPlaylist(string path) => Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-
     public static PlaylistFormat? FromPath(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".m3u" => PlaylistFormat.M3u,

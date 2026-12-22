@@ -347,7 +347,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     {
         overlapFinishing = false;
         DestroyOverlap();
-        nextPath = "";
         fadeOutStarted = false;
         fadeGain = 1;
         ApplyEffectiveVolume();
@@ -1180,6 +1179,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                             awaitingSwapLoad = false;
                             overlapFinishing = true;
                             StartFade(0, 1, OverlapFinishMs);
+                            // Cleared before the advance is announced: the player answers it with the next song,
+                            // which must still be there when the fade ends.
+                            nextPath = "";
                             RaiseTrackAdvanced(currentPath);
                         }
                         loadCompletion?.TrySetResult(true);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -76,6 +77,8 @@ internal static class AppleDeviceLibraryService
         ".jpg", ".jpeg", ".png", ".heic", ".bmp", ".gif", ".tif", ".tiff",
     };
 
+    private static readonly TimeSpan PortableScanLimit = TimeSpan.FromMilliseconds(1500);
+
     public static async Task<AppleDeviceLibrarySnapshot> LoadAsync(
         string deviceId,
         string? name,
@@ -119,7 +122,11 @@ internal static class AppleDeviceLibraryService
         if (File.Exists(deviceInfoPath))
         {
             try { deviceName = AppleDeviceParser.ParseDeviceInfoName(File.ReadAllBytes(deviceInfoPath)); }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The database or volume label names the device instead.
+                Debug.WriteLine($"iPod DeviceInfo could not be read: {ex.Message}");
+            }
         }
 
         var music = new List<AppleDeviceMediaItem>();
@@ -168,7 +175,12 @@ internal static class AppleDeviceLibraryService
                 }
             }
             catch (OperationCanceledException) { throw; }
-            catch { }
+            catch (Exception ex)
+            {
+                // Kept broad: a damaged database fails inside the parser. Entries read so far are kept, and with none
+                // the media folders are scanned instead.
+                Debug.WriteLine($"iTunesDB could not be read: {ex.Message}");
+            }
         }
 
         if (totalMusicDirBytes > 0)
@@ -182,7 +194,11 @@ internal static class AppleDeviceLibraryService
                 if (drive.IsReady && !string.IsNullOrWhiteSpace(drive.VolumeLabel))
                     deviceName = drive.VolumeLabel;
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Not every root path is a drive (ArgumentException). The name Windows gave the device is used.
+                Debug.WriteLine($"Volume label could not be read: {ex.Message}");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(deviceName))
@@ -217,8 +233,11 @@ internal static class AppleDeviceLibraryService
                 map[fi.FullName] = fi.Length;
             }
         }
-        catch (OperationCanceledException) { throw; }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Files measured before the device went are kept. The database's own sizes stand in for the rest.
+            Debug.WriteLine($"iPod music folder could not be measured: {ex.Message}");
+        }
 
         return map;
     }
@@ -244,7 +263,7 @@ internal static class AppleDeviceLibraryService
     {
         if (string.IsNullOrWhiteSpace(path)) return 0;
         try { return new FileInfo(path).Length; }
-        catch { return 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; } // Gone or unreadable, so it counts for nothing.
     }
 
     private static void ScanMassStorageMediaFolders(
@@ -323,28 +342,38 @@ internal static class AppleDeviceLibraryService
         var tvShows = new List<AppleDeviceMediaItem>();
         var photos = new List<AppleDevicePhotoItem>();
 
-        using var portableCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        portableCts.CancelAfter(TimeSpan.FromMilliseconds(1500));
-        var portableToken = portableCts.Token;
-
+        // The time limit starts and ends with the scan, so one that is late to start is not mistaken for a cancelled load.
         var portableTask = Task.Run(async () =>
         {
+            using var portableCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            portableCts.CancelAfter(PortableScanLimit);
             try
             {
                 var root = StorageDevice.FromId(deviceId);
-                await ScanPortableFolderAsync(root, 0, music, movies, tvShows, photos, portableToken).ConfigureAwait(false);
+                await ScanPortableFolderAsync(root, 0, music, movies, tvShows, photos, portableCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch { }
-        }, portableToken);
+            catch (Exception ex)
+            {
+                // Kept broad: portable device drivers fail with any HRESULT, and the time limit ends here too.
+                // What was found so far is shown.
+                Debug.WriteLine($"Portable storage scan ended early: {ex.Message}");
+            }
+        }, cancellationToken);
 
         var telemetryTask = Task.Run(() =>
         {
             try { return LibimobiledeviceBridge.QueryTelemetry(hardware.Udid); }
-            catch { return (AppleIosTelemetry?)null; }
+            catch (Exception ex)
+            {
+                // The media found by the scan is still worth showing without telemetry.
+                Debug.WriteLine($"Device telemetry failed: {ex}");
+                return (AppleIosTelemetry?)null;
+            }
         }, cancellationToken);
 
-        await Task.WhenAll(portableTask, telemetryTask).ConfigureAwait(false);
+        // Neither native call can be interrupted, so a device that stops answering is left behind rather than waited for.
+        await Task.WhenAll(portableTask, telemetryTask).WaitAsync(cancellationToken).ConfigureAwait(false);
         var telemetry = await telemetryTask.ConfigureAwait(false);
 
         var disk = telemetry?.DiskUsage;
@@ -392,7 +421,11 @@ internal static class AppleDeviceLibraryService
                 updatedAny = true;
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The volume label may still take the name. The caller reports failure only when neither did.
+            Debug.WriteLine($"iPod DeviceInfo could not be written: {ex.Message}");
+        }
 
         try
         {
@@ -403,7 +436,10 @@ internal static class AppleDeviceLibraryService
                 updatedAny = true;
             }
         }
-        catch { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            Debug.WriteLine($"Volume label could not be changed: {ex.Message}");
+        }
 
         return updatedAny;
     }
@@ -423,7 +459,12 @@ internal static class AppleDeviceLibraryService
         IReadOnlyList<StorageFile> files;
         try { files = await folder.GetFilesAsync().AsTask(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch { files = Array.Empty<StorageFile>(); }
+        catch (Exception ex)
+        {
+            // Kept broad, as portable device drivers fail with any HRESULT. Subfolders may still be readable.
+            Debug.WriteLine($"Files of {folder.Name} could not be listed: {ex.Message}");
+            files = Array.Empty<StorageFile>();
+        }
 
         foreach (var file in files)
         {
@@ -450,7 +491,11 @@ internal static class AppleDeviceLibraryService
         IReadOnlyList<StorageFolder> subFolders;
         try { subFolders = await folder.GetFoldersAsync().AsTask(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch { return; }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Folders of {folder.Name} could not be listed: {ex.Message}");
+            return;
+        }
 
         foreach (var sub in subFolders)
         {
@@ -485,7 +530,11 @@ internal static class AppleDeviceLibraryService
             subtitle = string.Join(" · ", new[] { artist, album }.Where(s => !string.IsNullOrWhiteSpace(s)));
             duration = tagFile.Properties.Duration;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Kept broad: TagLib throws many types on damaged files. The file is listed by its name.
+            Debug.WriteLine($"Tags of {filePath} could not be read: {ex.Message}");
+        }
 
         return new AppleDeviceMediaItem(title, subtitle, FormatDuration(duration), filePath, null, category);
     }
@@ -510,12 +559,12 @@ internal static class AppleDeviceLibraryService
             var current = stack.Pop();
             string[] files;
             try { files = Directory.GetFiles(current); }
-            catch { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; } // Skips a folder that is gone or protected.
             foreach (var f in files) yield return f;
 
             string[] dirs;
             try { dirs = Directory.GetDirectories(current); }
-            catch { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; } // Skips a folder that is gone or protected.
             foreach (var d in dirs) stack.Push(d);
         }
     }
@@ -525,9 +574,9 @@ internal static class AppleDeviceLibraryService
         : duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss")
         : duration.ToString(@"m\:ss");
 
-    private static string? SafeReadAllText(string path)
+    internal static string? SafeReadAllText(string path)
     {
         try { return File.Exists(path) ? File.ReadAllText(path) : null; }
-        catch { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; } // Read as a file the device does not have.
     }
 }

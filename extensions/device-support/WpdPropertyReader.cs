@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Rise.DeviceSupport;
@@ -75,8 +76,10 @@ internal static class WpdPropertyReader
                 FirmwareVersion: ReadString(values, WpdDeviceFirmwareVersion),
                 SerialNumber: ReadString(values, WpdDeviceSerialNumber));
         }
-        catch
+        catch (Exception ex)
         {
+            // Kept broad: drivers fail with any HRESULT. The caller has other sources for these properties.
+            Debug.WriteLine($"Portable device properties could not be read: {ex.Message}");
             return null;
         }
         finally
@@ -88,7 +91,12 @@ internal static class WpdPropertyReader
             ReleaseCom(clientInfo);
             if (device is not null)
             {
-                try { device.Close(); } catch { }
+                try { device.Close(); }
+                catch (Exception ex)
+                {
+                    // Kept broad: drivers fail with any HRESULT once unplugged, and the object must still be released.
+                    Debug.WriteLine($"Portable device could not be closed: {ex.Message}");
+                }
                 ReleaseCom(device);
             }
         }
@@ -103,8 +111,9 @@ internal static class WpdPropertyReader
             values.GetStringValue(ref key, out var s);
             return s?.Trim() ?? string.Empty;
         }
-        catch
+        catch (Exception)
         {
+            // The driver does not supply this property.
             return string.Empty;
         }
     }

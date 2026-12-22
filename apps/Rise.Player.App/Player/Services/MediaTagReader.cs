@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Security.Cryptography;
 using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
@@ -15,6 +16,9 @@ internal static class MediaTagReader
     private const int MaxEntries = 4096;
     private static readonly ConcurrentDictionary<string, MediaTags> Cache = new(StringComparer.OrdinalIgnoreCase);
 
+    // The songs of an album usually carry the same cover, which is kept once and shared between them.
+    private static readonly ConcurrentDictionary<string, byte[]> Artworks = new(StringComparer.Ordinal);
+
     internal static bool TryGetCached(string path, out MediaTags tags) => Cache.TryGetValue(path, out tags);
 
     internal static MediaTags Read(string path)
@@ -22,7 +26,11 @@ internal static class MediaTagReader
         if (Cache.TryGetValue(path, out var cached)) return cached;
         if (!File.Exists(path)) return new MediaTags(MediaSource.DisplayName(path), string.Empty, string.Empty, null);
         var tags = ReadCore(path);
-        if (Cache.Count >= MaxEntries) Cache.Clear();
+        if (Cache.Count >= MaxEntries)
+        {
+            Cache.Clear();
+            Artworks.Clear();
+        }
         Cache[path] = tags;
         return tags;
     }
@@ -36,9 +44,12 @@ internal static class MediaTagReader
                 string.IsNullOrWhiteSpace(nativeTags.Title) ? fallbackTitle : nativeTags.Title,
                 nativeTags.Artist ?? string.Empty,
                 nativeTags.Album ?? string.Empty,
-                nativeTags.Artwork);
+                Shared(nativeTags.Artwork));
         }
 
         return new MediaTags(fallbackTitle, string.Empty, string.Empty, null);
     }
+
+    private static byte[]? Shared(byte[]? artwork) =>
+        artwork is { Length: > 0 } ? Artworks.GetOrAdd(Convert.ToHexString(SHA256.HashData(artwork)), artwork) : artwork;
 }

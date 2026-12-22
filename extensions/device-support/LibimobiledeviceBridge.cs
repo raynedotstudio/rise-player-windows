@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Xml;
-using System.Xml.Linq;
 
 namespace Rise.DeviceSupport;
 
@@ -38,7 +37,8 @@ internal sealed record AppleIosTelemetry(
 internal static partial class LibimobiledeviceBridge
 {
     private const uint LoadWithAlteredSearchPath = 0x00000008;
-    private static readonly XmlReaderSettings PlistReaderSettings = new() { DtdProcessing = DtdProcessing.Ignore };
+    // The name the device sees this host under.
+    private const string ClientLabel = "RiseMediaPlayer";
     private static readonly bool LibrariesReady = InitializeNativeLibraries();
 
     private static bool InitializeNativeLibraries()
@@ -66,8 +66,10 @@ internal static partial class LibimobiledeviceBridge
             });
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            // An exception here would poison the type, so iOS details are simply unavailable.
+            Debug.WriteLine($"libimobiledevice could not be loaded: {ex}");
             return false;
         }
     }
@@ -82,19 +84,16 @@ internal static partial class LibimobiledeviceBridge
         try
         {
             var normalizedUdid = NormalizeUdid(udid);
-            if ((string.IsNullOrEmpty(normalizedUdid) || idevice_new(out device, normalizedUdid) != 0 || device == IntPtr.Zero) &&
-                (idevice_new(out device, null) != 0 || device == IntPtr.Zero))
-            {
+            if (!TryOpenDevice(normalizedUdid, out device))
                 return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
-            }
 
-            if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
+            if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
             {
-                if (lockdownd_client_new(device, out var plainClient, "RiseMediaPlayer") == 0 && plainClient != IntPtr.Zero)
+                if (lockdownd_client_new(device, out var plainClient, ClientLabel) == 0 && plainClient != IntPtr.Zero)
                 {
                     lockdownd_pair(plainClient, IntPtr.Zero);
                     lockdownd_client_free(plainClient);
-                    if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
+                    if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
                         return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
                 }
                 else
@@ -113,7 +112,7 @@ internal static partial class LibimobiledeviceBridge
             lockdown = IntPtr.Zero;
 
             (IReadOnlyList<AppleDeviceAppItem> Apps, long StaticBytes, long DynamicBytes) appResult = (Array.Empty<AppleDeviceAppItem>(), 0, 0);
-            (long AudioBytes, long VideoBytes, long PhotoBytes) afcResult = (0, 0, 0);
+            (long AudioBytes, long VideoBytes) afcResult = (0, 0);
             byte[]? wallpaperPng = null;
 
             System.Threading.Tasks.Parallel.Invoke(
@@ -127,8 +126,9 @@ internal static partial class LibimobiledeviceBridge
                 diskUsage = EstimateCategories(lockdownReport, (appStaticBytes, appDynamicBytes), afcResult);
             return new AppleIosTelemetry(diskUsage, battery, apps, wallpaperPng, buildVersion);
         }
-        catch
+        catch (Exception ex)
         {
+            Debug.WriteLine($"Device telemetry failed: {ex}");
             return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
         }
         finally
@@ -145,14 +145,10 @@ internal static partial class LibimobiledeviceBridge
         IntPtr lockdown = IntPtr.Zero;
         try
         {
-            var normalizedUdid = NormalizeUdid(udid);
-            if ((string.IsNullOrEmpty(normalizedUdid) || idevice_new(out device, normalizedUdid) != 0 || device == IntPtr.Zero) &&
-                (idevice_new(out device, null) != 0 || device == IntPtr.Zero))
-            {
+            if (!TryOpenDevice(udid, out device))
                 return (null, null);
-            }
 
-            if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
+            if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
                 return (null, null);
 
             var disk = ReadStorage(device, lockdown);
@@ -160,8 +156,9 @@ internal static partial class LibimobiledeviceBridge
                 ? ((ulong)Math.Max(0, disk.TotalBytes), (ulong)Math.Max(0, disk.FreeBytes))
                 : (null, null);
         }
-        catch
+        catch (Exception ex)
         {
+            Debug.WriteLine($"Device capacity query failed: {ex}");
             return (null, null);
         }
         finally
@@ -179,14 +176,10 @@ internal static partial class LibimobiledeviceBridge
         IntPtr namePlist = IntPtr.Zero;
         try
         {
-            var normalizedUdid = NormalizeUdid(udid);
-            if ((string.IsNullOrEmpty(normalizedUdid) || idevice_new(out device, normalizedUdid) != 0 || device == IntPtr.Zero) &&
-                (idevice_new(out device, null) != 0 || device == IntPtr.Zero))
-            {
+            if (!TryOpenDevice(udid, out device))
                 return false;
-            }
 
-            if (lockdownd_client_new_with_handshake(device, out lockdown, "RiseMediaPlayer") != 0 || lockdown == IntPtr.Zero)
+            if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
                 return false;
 
             namePlist = plist_new_string(newName.Trim());
@@ -195,8 +188,9 @@ internal static partial class LibimobiledeviceBridge
             namePlist = IntPtr.Zero; // lockdownd_set_value takes ownership and frees the plist
             return rc == 0;
         }
-        catch
+        catch (Exception ex)
         {
+            Debug.WriteLine($"Device rename failed: {ex}");
             return false;
         }
         finally
@@ -214,31 +208,20 @@ internal static partial class LibimobiledeviceBridge
             return null;
         try
         {
-            var xml = PlistToXmlString(plist);
-            if (string.IsNullOrWhiteSpace(xml)) return null;
-            using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            var value = XDocument.Load(reader).Root?.Element("string")?.Value.Trim();
+            var value = ApplePlist.ParseRoot(PlistToXmlString(plist))?.Element("string")?.Value.Trim();
             return string.IsNullOrEmpty(value) ? null : value;
         }
-        catch { return null; }
         finally { plist_free(plist); }
     }
 
     private static int? ParseMajorVersion(string? version) =>
         int.TryParse(version?.Split('.')[0], out var major) ? major : null;
 
-    private static (long AudioBytes, long VideoBytes, long PhotoBytes) ReadAfcMediaUsageOnNewConnection(string? normalizedUdid)
+    private static (long AudioBytes, long VideoBytes) ReadAfcMediaUsageOnNewConnection(string? udid)
     {
-        IntPtr dev = IntPtr.Zero;
-        try
-        {
-            if ((string.IsNullOrEmpty(normalizedUdid) || idevice_new(out dev, normalizedUdid) != 0 || dev == IntPtr.Zero) &&
-                (idevice_new(out dev, null) != 0 || dev == IntPtr.Zero))
-                return (0, 0, 0);
-            return ReadAfcMediaUsage(dev);
-        }
-        catch { return (0, 0, 0); }
-        finally { if (dev != IntPtr.Zero) idevice_free(dev); }
+        if (!TryOpenDevice(udid, out var device)) return (0, 0);
+        try { return ReadAfcMediaUsage(device); }
+        finally { idevice_free(device); }
     }
 
     private static AppleIosBatteryInfo? ReadBattery(IntPtr lockdown)
@@ -273,7 +256,7 @@ internal static partial class LibimobiledeviceBridge
 
         try
         {
-            if (instproxy_client_start_service(device, out instproxy, "RiseMediaPlayer") != 0 || instproxy == IntPtr.Zero)
+            if (instproxy_client_start_service(device, out instproxy, ClientLabel) != 0 || instproxy == IntPtr.Zero)
                 return (apps, 0, 0);
 
             opts = plist_new_dict();
@@ -286,18 +269,12 @@ internal static partial class LibimobiledeviceBridge
             if (instproxy_browse(instproxy, opts, out result) != 0 || result == IntPtr.Zero)
                 return (apps, 0, 0);
 
-            var xml = PlistToXmlString(result);
-            if (string.IsNullOrWhiteSpace(xml))
-                return (apps, 0, 0);
-
-            using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            var doc = XDocument.Load(reader);
-            var array = doc.Root?.Element("array");
+            var array = ApplePlist.ParseRoot(PlistToXmlString(result))?.Element("array");
             if (array is null) return (apps, 0, 0);
 
             foreach (var appDict in array.Elements("dict"))
             {
-                var flat = ReadDictFlat(appDict);
+                var flat = ApplePlist.ReadFlatDict(appDict);
                 staticTotal += GetLong(flat, "StaticDiskUsage");
                 dynamicTotal += GetLong(flat, "DynamicDiskUsage");
                 var bundleId = flat.TryGetValue("CFBundleIdentifier", out var bid) ? bid : string.Empty;
@@ -316,7 +293,11 @@ internal static partial class LibimobiledeviceBridge
 
             apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Runs beside the wallpaper and media reads, which must not be lost with it. Apps read so far are kept.
+            Debug.WriteLine($"App list failed: {ex}");
+        }
         finally
         {
             if (result != IntPtr.Zero) plist_free(result);
@@ -327,30 +308,34 @@ internal static partial class LibimobiledeviceBridge
         return (apps, staticTotal, dynamicTotal);
     }
 
-    private static (long AudioBytes, long VideoBytes, long PhotoBytes) ReadAfcMediaUsage(IntPtr device)
+    private static (long AudioBytes, long VideoBytes) ReadAfcMediaUsage(IntPtr device)
     {
         IntPtr afc = IntPtr.Zero;
-        long audio = 0, video = 0, photos = 0;
+        long audio = 0, video = 0;
 
         try
         {
-            if (afc_client_start_service(device, out afc, "RiseMediaPlayer") != 0 || afc == IntPtr.Zero)
-                return (0, 0, 0);
+            if (afc_client_start_service(device, out afc, ClientLabel) != 0 || afc == IntPtr.Zero)
+                return (0, 0);
 
-            WalkAfcDirectory(afc, "/iTunes_Control/Music", ref audio, ref video, ref photos, isMusicDir: true);
-            WalkAfcDirectory(afc, "/Recordings", ref audio, ref video, ref photos, isMusicDir: true);
-            WalkAfcDirectory(afc, "/Podcasts", ref audio, ref video, ref photos, isMusicDir: true);
+            WalkAfcDirectory(afc, "/iTunes_Control/Music", ref audio, ref video);
+            WalkAfcDirectory(afc, "/Recordings", ref audio, ref video);
+            WalkAfcDirectory(afc, "/Podcasts", ref audio, ref video);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Runs beside the app list and wallpaper reads, which must not be lost with it. Sizes added so far are kept.
+            Debug.WriteLine($"Media folder measurement failed: {ex}");
+        }
         finally
         {
             if (afc != IntPtr.Zero) afc_client_free(afc);
         }
 
-        return (audio, video, photos);
+        return (audio, video);
     }
 
-    private static void WalkAfcDirectory(IntPtr afc, string path, ref long audio, ref long video, ref long photos, bool isMusicDir)
+    private static void WalkAfcDirectory(IntPtr afc, string path, ref long audio, ref long video)
     {
         if (afc_read_directory(afc, path, out var listPtr) != 0 || listPtr == IntPtr.Zero)
             return;
@@ -366,55 +351,14 @@ internal static partial class LibimobiledeviceBridge
                 if (string.IsNullOrEmpty(name) || name is "." or "..") continue;
 
                 var fullPath = $"{path}/{name}";
-                if (afc_get_file_info(afc, fullPath, out var infoPtr) != 0 || infoPtr == IntPtr.Zero)
-                    continue;
+                if (ReadAfcFileInfo(afc, fullPath) is not { } info) continue;
 
-                var isDir = false;
-                long size = 0;
-                try
-                {
-                    for (var j = 0; ; j += 2)
-                    {
-                        var keyPtr = Marshal.ReadIntPtr(infoPtr, j * IntPtr.Size);
-                        if (keyPtr == IntPtr.Zero) break;
-                        var valPtr = Marshal.ReadIntPtr(infoPtr, (j + 1) * IntPtr.Size);
-                        var key = Marshal.PtrToStringUTF8(keyPtr);
-                        var val = valPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(valPtr) : null;
-                        if (key == "st_ifmt" && val == "S_IFDIR") isDir = true;
-                        else if (key == "st_size" && long.TryParse(val, out var s)) size = s;
-                    }
-                }
-                finally
-                {
-                    afc_dictionary_free(infoPtr);
-                }
-
-                if (isDir)
-                {
-                    WalkAfcDirectory(afc, fullPath, ref audio, ref video, ref photos, isMusicDir);
-                }
-                else if (size > 0)
-                {
-                    var ext = Path.GetExtension(name);
-                    if (isMusicDir)
-                    {
-                        if (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) || ext.Equals(".m4v", StringComparison.OrdinalIgnoreCase) || ext.Equals(".mov", StringComparison.OrdinalIgnoreCase))
-                            video += size;
-                        else
-                            audio += size;
-                    }
-                    else if (ext.Equals(".mov", StringComparison.OrdinalIgnoreCase) || ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) || ext.Equals(".m4v", StringComparison.OrdinalIgnoreCase))
-                    {
-                        video += size;
-                    }
-                    else if (ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-                             ext.Equals(".heic", StringComparison.OrdinalIgnoreCase) || ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
-                             ext.Equals(".gif", StringComparison.OrdinalIgnoreCase) || ext.Equals(".dng", StringComparison.OrdinalIgnoreCase) ||
-                             ext.Equals(".aae", StringComparison.OrdinalIgnoreCase))
-                    {
-                        photos += size;
-                    }
-                }
+                if (info.IsFolder)
+                    WalkAfcDirectory(afc, fullPath, ref audio, ref video);
+                else if (Path.GetExtension(name).ToLowerInvariant() is ".mp4" or ".m4v" or ".mov")
+                    video += info.Size;
+                else
+                    audio += info.Size;
             }
         }
         finally
@@ -432,19 +376,8 @@ internal static partial class LibimobiledeviceBridge
         return clean;
     }
 
-    private static Dictionary<string, string> PlistToFlatDict(IntPtr plist)
-    {
-        var xml = PlistToXmlString(plist);
-        if (string.IsNullOrWhiteSpace(xml)) return new();
-        try
-        {
-            using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            var doc = XDocument.Load(reader);
-            var dict = doc.Root?.Element("dict");
-            return dict is null ? new() : ReadDictFlat(dict);
-        }
-        catch { return new(); }
-    }
+    private static Dictionary<string, string> PlistToFlatDict(IntPtr plist) =>
+        ApplePlist.ParseFlatDict(PlistToXmlString(plist));
 
     private static string PlistToXmlString(IntPtr plist)
     {
@@ -460,28 +393,6 @@ internal static partial class LibimobiledeviceBridge
         {
             plist_mem_free(xmlPtr);
         }
-    }
-
-    private static Dictionary<string, string> ReadDictFlat(XElement dict)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string? pendingKey = null;
-        foreach (var el in dict.Elements())
-        {
-            if (el.Name == "key")
-            {
-                pendingKey = el.Value.Trim();
-            }
-            else if (pendingKey is not null)
-            {
-                if (el.Name is { LocalName: "string" or "integer" })
-                    result[pendingKey] = el.Value.Trim();
-                else if (el.Name.LocalName is "true" or "false")
-                    result[pendingKey] = el.Name.LocalName;
-                pendingKey = null;
-            }
-        }
-        return result;
     }
 
     private static long GetLong(Dictionary<string, string> dict, string key) =>

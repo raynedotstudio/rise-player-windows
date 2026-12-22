@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
@@ -42,6 +43,7 @@ public sealed class VisualiserExtension : IRiseExtension
 {
     private readonly ClassicVisualiser classic = new();
     private CustomPresetStore presets = null!;
+    private int paletteRequest;
 
     public void Initialize(IExtensionHost host)
     {
@@ -68,14 +70,17 @@ public sealed class VisualiserExtension : IRiseExtension
             SetAndReturnNull(() => classic.UseAlbumArtColors = ReadBool(payload, "useAlbumArtColors")));
 
         host.Handle("visualiser.setPalette", payload =>
-            SetAndReturnNull(() => classic.AlbumArtPalette = ReadPalette(payload)));
+            SetAndReturnNull(() => SetPalette(ReadPalette(payload))));
 
         host.Handle("visualiser.setPaletteFromSource", payload =>
-            SetAndReturnNull(() => classic.AlbumArtPalette = VisualiserPalette.BuildFromSource(ReadString(payload, "source"), ReadStrings(payload, "customColours"))));
+            SetAndReturnNull(() => SetPalette(VisualiserPalette.BuildFromSource(ReadString(payload, "source"), ReadStrings(payload, "customColours")))));
 
         host.Handle("visualiser.setPaletteFromAlbumArt", async payload =>
         {
-            classic.AlbumArtPalette = await VisualiserPalette.ExtractFromAlbumArtAsync(ReadBytes(payload, "albumArt"));
+            // Decoding is slower for large covers, so a skipped track's palette can arrive after the next track's. Only the latest request counts.
+            var request = Interlocked.Increment(ref paletteRequest);
+            var palette = await VisualiserPalette.ExtractFromAlbumArtAsync(ReadBytes(payload, "albumArt"));
+            if (request == Volatile.Read(ref paletteRequest)) classic.AlbumArtPalette = palette;
             return null;
         });
 
@@ -98,7 +103,7 @@ public sealed class VisualiserExtension : IRiseExtension
             if (picked is not { ValueKind: JsonValueKind.String } source) return null;
             var stored = presets.Import(source.GetString() ?? "");
             if (stored == null) return null;
-            classic.SetCustomPreset(stored);
+            classic.SetImportedPreset(stored);
             return JsonSerializer.SerializeToElement(new VisualiserPathPayload(stored), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
 
@@ -109,6 +114,13 @@ public sealed class VisualiserExtension : IRiseExtension
             classic.SetCustomPreset(active);
             return Task.FromResult<JsonElement?>(active == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(active), VisualiserJsonContext.Default.VisualiserPathPayload));
         });
+    }
+
+    // Sets a palette that is ready now, and drops any album-art palette still being extracted.
+    private void SetPalette((byte R, byte G, byte B)[]? palette)
+    {
+        Interlocked.Increment(ref paletteRequest);
+        classic.AlbumArtPalette = palette;
     }
 
     // Reads the host's pinned frequency buffer and writes the rendered frame into its pinned output buffer.

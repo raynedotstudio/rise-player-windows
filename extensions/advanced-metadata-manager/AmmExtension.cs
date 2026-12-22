@@ -79,9 +79,11 @@ public sealed class AmmExtension : IRiseExtension
         var data = MediaTagService.Read(input, null);
         var lyricsAvailable = await hostServices!.IsLyricsExtensionAvailableAsync();
         propertiesWindow?.Close();
-        propertiesWindow = new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable);
-        propertiesWindow.Closed += (_, _) => propertiesWindow = null;
-        propertiesWindow.Activate();
+        var window = new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable);
+        propertiesWindow = window;
+        // Closed can arrive after a replacement window has been stored, and must not clear that one.
+        window.Closed += (_, _) => { if (ReferenceEquals(propertiesWindow, window)) propertiesWindow = null; };
+        window.Activate();
     }
 
     private void OpenConvert(string sourcePath, bool isVideo)

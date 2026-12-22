@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Xml;
 using System.Xml.Linq;
 
 namespace Rise.DeviceSupport;
@@ -60,8 +59,10 @@ internal static partial class LibimobiledeviceBridge
             }
             return null;
         }
-        catch
+        catch (Exception ex)
         {
+            // The caller falls back to lockdown's own estimate.
+            Debug.WriteLine($"AirTrafficControl storage report failed: {ex}");
             return null;
         }
         finally
@@ -78,7 +79,7 @@ internal static partial class LibimobiledeviceBridge
         var free = Integer(metrics, "_FreeSize") + Integer(metrics, "_PurgeableSize");
 
         long audio = Retained(DictValue(metrics, "Ringtone")), video = 0;
-        foreach (var (kind, value) in DictEntries(DictValue(metrics, "Media")))
+        foreach (var (kind, value) in ApplePlist.Entries(DictValue(metrics, "Media")))
         {
             if (AtcVideoKinds.Contains(kind)) video += Retained(value);
             else audio += Retained(value);
@@ -97,7 +98,7 @@ internal static partial class LibimobiledeviceBridge
         if (category is null) return 0;
         if (DictValue(category, "_PhysicalSize") is not null)
             return Math.Max(0, Integer(category, "_PhysicalSize") - Integer(category, "_PurgeableSize"));
-        return DictEntries(category).Sum(entry => Retained(entry.Value));
+        return ApplePlist.Entries(category).Sum(entry => Retained(entry.Value));
     }
 
     // Frames are a 4-byte little-endian length followed by a binary plist dictionary.
@@ -111,9 +112,7 @@ internal static partial class LibimobiledeviceBridge
         if (plist == IntPtr.Zero) return null;
         try
         {
-            var xml = PlistToXmlString(plist);
-            using var reader = XmlReader.Create(new StringReader(xml), PlistReaderSettings);
-            return XDocument.Load(reader).Root?.Element("dict");
+            return ApplePlist.ParseRoot(PlistToXmlString(plist))?.Element("dict");
         }
         finally
         {
@@ -168,12 +167,12 @@ internal static partial class LibimobiledeviceBridge
     private static AppleIosDiskUsage EstimateCategories(
         AppleIosDiskUsage report,
         (long StaticBytes, long DynamicBytes) apps,
-        (long AudioBytes, long VideoBytes, long PhotoBytes) media)
+        (long AudioBytes, long VideoBytes) media)
     {
         var used = Math.Max(0, report.TotalBytes - report.FreeBytes);
         var audio = media.AudioBytes > 0 ? media.AudioBytes : report.AudioBytes;
         var video = media.VideoBytes > 0 ? media.VideoBytes : report.VideoBytes;
-        var photos = media.PhotoBytes > 0 ? media.PhotoBytes : report.PhotoBytes;
+        var photos = report.PhotoBytes;
         var appBytes = apps.StaticBytes > 0 ? apps.StaticBytes : report.AppBytes;
         var documents = Math.Min(apps.DynamicBytes, Math.Max(0, used - audio - video - photos - appBytes));
         var other = Math.Max(0, used - audio - video - photos - appBytes - documents);
@@ -181,7 +180,6 @@ internal static partial class LibimobiledeviceBridge
         {
             AudioBytes = audio,
             VideoBytes = video,
-            PhotoBytes = photos,
             AppBytes = appBytes,
             DocumentsBytes = documents,
             OtherBytes = other,
@@ -203,23 +201,8 @@ internal static partial class LibimobiledeviceBridge
         }
     }
 
-    private static IEnumerable<(string Key, XElement Value)> DictEntries(XElement? dict)
-    {
-        if (dict is null) yield break;
-        string? key = null;
-        foreach (var element in dict.Elements())
-        {
-            if (element.Name == "key") key = element.Value;
-            else if (key is not null)
-            {
-                yield return (key, element);
-                key = null;
-            }
-        }
-    }
-
     private static XElement? DictValue(XElement dict, string key) =>
-        DictEntries(dict).FirstOrDefault(entry => entry.Key == key).Value;
+        ApplePlist.Entries(dict).FirstOrDefault(entry => entry.Key == key).Value;
 
     private static long Integer(XElement dict, string key) =>
         DictValue(dict, key) is { Name.LocalName: "integer" } value && long.TryParse(value.Value, out var number) ? Math.Max(0, number) : 0;

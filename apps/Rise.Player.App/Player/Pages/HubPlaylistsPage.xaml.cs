@@ -115,12 +115,6 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         if (path is not null) await viewModel.ImportPlaylistAsync(path);
     });
 
-    private void OnExportQueueClick(object sender, RoutedEventArgs e) => viewModel.Run(async () =>
-    {
-        var path = await viewModel.PickPlaylistSaveLocationAsync(Strings.Get("Playlists_QueueFileName.Text"));
-        if (path is not null) await viewModel.ExportQueueAsync(path);
-    });
-
     private void OnPlaylistClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is PlaylistCard card) PlaylistOpened?.Invoke(this, card.Playlist);

@@ -85,9 +85,6 @@ internal static class ExtensionRegistry
         return launched;
     }
 
-    // Glyph and shortcut for the feedback menu item, as described by the GitHub extension. Null when it is not loaded.
-    internal static async Task<JsonElement?> FeedbackMenuAsync() => await InvokeFirst(FeedbackMenuRequest);
-
     // True when at least one loaded extension declares a sidebar, so the player can offer it. The view itself may be created later.
     internal static bool HasSidebar => Handles(PlayerEvents.SidebarCapability);
 

@@ -52,7 +52,7 @@ internal sealed class LyricsSettings
                 return saved;
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             System.Diagnostics.Debug.WriteLine($"Lyrics settings could not be read: {ex.Message}");
         }

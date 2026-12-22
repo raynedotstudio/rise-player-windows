@@ -21,6 +21,8 @@ public sealed record RecentlyPlayedItem(string Path, string Title, string Artist
 internal static class RecentlyPlayedStore
 {
     private const string Key = "Player.RecentlyPlayed";
+    // A change reads the list and writes it back, so two at once would lose one of them.
+    private static readonly object Gate = new();
 
     internal static IReadOnlyList<RecentlyPlayedItem> Load()
     {
@@ -51,7 +53,7 @@ internal static class RecentlyPlayedStore
 
     internal static void Clear()
     {
-        try { PlayerSettings.Store.Remove(Key); }
+        try { lock (Gate) PlayerSettings.Store.Remove(Key); }
         catch (Exception ex) { AppLog.Append("settings.log", $"Could not clear recently played: {ex}"); }
     }
 
@@ -61,11 +63,14 @@ internal static class RecentlyPlayedStore
     {
         try
         {
-            var updated = change(Stored);
-            if (updated.Length == 0)
-                PlayerSettings.Store.Remove(Key);
-            else
-                PlayerSettings.Store.Set(Key, updated);
+            lock (Gate)
+            {
+                var updated = change(Stored);
+                if (updated.Length == 0)
+                    PlayerSettings.Store.Remove(Key);
+                else
+                    PlayerSettings.Store.Set(Key, updated);
+            }
         }
         catch (Exception ex)
         {

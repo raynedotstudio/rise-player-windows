@@ -1327,7 +1327,7 @@
     <value>Información del artista</value>
   </data>
   <data name="Hub_AlbumInfo.ToolTipService.ToolTip" xml:space="preserve">
-    <value>InformaciÃ³n del Ã¡lbum</value>
+    <value>Información del álbum</value>
   </data>
   <data name="Hub_AddTo.Text" xml:space="preserve">
     <value>Añadir a</value>
@@ -1399,7 +1399,7 @@
     <value>Mostrar todos</value>
   </data>
   <data name="Search_Box.PlaceholderText" xml:space="preserve">
-    <value>Buscar en tu biblioteca</value>
+    <value>Buscar en tu biblioteca y servicio de streaming</value>
   </data>
   <data name="Search_Title" xml:space="preserve">
     <value>Buscar</value>
@@ -1411,13 +1411,13 @@
     <value>Canciones</value>
   </data>
   <data name="Search_Filter_Albums.Content" xml:space="preserve">
-    <value>Ãlbumes</value>
+    <value>Álbumes</value>
   </data>
   <data name="Search_Filter_Artists.Content" xml:space="preserve">
     <value>Artistas</value>
   </data>
   <data name="Search_Filter_Videos.Content" xml:space="preserve">
-    <value>VÃ­deos</value>
+    <value>Vídeos</value>
   </data>
   <data name="Search_View_List.Content" xml:space="preserve">
     <value>Lista</value>
@@ -1429,25 +1429,25 @@
     <value>Canciones</value>
   </data>
   <data name="Search_Section_Albums" xml:space="preserve">
-    <value>Ãlbumes</value>
+    <value>Álbumes</value>
   </data>
   <data name="Search_Section_Artists" xml:space="preserve">
     <value>Artistas</value>
   </data>
   <data name="Search_Section_Videos" xml:space="preserve">
-    <value>VÃ­deos</value>
+    <value>Vídeos</value>
   </data>
   <data name="Search_Start.Title" xml:space="preserve">
     <value>Empieza a buscar</value>
   </data>
   <data name="Search_Start.Message" xml:space="preserve">
-    <value>Busca canciones, álbumes, artistas y vídeos en tu biblioteca.</value>
+    <value>Busca canciones, álbumes, artistas, vídeos y listas en tu biblioteca y en el servicio de streaming en el que has iniciado sesión.</value>
   </data>
   <data name="Search_Empty.Title" xml:space="preserve">
     <value>Sin resultados</value>
   </data>
   <data name="Search_Empty.Message" xml:space="preserve">
-    <value>Prueba con otra bÃºsqueda o cambia el filtro.</value>
+    <value>Prueba con otra búsqueda o cambia el filtro.</value>
   </data>
   <data name="Hub_Sort_Title" xml:space="preserve">
     <value>Título</value>
@@ -2464,7 +2464,7 @@ n del dispositivo</value>
     <value>Atrás</value>
   </data>
   <data name="Menu_Subtitle_Options.Text" xml:space="preserve">
-    <value>Opciones de subtÃ­tulos</value>
+    <value>Opciones de subtítulos</value>
   </data>
   <data name="Menu_Secondary_Subtitles.Text" xml:space="preserve">
     <value>Subtítulos secundarios</value>
@@ -2479,7 +2479,7 @@ n del dispositivo</value>
     <value>{0} ms</value>
   </data>
   <data name="Player_Skip_Intro.Text" xml:space="preserve">
-    <value>Saltar introducciÃ³n</value>
+    <value>Saltar introducción</value>
   </data>
   <data name="Menu_Group_Tracks.Text" xml:space="preserve">
     <value>Pistas y capítulos</value>
@@ -3413,5 +3413,44 @@ n del dispositivo</value>
   </data>
   <data name="Vm_AppleMusic_LinkNotSupported.Text" xml:space="preserve">
     <value>Este enlace de Apple Music no lleva a una canción, un álbum, una lista de reproducción, un artista, una emisora ni un vídeo musical.</value>
+  </data>
+  <data name="Search_Filter_Playlists.Content" xml:space="preserve">
+    <value>Listas</value>
+  </data>
+  <data name="Search_Section_Playlists" xml:space="preserve">
+    <value>Listas de reproducción</value>
+  </data>
+  <data name="Search_Section_OnService" xml:space="preserve">
+    <value>{0} en {1}</value>
+  </data>
+  <data name="Search_ShowAll" xml:space="preserve">
+    <value>Mostrar todo</value>
+  </data>
+  <data name="Search_OnlineProgress.AutomationProperties.Name" xml:space="preserve">
+    <value>Buscando en tu servicio de streaming</value>
+  </data>
+  <data name="Hub_LatestRelease.Title" xml:space="preserve">
+    <value>Último lanzamiento</value>
+  </data>
+  <data name="Hub_TopSongs.Title" xml:space="preserve">
+    <value>Canciones principales</value>
+  </data>
+  <data name="Hub_ArtistPlaylists" xml:space="preserve">
+    <value>Listas del artista</value>
+  </data>
+  <data name="Hub_SinglesAndEps" xml:space="preserve">
+    <value>Sencillos y EP</value>
+  </data>
+  <data name="Hub_LiveAlbums" xml:space="preserve">
+    <value>Álbumes en directo</value>
+  </data>
+  <data name="Hub_Compilations" xml:space="preserve">
+    <value>Recopilatorios</value>
+  </data>
+  <data name="Hub_AppearsOn" xml:space="preserve">
+    <value>Aparece en</value>
+  </data>
+  <data name="Hub_ArtistSongsFailed" xml:space="preserve">
+    <value>No se pudieron cargar todas las canciones. Se muestran las de tu biblioteca.</value>
   </data>
 </root>
