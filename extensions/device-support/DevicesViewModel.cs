@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -18,20 +19,35 @@ namespace Rise.DeviceSupport;
 
 internal sealed class DeviceHostBridge
 {
-    private static readonly Lazy<Dictionary<string, string>> EmbeddedIcons = new(() =>
+    private const string IconArchiveName = "device-icons.zip";
+
+    // The device pictures ship once, in an archive at the package root beside the arch folders. In a development build
+    // it is beside the DLL.
+    private static readonly string? IconArchivePath = FindIconArchive();
+
+    // Each picture's file name, with its place in the archive.
+    private static readonly Lazy<Dictionary<string, string>> BundledIcons = new(() =>
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var asm = typeof(DeviceHostBridge).Assembly;
-        foreach (var res in asm.GetManifestResourceNames())
-        {
-            if (!res.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
-            var withoutExt = res[..^4];
-            var lastDot = withoutExt.LastIndexOf('.');
-            var fileName = (lastDot >= 0 ? withoutExt[(lastDot + 1)..] : withoutExt) + ".png";
-            map.TryAdd(fileName, res);
-        }
+        if (IconArchivePath is null) return map;
+        using var archive = ZipFile.OpenRead(IconArchivePath);
+        foreach (var entry in archive.Entries)
+            if (entry.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                map.TryAdd(entry.Name, entry.FullName);
         return map;
     });
+
+    private static string? FindIconArchive()
+    {
+        var asmDir = Path.GetDirectoryName(typeof(DeviceHostBridge).Assembly.Location);
+        if (string.IsNullOrEmpty(asmDir)) return null;
+        string[] candidates =
+        [
+            Path.GetFullPath(Path.Combine(asmDir, "..", "..", IconArchiveName)),
+            Path.Combine(asmDir, IconArchiveName),
+        ];
+        return candidates.FirstOrDefault(File.Exists);
+    }
 
     private readonly IExtensionHost host;
     private readonly string iconCacheDir;
@@ -48,27 +64,25 @@ internal sealed class DeviceHostBridge
     public string ResolveIconPath(string? relativePath)
     {
         var fileName = Path.GetFileName(string.IsNullOrWhiteSpace(relativePath) ? "iPodGeneric.png" : relativePath);
-        if (!EmbeddedIcons.Value.TryGetValue(fileName, out var resourceName))
+        if (!BundledIcons.Value.TryGetValue(fileName, out var entryName))
         {
             fileName = relativePath?.Contains("iphone", StringComparison.OrdinalIgnoreCase) == true ? "iphone.png"
                 : relativePath?.Contains("ipad", StringComparison.OrdinalIgnoreCase) == true ? "ipad.png"
                 : relativePath?.Contains("touch", StringComparison.OrdinalIgnoreCase) == true ? "ipod-touch.png"
                 : "iPodGeneric.png";
-            if (!EmbeddedIcons.Value.TryGetValue(fileName, out resourceName))
+            if (!BundledIcons.Value.TryGetValue(fileName, out entryName))
                 return string.Empty;
         }
 
         var cached = Path.Combine(iconCacheDir, fileName);
         if (!File.Exists(cached))
         {
-            using var stream = typeof(DeviceHostBridge).Assembly.GetManifestResourceStream(resourceName);
-            if (stream is null) return string.Empty;
             // Written aside and moved into place, so an interrupted copy is not taken for the icon from then on.
             var partial = cached + ".part";
             try
             {
-                using (var file = File.Create(partial))
-                    stream.CopyTo(file);
+                using (var archive = ZipFile.OpenRead(IconArchivePath!))
+                    archive.GetEntry(entryName)!.ExtractToFile(partial, overwrite: true);
                 File.Move(partial, cached, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

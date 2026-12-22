@@ -60,7 +60,8 @@ internal static class ExtensionPackage
         foreach (var entry in archive.Entries)
         {
             if (IsDirectory(entry) || IsControlFile(entry.FullName)) continue;
-            CheckHash(files, entry.FullName, ReadAll(entry));
+            using var stream = entry.Open();
+            CheckHash(files, entry.FullName, SHA256.HashData(stream));
         }
 
         return new Verified(manifestBytes, signature, files);
@@ -84,13 +85,14 @@ internal static class ExtensionPackage
             var destination = DestinationPath(root, entry.FullName);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             byte[] bytes = ReadAll(entry);
-            CheckHash(package.Files, entry.FullName, bytes);
+            CheckHash(package.Files, entry.FullName, SHA256.HashData(bytes));
             WriteNew(destination, bytes);
         }
     }
 
     // Checks an installed (or shadow-copied) folder before its code is loaded: manifest.json must still carry a valid
-    // signature, and every file in the folder must be listed in it with a matching hash.
+    // signature, and every file in the folder must be listed in it with a matching hash. Listed files may be absent, as
+    // builds for other architectures are not copied.
     internal static Verified VerifyFolder(string folder, string publicKeyBase64)
     {
         var root = Path.GetFullPath(folder);
@@ -107,7 +109,9 @@ internal static class ExtensionPackage
         {
             var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
             if (IsControlFile(relative)) continue;
-            CheckHash(files, relative, File.ReadAllBytes(path));
+            // Hashed as it is read: some files are tens of megabytes, too large to hold in memory at every start.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+            CheckHash(files, relative, SHA256.HashData(stream));
         }
 
         return new Verified(manifestBytes, signature, files);
@@ -168,11 +172,11 @@ internal static class ExtensionPackage
         return files;
     }
 
-    private static void CheckHash(IReadOnlyDictionary<string, string> files, string name, byte[] content)
+    private static void CheckHash(IReadOnlyDictionary<string, string> files, string name, byte[] sha256)
     {
         if (!files.TryGetValue(name, out var expected))
             throw new InvalidDataException($"'{name}' is not listed in the signed manifest.");
-        var actual = Convert.ToHexString(SHA256.HashData(content));
+        var actual = Convert.ToHexString(sha256);
         if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"'{name}' has been modified.");
     }

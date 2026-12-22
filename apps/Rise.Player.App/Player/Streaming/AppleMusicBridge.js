@@ -23,6 +23,11 @@
 
     let music = null;
 
+    // The listener's volume, and the share of it that is heard while a song fades in or out.
+    let volume = 1;
+    let fade = 1;
+    const applyVolume = () => { if (!warming) music.volume = volume * fade; };
+
     const lightPage = window.location.pathname === '/robots.txt';
 
     // MusicKit's own playhead can be rounded to the second. The audio element it plays through is exact, so its time is
@@ -34,6 +39,46 @@
             if (!media.paused && exact > 0 && Math.abs(exact - coarse) < 1.5) return exact;
         }
         return coarse;
+    };
+
+    // The app's crossfade setting: a song fades in over its first seconds and out over its last. Only the player's
+    // volume is used, so the two songs do not overlap. Stations are left alone: they may be live, with no end to fade to.
+    const FadeStepMs = 50;
+    let crossfadeSeconds = 0;
+    let fades = false;
+    let fadingIn = false;
+    let fadeTimer = 0;
+
+    const stopFading = () => {
+        window.clearInterval(fadeTimer);
+        fadeTimer = 0;
+        fades = fadingIn = false;
+        fade = 1;
+    };
+
+    // Works the fade out from the playhead alone, so pausing and seeking need nothing special. The timer only runs
+    // while a fade is being heard.
+    const updateFade = () => {
+        let share = 1;
+        if (fades && crossfadeSeconds > 0) {
+            const position = playheadSeconds();
+            const remaining = finite(music.currentPlaybackDuration) - position;
+            if (position >= crossfadeSeconds) fadingIn = false;
+            if (fadingIn) share = position / crossfadeSeconds;
+            if (finite(music.currentPlaybackDuration) > 0) share = Math.min(share, remaining / crossfadeSeconds);
+            share = Math.min(1, Math.max(0, share));
+        }
+        // Squared, because loudness is heard closer to that than to the plain volume.
+        if (fade !== share * share) {
+            fade = share * share;
+            applyVolume();
+        }
+        const audible = share < 1 && music.isPlaying === true;
+        if (audible && !fadeTimer) fadeTimer = window.setInterval(updateFade, FadeStepMs);
+        if (!audible && fadeTimer) {
+            window.clearInterval(fadeTimer);
+            fadeTimer = 0;
+        }
     };
 
     const postState = () => post({
@@ -71,6 +116,7 @@
 
     const attach = (instance) => {
         music = instance;
+        volume = music.volume;
         // The app owns the queue: Apple's autoplay must not carry on with songs the app did not ask for.
         music.autoplayEnabled = false;
         const states = window.MusicKit.PlaybackStates || {};
@@ -79,7 +125,10 @@
             const state = event && event.state;
             if (state === states.ended || state === states.completed) post({ type: 'ended' });
         });
-        music.addEventListener('playbackTimeDidChange', postState);
+        music.addEventListener('playbackTimeDidChange', () => {
+            postState();
+            if (crossfadeSeconds > 0) updateFade();
+        });
         music.addEventListener('playbackDurationDidChange', postState);
         // A station picks each song itself; the app learns of each one here.
         music.addEventListener('nowPlayingItemDidChange', () => {
@@ -145,14 +194,14 @@
     // Held for the page's lifetime: once collected, the browser may shut its DRM module down again.
     let warmMediaKeys = null;
 
-    // Set while the warm-up plays a song silently. volume is the listener's, put back when the warm-up ends.
+    // Set while the warm-up plays a song silently. The listener's volume is put back when the warm-up ends.
     let warming = null;
 
     // Ends the warm-up now: a real request has arrived, so its song must not be paused or left silent.
     const endWarmUp = () => {
         if (!warming) return;
-        music.volume = warming.volume;
         warming = null;
+        applyVolume();
     };
 
     // Starts the browser's DRM module, which takes several seconds the first time it is needed.
@@ -229,6 +278,7 @@
         async load(requestId, kind, id) {
             try {
                 if (kind !== 'song' && kind !== 'station') throw new Error('Unknown item kind.');
+                stopFading();
                 endWarmUp();
                 music.autoplayEnabled = false;
                 performance.clearResourceTimings();
@@ -236,9 +286,15 @@
                 const finishWatching = watchStart(requested);
                 await music.setQueue({ ...await describeQueue(kind, id), startPlaying: false });
                 const queued = performance.now();
+                // Silent until the song has started, and faded in from there.
+                if (kind === 'song' && crossfadeSeconds > 0) fade = 0;
+                applyVolume();
                 await music.play();
                 // MusicKit accepts an item it cannot play by queueing nothing and starting nothing, without an error.
                 if (!music.nowPlayingItem) throw new Error('Apple Music queued nothing for this item.');
+                fades = kind === 'song';
+                fadingIn = fades && crossfadeSeconds > 0;
+                updateFade();
                 const started = performance.now();
                 const diagnostics = finishWatching();
                 const item = music.nowPlayingItem || {};
@@ -252,6 +308,8 @@
                 });
                 postState();
             } catch (error) {
+                stopFading();
+                run(applyVolume);
                 post({ type: 'loadFailed', requestId, message: describe(error) });
             }
         },
@@ -271,7 +329,7 @@
                     || (item.type === 'songs' ? item.id : null)).find(Boolean);
                 if (!song) return report('skipped: no recently played song');
                 if (music.isPlaying || warming) return report('skipped: already playing');
-                const token = warming = { volume: music.volume };
+                const token = warming = {};
                 music.volume = 0;
                 await music.setQueue({ song, startPlaying: false });
                 if (warming !== token) return report('ended early by a request');
@@ -290,8 +348,11 @@
         pause: () => run(() => music.pause()),
         skip: () => run(() => music.skipToNextItem()),
         stop: () => run(() => music.stop()),
-        seek: (seconds) => run(() => music.seekToTime(seconds)),
+        // A song that was moved within is already being listened to, so it is not faded in any more.
+        seek: (seconds) => run(() => { fadingIn = false; return music.seekToTime(seconds); }),
         // During the warm-up the new volume is kept for when it ends, so the warm-up stays silent.
-        setVolume: (volume) => run(() => { if (warming) warming.volume = volume; else music.volume = volume; }),
+        setVolume: (value) => run(() => { volume = value; applyVolume(); }),
+        // 0 turns the fades off, also for the song that is playing.
+        setCrossfade: (seconds) => run(() => { crossfadeSeconds = seconds; updateFade(); }),
     };
 })();

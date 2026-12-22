@@ -14,7 +14,7 @@ namespace Rise.App.Player;
 /// seek bar moves smoothly. Apple's audio is DRM-protected inside the browser, out of reach of the app (Windows also
 /// silences it in loopback capture), so effects that need the audio (equaliser, visualisers) are mpv-only.
 /// </summary>
-internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, IContinuousPlayback
+internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, IContinuousPlayback, ICrossfadePlayback
 {
     public bool Plays(string path) => MediaSource.IsAppleMusic(path);
 
@@ -126,6 +126,21 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         })));
     }
 
+    private int crossfadeSeconds;
+
+    /// <summary>
+    /// Songs fade out and the next one fades in, but they do not overlap as local files do: there is one player.
+    /// </summary>
+    public int CrossfadeSeconds
+    {
+        get => crossfadeSeconds;
+        set
+        {
+            crossfadeSeconds = value;
+            _ = RunAsync(player.SetCrossfadeAsync(value));
+        }
+    }
+
     public bool CanSetVolume => true;
 
     public int Volume
@@ -182,7 +197,9 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         }
         try
         {
+            // Sent before every song, as the page may have been started again since they were last set.
             await player.SetVolumeAsync(Gain);
+            await player.SetCrossfadeAsync(crossfadeSeconds);
             await player.LoadAsync(requestId, kind, id);
             var loaded = await load.Task.WaitAsync(LoadTimeout);
             if (loaded.Kind == AppleMusicBridgeMessageKind.LoadFailed)

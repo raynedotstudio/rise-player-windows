@@ -109,8 +109,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void ApplyCrossfadeSettings()
     {
-        if (mediaPlayback is MpvPlaybackService mpvService)
-            mpvService.CrossfadeSeconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
+        var seconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
+        foreach (var engine in Engines)
+            if (engine is ICrossfadePlayback crossfade) crossfade.CrossfadeSeconds = seconds;
     }
 
     // Starts the player most likely to be used in the background, so the first open does not wait for it: the signed-in

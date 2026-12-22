@@ -3,6 +3,7 @@
     <RootNamespace>Rise.DeviceSupport</RootNamespace>
     <AssemblyName>risems_ex_device_support</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DeviceIconArchive>$(MSBuildProjectDirectory)\obj\device-icons.zip</DeviceIconArchive>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Rise.Player.Core.Tests" />
@@ -12,11 +13,13 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Strings\en-US\Resources.resw" LogicalName="risems_ex_device_support.Strings.en-US.Resources.resw" />
-    <EmbeddedResource Include="Assets\DeviceManager\appleinc\icons\**\*.png" />
     <Compile Include="..\shared\EmbeddedResw.cs" Link="Shared\EmbeddedResw.cs" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Fallback iOS wallpapers ship once at the package root rather than embedded in each architecture's DLL. -->
+    <!-- Device pictures and fallback iOS wallpapers ship once at the package root rather than embedded in each
+         architecture's DLL. The pictures are one archive, as hundreds of small files are slow to copy and check. -->
+    <DeviceIcon Include="Assets\DeviceManager\appleinc\icons\**\*.png" />
+    <RmpxContent Include="$(DeviceIconArchive)" PackagePath="device-icons.zip" />
     <RmpxContent Include="Assets\DeviceManager\appleinc\wallpapers\*" PackagePath="wallpapers\%(Filename)%(Extension)" />
     <None Include="@(RmpxContent)" Link="%(PackagePath)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
@@ -32,6 +35,10 @@
     <RmpxAssemblies>risems_ex_device_support</RmpxAssemblies>
     <RmpxExtras></RmpxExtras>
   </PropertyGroup>
+
+  <Target Name="ArchiveDeviceIcons" BeforeTargets="AssignTargetPaths" Inputs="@(DeviceIcon)" Outputs="$(DeviceIconArchive)">
+    <ZipDirectory SourceDirectory="$(MSBuildProjectDirectory)\Assets\DeviceManager\appleinc\icons" DestinationFile="$(DeviceIconArchive)" Overwrite="true" />
+  </Target>
 
   <Import Project="..\tools\Rmpx.targets" />
 </Project>

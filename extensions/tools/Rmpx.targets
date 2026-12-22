@@ -1,31 +1,43 @@
 <Project>
   <!--
     Packages an extension as a signed .rmpx that loads on x86, x64 and ARM64 hosts.
-    Each architecture's DLLs go under arch\<rid>\. Shared extras go at the package root.
+    Each architecture's DLLs go under arch\<rid>\. Shared content goes at the package root.
 
     The importing project sets:
       RmpxPackageName  the .rmpx file name without extension
       RmpxAssemblies   the extension's own assembly names (without .dll), shipped per architecture
-      RmpxExtras       optional root-level files from the x64 output (for example TagLibSharp.dll)
+      RmpxExtras       optional DLLs the extension brings along (for example TagLibSharp.dll), shipped per architecture
     and may list RmpxContent items, each with a PackagePath, for large architecture-neutral assets.
 
-    The x64 Release build drives packaging and builds the x86 and ARM64 outputs itself.
+    The x64 Release build drives packaging and publishes all three architectures itself.
   -->
   <PropertyGroup>
     <RmpxStaging>$(MSBuildProjectDirectory)\obj\rmpx-staging\</RmpxStaging>
     <RmpxFile>$(MSBuildProjectDirectory)\dist\$(RmpxPackageName).rmpx</RmpxFile>
+    <RmpxPublishRoot>$(MSBuildProjectDirectory)\obj\rmpx-publish\</RmpxPublishRoot>
+    <RmpxPublish>RmpxBuilding=true;PublishReadyToRun=true;SelfContained=false</RmpxPublish>
     <RmpxBuilding Condition="'$(RmpxBuilding)' == ''">false</RmpxBuilding>
   </PropertyGroup>
 
   <Target Name="PackageRisex" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' AND '$(Platform)' == 'x64' AND '$(RmpxBuilding)' != 'true'">
-    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build" Properties="Configuration=Release;Platform=x86;RmpxBuilding=true" />
-    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build" Properties="Configuration=Release;Platform=ARM64;RmpxBuilding=true" />
+    <!-- Published rather than built, because only a publish precompiles the code (ReadyToRun). Without it every start
+         of the app would compile the extension's code again. The restore fetches what the compiler needs. -->
+    <ItemGroup>
+      <RmpxArch Include="win-x86" Platform="x86" />
+      <RmpxArch Include="win-x64" Platform="x64" />
+      <RmpxArch Include="win-arm64" Platform="ARM64" />
+    </ItemGroup>
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Restore" Properties="Configuration=Release;Platform=%(RmpxArch.Platform);$(RmpxPublish);RmpxRestore=%(RmpxArch.Identity)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="Configuration=Release;Platform=%(RmpxArch.Platform);$(RmpxPublish);PublishDir=$(RmpxPublishRoot)%(RmpxArch.Identity)\" />
 
     <RemoveDir Directories="$(RmpxStaging)" />
 
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\bin\x86\Release\$(TargetFramework)\win-x86\$(RmpxAssemblies).dll;$(MSBuildProjectDirectory)\bin\x86\Release\$(TargetFramework)\win-x86\Rise.Player.Extensions.dll" DestinationFolder="$(RmpxStaging)arch\win-x86" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\bin\x64\Release\$(TargetFramework)\win-x64\$(RmpxAssemblies).dll;$(MSBuildProjectDirectory)\bin\x64\Release\$(TargetFramework)\win-x64\Rise.Player.Extensions.dll" DestinationFolder="$(RmpxStaging)arch\win-x64" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\bin\ARM64\Release\$(TargetFramework)\win-arm64\$(RmpxAssemblies).dll;$(MSBuildProjectDirectory)\bin\ARM64\Release\$(TargetFramework)\win-arm64\Rise.Player.Extensions.dll" DestinationFolder="$(RmpxStaging)arch\win-arm64" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(RmpxPublishRoot)%(RmpxArch.Identity)\$(RmpxAssemblies).dll;$(RmpxPublishRoot)%(RmpxArch.Identity)\Rise.Player.Extensions.dll" DestinationFolder="$(RmpxStaging)arch\%(RmpxArch.Identity)" />
+    <!-- The extras are precompiled too, so they differ between architectures. -->
+    <ItemGroup Condition="'$(RmpxExtras)' != ''">
+      <RmpxArchExtra Include="$(RmpxExtras)" Rid="%(RmpxArch.Identity)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RmpxArchExtra->'$(RmpxPublishRoot)%(Rid)\%(Identity)')" DestinationFiles="@(RmpxArchExtra->'$(RmpxStaging)arch\%(Rid)\%(Identity)')" />
 
     <ItemGroup>
       <RmpxNativeX64 Include="$(MSBuildProjectDirectory)\Native\win-x64\**" Condition="Exists('$(MSBuildProjectDirectory)\Native\win-x64')" />
@@ -38,16 +50,10 @@
     <!-- Architecture-neutral files the project lists as RmpxContent ship once at the package root, at their PackagePath. -->
     <Copy SourceFiles="@(RmpxContent)" DestinationFiles="@(RmpxContent->'$(RmpxStaging)%(PackagePath)')" SkipUnchangedFiles="true" Condition="'@(RmpxContent)' != ''" />
 
-    <!-- A library build does not copy its NuGet dependencies, so the extras come from a publish of the x64 build. -->
-    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Condition="'$(RmpxExtras)' != ''"
-             Properties="Configuration=Release;Platform=x64;RmpxBuilding=true;PublishDir=$(MSBuildProjectDirectory)\bin\x64\Release\$(TargetFramework)\win-x64\rmpx\" />
-
     <ItemGroup>
-      <RmpxExtraFile Include="$(RmpxExtras)" Condition="'$(RmpxExtras)' != ''" />
       <RmpxIconFile Include="Assets\*.ico" />
       <RmpxIconFile Include="Assets\icon.png" Condition="Exists('Assets\icon.png')" />
     </ItemGroup>
-    <Copy SourceFiles="@(RmpxExtraFile->'$(MSBuildProjectDirectory)\bin\x64\Release\$(TargetFramework)\win-x64\rmpx\%(Identity)')" DestinationFolder="$(RmpxStaging)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(RmpxIconFile)" DestinationFolder="$(RmpxStaging)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="manifest.json" DestinationFolder="$(RmpxStaging)" />
 

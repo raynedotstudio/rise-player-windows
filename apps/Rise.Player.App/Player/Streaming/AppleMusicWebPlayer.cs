@@ -32,6 +32,8 @@ internal interface IAppleMusicWebPlayer : IDisposable
     Task StopAsync();
     Task SeekAsync(TimeSpan position);
     Task SetVolumeAsync(double volume);
+    /// <summary>How long songs fade in and out; 0 turns that off.</summary>
+    Task SetCrossfadeAsync(int seconds);
 }
 
 /// <summary>
@@ -96,4 +98,5 @@ internal sealed class AppleMusicWebPlayer(Panel container) : BridgedWebPlayer<Ap
     public Task StopAsync() => CallAsync("stop()");
     public Task SeekAsync(TimeSpan position) => CallAsync($"seek({Number(Math.Max(0, position.TotalSeconds))})");
     public Task SetVolumeAsync(double volume) => CallAsync($"setVolume({Number(Math.Clamp(volume, 0, 1))})");
+    public Task SetCrossfadeAsync(int seconds) => CallAsync($"setCrossfade({Number(Math.Max(0, seconds))})");
 }

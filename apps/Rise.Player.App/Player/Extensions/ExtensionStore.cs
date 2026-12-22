@@ -136,10 +136,16 @@ internal static class ExtensionStore
         ProcessPendingRemovals();
         CleanStaleShadowCopies();
         PlayerHostServices.Register();
-        foreach (var manifest in ListInstalled())
+        // Copying and checking the files takes most of the time and needs nothing from the other extensions, so it is
+        // done for all of them at once. They then start one after another, in folder order.
+        var prepared = ListInstalled()
+            .Select(manifest => (Manifest: manifest, Shadow: NextShadowFolder(manifest.Id)))
+            .Select(item => (item.Manifest, Ready: Task.Run(() => PrepareExtension(item.Manifest.Id, item.Shadow))))
+            .ToList();
+        foreach (var (manifest, ready) in prepared)
         {
             var loadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            var extension = LoadExtension(manifest.Id);
+            var extension = ready.GetAwaiter().GetResult() is { } files ? StartExtension(manifest.Id, files) : null;
             PerfLog.Measure($"extension {manifest.Id} load", loadStarted);
             // Extensions raise player events (for example player.seek) that the player must act on.
             if (extension != null) extension.Host.Raised += ExtensionRegistry.RaiseEvent;
@@ -188,6 +194,25 @@ internal static class ExtensionStore
         }
     }
 
+    // Copies an install folder without the builds for other architectures, which this process can never load.
+    private static void CopyForThisProcess(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        foreach (var dir in Directory.GetDirectories(source))
+        {
+            var name = Path.GetFileName(dir);
+            if (!name.Equals("arch", StringComparison.OrdinalIgnoreCase))
+            {
+                CopyDirectory(dir, Path.Combine(destination, name));
+                continue;
+            }
+            var own = Path.Combine(dir, RiseExtensions.ProcessRid);
+            if (Directory.Exists(own)) CopyDirectory(own, Path.Combine(destination, name, RiseExtensions.ProcessRid));
+        }
+    }
+
     private static void CopyDirectory(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -220,8 +245,20 @@ internal static class ExtensionStore
         ReadManifest(Path.Combine(InstallFolderFor(id), ManifestName)) is { Runtime: "native" }
         || Directory.EnumerateFiles(InstallFolderFor(id), "Rise.Player.Extensions.dll", SearchOption.AllDirectories).Any();
 
-    // Loads an installed extension through its [RiseExtension] entry type. Null when it is missing or incompatible.
-    internal static LoadedExtension? LoadExtension(string id)
+    // Every load gets a fresh shadow folder. Loaded DLLs stay locked for the life of the process,
+    // so an updated extension is loaded from new files instead of reusing the old ones.
+    private static string NextShadowFolder(string id)
+    {
+        loadCounts.TryGetValue(id, out var count);
+        loadCounts[id] = count + 1;
+        return Path.Combine(ShadowRoot, $"{id}-{count}");
+    }
+
+    private sealed record PreparedExtension(string Folder, CheckedExtensionManifest Manifest);
+
+    // Copies an installed extension to its shadow folder and checks the copy. Null when it is missing, changed or
+    // incompatible. Runs on several threads at once, one per extension.
+    private static PreparedExtension? PrepareExtension(string id, string shadow)
     {
         var folder = InstallFolderFor(id);
         var manifestPath = Path.Combine(folder, ManifestName);
@@ -232,22 +269,30 @@ internal static class ExtensionStore
             MigrateDataFolder(id);
             if (ReadManifest(manifestPath) is not { ApiVersion: HostApiVersion }) return null;
 
-            // Every load gets a fresh shadow folder. Loaded DLLs stay locked for the life of the process,
-            // so an updated extension is loaded from new files instead of reusing the old ones.
-            loadCounts.TryGetValue(id, out var count);
-            loadCounts[id] = count + 1;
-            var shadow = Path.Combine(ShadowRoot, $"{id}-{count}");
-            CopyDirectory(folder, shadow);
+            CopyForThisProcess(folder, shadow);
 
             // Check the copy that is actually loaded: its manifest must still be signed and every file in it
             // must match the signed hashes, so files changed after install are never loaded.
             var package = ExtensionSignature.VerifyFolder(shadow);
             var manifest = CheckManifest(package.ManifestBytes);
-            if (!string.Equals(manifest.Id, id, StringComparison.OrdinalIgnoreCase)) return null;
-            var entry = ArchEntry(shadow, manifest);
-            return manifest.Runtime == ExtensionRuntime.Native
-                ? ExtensionLoader.LoadNative(id, shadow, entry)
-                : ExtensionLoader.Load(id, shadow, entry);
+            return string.Equals(manifest.Id, id, StringComparison.OrdinalIgnoreCase) ? new PreparedExtension(shadow, manifest) : null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append(LoadLogFile, $"Extension '{id}' failed its checks\n{ex}\n");
+            return null;
+        }
+    }
+
+    // Loads a prepared extension through its [RiseExtension] entry type, or its native entry point. Null when it fails.
+    private static LoadedExtension? StartExtension(string id, PreparedExtension prepared)
+    {
+        try
+        {
+            var entry = ArchEntry(prepared.Folder, prepared.Manifest);
+            return prepared.Manifest.Runtime == ExtensionRuntime.Native
+                ? ExtensionLoader.LoadNative(id, prepared.Folder, entry)
+                : ExtensionLoader.Load(id, prepared.Folder, entry);
         }
         catch (Exception ex)
         {

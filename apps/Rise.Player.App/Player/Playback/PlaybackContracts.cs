@@ -276,6 +276,13 @@ public interface IPlaybackWarmUp
     void WarmUp();
 }
 
+/// <summary>An engine that can fade between songs.</summary>
+public interface ICrossfadePlayback
+{
+    /// <summary>How long the fade lasts; 0 turns it off.</summary>
+    int CrossfadeSeconds { get; set; }
+}
+
 public interface IPlaybackCompletionSource
 {
     event EventHandler? Completed;

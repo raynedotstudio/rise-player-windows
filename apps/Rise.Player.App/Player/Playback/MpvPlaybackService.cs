@@ -12,7 +12,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService
+public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService, ICrossfadePlayback
 {
     private const int EventShutdown = 1;
     private const int EventEndFile = 7;

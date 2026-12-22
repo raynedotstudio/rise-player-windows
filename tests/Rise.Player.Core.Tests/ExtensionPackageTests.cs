@@ -192,6 +192,22 @@ public sealed class ExtensionPackageTests
         Assert.ThrowsExactly<InvalidDataException>(() => ExtensionPackage.VerifyFolder(folder, publicKey));
     }
 
+    // Only the build for the running process is copied before a load, so the others are listed but absent.
+    [TestMethod]
+    public void VerifyFolder_WithoutOtherArchitectures_StillChecksWhatIsThere()
+    {
+        const string own = "arch/win-arm64/" + EntryDll, other = "arch/win-x64/" + EntryDll;
+        var (manifest, signature) = SignedManifest(EntryDll, new() { [own] = GoodDll, [other] = GoodDll });
+        using var archive = Zip(("manifest.json", manifest), ("signature.sig", signature), (own, GoodDll), (other, GoodDll));
+        ExtensionPackage.Install(archive, publicKey, folder);
+        Directory.Delete(Path.Combine(folder, "arch", "win-x64"), true);
+
+        ExtensionPackage.VerifyFolder(folder, publicKey);
+
+        File.WriteAllBytes(Path.Combine(folder, "arch", "win-arm64", EntryDll), EvilDll);
+        Assert.ThrowsExactly<InvalidDataException>(() => ExtensionPackage.VerifyFolder(folder, publicKey));
+    }
+
     private void InstallGood()
     {
         var (manifest, signature) = SignedManifest(EntryDll, new() { [EntryDll] = GoodDll });
