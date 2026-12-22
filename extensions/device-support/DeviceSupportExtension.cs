@@ -18,6 +18,7 @@ public sealed class DeviceSupportExtension : IRiseExtension
     private DeviceHostBridge? bridge;
     private DevicesViewModel? devicesViewModel;
     private DevicesPage? devicesPage;
+    private AppleDeviceDetailsPage? detailsPage;
     private DispatcherQueue? uiQueue;
 
     public void Initialize(IExtensionHost host)
@@ -26,7 +27,7 @@ public sealed class DeviceSupportExtension : IRiseExtension
         bridge = new DeviceHostBridge(host);
         service = new MediaDeviceService();
         devicesViewModel = new DevicesViewModel(service, bridge, uiQueue);
-        devicesViewModel.AppleDeviceRequested += (_, device) => OpenAppleDeviceDetails(device);
+        devicesViewModel.AppleDeviceRequested += (_, device) => _ = OpenAppleDeviceDetailsAsync(device);
 
         service.BeforeEjectAsync = rootPath => bridge.ClosePathsUnderRootAsync(rootPath);
         service.DeviceRemoved += (_, removed) => _ = bridge.ClosePathsUnderRootAsync(removed.RootPath);
@@ -65,6 +66,10 @@ public sealed class DeviceSupportExtension : IRiseExtension
             await devicesViewModel.OpenDeviceCommand.ExecuteAsync(vm);
         }));
 
+        // Asked before the device page is replaced or the window closes. Answers false to stay.
+        host.Handle("devices.confirmLeave", async _ =>
+            JsonSerializer.SerializeToElement(detailsPage is null || await detailsPage.ConfirmLeaveAsync()));
+
         host.Handle("devices.eject", async payload =>
         {
             if (ReadDeviceId(payload) is not { } id)
@@ -84,9 +89,19 @@ public sealed class DeviceSupportExtension : IRiseExtension
         });
     }
 
-    private void OpenAppleDeviceDetails(MediaDeviceItemViewModel device)
+    private async Task OpenAppleDeviceDetailsAsync(MediaDeviceItemViewModel device)
     {
         if (service is null || bridge is null) return;
+        // A device being updated keeps its page, and opening another device's page would close it.
+        if (detailsPage?.UpdatingDeviceId is { } updating)
+        {
+            if (string.Equals(updating, device.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                bridge.Raise("devices.navigateDetails");
+                return;
+            }
+            if (!await detailsPage.ConfirmLeaveAsync()) return;
+        }
         if (service.GetDevice(device.Id) is null)
         {
             bridge.Raise("devices.navigateBack");
@@ -96,8 +111,8 @@ public sealed class DeviceSupportExtension : IRiseExtension
         var detailsVm = new AppleDeviceDetailsViewModel(service, bridge, device);
         detailsVm.Ejected += (_, _) => bridge.Raise("devices.navigateBack");
         detailsVm.Disconnected += (_, _) => bridge.Raise("devices.navigateBack");
-        var page = new AppleDeviceDetailsPage(detailsVm);
-        bridge.AttachView(DetailsSlot, page);
+        detailsPage = new AppleDeviceDetailsPage(detailsVm);
+        bridge.AttachView(DetailsSlot, detailsPage);
         bridge.Raise("devices.navigateDetails");
     }
 

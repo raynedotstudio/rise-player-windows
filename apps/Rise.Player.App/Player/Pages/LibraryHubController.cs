@@ -376,13 +376,14 @@ public sealed class LibraryHubController
     }
 
     // Shows loaded artwork on a card in place of its placeholder.
-    public static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth = 320)
+    // Square cards are at most 224 wide; the wider video cards ask for more.
+    public static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth = 224)
     {
         card.Cover = ToBitmap(uri, decodeWidth);
         card.PlaceholderVisibility = Visibility.Collapsed;
     }
 
-    private const int MaxCachedBitmaps = 300;
+    private const int MaxCachedBitmaps = 150;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
     private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
 
@@ -392,10 +393,12 @@ public sealed class LibraryHubController
         if (BitmapCache.TryGetValue(key, out var cached))
             return cached;
 
-        var bitmap = new BitmapImage(uri)
+        // The size comes before the address, so the picture is never decoded at full size first.
+        var bitmap = new BitmapImage
         {
-            DecodePixelWidth = decodeWidth,
             DecodePixelType = DecodePixelType.Logical,
+            DecodePixelWidth = decodeWidth,
+            UriSource = uri,
         };
         BitmapCache[key] = bitmap;
         BitmapOrder.AddLast(key);

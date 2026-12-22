@@ -86,6 +86,7 @@
             <SemanticZoom.ZoomedInView>
                 <GridView
                     x:Name="ZoomedInList"
+                    ItemsPanel="{StaticResource LibraryGridPanel}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
                     ItemClick="OnItemClick"

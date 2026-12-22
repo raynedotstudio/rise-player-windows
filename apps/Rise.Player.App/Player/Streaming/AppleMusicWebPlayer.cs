@@ -16,6 +16,9 @@ internal interface IAppleMusicWebPlayer : IDisposable
     /// <summary>Starts the player page, or reloads it so it picks up a session signed in since it loaded.</summary>
     Task StartAsync(bool reload);
 
+    /// <summary>Closes the player if <paramref name="mayRelease"/> still agrees; it starts again when next needed.</summary>
+    Task ReleaseAsync(Func<bool> mayRelease);
+
     /// <summary>Gets the first song started quickly by silently playing, then pausing, the most recently played song.</summary>
     Task WarmUpAsync();
 
@@ -33,15 +36,16 @@ internal interface IAppleMusicWebPlayer : IDisposable
 /// <summary>
 /// Runs music.apple.com out of sight and drives Apple's own MusicKit player through AppleMusicBridge.js.
 /// </summary>
-internal sealed class AppleMusicWebPlayer(WebView2 host) : BridgedWebPlayer<AppleMusicBridgeMessage>(host), IAppleMusicWebPlayer
+internal sealed class AppleMusicWebPlayer(Panel container) : BridgedWebPlayer<AppleMusicBridgeMessage>(container), IAppleMusicWebPlayer
 {
     protected override string ServiceName => "Apple Music";
     protected override string BridgeResourceName => "Rise.AppleMusicBridge.js";
     protected override string BridgeObject => "__riseAppleMusic";
     protected override string PageHost => "music.apple.com";
 
+    // Any page has the player. The search page has the least else on it.
     protected override string StartUrl() =>
-        string.Format(CultureInfo.InvariantCulture, "https://music.apple.com/{0}/browse",
+        string.Format(CultureInfo.InvariantCulture, "https://music.apple.com/{0}/search",
             AppleMusicApi.StorefrontOf(StreamingSessionStore.Load(StreamingProvider.AppleMusic)));
 
     protected override bool TryParse(string json, [NotNullWhen(true)] out AppleMusicBridgeMessage? message) =>

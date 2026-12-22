@@ -24,7 +24,14 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     // Warm-up waits for the app to finish starting, so the hidden player never slows the first window.
     private static readonly TimeSpan WarmUpDelay = TimeSpan.FromSeconds(3);
 
+    // The player's browser takes a few hundred megabytes, so it is closed once nothing has used it for a while. The
+    // queue may soon come back to this service, and starting again takes a few seconds, so that is not done at once.
+    private static readonly TimeSpan ReleaseDelay = TimeSpan.FromMinutes(3);
+
     private readonly IAppleMusicWebPlayer player;
+    private readonly IdleRelease idle;
+    // Held from opening an item until it is stopped.
+    private IDisposable? mediaUse;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<AppleMusicBridgeMessage>> pendingLoads = new(StringComparer.Ordinal);
     private readonly object gate = new();
     private TaskCompletionSource<bool> ready = NewReadySource();
@@ -58,6 +65,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     {
         this.player = player;
         player.MessageReceived += OnMessageReceived;
+        idle = new IdleRelease(ReleaseDelay, () => _ = ReleaseAsync());
         StreamingSessionStore.SessionChanged += OnSessionChanged;
     }
 
@@ -77,6 +85,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         {
             await Task.Delay(WarmUpDelay);
             if (disposed) return;
+            using var use = idle.Use();
             await player.StartAsync(reload);
             if (!await WaitForReadyAsync()) return;
             await player.WarmUpAsync();
@@ -95,6 +104,17 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         lock (gate)
             if (ready.Task.IsCompleted) ready = NewReadySource();
         _ = WarmUpAsync(reload: true);
+    }
+
+    private void SetMediaUse(IDisposable? use) => Interlocked.Exchange(ref mediaUse, use)?.Dispose();
+
+    // The next open starts the player again and waits for the new page to say it is ready.
+    private async Task ReleaseAsync()
+    {
+        await RunAsync(player.ReleaseAsync(() => idle.TryRelease(() =>
+        {
+            lock (gate) ready = NewReadySource();
+        })));
     }
 
     public bool CanSetVolume => true;
@@ -131,6 +151,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             throw new NotSupportedException("This is not an Apple Music song or station.");
 
         var what = kind == AppleMusicItemKind.Station ? "station" : "song";
+        SetMediaUse(idle.Use());
         Log($"Opening Apple Music {what} {id}.");
         await EnsureAuthorizedAsync();
 
@@ -215,6 +236,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             isPlaying = false;
             SetClock(0, running: false);
         }
+        SetMediaUse(null);
         return player.StopAsync();
     }
 
@@ -387,6 +409,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     {
         if (disposed) return;
         disposed = true;
+        idle.Dispose();
         player.MessageReceived -= OnMessageReceived;
         StreamingSessionStore.SessionChanged -= OnSessionChanged;
         foreach (var load in pendingLoads.Values) load.TrySetCanceled();

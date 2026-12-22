@@ -323,6 +323,9 @@ public sealed partial class ContentHubView : UserControl
             rebuildingSidebar = false;
         }
 
+        // A device being updated restarts, so it drops out of the list for a while. Its page must stay open.
+        if (IsDevicePageShown) return;
+
         // The selected item was hidden, so move to the first visible item and show its page.
         var fallback = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault();
         if (fallback != null) HubNav.SelectedItem = fallback;
@@ -592,11 +595,20 @@ public sealed partial class ContentHubView : UserControl
 
         if (sidebarDevices.TryGetValue(tag, out var device))
         {
+            shownSidebarTag = tag;
             HubTitle.Text = device.Name;
             hubBackStack.Clear();
             _ = ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openDevice", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload));
             return;
         }
+
+        // Home covers the device page without closing it. Any other page replaces it.
+        if (tag != "home" && AskToLeaveDevice() is { } leaving)
+        {
+            _ = SelectOnceAllowedAsync(leaving, tag);
+            return;
+        }
+        shownSidebarTag = tag;
 
         HubTitle.Text = item.Content is Grid ? ItemTitle(tag) : item.Content?.ToString() ?? string.Empty;
         hubBackStack.Clear();
@@ -648,6 +660,53 @@ public sealed partial class ContentHubView : UserControl
         }
     }
 
+    private string? shownSidebarTag;
+
+    private bool IsDevicePageShown =>
+        HubFrame.Content is { } page && ReferenceEquals(page, ExtensionRegistry.ViewOf(ExtensionRegistry.DevicesExtensionId, "devices.details"));
+
+    // Closing a device's page stops a firmware update, so the device extension may ask the user first. Null when the
+    // page can be left at once, which is the usual case.
+    private Task<bool>? AskToLeaveDevice()
+    {
+        if (!IsDevicePageShown) return null;
+        var answer = ConfirmLeaveDeviceAsync();
+        return answer is { IsCompletedSuccessfully: true, Result: true } ? null : answer;
+    }
+
+    /// <summary>False when the user chose to stay so a device can finish updating.</summary>
+    internal static async Task<bool> ConfirmLeaveDeviceAsync() =>
+        await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.confirmLeave") is not { ValueKind: JsonValueKind.False };
+
+    // Shows a page now, or once the user has agreed to leave the device page.
+    private void LeaveDevice(Action showPage)
+    {
+        if (AskToLeaveDevice() is not { } leaving) showPage();
+        else viewModel.Run(async () =>
+        {
+            if (await leaving) showPage();
+        });
+    }
+
+    // The menu stays on the open page while the user is asked, and moves only if they agree.
+    private async Task SelectOnceAllowedAsync(Task<bool> leaving, string tag)
+    {
+        // The menu cannot be changed from inside its own selection event.
+        DispatcherQueue.TryEnqueue(() => SelectWithoutOpening(shownSidebarTag));
+        if (await leaving && FindMenuItem(tag) is { } item) HubNav.SelectedItem = item;
+    }
+
+    private NavigationViewItem? FindMenuItem(string? tag) =>
+        FindSidebarItem(tag) ?? HubNav.FooterMenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => (string?)item.Tag == tag);
+
+    private void SelectWithoutOpening(string? tag)
+    {
+        rebuildingSidebar = true;
+        try { HubNav.SelectedItem = FindMenuItem(tag); }
+        finally { rebuildingSidebar = false; }
+        shownSidebarTag = tag;
+    }
+
     private void CreateNewPlaylist() => viewModel.Run(async () =>
     {
         var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
@@ -685,16 +744,22 @@ public sealed partial class ContentHubView : UserControl
 
     private void GoBack()
     {
-        if (hubBackStack.Count > 0)
-        {
-            // Only an album's cover flies back to the album it was opened from.
-            var outgoingAlbum = HubFrame.Content is CollectionDetailsPage { Album: not null } albumPage ? albumPage : null;
-            var target = hubBackStack.Pop();
-            if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or CollectionDetailsPage)
-                LibraryHubController.PrepareBackAlbumArt(outgoingAlbum.AlbumArtElement);
-            ShowHubContent(target, pushCurrent: false, forward: false, backConnectedAlbum: outgoingAlbum?.Album);
-            return;
-        }
+        if (hubBackStack.Count > 0) LeaveDevice(GoBackToPreviousPage);
+        else GoHome();
+    }
+
+    private void GoBackToPreviousPage()
+    {
+        // Only an album's cover flies back to the album it was opened from.
+        var outgoingAlbum = HubFrame.Content is CollectionDetailsPage { Album: not null } albumPage ? albumPage : null;
+        if (!hubBackStack.TryPop(out var target)) return;
+        if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or CollectionDetailsPage)
+            LibraryHubController.PrepareBackAlbumArt(outgoingAlbum.AlbumArtElement);
+        ShowHubContent(target, pushCurrent: false, forward: false, backConnectedAlbum: outgoingAlbum?.Album);
+    }
+
+    private void GoHome()
+    {
         var home = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n => (string?)n.Tag == "home");
         if (home != null && !ReferenceEquals(HubNav.SelectedItem, home))
             HubNav.SelectedItem = home;
@@ -828,7 +893,9 @@ public sealed partial class ContentHubView : UserControl
         ShowSettings();
     }
 
-    private void ShowSettings()
+    private void ShowSettings() => LeaveDevice(ShowSettingsPage);
+
+    private void ShowSettingsPage()
     {
         SetEmptyAwareContent(null);
         hubTitleAllowed = true;
@@ -942,12 +1009,7 @@ public sealed partial class ContentHubView : UserControl
         };
 
         var cdItem = FindSidebarItem("cd");
-        if (cdItem != null && !ReferenceEquals(HubNav.SelectedItem, cdItem))
-        {
-            rebuildingSidebar = true;
-            try { HubNav.SelectedItem = cdItem; }
-            finally { rebuildingSidebar = false; }
-        }
+        if (cdItem != null && !ReferenceEquals(HubNav.SelectedItem, cdItem)) SelectWithoutOpening("cd");
         hubBackStack.Clear();
         ShowHubContent(details);
     }
@@ -997,6 +1059,14 @@ public sealed partial class ContentHubView : UserControl
 
     private void ShowHubContent(UserControl content, bool pushCurrent = false, bool forward = true, bool hideHubTitle = false, LibraryHubEntry? backConnectedAlbum = null)
     {
+        if (ReferenceEquals(HubFrame.Content, content)) ShowPage();
+        else LeaveDevice(ShowPage);
+
+        void ShowPage() => ReplaceHubContent(content, pushCurrent, forward, hideHubTitle, backConnectedAlbum);
+    }
+
+    private void ReplaceHubContent(UserControl content, bool pushCurrent, bool forward, bool hideHubTitle, LibraryHubEntry? backConnectedAlbum)
+    {
         // Home is shown outside HubFrame, so a page opened from Home pushes nothing and Back returns to Home
         // instead of whatever HubFrame last showed.
         if (pushCurrent && HubFrame.Visibility == Visibility.Visible &&
@@ -1033,6 +1103,8 @@ public sealed partial class ContentHubView : UserControl
     // Slides the incoming page in from the side it is navigating toward, with a fade.
     private void PlayPageTransition(FrameworkElement content, bool forward, LibraryHubEntry? backConnectedAlbum = null)
     {
+        // Every page change ends here, so the page that has just gone can be freed.
+        MemoryTrimmer.TrimSoon();
         if (content is CollectionDetailsPage albumPage && forward && LibraryHubController.HasPendingAlbumArtAnimation())
         {
             content.Opacity = 1;

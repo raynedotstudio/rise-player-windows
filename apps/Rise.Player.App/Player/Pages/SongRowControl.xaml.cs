@@ -117,6 +117,9 @@ public sealed partial class SongRowControl : UserControl
         _ = LoadArtAsync(entry);
     }
 
+    // The cover is 28 pixels wide. Songs of one album share its picture.
+    private const int ArtDecodeSize = 32;
+
     private async System.Threading.Tasks.Task LoadArtAsync(LibraryHubEntry source)
     {
         ArtImage.Source = null;
@@ -128,7 +131,7 @@ public sealed partial class SongRowControl : UserControl
                 ? null
                 : await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.LoadCacheAlbumArt());
         if (uri is null || !ReferenceEquals(entry, source)) return;
-        ArtImage.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) { DecodePixelWidth = 56 };
+        ArtImage.Source = LibraryHubController.ToBitmap(uri, ArtDecodeSize);
         ArtPlaceholderIcon.Visibility = Visibility.Collapsed;
     }
 

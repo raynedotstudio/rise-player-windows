@@ -80,6 +80,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private readonly ConcurrentDictionary<string, EmbeddedArtwork.Result> artworkCache = new(StringComparer.OrdinalIgnoreCase);
     private string lastReferrer = "";
     private string lastAudioBuffer = "0.05";
+    private string lastCache = "auto";
     private string lastAlang = "";
     private string lastSlang = "";
     private AudioVisualisation? lastVisualisation;
@@ -710,6 +711,13 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                     MpvNative.mpv_set_property_string(player, "audio-buffer", targetAudioBuffer);
                     lastAudioBuffer = targetAudioBuffer;
                 }
+                // A disc is read ahead like a stream, because its drive can stall. "auto" does so for network sources only.
+                var targetCache = disc || audioCd ? "yes" : "auto";
+                if (targetCache != lastCache)
+                {
+                    MpvNative.mpv_set_property_string(player, "cache", targetCache);
+                    lastCache = targetCache;
+                }
                 Check(MpvNative.mpv_set_property_string(player, "pause", paused ? "yes" : "no"), "set pause state");
                 completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 loadCompletion = completion;
@@ -880,11 +888,15 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             SetOption("input-vo-keyboard", "no");
             SetOption("osc", "no");
             SetOption("network-timeout", "10");
-            SetOption("cache", "yes");
+            // The app shows covers itself. Without this, mpv decodes a song's embedded cover as a video at full size,
+            // which holds about 170 MB for a 3000 x 3000 picture that is never seen.
+            SetOption("audio-display", "no");
             SetOption("demuxer-readahead-secs", "10");
             SetOption("video-timing-offset", "0");
             SetOption("hls-bitrate", "max");
-            SetOption("demuxer-max-bytes", "67108864");
+            // What is read ahead of a stream, and kept behind it for a quick step back. Local files are read as they play.
+            SetOption("demuxer-max-bytes", "32MiB");
+            SetOption("demuxer-max-back-bytes", "8MiB");
             SetOption("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiseMediaPlayer/1.0");
             SetOption("ytdl", "yes");
             SetOption("volume-max", MaxVolumeCeiling.ToString(CultureInfo.InvariantCulture));
@@ -1102,18 +1114,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private void SetOption(string name, string value) =>
         Check(MpvNative.mpv_set_option_string(player, name, value), $"set mpv option '{name}'");
 
-    // Maps the quality preset to a yt-dlp format selector. Auto keeps yt-dlp's default selection.
-    internal static string YtdlFormatForQuality(string quality) => quality switch
-    {
-        "1080" => "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-        "720" => "bestvideo[height<=720]+bestaudio/best[height<=720]",
-        "audio" => "bestaudio/best",
-        _ => "",
-    };
-
     private void ApplyStreamOptions()
     {
-        var format = YtdlFormatForQuality(PlayerSettingsStore.Instance.LoadStreamQuality());
+        var (screenWidth, screenHeight) = DisplayMetrics.DesktopSize();
+        var format = StreamQualityRules.FormatSelector(PlayerSettingsStore.Instance.LoadStreamQuality(), screenWidth, screenHeight);
         if (format.Length > 0) SetOption("ytdl-format", format);
         SetOption("ytdl-raw-options", YtdlRawOptions(PlayerSettingsStore.Instance.LoadBrowserCookies()));
     }

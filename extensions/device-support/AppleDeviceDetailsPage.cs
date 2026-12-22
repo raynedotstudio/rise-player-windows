@@ -42,6 +42,7 @@ internal sealed partial class AppleDeviceDetailsPage : UserControl
     private readonly TextBlock batteryText;
     private readonly Button checkUpdatesBtn;
     private readonly Button restoreBtn;
+    private readonly Button ejectBtn;
     private readonly TextBlock restoreLabel;
     private readonly MenuFlyoutItem playMenuItem;
     private readonly MenuFlyoutItem shuffleMenuItem;
@@ -188,7 +189,7 @@ internal sealed partial class AppleDeviceDetailsPage : UserControl
 
         checkUpdatesBtn = CreateActionButton("\uE895", ResourceStrings.Get("AppleDevice_CheckForUpdates"), out _, accent: true);
         restoreBtn = CreateActionButton("\uE777", viewModel.RestoreButtonLabel, out restoreLabel);
-        var ejectBtn = CreateActionButton("\uF847", ResourceStrings.Get("Devices_Eject"), out _);
+        ejectBtn = CreateActionButton("\uF847", ResourceStrings.Get("Devices_Eject"), out _);
         checkUpdatesBtn.Click += (_, _) => UiTask.Run(OnCheckUpdatesClickAsync);
         restoreBtn.Click += (_, _) => UiTask.Run(OnRestoreClickAsync);
         ejectBtn.Command = viewModel.EjectCommand;
@@ -375,6 +376,7 @@ internal sealed partial class AppleDeviceDetailsPage : UserControl
         restoreLabel.Text = viewModel.RestoreButtonLabel;
         checkUpdatesBtn.IsEnabled = !viewModel.IsFirmwareBusy;
         restoreBtn.IsEnabled = !viewModel.IsFirmwareBusy;
+        ejectBtn.IsEnabled = !viewModel.IsFirmwareBusy;
         playMenuItem.IsEnabled = viewModel.HasMusic;
         shuffleMenuItem.IsEnabled = viewModel.HasMusic;
         appsSegmentItem.Visibility = viewModel.IsIosDevice ? Visibility.Visible : Visibility.Collapsed;

@@ -18,8 +18,9 @@ internal static class StreamingWebEnvironment
         "StreamingWebView");
 
     // Songs start from the app, not from a click inside the page, and Windows media keys stay with the app.
+    // The services' scripts run for as long as songs play, so the browser favours a small footprint over script speed.
     private const string BrowserArguments =
-        "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling";
+        "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling --js-flags=--optimize-for-size";
 
     private static Task<CoreWebView2Environment>? environment;
 

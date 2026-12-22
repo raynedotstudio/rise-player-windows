@@ -53,8 +53,8 @@ public sealed partial class ShellWindow : Window
         var playback = new MpvPlaybackService(streaming);
         IStreamingPlayback[] streamingPlayback =
         [
-            new AppleMusicPlaybackService(new AppleMusicWebPlayer(AppleMusicHost)),
-            new SpotifyPlaybackService(new SpotifyWebPlayer(SpotifyHost)),
+            new AppleMusicPlaybackService(new AppleMusicWebPlayer(ServicePlayers)),
+            new SpotifyPlaybackService(new SpotifyWebPlayer(ServicePlayers)),
         ];
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
@@ -91,6 +91,7 @@ public sealed partial class ShellWindow : Window
         PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
         WindowLayout.ActualThemeChanged += OnWindowActualThemeChanged;
         AppWindow.Changed += OnAppWindowChanged;
+        AppWindow.Closing += OnAppWindowClosing;
         PlayerTitleBar.Window = this;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -126,6 +127,8 @@ public sealed partial class ShellWindow : Window
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs args)
     {
+        // The last song's cover, or the last video's frames, can go.
+        if (args.PropertyName == nameof(PlayerViewModel.Properties)) MemoryTrimmer.TrimSoon();
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia) && ViewModel.HasMedia)
             inShellSettingsOpen = false;
 
@@ -161,7 +164,10 @@ public sealed partial class ShellWindow : Window
                 OpenShellSettings();
                 break;
             case NoticeAction.Restart:
-                Microsoft.Windows.AppLifecycle.AppInstance.Restart(string.Empty);
+                ViewModel.Run(async () =>
+                {
+                    if (await ContentHubView.ConfirmLeaveDeviceAsync()) Microsoft.Windows.AppLifecycle.AppInstance.Restart(string.Empty);
+                });
                 break;
             case NoticeAction.Resume:
                 ViewModel.AcceptResumeOffer();
@@ -784,6 +790,7 @@ public sealed partial class ShellWindow : Window
         windowVisible = visible;
         var active = IsWindowActiveForTimers();
         playerPage.SetHostVisible(active);
+        if (!active) MemoryTrimmer.TrimSoon();
         if (!active) captionTimer?.Stop();
         else if (ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true) captionTimer?.Start();
     }
@@ -1170,6 +1177,18 @@ public sealed partial class ShellWindow : Window
         });
     }
 
+    // Closing stops a device's firmware update, so the window stays open while the user is asked.
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        var leaving = ContentHubView.ConfirmLeaveDeviceAsync();
+        if (leaving is { IsCompletedSuccessfully: true, Result: true }) return;
+        args.Cancel = true;
+        ViewModel.Run(async () =>
+        {
+            if (await leaving) Close();
+        });
+    }
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         if (AppWindow.Presenter.Kind == AppWindowPresenterKind.Overlapped)
@@ -1184,6 +1203,7 @@ public sealed partial class ShellWindow : Window
         ViewModel.VideoSizeReady -= OnVideoSizeReady;
         StreamDialog?.Hide();
         AppWindow.Changed -= OnAppWindowChanged;
+        AppWindow.Closing -= OnAppWindowClosing;
         captionTimer.Stop();
         contentHub?.Shutdown();
         PlayerSettingsStore.Instance.HubMaterialChanged -= OnHubMaterialChanged;

@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Rise.App.Player.Services;
@@ -16,22 +18,26 @@ namespace Rise.App.Player;
 /// <summary>
 /// A music service's own web player, run in an invisible WebView2 element and driven through a bridge script injected
 /// into its page. The service's player streams and decrypts the audio with the browser's licensed DRM module; this class
-/// never touches the audio. The element must stay in the live XAML tree, and every call runs on its UI thread.
+/// never touches the audio. The browser takes a few hundred megabytes, so its element is only created when the player
+/// starts, and it can be let go again. It lives in a container in the window, and every call runs on the UI thread.
 /// </summary>
 internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage : class
 {
-    private readonly WebView2 host;
+    private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(8);
+
+    private readonly Panel container;
     private readonly DispatcherQueue dispatcher;
+    private WebView2? host;
     private CoreWebView2? core;
     private Task? initialization;
     private bool disposed;
 
     public event EventHandler<TMessage>? MessageReceived;
 
-    protected BridgedWebPlayer(WebView2 host)
+    protected BridgedWebPlayer(Panel container)
     {
-        this.host = host;
-        dispatcher = host.DispatcherQueue;
+        this.container = container;
+        dispatcher = container.DispatcherQueue;
     }
 
     /// <summary>The service's name, for messages and the log.</summary>
@@ -65,21 +71,78 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
         if (reload) core!.Reload();
     });
 
+    /// <summary>
+    /// Closes the player's browser, which starts again on the next <see cref="StartAsync"/>. <paramref name="mayRelease"/>
+    /// is asked on the UI thread, where nothing else can start the player at the same time.
+    /// </summary>
+    public Task ReleaseAsync(Func<bool> mayRelease) => OnUiThreadAsync(() =>
+    {
+        // A player that is still starting is left alone; it is asked again after its first use.
+        if (disposed || initialization is not { IsCompleted: true } || !mayRelease()) return Task.CompletedTask;
+        CloseBrowser();
+        AppLog.Append("streaming.log", $"{ServiceName} player closed while unused.");
+        return Task.CompletedTask;
+    });
+
     private async Task InitializeAsync()
     {
+        // A start that failed part-way leaves its element behind.
+        CloseBrowser();
+        host = new WebView2 { IsTabStop = false };
+        AutomationProperties.SetAccessibilityView(host, AccessibilityView.Raw);
         // WebView2 can only start once its element is in the window's live tree.
-        if (!host.IsLoaded) await LoadedAsync(host);
+        var loaded = LoadedAsync(host);
+        container.Children.Add(host);
+        await loaded;
         await host.EnsureCoreWebView2Async(await StreamingWebEnvironment.GetAsync());
         ObjectDisposedException.ThrowIf(disposed, this);
 
         core = host.CoreWebView2;
+        BlockPictures(core);
+        core.NavigationCompleted += (_, _) => _ = TrimMemoryAsync();
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.NewWindowRequested += (_, args) => args.Handled = true;
         core.WebMessageReceived += OnWebMessageReceived;
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(HidePageScript);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(ReadBridgeScript());
         core.Navigate(StartUrl());
+    }
+
+    // Starting the page leaves a lot behind that it does not need again. The browser gives memory back when its target
+    // is lowered, so that is done once the page has settled.
+    private async Task TrimMemoryAsync()
+    {
+        await Task.Delay(SettleDelay);
+        if (core is not { } browser) return;
+        try
+        {
+            browser.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            browser.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The player was closed meanwhile.
+        }
+    }
+
+    // Nobody sees the page, so it is not laid out or painted. Its scripts, and the audio they play, are unaffected.
+    private const string HidePageScript = """
+        if (window.top === window) {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('body { display: none !important; }');
+            document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }
+        """;
+
+    // Pictures and fonts would be downloaded and decoded only to be hidden.
+    private static void BlockPictures(CoreWebView2 core)
+    {
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Image);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Font);
+        core.WebResourceRequested += static (sender, args) =>
+            args.Response = sender.Environment.CreateWebResourceResponse(null, 204, "No Content", string.Empty);
     }
 
     private void OnWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -147,16 +210,24 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
     {
         if (disposed) return;
         disposed = true;
-        if (core is null) return;
+        CloseBrowser();
+    }
+
+    private void CloseBrowser()
+    {
+        if (core is not null) core.WebMessageReceived -= OnWebMessageReceived;
+        core = null;
+        initialization = null;
+        if (host is null) return;
         try
         {
-            core.WebMessageReceived -= OnWebMessageReceived;
+            container.Children.Remove(host);
             host.Close();
         }
         catch (Exception ex)
         {
             AppLog.Append("streaming.log", $"Closing the {ServiceName} player failed: {ex.Message}");
         }
-        core = null;
+        host = null;
     }
 }

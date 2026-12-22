@@ -23,12 +23,18 @@
     <Optimize>true</Optimize>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
     <TieredCompilation>true</TieredCompilation>
+    <!-- Profiling the running code to recompile it costs about 10 MB, and the heavy work here is native. -->
+    <TieredPGO>false</TieredPGO>
     <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
     <OptimizationPreference>Speed</OptimizationPreference>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <PackageCertificateThumbprint>3AD4E9E25CA1229382FAEEA8ABF9148BDB1D3FD2</PackageCertificateThumbprint>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Without this, the garbage collector keeps about 100 MB more than the app uses, for no measured gain in speed. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="App.xaml.cs;ShellWindow.xaml.cs;NoticeItem.cs;Player\**\*.cs" />
     <Page Remove="**\*.xaml" />

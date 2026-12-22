@@ -41,6 +41,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     private readonly DispatcherQueue? dispatcher;
     private CancellationTokenSource? loadCts;
     private CancellationTokenSource? firmwareCts;
+    private TaskCompletionSource firmwareEnded = new();
     private AppleDeviceHardwareInfo? latestHardware;
     private bool appIconsRequested;
     // Set once the page has been left, so a device that is ejected and then reported unplugged navigates back once.
@@ -64,6 +65,12 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
     [ObservableProperty]
     public partial bool IsFirmwareBusy { get; set; }
+
+    /// <summary>True once the device itself is being updated or restored, rather than its firmware downloaded.</summary>
+    public bool IsRestoreRunning { get; private set; }
+
+    /// <summary>The device this page shows.</summary>
+    public string DeviceId => device.Id;
 
     [ObservableProperty]
     public partial bool IsFirmwareProgressIndeterminate { get; set; } = true;
@@ -354,8 +361,13 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
     private void OnServiceDeviceRemoved(object? sender, MediaDeviceInfo removed)
     {
-        if (string.Equals(removed.Id, device.Id, StringComparison.OrdinalIgnoreCase))
-            RaiseDisconnected();
+        if (!string.Equals(removed.Id, device.Id, StringComparison.OrdinalIgnoreCase)) return;
+        RunOnUi(() =>
+        {
+            // An update or restore restarts the device into recovery mode, which looks like it was unplugged. Leaving
+            // the page then would stop the restore half-way.
+            if (!IsFirmwareBusy) LeaveOnce(Disconnected);
+        });
     }
 
     private void RaiseDisconnected() => RunOnUi(() => LeaveOnce(Disconnected));
@@ -531,8 +543,16 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         firmwareCts?.Cancel();
     }
 
+    /// <summary>Stops the firmware download or restore that is running, and waits until it has let go of the device.</summary>
+    public async Task StopFirmwareAsync()
+    {
+        CancelFirmwareOperation();
+        await firmwareEnded.Task;
+    }
+
     private async Task RunRestoreCoreAsync(string? ipswPath, bool eraseRestore, IProgress<AppleFirmwareProgress> progress, CancellationToken ct)
     {
+        IsRestoreRunning = true;
         var (ok, message) = await AppleFirmwareService.RunRestoreAsync(ActiveHardware?.Udid, ipswPath, eraseRestore, progress, ct);
         await bridge.ShowNoticeAsync(message, ok ? "\uE73E" : "\uE783");
         // Leaving the page cancels the token, and a page that is gone must not be loaded again.
@@ -544,6 +564,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         firmwareCts?.Cancel();
         firmwareCts?.Dispose();
         firmwareCts = new CancellationTokenSource();
+        firmwareEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IsFirmwareBusy = true;
         IsFirmwareProgressIndeterminate = indeterminate;
         FirmwareProgressPercent = 0;
@@ -555,6 +576,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     private void EndFirmwareOperation()
     {
         IsFirmwareBusy = false;
+        IsRestoreRunning = false;
+        firmwareEnded.TrySetResult();
         IsFirmwareProgressIndeterminate = true;
         FirmwareProgressPercent = 0;
         FirmwareStatusText = string.Empty;

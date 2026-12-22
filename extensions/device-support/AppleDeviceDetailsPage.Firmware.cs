@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Controls;
@@ -86,6 +87,64 @@ internal sealed partial class AppleDeviceDetailsPage
             "Restore");
         if (confirmed)
             await viewModel.RunFirmwareAsync(ipswPath: null, eraseRestore: true);
+    }
+
+    private Task<bool>? leaveQuestion;
+
+    /// <summary>The device this page is updating or restoring, or null when it is not.</summary>
+    internal string? UpdatingDeviceId => viewModel.IsFirmwareBusy ? viewModel.DeviceId : null;
+
+    /// <summary>
+    /// Whether this page may be left. Leaving stops a firmware update or restore, so the user is warned first, and one
+    /// they agree to stop has ended by the time this answers.
+    /// </summary>
+    internal Task<bool> ConfirmLeaveAsync()
+    {
+        if (!viewModel.IsFirmwareBusy) return Task.FromResult(true);
+        // Navigating away and closing the window can both ask while the question is open. Both get its answer.
+        if (leaveQuestion is not { IsCompleted: false }) leaveQuestion = AskToLeaveAsync();
+        return leaveQuestion;
+    }
+
+    private async Task<bool> AskToLeaveAsync()
+    {
+        if (XamlRoot is null) return false;
+        var restoring = viewModel.IsRestoreRunning;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = ResourceStrings.Get(restoring ? "AppleDevice_Leave_RestoreTitle" : "AppleDevice_Leave_DownloadTitle"),
+            Content = ResourceStrings.Format(restoring ? "AppleDevice_Leave_RestoreBodyFormat" : "AppleDevice_Leave_DownloadBodyFormat", viewModel.DeviceName),
+            PrimaryButtonText = ResourceStrings.Get("AppleDevice_Leave_Stop"),
+            CloseButtonText = ResourceStrings.Get(restoring ? "AppleDevice_Leave_KeepRestoring" : "AppleDevice_Leave_KeepDownloading"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        // The question answers itself if the update finishes first, and is asked again if a download turns into a restore.
+        void OnStateChanged(object? sender, EventArgs args)
+        {
+            if (!viewModel.IsFirmwareBusy || viewModel.IsRestoreRunning != restoring) dialog.Hide();
+        }
+
+        viewModel.StateChanged += OnStateChanged;
+        try
+        {
+            var stop = await dialog.ShowAsync() == ContentDialogResult.Primary;
+            if (!viewModel.IsFirmwareBusy) return true;
+            if (viewModel.IsRestoreRunning != restoring) return await AskToLeaveAsync();
+            if (!stop) return false;
+        }
+        catch (COMException)
+        {
+            // Another dialog is already open; the update carries on.
+            return false;
+        }
+        finally
+        {
+            viewModel.StateChanged -= OnStateChanged;
+        }
+        await viewModel.StopFirmwareAsync();
+        return true;
     }
 
     private static bool IsShiftPressed() =>

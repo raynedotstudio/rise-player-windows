@@ -267,4 +267,25 @@
   <data name="AppleDevice_Battery_PluggedIn" xml:space="preserve">
     <value>Plugged in</value>
   </data>
+  <data name="AppleDevice_Leave_RestoreTitle" xml:space="preserve">
+    <value>Stop updating this device?</value>
+  </data>
+  <data name="AppleDevice_Leave_RestoreBodyFormat" xml:space="preserve">
+    <value>{0} is still being updated or restored. Leaving now stops it part-way, which can leave the device in recovery mode and unusable until it is restored again.</value>
+  </data>
+  <data name="AppleDevice_Leave_DownloadTitle" xml:space="preserve">
+    <value>Stop the download?</value>
+  </data>
+  <data name="AppleDevice_Leave_DownloadBodyFormat" xml:space="preserve">
+    <value>The new software for {0} has not been installed yet. Leaving now cancels it. Your device is not changed.</value>
+  </data>
+  <data name="AppleDevice_Leave_Stop" xml:space="preserve">
+    <value>Stop and leave</value>
+  </data>
+  <data name="AppleDevice_Leave_KeepRestoring" xml:space="preserve">
+    <value>Keep updating</value>
+  </data>
+  <data name="AppleDevice_Leave_KeepDownloading" xml:space="preserve">
+    <value>Keep downloading</value>
+  </data>
 </root>

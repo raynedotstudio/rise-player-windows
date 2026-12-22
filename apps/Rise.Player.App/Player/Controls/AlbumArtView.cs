@@ -24,6 +24,7 @@ public sealed partial class AlbumArtView : UserControl
     };
     // Same fallback glyph as the library album cards.
     private const string AlbumArtGlyph = "\uE8D6";
+    private readonly OnScreenWatcher onScreen;
     private int request;
     private bool videoOpened;
     private bool videoHasPlayed;
@@ -31,6 +32,8 @@ public sealed partial class AlbumArtView : UserControl
     private static readonly TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8) };
     private int failures;
     private byte[]? lastArtworkData;
+    // The media bar and the compact card show the cover at about 100 pixels.
+    private const int CompactDecodeSize = 120;
 
     public static readonly DependencyProperty ArtworkProperty = DependencyProperty.Register(
         nameof(Artwork), typeof(byte[]), typeof(AlbumArtView), new PropertyMetadata(null, OnArtworkChanged));
@@ -85,8 +88,7 @@ public sealed partial class AlbumArtView : UserControl
         grid.Children.Add(placeholder);
         Content = grid;
         // The video decoder is released while the view is off screen and started again when it returns.
-        Loaded += (_, _) => ApplyAnimatedArt();
-        Unloaded += (_, _) => StopAnimatedArt();
+        onScreen = new OnScreenWatcher(this, ApplyAnimatedArt);
         video.SizeChanged += (_, _) => UpdateVideoClip();
         RegisterPropertyChangedCallback(CornerRadiusProperty, (_, _) => UpdateVideoClip());
     }
@@ -112,7 +114,7 @@ public sealed partial class AlbumArtView : UserControl
     private void ApplyAnimatedArt()
     {
         failures = 0;
-        if (AnimatedArt is { } source && IsLoaded) StartAnimatedArt(source);
+        if (AnimatedArt is { } source && onScreen.IsOnScreen) StartAnimatedArt(source);
         else StopAnimatedArt();
     }
 
@@ -175,7 +177,7 @@ public sealed partial class AlbumArtView : UserControl
         StopAnimatedArt();
         if (failures >= RetryDelays.Length) return;
         await System.Threading.Tasks.Task.Delay(RetryDelays[failures++]);
-        if (IsLoaded && AnimatedArt == source && video.MediaPlayer is null) StartAnimatedArt(source);
+        if (onScreen.IsOnScreen && AnimatedArt == source && video.MediaPlayer is null) StartAnimatedArt(source);
     }
 
     // Stops and releases any animated video so it does not keep decoding in the background.
@@ -217,7 +219,11 @@ public sealed partial class AlbumArtView : UserControl
                 await writer.StoreAsync();
             }
             stream.Seek(0);
-            var bitmap = new BitmapImage { DecodePixelWidth = 640 };
+            var bitmap = new BitmapImage
+            {
+                DecodePixelWidth = Compact ? CompactDecodeSize : 640,
+                DecodePixelType = Compact ? DecodePixelType.Logical : DecodePixelType.Physical,
+            };
             await bitmap.SetSourceAsync(stream);
             if (version != request) return;
             image.Source = bitmap;

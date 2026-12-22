@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
 
@@ -22,7 +23,17 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
     // Warm-up waits for the app to finish starting, so the hidden player never slows the first window.
     private static readonly TimeSpan WarmUpDelay = TimeSpan.FromSeconds(4);
 
+    // The player's browser takes a few hundred megabytes, so it is closed once nothing has used it for a while. The
+    // queue may soon come back to this service, and starting again takes a few seconds, so that is not done at once.
+    private static readonly TimeSpan ReleaseDelay = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan RenewalMargin = TimeSpan.FromMinutes(2);
+
     private readonly ISpotifyWebPlayer player;
+    private readonly IdleRelease idle;
+    // Held from opening an item until it is stopped.
+    private IDisposable? mediaUse;
+    // Starts the page again shortly before the saved sign-in runs out, because only the page can renew it.
+    private readonly Timer renewal;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<SpotifyBridgeMessage>> pendingLoads = new(StringComparer.Ordinal);
     private readonly object gate = new();
     private TaskCompletionSource<bool> ready = NewReadySource();
@@ -45,6 +56,8 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
     {
         this.player = player;
         player.MessageReceived += OnMessageReceived;
+        idle = new IdleRelease(ReleaseDelay, () => _ = ReleaseAsync());
+        renewal = new Timer(_ => WarmUp());
         StreamingSessionStore.SessionChanged += OnSessionChanged;
     }
 
@@ -66,9 +79,12 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
         {
             await Task.Delay(WarmUpDelay);
             if (disposed) return;
+            using var use = idle.Use();
             await player.StartAsync(reload);
+            // The page has renewed the sign-in by the time it is ready.
+            await WaitForReadyAsync();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
         {
             // Warming is best-effort; the first open starts the player itself.
             Log($"Warming the Spotify player failed: {ex.Message}");
@@ -84,6 +100,20 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
         // Another account may have Premium.
         SpotifyPlaybackAvailability.UnavailableReason = null;
         _ = WarmUpAsync(reload: true);
+    }
+
+    private void SetMediaUse(IDisposable? use) => Interlocked.Exchange(ref mediaUse, use)?.Dispose();
+
+    // The next open starts the player again and waits for the new page to say it is ready.
+    private async Task ReleaseAsync()
+    {
+        await RunAsync(player.ReleaseAsync(() => idle.TryRelease(() =>
+        {
+            lock (gate) ready = NewReadySource();
+        })));
+        if (disposed || StreamingSessionStore.Load(StreamingProvider.Spotify)?.ExpiresAt is not { } expiresAt) return;
+        var wait = expiresAt - DateTimeOffset.UtcNow - RenewalMargin;
+        renewal.Change(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
     }
 
     public bool CanSetVolume => true;
@@ -119,6 +149,7 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
             throw new NotSupportedException("This is not a Spotify track.");
         ThrowIfUnavailable();
 
+        SetMediaUse(idle.Use());
         Log($"Opening Spotify track {trackId}.");
         await EnsureReadyAsync();
 
@@ -191,6 +222,7 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
             isPlaying = false;
             SetClock(0, running: false);
         }
+        SetMediaUse(null);
         return player.StopAsync();
     }
 
@@ -372,6 +404,8 @@ internal sealed class SpotifyPlaybackService : IStreamingPlayback, IPlaybackWarm
     {
         if (disposed) return;
         disposed = true;
+        idle.Dispose();
+        renewal.Dispose();
         player.MessageReceived -= OnMessageReceived;
         StreamingSessionStore.SessionChanged -= OnSessionChanged;
         foreach (var load in pendingLoads.Values) load.TrySetCanceled();

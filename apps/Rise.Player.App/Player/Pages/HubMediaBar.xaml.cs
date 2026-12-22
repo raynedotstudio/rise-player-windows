@@ -159,7 +159,7 @@ internal sealed partial class HubMediaBar : UserControl
         {
             if (version != trackVersion) return;
             var tint = ArtistArtColor.BackgroundTint(rawColor, ActualTheme == ElementTheme.Light);
-            VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri);
+            VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri) { DecodePixelWidth = 240, DecodePixelType = DecodePixelType.Logical };
             FadeTint(tint);
         });
     }

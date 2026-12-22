@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Extensions;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -26,7 +25,7 @@ public partial class MpvVideoView : UserControl, IDisposable
     private readonly IntPtr noTimingWait;
     private Stream? bitmapStream;
     private readonly MpvNative.RenderParam[] renderParameters;
-    private readonly List<(DependencyObject Element, long Token)> visibilityWatchers = new();
+    private readonly OnScreenWatcher onScreen;
     private MpvPlaybackService? playback;
     private volatile GpuPresentSurface? presentSurface;
     private GpuReadbackTarget? readbackTarget;
@@ -125,8 +124,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         renderTimer = DispatcherQueue.CreateTimer();
         renderTimer.Interval = TimeSpan.FromMilliseconds(33);
         renderTimer.Tick += RenderFrame;
-        Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
+        onScreen = new OnScreenWatcher(this, UpdateRenderTimer);
     }
 
     public void Attach(MpvPlaybackService service)
@@ -188,50 +186,10 @@ public partial class MpvVideoView : UserControl, IDisposable
             (int)Math.Max(1, Math.Round(ActualHeight * presenter.CompositionScaleY)));
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs args)
-    {
-        ClearVisibilityWatchers();
-        DependencyObject? current = this;
-        while (current != null)
-        {
-            var watched = current;
-            var token = watched.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,
-                (_, _) => UpdateRenderTimer());
-            visibilityWatchers.Add((watched, token));
-            current = VisualTreeHelper.GetParent(current);
-        }
-        UpdateRenderTimer();
-    }
-
-    private void OnUnloaded(object sender, RoutedEventArgs args)
-    {
-        renderTimer.Stop();
-        ClearVisibilityWatchers();
-    }
-
-    private void ClearVisibilityWatchers()
-    {
-        foreach (var (element, token) in visibilityWatchers)
-            element.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
-        visibilityWatchers.Clear();
-    }
-
-    private bool IsEffectivelyVisible()
-    {
-        if (!IsLoaded) return false;
-        DependencyObject? current = this;
-        while (current != null)
-        {
-            if (current is UIElement element && element.Visibility != Visibility.Visible) return false;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return true;
-    }
-
     private void UpdateRenderTimer()
     {
-        gpuPresentActive = presentingOnGpu && IsEffectivelyVisible();
-        if (disposed || playback == null || playback.IsDisposed || !IsEffectivelyVisible())
+        gpuPresentActive = presentingOnGpu && onScreen.IsOnScreen;
+        if (disposed || playback == null || playback.IsDisposed || !onScreen.IsOnScreen)
             renderTimer.Stop();
         else if (!renderTimer.IsRunning)
             renderTimer.Start();
@@ -240,7 +198,7 @@ public partial class MpvVideoView : UserControl, IDisposable
     private void RenderFrame(DispatcherQueueTimer sender, object args)
     {
         var service = playback;
-        if (disposed || service == null || service.IsDisposed || !IsEffectivelyVisible())
+        if (disposed || service == null || service.IsDisposed || !onScreen.IsOnScreen)
         {
             UpdateRenderTimer();
             return;
@@ -350,7 +308,7 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         if (presentingOnGpu == onGpu) return;
         presentingOnGpu = onGpu;
-        gpuPresentActive = onGpu && IsEffectivelyVisible();
+        gpuPresentActive = onGpu && onScreen.IsOnScreen;
         presenter.Visibility = onGpu ? Visibility.Visible : Visibility.Collapsed;
         image.Visibility = onGpu ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -401,9 +359,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         disposed = true;
         GC.SuppressFinalize(this);
         renderTimer.Stop();
-        Loaded -= OnLoaded;
-        Unloaded -= OnUnloaded;
-        ClearVisibilityWatchers();
+        onScreen.Dispose();
         playback = null;
         gpuRenderRunning = false;
         gpuPresentActive = false;

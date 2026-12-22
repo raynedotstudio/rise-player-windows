@@ -406,7 +406,7 @@ internal static class ArtistCardArtwork
     private static async Task<ArtistHeroMedia?> BuildHeroMediaAsync(JsonElement root, bool includeVideo, CancellationToken ct)
     {
         var master = includeVideo ? FindVideoUrl(root) : null;
-        var video = master is null ? null : await ResolveBestVariantAsync(master, ct).ConfigureAwait(false) ?? master;
+        var video = master is null ? null : await ResolveArtworkStreamAsync(master, ct).ConfigureAwait(false) ?? master;
         var background = FindBackground(root);
         return video is null && background is null ? null : new ArtistHeroMedia(video, background);
     }
@@ -524,50 +524,9 @@ internal static class ArtistCardArtwork
         return null;
     }
 
-    // Reads an HLS master playlist and returns the highest-bitrate variant. H.264 is preferred over HEVC
-    // because it decodes on every Windows machine. Returns null if the playlist can't be read or parsed.
-    private static async Task<Uri?> ResolveBestVariantAsync(Uri master, CancellationToken ct)
-    {
-        var text = await SendStringAsync(master, ct).ConfigureAwait(false);
-        if (text is null) return null;
-
-        Uri? best = null;
-        long bestScore = -1;
-        string? pendingInfo = null;
-        foreach (var raw in text.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.StartsWith("#EXT-X-STREAM-INF", StringComparison.Ordinal))
-            {
-                pendingInfo = line;
-                continue;
-            }
-            if (pendingInfo is null || line.Length == 0 || line.StartsWith('#')) continue;
-
-            var bandwidth = Regex.Match(pendingInfo, @"(?<![A-Z-])BANDWIDTH=(\d+)");
-            var pendingResolution = Regex.Match(pendingInfo, @"RESOLUTION=(\d+)x(\d+)");
-            var codecs = Regex.Match(pendingInfo, @"CODECS=""([^""]+)""");
-            pendingInfo = null;
-            if (!bandwidth.Success || !Uri.TryCreate(master, line, out var uri)) continue;
-
-            // H.264 plays everywhere (HEVC needs an optional codec). Above 1080p only costs start-up time and decoding for
-            // art shown at a few hundred pixels, so larger variants rank below every 1080p-or-smaller one.
-            var score = long.Parse(bandwidth.Groups[1].Value);
-            if (codecs.Success && codecs.Groups[1].Value.StartsWith("avc1", StringComparison.OrdinalIgnoreCase)) score += 1L << 42;
-            if (!IsLargerThan1080p(pendingResolution)) score += 1L << 41;
-            if (score > bestScore)
-            {
-                bestScore = score;
-                best = uri;
-            }
-        }
-
-        return best;
-    }
-
-    private static bool IsLargerThan1080p(Match resolution) =>
-        resolution.Success &&
-        long.Parse(resolution.Groups[1].Value) * long.Parse(resolution.Groups[2].Value) > 1920L * 1080;
+    // Reads an HLS master playlist and returns the stream that suits artwork, or null if the playlist can't be read.
+    private static async Task<Uri?> ResolveArtworkStreamAsync(Uri master, CancellationToken ct) =>
+        await SendStringAsync(master, ct).ConfigureAwait(false) is { } text ? HlsVariantPicker.PickForArtwork(text, master) : null;
 
     private static Uri? FindPlayableString(JsonElement element)
     {

@@ -125,6 +125,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             ExtensionStore.LoadInstalled();
             PerfLog.Startup("extensions loaded");
+            MemoryTrimmer.TrimSoon();
             dispatcher.Enqueue(() =>
             {
                 ApplyVisualiserState();
@@ -2610,13 +2611,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     // Display aspect of the decoded video (rotation and pixel aspect applied); 0 when unknown.
+    // Reads video-out-params, not video-params: while a stream is open but its first frame is still on the way,
+    // mpv reports video-params/aspect as a property that does not exist rather than one with no value yet.
     private static double ReadVideoAspect(IAdvancedPlaybackService service)
     {
         return VideoAspectRules.Resolve(
             MpvValues.ParsePositive(service.ReadProperty("dwidth")),
             MpvValues.ParsePositive(service.ReadProperty("dheight")),
             MpvValues.ParsePositive(service.ReadProperty("video-out-params/rotate")),
-            MpvValues.ParsePositive(service.ReadProperty("video-params/aspect")));
+            MpvValues.ParsePositive(service.ReadProperty("video-out-params/aspect")));
     }
 
     private void OnVideoSizeChanged(object? sender, (int Width, int Height) size) =>

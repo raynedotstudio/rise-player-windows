@@ -67,6 +67,7 @@
 
         <GridView
             x:Name="PlaylistGrid"
+            ItemsPanel="{StaticResource LibraryGridPanel}"
             Grid.Row="2"
             Margin="-52,0"
             Padding="52,0"

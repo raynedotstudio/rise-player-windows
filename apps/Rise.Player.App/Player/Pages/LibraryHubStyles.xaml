@@ -229,7 +229,17 @@
         <Setter Property="CornerRadius" Value="{StaticResource MediaItemCornerRadius}" />
     </Style>
 
+    <!-- Lists build rows for four extra screens around the visible one unless told otherwise, which is most of what a
+         library page costs in memory. Half a screen each way is enough to scroll into. -->
+    <ItemsPanelTemplate x:Key="LibraryListPanel">
+        <ItemsStackPanel CacheLength="1" />
+    </ItemsPanelTemplate>
+    <ItemsPanelTemplate x:Key="LibraryGridPanel">
+        <ItemsWrapGrid CacheLength="1" Orientation="Horizontal" />
+    </ItemsPanelTemplate>
+
     <Style x:Key="MediaListViewStyle" TargetType="ListView">
+        <Setter Property="ItemsPanel" Value="{StaticResource LibraryListPanel}" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource MediaListViewItemStyle}" />
         <Setter Property="local:ListViewExtensions.ItemMargin" Value="0,2,0,2" />
         <Setter Property="local:ListViewExtensions.ItemCornerRadius" Value="8" />

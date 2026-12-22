@@ -13,6 +13,9 @@ internal interface ISpotifyWebPlayer : IDisposable
     /// <summary>Starts the player page, or reloads it so it picks up a session signed in since it loaded.</summary>
     Task StartAsync(bool reload);
 
+    /// <summary>Closes the player if <paramref name="mayRelease"/> still agrees; it starts again when next needed.</summary>
+    Task ReleaseAsync(Func<bool> mayRelease);
+
     /// <summary>Starts a track on the page's own player.</summary>
     Task LoadAsync(string requestId, string trackId);
     Task PlayAsync();
@@ -26,7 +29,7 @@ internal interface ISpotifyWebPlayer : IDisposable
 /// Runs open.spotify.com out of sight and drives Spotify's own web player through SpotifyBridge.js. The page registers
 /// itself with Spotify as a playback device and plays, and decrypts, each track itself.
 /// </summary>
-internal sealed class SpotifyWebPlayer(WebView2 host) : BridgedWebPlayer<SpotifyBridgeMessage>(host), ISpotifyWebPlayer
+internal sealed class SpotifyWebPlayer(Panel container) : BridgedWebPlayer<SpotifyBridgeMessage>(container), ISpotifyWebPlayer
 {
     protected override string ServiceName => "Spotify";
     protected override string BridgeResourceName => "Rise.SpotifyBridge.js";

@@ -20,6 +20,9 @@ public enum LibraryItemSource
 
 public sealed class LibraryHubEntry
 {
+    // Screen readers announce a card by this.
+    public override string ToString() => Artist.Length > 0 ? $"{Title}, {Artist}" : Title;
+
     public string Title { get; init; } = string.Empty;
     public string Album { get; init; } = string.Empty;
     public string Artist { get; init; } = string.Empty;

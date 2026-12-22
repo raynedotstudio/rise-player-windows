@@ -105,7 +105,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
             var uri = await VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails);
             if (uri is null) return;
 
-            LibraryHubController.ApplyCover(entry.Card, uri);
+            LibraryHubController.ApplyCover(entry.Card, uri, decodeWidth: 300);
             entry.Card.ArtVisibility = showThumbnail ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (Exception ex)
