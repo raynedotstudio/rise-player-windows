@@ -58,7 +58,8 @@ public sealed partial class CollectionDetailsPage
         ShowDescription(playlist.Subtitle);
         if (Uri.TryCreate(playlist.ArtworkUrl, UriKind.Absolute, out var cover)) ShowCoverImage(cover);
         StatsText.Text = Strings.Get("PlaylistDetails_Loading.Text");
-        RemoteMediaBadge.Visibility = Visibility.Visible;
+        SourceLogo.Source = LibraryHubEntries.SourceOfProvider(playlist.Provider);
+        SourceLogo.InLibrary = false;
         AddToButton.Visibility = Visibility.Collapsed;
         ShareButton.Visibility = Visibility.Collapsed;
         ShareLinkButton.Visibility = playlist.ExternalUrl is { } link &&
@@ -343,23 +344,23 @@ public sealed partial class CollectionDetailsPage
     }
 
     // A streamed song gets the library's song menu, offering only what streamed media allows.
-    private void OnStreamingItemRightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { Paths.Count: > 0 }) return;
-        e.Handled = true;
-        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel, showAlbum: null, showArtist: null);
-    }
+    private void OnStreamingItemRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        LibraryContextMenu.Show(e, ItemList, LibraryHubKind.Songs, viewModel, RaiseShowAlbum, RaiseShowArtist);
 
     private void OnSavedItemRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { } entry) return;
         var index = Array.IndexOf(tracks, entry);
         if (index < 0) return;
-        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel, showAlbum: null, showArtist: null, removeFromRecent: null,
+        LibraryContextMenu.Show(e, ItemList, LibraryHubKind.Songs, viewModel, RaiseShowAlbum, RaiseShowArtist, removeFromRecent: null,
             LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, -1))),
             LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, 1))),
             LibraryContextMenu.PlaylistItem(Strings.Get("Menu_RemoveFromPlaylist.Text"), Icons.Delete, enabled: true, () => EditSaved(() => viewModel.RemovePlaylistEntryAsync(Saved, index))));
     }
+
+    private void RaiseShowAlbum(LibraryHubEntry song) => ShowAlbumRequested?.Invoke(this, song);
+
+    private void RaiseShowArtist(LibraryHubEntry song) => ShowArtistRequested?.Invoke(this, song);
 
     // Applies a playlist edit, then reloads so the list, counts and covers match the file on disk.
     private void EditSaved(Func<Task> edit) => viewModel.Run(async () =>

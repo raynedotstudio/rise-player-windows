@@ -41,7 +41,9 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     // Raised when an album is clicked, so the hub can open that album's page.
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
-    public event EventHandler<string>? AlbumNameOpened;
+
+    // Raised by the song menu's Show album item, with the song the menu was opened on.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
 
     // Raised with the artist colour pulled from Apple Music, so the hub can tint the window behind the navigation.
     public event EventHandler<Windows.UI.Color>? TintRequested;
@@ -50,12 +52,17 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private bool scrollToInfoOnLoad;
     private List<LibraryHubEntry> relatedArtists = new();
 
-    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IEnumerable<IndexedMediaItem> libraryItems)
+    // The artist on the streaming service the page was opened from, when it was opened from one of that service's
+    // items: its id tells apart artists who share a name. Null when the page was opened by name alone.
+    internal StreamingArtistRef? ServiceArtist { get; }
+
+    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IEnumerable<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null)
     {
         InitializeComponent();
         this.viewModel = viewModel;
         this.settings = settings;
         this.artistName = artistName;
+        ServiceArtist = serviceArtist;
         libraryMusic = libraryItems.Where(i => !LibraryHubRules.IsVideo(i)).ToList();
 
         var tracks = libraryMusic
@@ -84,6 +91,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
             .Select(g => new LibraryHubGroup(g.Key, g.OrderBy(s => s.TrackNumber).ThenBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)))
             .ToList();
         displayedSongs = albumGroups.SelectMany(g => g).ToList();
+        // The play button on each row starts the song the same way a click on the row does.
+        foreach (var song in displayedSongs) song.PlayCommand = new RelayCommand(() => PlaySong(song));
         SongsList.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = albumGroups }.View;
         StatsText.Text = LibraryHubRules.StatsText(songs.Count, albums.Count, MainGenre(), TimeSpan.FromTicks(songs.Sum(s => s.Duration.Ticks)));
         // Artists without songs in the library get no discography section, stats or command bar.
@@ -435,8 +444,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnInfoClick(object sender, RoutedEventArgs e) => ScrollToArtistInfo();
 
     private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e) =>
-        LibraryContextMenu.Show(e.OriginalSource, SongsList, e.GetPosition(SongsList), LibraryHubKind.Songs, viewModel,
-            showAlbum: name => AlbumNameOpened?.Invoke(this, name),
+        LibraryContextMenu.Show(e, SongsList, LibraryHubKind.Songs, viewModel,
+            showAlbum: song => ShowAlbumRequested?.Invoke(this, song),
             showArtist: null);
 
     private void OnAlbumRightTapped(object sender, RightTappedRoutedEventArgs e) =>
@@ -445,13 +454,13 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnRelatedArtistRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { Paths.Count: > 0 }) return;
-        LibraryContextMenu.Show(e.OriginalSource, RelatedArtistsList, e.GetPosition(RelatedArtistsList), LibraryHubKind.Artists, viewModel,
+        LibraryContextMenu.Show(e, RelatedArtistsList, LibraryHubKind.Artists, viewModel,
             showAlbum: null,
-            showArtist: name => ArtistOpened?.Invoke(this, name));
+            showArtist: artist => ArtistOpened?.Invoke(this, artist.Title));
     }
 
     private void ShowMenu(RightTappedRoutedEventArgs e, LibraryHubKind kind, UIElement anchor) =>
-        LibraryContextMenu.Show(e.OriginalSource, anchor, e.GetPosition(anchor), kind, viewModel,
+        LibraryContextMenu.Show(e, anchor, kind, viewModel,
             showAlbum: null,
             showArtist: null);
 
@@ -485,7 +494,11 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not LibraryHubEntry song) return;
+        if (e.ClickedItem is LibraryHubEntry song) PlaySong(song);
+    }
+
+    private void PlaySong(LibraryHubEntry song)
+    {
         // Queue in the same album and track order the list displays.
         var paths = displayedSongs.Select(s => s.Paths[0]).ToArray();
         var index = Array.IndexOf(paths, song.Paths[0]);

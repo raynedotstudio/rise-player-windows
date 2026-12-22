@@ -239,8 +239,8 @@ public sealed class LibraryHubController
     public void PlayEntry(LibraryHubEntry entry) => viewModel.Run(() => viewModel.OpenAsync(entry.Paths, scanFolder: false));
 
     // Shows the right-click menu for the item under the pointer.
-    public void ShowContextMenu(object? originalSource, UIElement anchor, Point position, LibraryHubKind menuKind, Action<string>? showAlbum, Action<string>? showArtist) =>
-        LibraryContextMenu.Show(originalSource, anchor, position, menuKind, viewModel, showAlbum, showArtist);
+    public void ShowContextMenu(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind menuKind, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist) =>
+        LibraryContextMenu.Show(e, anchor, menuKind, viewModel, showAlbum, showArtist);
 
     // Wires a detail page to theme and adaptive-colour changes, and removes the settings hook when the page unloads.
     internal static void TrackPageTheme(FrameworkElement page, IPlayerSettings settings, TypedEventHandler<FrameworkElement, object> onThemeChanged, Action<bool> onAdaptiveChanged)

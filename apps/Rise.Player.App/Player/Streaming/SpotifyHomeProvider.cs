@@ -20,12 +20,22 @@ internal sealed partial class SpotifyHomeProvider : IStreamingHomeProvider
         ["libraryV3"] = "83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c",
         ["fetchLibraryTracks"] = "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240",
         ["getAlbum"] = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",
+        ["getTrack"] = "e7b1bf4e95cb3d733d48b442f93006e9712fd504e8b88d7a82e6e3bac9306a6b",
         ["fetchPlaylist"] = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e",
         // Kept current by RefreshQueryHashesAsync when Spotify changes it.
         ["searchDesktop"] = "fcad5a3e0d5af727fb76966f06971c19cfa2275e6ff7671196753e008611873c"
     };
 
     private static readonly SemaphoreSlim HashRefreshLock = new(1, 1);
+
+    // The web player's page is small; its script is several megabytes and defines the queries all through it, so
+    // it has to be read whole.
+    private const int MaxWebPlayerPageChars = 2 * 1024 * 1024;
+    private const int MaxWebPlayerScriptChars = 16 * 1024 * 1024;
+
+    // The script is read at most this often, however many queries Spotify turns down in that time.
+    private static readonly TimeSpan HashRefreshInterval = TimeSpan.FromMinutes(10);
+    private static long lastHashRefresh;
 
     public StreamingProvider Provider => StreamingProvider.Spotify;
 
@@ -229,16 +239,22 @@ internal sealed partial class SpotifyHomeProvider : IStreamingHomeProvider
         await HashRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var html = await StreamingProviderHttp.TryGetPublicJsonAsync("https://open.spotify.com/", cancellationToken)
-                .ConfigureAwait(false);
+            // Queries sent together are turned down together: the first one here reads the script for them all.
+            if (lastHashRefresh != 0 && Environment.TickCount64 - lastHashRefresh < HashRefreshInterval.TotalMilliseconds)
+                return true;
+
+            // Spotify serves its desktop web player, whose script names the queries, only to a desktop browser.
+            var html = await StreamingProviderHttp.TryGetPublicTextAsync(
+                "https://open.spotify.com/", MaxWebPlayerPageChars, StreamingHttp.BrowserUserAgent, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(html)) return false;
 
             var match = WebPlayerBundleRegex().Match(html);
             if (!match.Success) return false;
 
-            var bundleJs = await StreamingProviderHttp.TryGetPublicJsonAsync(match.Value, cancellationToken)
-                .ConfigureAwait(false);
+            var bundleJs = await StreamingProviderHttp.TryGetPublicTextAsync(
+                match.Value, MaxWebPlayerScriptChars, StreamingHttp.BrowserUserAgent, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(bundleJs)) return false;
+            lastHashRefresh = Environment.TickCount64;
 
             var updated = false;
             foreach (var op in QueryHashes.Keys.ToArray())

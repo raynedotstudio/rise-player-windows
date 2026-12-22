@@ -40,12 +40,9 @@ internal sealed class AppleMusicWebPlayer(WebView2 host) : BridgedWebPlayer<Appl
     protected override string BridgeObject => "__riseAppleMusic";
     protected override string PageHost => "music.apple.com";
 
-    protected override string StartUrl()
-    {
-        var storefront = StreamingSessionStore.Load(StreamingProvider.AppleMusic)?.Storefront;
-        return string.Format(CultureInfo.InvariantCulture, "https://music.apple.com/{0}/browse",
-            string.IsNullOrWhiteSpace(storefront) ? AppleMusicLink.DefaultStorefront : storefront);
-    }
+    protected override string StartUrl() =>
+        string.Format(CultureInfo.InvariantCulture, "https://music.apple.com/{0}/browse",
+            AppleMusicApi.StorefrontOf(StreamingSessionStore.Load(StreamingProvider.AppleMusic)));
 
     protected override bool TryParse(string json, [NotNullWhen(true)] out AppleMusicBridgeMessage? message) =>
         AppleMusicBridgeMessage.TryParse(json, out message);

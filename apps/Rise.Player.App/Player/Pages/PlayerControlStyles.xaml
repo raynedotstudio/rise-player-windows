@@ -163,4 +163,10 @@
         <Setter Property="Height" Value="32" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
+    <!-- The play button on a row of a song list or the queue: a button in its own right, with hover and pressed states.
+         Enter on the row already plays it, so the button stays out of the tab order. -->
+    <Style x:Key="MediaRowPlayButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="IsTabStop" Value="False" />
+    </Style>
 </ResourceDictionary>

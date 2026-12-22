@@ -65,6 +65,7 @@ public sealed partial class SongRowControl : UserControl
         bool show = (bool)e.NewValue;
         row.ArtSlot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         row.IndicatorColumn.Width = show ? new GridLength(32) : new GridLength(0);
+        Grid.SetColumn(row.RowPlayButton, show ? 0 : 1);
         if (row.entry is not null) _ = row.LoadArtAsync(row.entry);
     }
 
@@ -93,8 +94,7 @@ public sealed partial class SongRowControl : UserControl
         if (d is not SongRowControl row || e.NewValue is not Brush brush) return;
         row.TitleText.Foreground = brush;
         row.TrackNumberText.Foreground = brush;
-        row.TrackPlayIcon.Foreground = brush;
-        row.PlayIndicatorIcon.Foreground = brush;
+        row.RowPlayButton.Foreground = brush;
         row.DurationText.Foreground = brush;
         row.GenreText.Foreground = brush;
         row.ArtistText.Foreground = brush;
@@ -106,8 +106,9 @@ public sealed partial class SongRowControl : UserControl
         if (entry is null) return;
         TrackNumberText.Text = entry.TrackNumberText;
         TitleText.Text = entry.Title;
-        SourceBadge.Source = entry.Source;
-        SourceBadge.PartlyLocal = entry.PartlyLocal;
+        SourceLogo.Source = entry.Source;
+        SourceLogo.PartlyLocal = entry.PartlyLocal;
+        SourceLogo.InLibrary = entry.InLibrary;
         ArtistText.Text = entry.Artist;
         AlbumText.Text = entry.Album;
         GenreText.Text = entry.Genre;
@@ -136,38 +137,29 @@ public sealed partial class SongRowControl : UserControl
 
     private void OnRowPointerReleased(object sender, PointerRoutedEventArgs e) => RootGridTranslateTransform.Y = 0;
 
-    // Hovering animates in the play glyph (zoom + fade), replacing either the art or the track number.
-    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e)
+    // Hovering animates in the play button (zoom + fade), replacing either the art or the track number.
+    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => ShowPlayButton(true);
+
+    private void OnRowPointerExited(object sender, PointerRoutedEventArgs e) => ShowPlayButton(false);
+
+    private void ShowPlayButton(bool show)
     {
         if (ShowArt)
         {
-            ArtImage.Opacity = 0;
-            ArtPlaceholderIcon.Opacity = 0;
-            AnimatePlayGlyph(PlayIndicatorIcon, PlayIndicatorScale, show: true);
+            ArtImage.Opacity = show ? 0 : 1;
+            ArtPlaceholderIcon.Opacity = show ? 0 : 0.6;
         }
         else
         {
-            TrackNumberText.Opacity = 0;
-            AnimatePlayGlyph(TrackPlayIcon, TrackPlayScale, show: true);
+            TrackNumberText.Opacity = show ? 0 : 0.7;
         }
+        AnimatePlayButton(show);
     }
 
-    private void OnRowPointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        if (ShowArt)
-        {
-            ArtImage.Opacity = 1;
-            ArtPlaceholderIcon.Opacity = 0.6;
-            AnimatePlayGlyph(PlayIndicatorIcon, PlayIndicatorScale, show: false);
-        }
-        else
-        {
-            TrackNumberText.Opacity = 0.7;
-            AnimatePlayGlyph(TrackPlayIcon, TrackPlayScale, show: false);
-        }
-    }
+    // The page that built the list decides what playing a song means, through the entry's command.
+    private void OnPlayClick(object sender, RoutedEventArgs e) => entry?.PlayCommand?.Execute(null);
 
-    private static void AnimatePlayGlyph(FrameworkElement glyph, ScaleTransform scale, bool show)
+    private void AnimatePlayButton(bool show)
     {
         var duration = new Duration(TimeSpan.FromMilliseconds(140));
         var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase
@@ -180,9 +172,9 @@ public sealed partial class SongRowControl : UserControl
         var targetOpacity = show ? 1.0 : 0.0;
 
         var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        AddAnimation(sb, glyph, "Opacity", targetOpacity, duration, ease);
-        AddAnimation(sb, scale, "ScaleX", targetScale, duration, ease);
-        AddAnimation(sb, scale, "ScaleY", targetScale, duration, ease);
+        AddAnimation(sb, RowPlayButton, "Opacity", targetOpacity, duration, ease);
+        AddAnimation(sb, RowPlayScale, "ScaleX", targetScale, duration, ease);
+        AddAnimation(sb, RowPlayScale, "ScaleY", targetScale, duration, ease);
         sb.Begin();
     }
 

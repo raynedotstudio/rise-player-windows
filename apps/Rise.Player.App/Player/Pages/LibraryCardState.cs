@@ -106,8 +106,17 @@ public sealed class LibraryCardState : INotifyPropertyChanged
     public Visibility ArtContainerVisibility
     {
         get => artContainerVisibility;
-        set => Set(ref artContainerVisibility, value);
+        set
+        {
+            if (artContainerVisibility == value) return;
+            Set(ref artContainerVisibility, value);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InlineSourceVisibility)));
+        }
     }
+
+    // A card whose art container is hidden has no artwork to carry its streaming service's logo, so the logo
+    // shows with the text instead.
+    public Visibility InlineSourceVisibility => artContainerVisibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     public Visibility TitleVisibility
     {

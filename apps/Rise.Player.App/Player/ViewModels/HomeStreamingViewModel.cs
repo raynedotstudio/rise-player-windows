@@ -39,15 +39,7 @@ public sealed partial class HomeStreamingViewModel : ObservableObject
         this.authService = authService;
         this.dispatcher = dispatcher;
 
-        void PlayItem(StreamingHomeItem item)
-        {
-            var target = !string.IsNullOrWhiteSpace(item.ExternalUrl)
-                ? item.ExternalUrl
-                : item.PreviewUrl;
-            if (string.IsNullOrWhiteSpace(target)) return;
-            host.Run(() => host.OpenAsync(new[] { target }, scanFolder: false));
-        }
-
+        void PlayItem(StreamingHomeItem item) => StreamingCardFactory.Play(host, item);
         void OpenAlbum(LibraryHubEntry album) => AlbumOpened?.Invoke(this, album);
         void OpenPlaylist(StreamingHomeItem playlist) => PlaylistOpened?.Invoke(this, playlist);
 

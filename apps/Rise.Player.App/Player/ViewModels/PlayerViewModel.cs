@@ -1733,7 +1733,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 }
                 foreach (var track in collection.Tracks)
                 {
-                    if (await ResolvePlayableSafeAsync(track, CancellationToken.None) is not { } playable) continue;
+                    if (await ResolvePlayableSafeAsync(track, CancellationToken.None) is not { } playable)
+                    {
+                        // A song that cannot be played is left out of its album; a video was asked for by itself,
+                        // so it says why nothing was added.
+                        if (track.IsVideo) Error = MusicVideoUnavailableMessage();
+                        continue;
+                    }
                     RegisterResolvedTrack(track, playable);
                     expanded.Add(playable);
                 }

@@ -3,22 +3,26 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     HorizontalAlignment="Left"
-    VerticalAlignment="Top"
+    VerticalAlignment="Bottom"
     Visibility="Collapsed">
 
-    <!-- Matches the album page's Online pill: a subtle rounded chip with the service's logo and name. -->
-    <Border
-        x:Name="Chip"
-        Height="22"
-        Padding="5,0,8,0"
-        CornerRadius="11"
-        Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-        BorderThickness="1">
-        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-            <Image x:Name="LogoImage" Width="12" Height="12" VerticalAlignment="Center" Visibility="Collapsed" />
-            <FontIcon x:Name="OnlineIcon" Glyph="&#xE753;" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed" />
-            <TextBlock x:Name="LabelText" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" TextLineBounds="Tight" />
-        </StackPanel>
-    </Border>
+    <!-- The service's logo alone, with no chip or name. The logos are opaque shapes, so they read over any cover;
+         the hairline keeps a white logo visible on a white cover. -->
+    <Grid x:Name="Root" Width="20" Height="20">
+        <Image x:Name="LogoImage" Stretch="Uniform" Visibility="Collapsed" />
+        <Border
+            x:Name="LogoEdge"
+            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            Visibility="Collapsed" />
+        <!-- A source with no logo of its own (another online address) gets a glyph on a small disc. -->
+        <Border
+            x:Name="OnlineDisc"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            Visibility="Collapsed">
+            <FontIcon x:Name="OnlineIcon" Glyph="&#xE753;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Border>
+    </Grid>
 </UserControl>

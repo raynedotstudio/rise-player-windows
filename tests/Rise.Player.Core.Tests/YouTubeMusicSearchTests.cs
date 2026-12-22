@@ -18,4 +18,10 @@ public sealed class YouTubeMusicSearchTests
     {
         Assert.AreEqual("https://music.youtube.com/watch?v=abcDEF12345", YouTubeMusicSearch.WatchUrl("abcDEF12345"));
     }
+
+    [TestMethod]
+    public void VideoWatchUrl_TargetsYouTubeItselfSoTheLinkPlaysAsVideo()
+    {
+        Assert.AreEqual("https://www.youtube.com/watch?v=abcDEF12345", YouTubeMusicSearch.VideoWatchUrl("abcDEF12345"));
+    }
 }

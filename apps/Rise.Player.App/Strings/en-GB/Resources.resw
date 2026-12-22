@@ -3351,6 +3351,15 @@ Song by {1}</value>
   <data name="SourcePill_PartlyLocal.Text" xml:space="preserve">
     <value>Some songs are on this device, the rest are in your {0} library</value>
   </data>
+  <data name="SourcePill_PlaysFrom.Text" xml:space="preserve">
+    <value>Plays from {0}</value>
+  </data>
+  <data name="MediaRow_Play.AutomationProperties.Name" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="MediaRow_Play.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Play</value>
+  </data>
   <data name="Hub_Show.Text" xml:space="preserve">
     <value>Show:&#160;</value>
   </data>
@@ -3359,5 +3368,50 @@ Song by {1}</value>
   </data>
   <data name="Hub_Source_Local.Text" xml:space="preserve">
     <value>On this device</value>
+  </data>
+  <data name="Hub_ShowAlbum_NotFound.Text" xml:space="preserve">
+    <value>Couldn't find this album. Check your connection and try again.</value>
+  </data>
+  <data name="Hub_ShowAlbum_NotInLibrary.Text" xml:space="preserve">
+    <value>This album isn't in your library.</value>
+  </data>
+  <data name="Hub_ShowArtist_NotFound.Text" xml:space="preserve">
+    <value>Couldn't find this artist.</value>
+  </data>
+  <data name="Hub_MusicVideos.Title" xml:space="preserve">
+    <value>Music videos</value>
+  </data>
+  <data name="Hub_MoreAlbumsByArtist.Text" xml:space="preserve">
+    <value>More albums by this artist</value>
+  </data>
+  <data name="MediaStrip_Back.AutomationProperties.Name" xml:space="preserve">
+    <value>Scroll back</value>
+  </data>
+  <data name="MediaStrip_Forward.AutomationProperties.Name" xml:space="preserve">
+    <value>Scroll forward</value>
+  </data>
+  <data name="Vm_MusicVideo_Preview.Text" xml:space="preserve">
+    <value>This is Apple Music's short preview. The full video could not be found on YouTube.</value>
+  </data>
+  <data name="Vm_MusicVideo_PreviewNeedsYtDlp.Text" xml:space="preserve">
+    <value>This is Apple Music's short preview. Full music videos play from YouTube, which needs yt-dlp. Install it with 'winget install yt-dlp.yt-dlp', then restart the app.</value>
+  </data>
+  <data name="Vm_MusicVideo_Unavailable.Text" xml:space="preserve">
+    <value>This music video could not be found on YouTube, and Apple Music has no preview of it.</value>
+  </data>
+  <data name="Vm_MusicVideo_NeedsYtDlp.Text" xml:space="preserve">
+    <value>Music videos play from YouTube, which needs yt-dlp. Install it with 'winget install yt-dlp.yt-dlp', then restart the app.</value>
+  </data>
+  <data name="Vm_MusicVideo_SignIn.Text" xml:space="preserve">
+    <value>Sign in to Apple Music to play this music video.</value>
+  </data>
+  <data name="Vm_MusicVideo_NotFound.Text" xml:space="preserve">
+    <value>Apple Music could not find this music video.</value>
+  </data>
+  <data name="Vm_AppleMusic_SessionExpired.Text" xml:space="preserve">
+    <value>Your Apple Music sign-in has expired. Sign in again in Settings &gt; Streaming services.</value>
+  </data>
+  <data name="Vm_AppleMusic_LinkNotSupported.Text" xml:space="preserve">
+    <value>This Apple Music link doesn't point to a song, album, playlist, artist, station or music video.</value>
   </data>
 </root>

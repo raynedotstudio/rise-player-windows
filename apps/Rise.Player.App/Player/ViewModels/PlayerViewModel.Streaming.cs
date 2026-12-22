@@ -58,7 +58,7 @@ public sealed partial class PlayerViewModel
             }
             if (firstPath is null)
             {
-                Error = "No playable tracks were found for this link.";
+                Error = collection.Tracks is [{ IsVideo: true }] ? MusicVideoUnavailableMessage() : "No playable tracks were found for this link.";
                 return;
             }
 
@@ -221,7 +221,15 @@ public sealed partial class PlayerViewModel
     }
 
     private void RegisterResolvedTrack(MusicTrack track, string path) =>
-        streaming.Register(path, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl));
+        streaming.Register(path, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl)
+        {
+            // A music video that could only be given as its service's short preview is marked, so playing it says so.
+            IsVideoPreview = track.IsVideo && path == track.PreviewUrl
+        });
+
+    // Why a music video has nothing to play: no yt-dlp to play it from YouTube with, or no upload of it found there.
+    private string MusicVideoUnavailableMessage() =>
+        Strings.Get(streaming.IsYouTubeResolverAvailable ? "Vm_MusicVideo_Unavailable.Text" : "Vm_MusicVideo_NeedsYtDlp.Text");
 
     public Task OpenShuffledAsync(IEnumerable<string> paths)
     {
@@ -314,6 +322,9 @@ public sealed partial class PlayerViewModel
             {
                 props = props with { Title = remote.Title, Artist = remote.Artist, Album = remote.Album };
                 artworkTask ??= GetArtworkSafeAsync(path);
+                // Said as the clip starts playing, not when it was queued, or it would seem to cut off unexplained.
+                if (remote.IsVideoPreview)
+                    ShowStatusNotice(Strings.Get(streaming.IsYouTubeResolverAvailable ? "Vm_MusicVideo_Preview.Text" : "Vm_MusicVideo_PreviewNeedsYtDlp.Text"));
             }
             if (artworkTask is not null)
                 _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);

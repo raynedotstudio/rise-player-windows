@@ -3351,6 +3351,15 @@ n del dispositivo</value>
   <data name="SourcePill_PartlyLocal.Text" xml:space="preserve">
     <value>Algunas canciones están en este dispositivo y el resto en tu biblioteca de {0}</value>
   </data>
+  <data name="SourcePill_PlaysFrom.Text" xml:space="preserve">
+    <value>Se reproduce desde {0}</value>
+  </data>
+  <data name="MediaRow_Play.AutomationProperties.Name" xml:space="preserve">
+    <value>Reproducir</value>
+  </data>
+  <data name="MediaRow_Play.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reproducir</value>
+  </data>
   <data name="Hub_Show.Text" xml:space="preserve">
     <value>Mostrar:&#160;</value>
   </data>
@@ -3359,5 +3368,50 @@ n del dispositivo</value>
   </data>
   <data name="Hub_Source_Local.Text" xml:space="preserve">
     <value>En este dispositivo</value>
+  </data>
+  <data name="Hub_ShowAlbum_NotFound.Text" xml:space="preserve">
+    <value>No se ha encontrado este álbum. Comprueba la conexión e inténtalo de nuevo.</value>
+  </data>
+  <data name="Hub_ShowAlbum_NotInLibrary.Text" xml:space="preserve">
+    <value>Este álbum no está en tu biblioteca.</value>
+  </data>
+  <data name="Hub_ShowArtist_NotFound.Text" xml:space="preserve">
+    <value>No se ha encontrado este artista.</value>
+  </data>
+  <data name="Hub_MusicVideos.Title" xml:space="preserve">
+    <value>Vídeos musicales</value>
+  </data>
+  <data name="Hub_MoreAlbumsByArtist.Text" xml:space="preserve">
+    <value>Más álbumes de este artista</value>
+  </data>
+  <data name="MediaStrip_Back.AutomationProperties.Name" xml:space="preserve">
+    <value>Desplazar hacia atrás</value>
+  </data>
+  <data name="MediaStrip_Forward.AutomationProperties.Name" xml:space="preserve">
+    <value>Desplazar hacia delante</value>
+  </data>
+  <data name="Vm_MusicVideo_Preview.Text" xml:space="preserve">
+    <value>Este es el avance breve de Apple Music. No se encontró el vídeo completo en YouTube.</value>
+  </data>
+  <data name="Vm_MusicVideo_PreviewNeedsYtDlp.Text" xml:space="preserve">
+    <value>Este es el avance breve de Apple Music. Los vídeos musicales completos se reproducen desde YouTube, que necesita yt-dlp. Instálelo con 'winget install yt-dlp.yt-dlp' y reinicie la aplicación.</value>
+  </data>
+  <data name="Vm_MusicVideo_Unavailable.Text" xml:space="preserve">
+    <value>No se encontró este vídeo musical en YouTube y Apple Music no tiene un avance.</value>
+  </data>
+  <data name="Vm_MusicVideo_NeedsYtDlp.Text" xml:space="preserve">
+    <value>Los vídeos musicales se reproducen desde YouTube, que necesita yt-dlp. Instálelo con 'winget install yt-dlp.yt-dlp' y reinicie la aplicación.</value>
+  </data>
+  <data name="Vm_MusicVideo_SignIn.Text" xml:space="preserve">
+    <value>Inicie sesión en Apple Music para reproducir este vídeo musical.</value>
+  </data>
+  <data name="Vm_MusicVideo_NotFound.Text" xml:space="preserve">
+    <value>Apple Music no encontró este vídeo musical.</value>
+  </data>
+  <data name="Vm_AppleMusic_SessionExpired.Text" xml:space="preserve">
+    <value>Su sesión de Apple Music ha caducado. Vuelva a iniciar sesión en Configuración &gt; Streaming.</value>
+  </data>
+  <data name="Vm_AppleMusic_LinkNotSupported.Text" xml:space="preserve">
+    <value>Este enlace de Apple Music no lleva a una canción, un álbum, una lista de reproducción, un artista, una emisora ni un vídeo musical.</value>
   </data>
 </root>

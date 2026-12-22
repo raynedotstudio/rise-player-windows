@@ -46,6 +46,10 @@ internal sealed partial class HubMediaBar : UserControl
 
     public event EventHandler<HubPlayerAction>? PlayerActionRequested;
 
+    // Raised by the playing item's Show album and Show artist menu items, with that item.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
+
     public PlayerViewModel ViewModel { get; }
 
     internal void Suspend() => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -73,7 +77,9 @@ internal sealed partial class HubMediaBar : UserControl
         if (ViewModel.NowPlayingEntry() is not { } entry) return;
         var anchor = (UIElement)sender;
         LibraryContextMenu.ShowEntry(entry, anchor, e.GetPosition(anchor), entry.IsVideo ? LibraryHubKind.Videos : LibraryHubKind.Songs,
-            ViewModel, MediaActions.All);
+            ViewModel, MediaActions.All,
+            showAlbum: item => ShowAlbumRequested?.Invoke(this, item),
+            showArtist: item => ShowArtistRequested?.Invoke(this, item));
         e.Handled = true;
     }
 

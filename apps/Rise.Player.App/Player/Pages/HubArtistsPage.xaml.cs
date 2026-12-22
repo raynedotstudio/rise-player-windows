@@ -234,7 +234,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
 
     private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        hub.ShowContextMenu(e.OriginalSource, ZoomedInList, e.GetPosition(ZoomedInList), LibraryHubKind.Artists, null, name => ArtistInfoRequested?.Invoke(this, name));
+        hub.ShowContextMenu(e, ZoomedInList, LibraryHubKind.Artists, null, artist => ArtistInfoRequested?.Invoke(this, artist.Title));
     }
 
 }

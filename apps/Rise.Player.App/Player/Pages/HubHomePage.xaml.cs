@@ -38,6 +38,11 @@ public sealed partial class HubHomePage : UserControl
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
     public event EventHandler<StreamingHomeItem>? StreamingPlaylistOpened;
 
+    // Raised by the menus' Show album and Show artist items (recent items and both streaming homes), with the item
+    // the menu was opened on.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
+
     public HomeStreamingViewModel Streaming { get; }
 
     internal HubHomePage(IContentHubHost viewModel, IPlayerSettings settings)
@@ -49,8 +54,12 @@ public sealed partial class HubHomePage : UserControl
         Streaming.PlaylistOpened += (_, playlist) => StreamingPlaylistOpened?.Invoke(this, playlist);
         Streaming.PropertyChanged += OnStreamingPropertyChanged;
         InitializeComponent();
-        SpotifyHomeView.Host = viewModel;
-        AppleMusicHomeView.Host = viewModel;
+        foreach (var streamingHome in new[] { SpotifyHomeView, AppleMusicHomeView })
+        {
+            streamingHome.Host = viewModel;
+            streamingHome.ShowAlbumRequested += (_, item) => ShowAlbumRequested?.Invoke(this, item);
+            streamingHome.ShowArtistRequested += (_, item) => ShowArtistRequested?.Invoke(this, item);
+        }
 
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
@@ -264,6 +273,9 @@ public sealed partial class HubHomePage : UserControl
         var kind = videoCards.Contains(entry) ? LibraryHubKind.Videos : LibraryHubKind.Songs;
         var recentItem = viewModel.RecentlyPlayed.FirstOrDefault(item => item.Path == entry.Paths[0]);
         Action? removeRecent = recentItem is null ? null : () => viewModel.RemoveRecentlyPlayed(recentItem);
-        LibraryContextMenu.Show(e.OriginalSource, RecentList, e.GetPosition(RecentList), kind, viewModel, null, null, removeRecent);
+        LibraryContextMenu.Show(e, RecentList, kind, viewModel,
+            showAlbum: item => ShowAlbumRequested?.Invoke(this, item),
+            showArtist: item => ShowArtistRequested?.Invoke(this, item),
+            removeRecent);
     }
 }

@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Rise.Library;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -42,6 +40,7 @@ public sealed class StreamingTrackRowViewModel
         Title = Item.Title,
         Artist = Item.Subtitle,
         Duration = Item.Duration,
+        IsVideo = Item.Kind == StreamingItemKind.MusicVideo,
         Paths = string.IsNullOrWhiteSpace(Item.ExternalUrl) ? Array.Empty<string>() : new[] { Item.ExternalUrl },
     };
 
@@ -55,9 +54,6 @@ public sealed class StreamingTrackRowViewModel
 
 public sealed class StreamingSectionViewModel
 {
-    private static readonly ConditionalWeakTable<LibraryHubEntry, string> CardArtworkUrls = new();
-    private static readonly ConditionalWeakTable<LibraryHubEntry, StreamingHomeItem> CardItems = new();
-
     internal StreamingSectionViewModel(
         StreamingHomeSection section,
         Action<StreamingHomeItem> onPlayItem,
@@ -90,7 +86,7 @@ public sealed class StreamingSectionViewModel
         {
             var cards = new List<LibraryHubEntry>(section.Items.Count);
             foreach (var item in section.Items)
-                cards.Add(CreateCardEntry(item, cardSize, onPlayItem, onOpenAlbum, onOpenPlaylist));
+                cards.Add(StreamingCardFactory.Create(item, cardSize, onPlayItem, onOpenAlbum, onOpenPlaylist));
             Cards = cards;
             Tracks = Array.Empty<StreamingTrackRowViewModel>();
         }
@@ -107,89 +103,10 @@ public sealed class StreamingSectionViewModel
     public IReadOnlyList<LibraryHubEntry> Cards { get; }
     public IReadOnlyList<StreamingTrackRowViewModel> Tracks { get; }
 
-    /// <summary>
-    /// The menu for a card or song row (its DataContext): the entry it acts on, the library kind whose menu it takes,
-    /// and what its kind allows. Artists and stations can only be played and shared: neither is a list of songs to queue.
-    /// </summary>
-    internal static StreamingMenuTarget? MenuTargetFor(object? dataContext) => dataContext switch
-    {
-        StreamingTrackRowViewModel row => new StreamingMenuTarget(row.ToEntry(), LibraryHubKind.Songs, MediaActions.All),
-        LibraryHubEntry entry when CardItems.TryGetValue(entry, out var item) => item.Kind switch
-        {
-            StreamingItemKind.Track => new StreamingMenuTarget(entry, LibraryHubKind.Songs, MediaActions.All),
-            StreamingItemKind.Artist => new StreamingMenuTarget(entry, LibraryHubKind.Artists, PlayAndShare),
-            StreamingItemKind.Station => new StreamingMenuTarget(entry, LibraryHubKind.Songs, PlayAndShare),
-            _ => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All)
-        },
-        _ => null
-    };
-
-    private const MediaActions PlayAndShare = MediaActions.Play | MediaActions.ShareInfo | MediaActions.ShareLink;
-
-    internal static bool TryGetArtworkUrl(LibraryHubEntry entry, out string? url) =>
-        CardArtworkUrls.TryGetValue(entry, out url) && !string.IsNullOrWhiteSpace(url);
-
-    internal static void LoadCardArtwork(LibraryHubEntry entry)
-    {
-        if (entry.Card.ArtLoaded) return;
-        entry.Card.ArtLoaded = true;
-        if (!CardArtworkUrls.TryGetValue(entry, out var url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return;
-        entry.Card.Cover = new BitmapImage(uri) { DecodePixelWidth = 360 };
-        entry.Card.PlaceholderVisibility = Visibility.Collapsed;
-    }
-
     private static LibraryCardSize MapCardSize(StreamingCardSize size) => size switch
     {
         StreamingCardSize.Small => LibraryCardSize.Small,
         StreamingCardSize.Large => LibraryCardSize.Large,
         _ => LibraryCardSize.Medium
     };
-
-    private static LibraryHubEntry CreateCardEntry(
-        StreamingHomeItem item,
-        LibraryCardSize cardSize,
-        Action<StreamingHomeItem> onPlayItem,
-        Action<LibraryHubEntry> onOpenAlbum,
-        Action<StreamingHomeItem> onOpenPlaylist)
-    {
-        var play = new RelayCommand(() => onPlayItem(item));
-        var entry = new LibraryHubEntry
-        {
-            Title = item.Title,
-            Artist = item.Subtitle,
-            Album = item.Title,
-            TrackCount = item.TrackCount,
-            Year = item.Year,
-            Duration = item.Duration,
-            Paths = string.IsNullOrWhiteSpace(item.ExternalUrl)
-                ? Array.Empty<string>()
-                : new[] { item.ExternalUrl },
-            PlayCommand = play,
-        };
-        // Albums open the album page and playlists the playlist page; anything else (artists, songs, stations) just plays.
-        entry.OpenCommand = entry.Paths.Count == 0
-            ? play
-            : item.Kind switch
-            {
-                StreamingItemKind.Album => new RelayCommand(() => onOpenAlbum(entry)),
-                StreamingItemKind.Playlist => new RelayCommand(() => onOpenPlaylist(item)),
-                _ => play
-            };
-
-        entry.Card.SetSize(cardSize);
-        entry.Card.TitleVisibility = Visibility.Visible;
-        entry.Card.TrackCountVisibility = item.TrackCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        entry.Card.YearVisibility = item.Year > 0 ? Visibility.Visible : Visibility.Collapsed;
-        entry.Card.DetailsVisibility = Visibility.Visible;
-        entry.Card.PlaceholderVisibility = Visibility.Visible;
-
-        if (!string.IsNullOrWhiteSpace(item.ArtworkUrl))
-            CardArtworkUrls.AddOrUpdate(entry, item.ArtworkUrl);
-        CardItems.AddOrUpdate(entry, item);
-
-        return entry;
-    }
 }
-
-internal sealed record StreamingMenuTarget(LibraryHubEntry Entry, LibraryHubKind Kind, MediaActions Limit);

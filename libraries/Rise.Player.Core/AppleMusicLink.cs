@@ -9,7 +9,8 @@ public enum AppleMusicLinkKind
     Album,
     Playlist,
     Artist,
-    Station
+    Station,
+    MusicVideo
 }
 
 /// <summary>
@@ -40,9 +41,14 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         ? $"catalog/{Storefront}/stations/{Uri.EscapeDataString(Id)}"
         : null;
 
+    /// <summary>The Apple Music API path (relative to <c>/v1/</c>) of a music video, or null for other links.</summary>
+    public string? MusicVideoApiPath => Kind == AppleMusicLinkKind.MusicVideo
+        ? $"catalog/{Storefront}/music-videos/{Uri.EscapeDataString(Id)}"
+        : null;
+
     /// <summary>
     /// The Apple Music API path (relative to <c>/v1/</c>) that lists this link's songs, or null when it has none
-    /// (a radio station is an endless stream, not a list of songs).
+    /// (a radio station is an endless stream and a music video is watched, so neither is a list of songs).
     /// </summary>
     public string? TracksApiPath
     {
@@ -65,7 +71,8 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
 
     /// <summary>
     /// Reads a music.apple.com link such as <c>/us/album/name/123?i=456</c>, <c>/gb/playlist/name/pl.abc</c>,
-    /// <c>/library/playlist/p.abc</c> or <c>/us/station/name/ra.123</c>. A song inside an album (<c>?i=</c>) is a song link.
+    /// <c>/library/playlist/p.abc</c>, <c>/us/station/name/ra.123</c> or <c>/us/music-video/name/123</c>. A song inside
+    /// an album (<c>?i=</c>) is a song link.
     /// </summary>
     public static bool TryParse(string? url, [NotNullWhen(true)] out AppleMusicLink? link)
     {
@@ -108,6 +115,10 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         ? $"https://music.apple.com/library/song/{Uri.EscapeDataString(songId)}"
         : $"https://music.apple.com/{storefront}/song/{Uri.EscapeDataString(songId)}";
 
+    /// <summary>The music.apple.com link of a music video, by its catalog id in <paramref name="storefront"/>.</summary>
+    public static string MusicVideoUrl(string videoId, string storefront) =>
+        $"https://music.apple.com/{storefront}/music-video/{Uri.EscapeDataString(videoId)}";
+
     internal static bool IsLibraryId(string id) =>
         id.StartsWith("p.", StringComparison.Ordinal) ||
         id.StartsWith("l.", StringComparison.Ordinal) ||
@@ -120,6 +131,7 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         "playlist" or "playlists" => AppleMusicLinkKind.Playlist,
         "artist" or "artists" => AppleMusicLinkKind.Artist,
         "station" or "stations" => AppleMusicLinkKind.Station,
+        "music-video" or "music-videos" => AppleMusicLinkKind.MusicVideo,
         _ => null
     };
 

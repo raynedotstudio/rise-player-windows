@@ -6,9 +6,10 @@ using Rise.Library.Native;
 namespace Rise.App.Player;
 
 /// <summary>
-/// A YouTube Music search hit, with the fields the scorer uses to judge it.
+/// A YouTube or YouTube Music search hit, with the fields the scorers use to judge it. <see cref="Channel"/> is the
+/// name of the channel that uploaded it; empty when the search did not say.
 /// </summary>
-public sealed record YouTubeCandidate(string VideoId, string Title, TimeSpan Duration);
+public sealed record YouTubeCandidate(string VideoId, string Title, TimeSpan Duration, string Channel = "");
 
 /// <summary>
 /// Picks the search hit that is most likely the studio recording of an Apple track.

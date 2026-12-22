@@ -54,13 +54,17 @@ public sealed partial class CollectionDetailsPage
             AlbumArtImage.Source = album.Card.Cover;
             AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
         }
-        if (isRemoteAlbum)
+        // A service's album whose card has not loaded its picture, or that was opened from a menu and has no card,
+        // still knows its cover; it shows while the songs load.
+        else if (isRemoteAlbum && Uri.TryCreate(album.ArtworkUrl, UriKind.Absolute, out var knownCover))
         {
-            RemoteMediaBadge.Visibility = Visibility.Visible;
-            AddToButton.Visibility = Visibility.Collapsed;
+            ShowCoverImage(knownCover);
         }
-        LibrarySourcePill.Source = album.Source;
-        LibrarySourcePill.PartlyLocal = album.PartlyLocal;
+        if (isRemoteAlbum) AddToButton.Visibility = Visibility.Collapsed;
+        // An album opened from the service has only its link to say where it plays from.
+        SourceLogo.Source = isRemoteAlbum ? LibraryHubEntries.SourceOfPath(album.Paths[0]) : album.Source;
+        SourceLogo.PartlyLocal = album.PartlyLocal;
+        SourceLogo.InLibrary = !isRemoteAlbum && album.InLibrary;
         // Saved playlists hold files, so an album wholly in a streaming library has nothing to add.
         if (album.Source != LibraryItemSource.Local && !album.PartlyLocal)
             AddToButton.Visibility = Visibility.Collapsed;
@@ -90,11 +94,18 @@ public sealed partial class CollectionDetailsPage
 
     private async Task LoadAlbumAsync(CancellationToken ct)
     {
+        // The videos are looked up alongside everything else and awaited last, so the rest of the page never waits
+        // for them. A disc has none to look up.
+        var album = ShownAlbum;
+        var videos = isDisc
+            ? Task.CompletedTask
+            : MusicVideos.LoadAsync(token => AppleMusicVideos.FindForAlbumAsync(album.Title, album.Artist, album.Paths, token), ct);
         if (isRemoteAlbum && tracks.Length == 0)
             await LoadRemoteAlbumTracksAsync(ct);
         await LoadAlbumHeroAsync(ct);
         await LoadAlbumInfoAsync(ct);
         await LoadMoreAlbumsAsync(ct);
+        await videos;
     }
 
     private async Task LoadRemoteAlbumTracksAsync(CancellationToken ct)
@@ -155,9 +166,7 @@ public sealed partial class CollectionDetailsPage
         var cover = await coverTask;
         if (cover is null && isRemoteAlbum)
         {
-            var remoteArt = StreamingSectionViewModel.TryGetArtworkUrl(album, out var cardArt)
-                ? cardArt
-                : remoteTracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl;
+            var remoteArt = album.ArtworkUrl ?? remoteTracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl;
             if (Uri.TryCreate(remoteArt, UriKind.Absolute, out var remoteUri))
                 cover = remoteUri;
         }
@@ -174,8 +183,10 @@ public sealed partial class CollectionDetailsPage
             ShowCoverImage(cover);
             ShowHeroImage(cover);
         }
-        else
+        else if (SourceLogo.Source == LibraryItemSource.Local)
         {
+            // Only an album on this device gives up the cover's space. One that plays from a service keeps the frame
+            // and its placeholder, so the service's logo still has somewhere to sit.
             AlbumArtFrame.Visibility = Visibility.Collapsed;
         }
         if ((await canvasTask ?? media?.Video) is { } heroVideo)
@@ -222,9 +233,13 @@ public sealed partial class CollectionDetailsPage
     private void OnCardContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
         LibraryHubController.PrepareCard(args);
 
+    // A video has no album or artist page of its own, so its menu offers neither.
+    private void OnMusicVideoRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        LibraryContextMenu.ShowStreamingItem(e, MusicVideosSection, viewModel, showAlbum: null, showArtist: null);
+
     private void OnArtistClick(object sender, RoutedEventArgs e)
     {
-        if (!isDisc) ArtistOpened?.Invoke(this, ShownAlbum.Artist);
+        if (!isDisc) ShowArtistRequested?.Invoke(this, ShownAlbum);
     }
 
     private void OnRipSettingsClick(object sender, RoutedEventArgs e) => RipSettingsRequested?.Invoke(this, EventArgs.Empty);
@@ -302,9 +317,9 @@ public sealed partial class CollectionDetailsPage
 
     // Track rows get the song menu. Show artist opens this album's artist, and Show album is left out since this page is that album.
     private void OnAlbumSongRightTapped(object sender, RightTappedRoutedEventArgs e) =>
-        LibraryContextMenu.Show(e.OriginalSource, ItemList, e.GetPosition(ItemList), LibraryHubKind.Songs, viewModel,
+        LibraryContextMenu.Show(e, ItemList, LibraryHubKind.Songs, viewModel,
             showAlbum: null,
-            showArtist: isDisc ? null : _ => ArtistOpened?.Invoke(this, ShownAlbum.Artist));
+            showArtist: _ => ShowArtistRequested?.Invoke(this, ShownAlbum));
 
     private async Task LoadMoreAlbumsAsync(CancellationToken ct)
     {
@@ -351,23 +366,14 @@ public sealed partial class CollectionDetailsPage
                 LibraryHubController.AttachCommands(entry, _ => PlayPaths(entry.Paths), _ => AlbumOpened?.Invoke(this, entry));
             }
 
-            var remoteArtworks = new Dictionary<LibraryHubEntry, Uri>();
             moreRemoteAlbums = new List<LibraryHubEntry>(filteredRemote.Length);
             foreach (var remote in filteredRemote)
             {
-                var entry = new LibraryHubEntry
-                {
-                    Title = remote.Title,
-                    Artist = remote.Artist,
-                    Year = remote.Year,
-                    Paths = new[] { remote.Url },
-                };
+                var entry = LibraryHubEntries.FromCatalogAlbum(remote);
                 entry.Card.SetSize(LibraryCardSize.Small);
                 entry.Card.ArtistVisibility = Visibility.Collapsed;
                 LibraryHubController.AttachCommands(entry, _ => PlayRemoteAlbum(remote.Url), _ => AlbumOpened?.Invoke(this, entry));
                 moreRemoteAlbums.Add(entry);
-                if (!string.IsNullOrWhiteSpace(remote.ArtworkUrl) && Uri.TryCreate(remote.ArtworkUrl, UriKind.Absolute, out var artUri))
-                    remoteArtworks[entry] = artUri;
             }
 
             var hasInLibrary = moreInLibraryAlbums.Count > 0;
@@ -386,8 +392,11 @@ public sealed partial class CollectionDetailsPage
             ApplyMoreAlbumsFilter();
             foreach (var entry in moreInLibraryAlbums)
                 viewModel.Run(() => LoadMoreInLibraryAlbumArtAsync(entry, ct));
-            foreach (var pair in remoteArtworks)
-                LibraryHubController.ApplyCover(pair.Key.Card, pair.Value);
+            foreach (var entry in moreRemoteAlbums)
+            {
+                if (Uri.TryCreate(entry.ArtworkUrl, UriKind.Absolute, out var cover))
+                    LibraryHubController.ApplyCover(entry.Card, cover);
+            }
         });
     }
 
@@ -424,13 +433,9 @@ public sealed partial class CollectionDetailsPage
     }
 
     private void OnMoreAlbumRightTapped(object sender, RightTappedRoutedEventArgs e) =>
-        LibraryContextMenu.Show(e.OriginalSource, MoreAlbumsList, e.GetPosition(MoreAlbumsList), LibraryHubKind.Albums, viewModel,
-            showAlbum: title =>
-            {
-                if ((MoreAlbumsList.ItemsSource as IEnumerable<LibraryHubEntry>)?.FirstOrDefault(a => string.Equals(a.Title, title, StringComparison.OrdinalIgnoreCase)) is { } entry)
-                    AlbumOpened?.Invoke(this, entry);
-            },
-            showArtist: artistName => ArtistOpened?.Invoke(this, artistName));
+        LibraryContextMenu.Show(e, MoreAlbumsList, LibraryHubKind.Albums, viewModel,
+            showAlbum: null,
+            showArtist: album => ShowArtistRequested?.Invoke(this, album));
 
     private void PlayPaths(IReadOnlyList<string> paths) =>
         viewModel.Run(() => viewModel.OpenAsync(paths, scanFolder: false));

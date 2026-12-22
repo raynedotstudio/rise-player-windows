@@ -8,7 +8,7 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-/// <summary>Where a library item's songs come from: files on this device, or a streaming service's library.</summary>
+/// <summary>Where an item's songs come from: files on this device, or a streaming service.</summary>
 public enum LibraryItemSource
 {
     Local,
@@ -35,13 +35,17 @@ public sealed class LibraryHubEntry
     public IReadOnlyList<string> Paths { get; init; } = Array.Empty<string>();
     public bool IsVideo { get; init; }
 
-    // Cover of a streaming service's song, which has no file to read artwork from.
+    // Cover of a streaming service's song or album, which has no file to read artwork from.
     public string? ArtworkUrl { get; init; }
 
     // Where the songs come from. An album or artist with songs on this device and in a streaming library is
     // that service's, and PartlyLocal.
     public LibraryItemSource Source { get; init; }
     public bool PartlyLocal { get; init; }
+
+    // False when the item plays from a service without being in the user's library there: a link to the service,
+    // or an album or song shown from the service's own catalogue.
+    public bool InLibrary { get; init; } = true;
 
     public string YearText => Year == 0 ? string.Empty : Year.ToString();
     public string TrackNumberText => TrackNumber == 0 ? string.Empty : TrackNumber.ToString();
@@ -93,27 +97,53 @@ public static class LibraryHubEntries
         FileName = entry.FileName,
         Paths = entry.Paths,
         IsVideo = entry.IsVideo,
-        Source = SourceOf(entry.Paths, out var partlyLocal),
+        Source = SourceOf(entry.Paths, out var partlyLocal, out var inLibrary),
         PartlyLocal = partlyLocal,
+        InLibrary = inLibrary,
         ArtworkUrl = entry.Paths.Length > 0 && StreamingLibraryStore.TryGetArtworkUrl(entry.Paths[0], out var cover) ? cover : null,
     };
 
-    private static LibraryItemSource SourceOf(IReadOnlyList<string> paths, out bool partlyLocal)
+    // A library row takes the service of its first song that is not on this device. Only songs the service's own
+    // player plays come from the user's library there; a link to the service was put in a playlist by hand.
+    private static LibraryItemSource SourceOf(IReadOnlyList<string> paths, out bool partlyLocal, out bool inLibrary)
     {
         var source = LibraryItemSource.Local;
         var hasLocal = false;
+        inLibrary = true;
         foreach (var path in paths)
         {
-            var online = MediaSource.IsAppleMusic(path) ? LibraryItemSource.AppleMusic
-                : MediaSource.IsSpotify(path) ? LibraryItemSource.Spotify
-                : MediaSource.IsOnline(path) ? LibraryItemSource.Online
-                : LibraryItemSource.Local;
-            if (online == LibraryItemSource.Local) hasLocal = true;
-            else if (source == LibraryItemSource.Local) source = online;
+            var origin = SourceOfPath(path);
+            if (origin == LibraryItemSource.Local)
+            {
+                hasLocal = true;
+            }
+            else if (source == LibraryItemSource.Local)
+            {
+                source = origin;
+                inLibrary = MediaSource.PlaysInService(path);
+            }
         }
         partlyLocal = hasLocal && source != LibraryItemSource.Local;
         return source;
     }
+
+    // Where one path plays from. A song the service's own player plays and a page on the service's site (an album
+    // or playlist opened from the service) both count as that service; any other address is Online. A path that is
+    // not an address is checked no further, so a file costs what it always did.
+    internal static LibraryItemSource SourceOfPath(string path) =>
+        MediaSource.IsAppleMusic(path) ? LibraryItemSource.AppleMusic
+        : MediaSource.IsSpotify(path) ? LibraryItemSource.Spotify
+        : !MediaSource.IsStream(path) ? LibraryItemSource.Local
+        : AppleMusicLinkParser.IsAppleMusicUrl(path) ? LibraryItemSource.AppleMusic
+        : SpotifyLinkParser.IsSpotifyUrl(path) ? LibraryItemSource.Spotify
+        : LibraryItemSource.Online;
+
+    // For an item that already names its service, such as one from the streaming home.
+    internal static LibraryItemSource SourceOfProvider(StreamingProvider provider) => provider switch
+    {
+        StreamingProvider.Spotify => LibraryItemSource.Spotify,
+        _ => LibraryItemSource.AppleMusic,
+    };
 
     private static DateTimeOffset FromUnixMs(long ms) => ms == 0 ? default : DateTimeOffset.FromUnixTimeMilliseconds(ms);
 
@@ -147,9 +177,25 @@ public static class LibraryHubEntries
         return (album, tracks);
     }
 
-    public static LibraryHubEntry? FindAlbumContaining(IEnumerable<LibraryHubEntry> albums, LibraryHubEntry song) =>
-        albums.FirstOrDefault(a => a.Paths.Intersect(song.Paths, StringComparer.OrdinalIgnoreCase).Any());
+    // An album on a streaming service, as the album page opens it: its link stands in for its songs' paths.
+    public static LibraryHubEntry FromCatalogAlbum(CatalogAlbum album) => new()
+    {
+        Title = album.Title,
+        Album = album.Title,
+        Artist = album.Artist,
+        Year = album.Year,
+        TrackCount = album.TrackCount,
+        ArtworkUrl = album.ArtworkUrl,
+        Paths = new[] { album.Url },
+    };
 
-    public static LibraryHubEntry? FindAlbumByTitle(IEnumerable<LibraryHubEntry> albums, string title) =>
-        albums.FirstOrDefault(a => string.Equals(a.Title, title, StringComparison.OrdinalIgnoreCase));
+    public static LibraryHubEntry? FindAlbumContaining(IEnumerable<LibraryHubEntry> albums, IEnumerable<string> paths)
+    {
+        var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        return wanted.Count == 0 ? null : albums.FirstOrDefault(album => album.Paths.Any(wanted.Contains));
+    }
+
+    // The album with this title by this artist, as AlbumIdentity tells one album from another.
+    public static LibraryHubEntry? FindAlbum(IEnumerable<LibraryHubEntry> albums, string title, string artist) =>
+        albums.FirstOrDefault(album => AlbumIdentity.IsAlbum(album.Title, album.Artist, title, artist));
 }

@@ -39,11 +39,12 @@ internal sealed class PlayerMenus : IDisposable
     private readonly Action showSettingsPanel;
     private readonly Action<TransportControl> showBarFlyout;
     private Func<bool>? hubOpen;
-    private Action<string>? navigateAlbum;
-    private Action<string>? navigateArtist;
+    private Action<LibraryHubEntry>? navigateAlbum;
+    private Action<LibraryHubEntry>? navigateArtist;
 
     // Lets the player menus offer Show album / Show artist while the content hub is the page behind now playing.
-    internal void SetHubNavigation(Func<bool> isHubOpen, Action<string> showAlbum, Action<string> showArtist)
+    // The shell calls this after the menus are composed, so the items read these when they are shown and clicked.
+    internal void SetHubNavigation(Func<bool> isHubOpen, Action<LibraryHubEntry> showAlbum, Action<LibraryHubEntry> showArtist)
     {
         hubOpen = isHubOpen;
         navigateAlbum = showAlbum;
@@ -189,11 +190,8 @@ internal sealed class PlayerMenus : IDisposable
 
     private void ComposeShareAndFile(IList<MenuFlyoutItemBase> items, bool context)
     {
-        // Audio CD tracks are not in the library index, so the hub album and artist pages have nothing to show.
-        ComposeHubNavigation(items, Strings.Get("Menu_ShowAlbum.Text"),
-            () => MediaSource.IsDisc(model.Properties?.Path ?? "") ? null : model.Properties?.Album, navigateAlbum);
-        ComposeHubNavigation(items, Strings.Get("Menu_ShowArtist.Text"),
-            () => MediaSource.IsDisc(model.Properties?.Path ?? "") ? null : model.Properties?.Artist, navigateArtist);
+        ComposeHubNavigation(items, Strings.Get("Menu_ShowAlbum.Text"), Icons.Album, () => model.Properties?.Album, () => navigateAlbum);
+        ComposeHubNavigation(items, Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => model.Properties?.Artist, () => navigateArtist);
 
         // Share, Cast
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
@@ -210,15 +208,32 @@ internal sealed class PlayerMenus : IDisposable
         ComposeExtensionItems(items);
     }
 
-    // Navigation items are only present when the hub owns the page and the current track carries the field.
-    private void ComposeHubNavigation(IList<MenuFlyoutItemBase> items, string text, Func<string?> value, Action<string>? navigate)
+    // Navigation items show only while the hub owns the page and the playing item has an album or artist page to
+    // open, by the rule the library menus follow (MediaSource.HasDetailsPage).
+    private void ComposeHubNavigation(IList<MenuFlyoutItemBase> items, string text, string glyph, Func<string?> field, Func<Action<LibraryHubEntry>?> navigate)
     {
-        if (navigate is null) return;
-        var glyph = ReferenceEquals(navigate, navigateAlbum) ? Icons.Album : Icons.Artist;
         var item = new MenuFlyoutItem { Text = text, Icon = MenuIcons.Create(glyph) };
-        item.Click += (_, _) => { var current = value(); if (!string.IsNullOrWhiteSpace(current)) navigate(current); };
+        item.Click += (_, _) => { if (model.NowPlayingEntry() is { } playing) navigate()?.Invoke(playing); };
         items.Add(item);
-        updates.Add(() => item.Visibility = ((hubOpen?.Invoke() ?? false) && !string.IsNullOrWhiteSpace(value())).ToVisibility());
+        overflowGroup.Add(item);
+
+        // The answer is kept for the playing item: this runs on most of the player's property changes, and reading
+        // a path as a streaming link is more than a string comparison.
+        string? decidedPath = null;
+        string? decidedName = null;
+        var hasPage = false;
+        updates.Add(() =>
+        {
+            var path = model.Properties?.Path;
+            var name = field();
+            if (path != decidedPath || name != decidedName)
+            {
+                decidedPath = path;
+                decidedName = name;
+                hasPage = MediaSource.HasDetailsPage(path, name);
+            }
+            item.Visibility = (hasPage && navigate() is not null && (hubOpen?.Invoke() ?? false)).ToVisibility();
+        });
     }
 
     // Extensions load in the background, so their menu items are added after the menus are first composed.

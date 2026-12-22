@@ -60,6 +60,15 @@ internal static class MediaSource
 
     internal static bool Allows(string? source, MediaActions action) => (ActionsFor(source) & action) == action;
 
+    /// <summary>
+    /// True when Show album or Show artist has somewhere to go for an item: its media allows
+    /// <see cref="MediaActions.Details"/>, and it either names the album or artist (<paramref name="name"/>) or is an
+    /// Apple Music or Spotify item, whose service knows both by id. A file, stream or radio station that names neither
+    /// has no page to open.
+    /// </summary>
+    internal static bool HasDetailsPage(string? source, string? name) =>
+        Allows(source, MediaActions.Details) && (!string.IsNullOrWhiteSpace(name) || StreamingItemRef.TryParse(source, out _));
+
     /// <summary>What every item allows: an action is offered only when all of them support it.</summary>
     internal static MediaActions ActionsFor(IReadOnlyList<string> sources)
     {

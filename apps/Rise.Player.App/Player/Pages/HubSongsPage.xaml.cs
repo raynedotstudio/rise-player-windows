@@ -53,14 +53,14 @@ public sealed partial class HubSongsPage : UserControl, IHubEmptyAware
         if (e.ClickedItem is LibraryHubEntry entry) hub.PlayEntry(entry);
     }
 
-    // Raised by the song menu's Show album and Show artist items.
-    public event EventHandler<string>? AlbumNameOpened;
-    public event EventHandler<string>? ArtistNameOpened;
+    // Raised by the song menu's Show album and Show artist items, with the song the menu was opened on.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
 
     private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        hub.ShowContextMenu(e.OriginalSource, ZoomedInList, e.GetPosition(ZoomedInList), LibraryHubKind.Songs,
-            album => AlbumNameOpened?.Invoke(this, album),
-            artist => ArtistNameOpened?.Invoke(this, artist));
+        hub.ShowContextMenu(e, ZoomedInList, LibraryHubKind.Songs,
+            song => ShowAlbumRequested?.Invoke(this, song),
+            song => ShowArtistRequested?.Invoke(this, song));
     }
 }

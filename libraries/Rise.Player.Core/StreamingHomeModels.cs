@@ -16,7 +16,9 @@ public enum StreamingItemKind
     Artist,
     Track,
     /// <summary>A radio station: plays songs chosen by the service, one after another, until stopped.</summary>
-    Station
+    Station,
+    /// <summary>A music video: one item that is watched, never part of a song list.</summary>
+    MusicVideo
 }
 
 public enum StreamingSectionLayout
@@ -48,6 +50,12 @@ public sealed record StreamingHomeItem(
 
 /// <summary>What a playlist page shows about a streaming service's playlist besides its songs.</summary>
 public sealed record StreamingPlaylistDetails(string Name, string Curator, string Description, string? ArtworkUrl);
+
+/// <summary>An artist on a streaming service: the id the service knows the artist by, and the artist's name there.</summary>
+public sealed record StreamingArtistRef(StreamingProvider Provider, string Id, string Name);
+
+/// <summary>Where a streaming song or album belongs on its service: its album and its first artist, each null when unknown.</summary>
+public sealed record StreamingItemOrigin(CatalogAlbum? Album, StreamingArtistRef? Artist);
 
 public sealed record StreamingHomeSection(
     string Title,

@@ -173,4 +173,40 @@ public sealed class AppleMusicLinkTests
         Assert.AreEqual(AppleMusicLinkKind.Song, library.Kind);
         Assert.AreEqual("i.abc123", library.Id);
     }
+
+    [TestMethod]
+    [DataRow("https://music.apple.com/us/music-video/bad-guy/1445864491", "1445864491", "us")]
+    [DataRow("https://music.apple.com/gb/music-video/1445864491", "1445864491", "gb")]
+    public void TryParse_ReadsMusicVideos(string url, string expectedId, string expectedStorefront)
+    {
+        Assert.IsTrue(AppleMusicLink.TryParse(url, out var link));
+
+        Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.MusicVideo, expectedId, expectedStorefront), link);
+        Assert.AreEqual($"catalog/{expectedStorefront}/music-videos/{expectedId}", link.MusicVideoApiPath);
+        // A video is watched: it is neither a list of songs nor something the public song lookup knows.
+        Assert.IsNull(link.TracksApiPath);
+        Assert.IsNull(link.LookupId);
+    }
+
+    [TestMethod]
+    public void TryParse_RejectsAMusicVideoWithoutACatalogId()
+    {
+        Assert.IsFalse(AppleMusicLink.TryParse("https://music.apple.com/us/music-video/bad-guy/i.abc123", out _));
+    }
+
+    [TestMethod]
+    public void MusicVideoApiPath_IsNullForOtherLinks()
+    {
+        Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/album/name/123", out var link));
+
+        Assert.IsNull(link.MusicVideoApiPath);
+    }
+
+    [TestMethod]
+    public void MusicVideoUrl_RoundTripsThroughTheParser()
+    {
+        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.MusicVideoUrl("1445864491", "gb"), out var link));
+
+        Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.MusicVideo, "1445864491", "gb"), link);
+    }
 }

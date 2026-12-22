@@ -118,7 +118,7 @@ internal static class SmartQueueRecommender
     {
         if (StreamingSessionStore.Load(StreamingProvider.AppleMusic) is not { } session || !AppleMusicApi.IsUsable(session))
             return Array.Empty<MusicTrack>();
-        var storefront = string.IsNullOrWhiteSpace(session.Storefront) ? AppleMusicLink.DefaultStorefront : session.Storefront;
+        var storefront = AppleMusicApi.StorefrontOf(session);
 
         var songId = AppleMusicTrackUri.TryGetSongId(seed.Path, out var id) ? id
             : (await AppleMusicResolver.FindTrackAsync(seed.Title, seed.Artist, cancellationToken).ConfigureAwait(false))?.AppleMusicId;

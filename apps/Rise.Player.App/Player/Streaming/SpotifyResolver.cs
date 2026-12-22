@@ -14,6 +14,9 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class SpotifyResolver
 {
+    // How many of an album's tracks are read: enough for nearly every album in one request.
+    private const int AlbumTrackLimit = 50;
+
     internal static async Task<MusicCollection> ResolveAsync(string url, CancellationToken cancellationToken = default)
     {
         if (!SpotifyLinkParser.TryParseUrl(url, out var link))
@@ -72,7 +75,7 @@ internal static class SpotifyResolver
     /// <summary>The Spotify URIs of an album's tracks (its first 50), in album order. Empty when it cannot be read.</summary>
     internal static async Task<IReadOnlyList<string>> GetAlbumTrackUrisAsync(string albumId, StreamingSession session, CancellationToken cancellationToken)
     {
-        var json = await QueryAlbumAsync(albumId, session, cancellationToken).ConfigureAwait(false);
+        var json = await QueryAlbumAsync(albumId, session, AlbumTrackLimit, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(json)) return Array.Empty<string>();
         try
         {
@@ -90,7 +93,8 @@ internal static class SpotifyResolver
         }
     }
 
-    private static Task<string?> QueryAlbumAsync(string albumId, StreamingSession session, CancellationToken cancellationToken) =>
+    /// <summary>The web player's album response with its first <paramref name="limit"/> tracks; null when it cannot be read.</summary>
+    internal static Task<string?> QueryAlbumAsync(string albumId, StreamingSession session, int limit, CancellationToken cancellationToken) =>
         SpotifyHomeProvider.QueryPathfinderAsync(
             "getAlbum",
             new Dictionary<string, object?>
@@ -98,8 +102,18 @@ internal static class SpotifyResolver
                 ["uri"] = $"spotify:album:{albumId}",
                 ["locale"] = "",
                 ["offset"] = 0,
-                ["limit"] = 50
+                ["limit"] = limit
             },
+            session.AccessToken,
+            SpotifyHomeProvider.CreateWebPlayerHeaders(session),
+            throwOnUnauthorized: false,
+            cancellationToken);
+
+    /// <summary>The web player's track response, which names the track's album and artists; null when it cannot be read.</summary>
+    internal static Task<string?> QueryTrackAsync(string trackId, StreamingSession session, CancellationToken cancellationToken) =>
+        SpotifyHomeProvider.QueryPathfinderAsync(
+            "getTrack",
+            new Dictionary<string, object?> { ["uri"] = SpotifyTrackUri.Create(trackId) },
             session.AccessToken,
             SpotifyHomeProvider.CreateWebPlayerHeaders(session),
             throwOnUnauthorized: false,
@@ -141,7 +155,7 @@ internal static class SpotifyResolver
             {
                 case SpotifyLinkKind.Album:
                 {
-                    var json = await QueryAlbumAsync(link.Id, session, cancellationToken).ConfigureAwait(false);
+                    var json = await QueryAlbumAsync(link.Id, session, AlbumTrackLimit, cancellationToken).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(json)) return Array.Empty<MusicTrack>();
                     using var doc = JsonDocument.Parse(json);
                     var album = doc.RootElement.ReadObject("data")?.ReadObject("albumUnion");

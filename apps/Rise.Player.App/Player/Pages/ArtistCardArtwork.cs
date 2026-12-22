@@ -34,7 +34,7 @@ internal sealed record ArtistHeroMedia(Uri? Video, Color? BackgroundColor);
 internal static class ArtistCardArtwork
 {
     // Apple serves the embedded artist data only to browser-like requests.
-    private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    private const string UserAgent = StreamingHttp.BrowserUserAgent;
 
     private static readonly string CacheFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

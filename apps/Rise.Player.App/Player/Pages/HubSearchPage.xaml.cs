@@ -36,6 +36,10 @@ internal sealed partial class HubSearchPage : UserControl
         new(LibrarySearchFilter.Videos, "Search_Filter_Videos.Content", "\uE8B2"),
     };
 
+    // Raised by a result's Show album and Show artist menu items, with the song or album the menu was opened on.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
+
     public HubSearchPage(IContentHubHost host, IPlayerSettings settings)
     {
         InitializeComponent();
@@ -232,6 +236,11 @@ internal sealed partial class HubSearchPage : UserControl
             ScrollViewer.SetIsVerticalScrollChainingEnabled(list, false);
             list.ItemClick += OnItemClick;
             list.RightTapped += (_, args) => OnSectionItemRightTapped(args, list, hubKind);
+            // A row's play button runs its entry's command, attached as the row is realised, like a card's.
+            list.ContainerContentChanging += (_, args) =>
+            {
+                if (args.Item is LibraryHubEntry entry) LibraryHubController.AttachCommands(entry, Play, _ => { });
+            };
             panel.Children.Add(list);
             return panel;
         }
@@ -324,8 +333,11 @@ internal sealed partial class HubSearchPage : UserControl
         if (e.ClickedItem is LibraryHubEntry entry) Play(entry);
     }
 
+    // An artist's menu keeps its Artist info item as it was: there the artist callback means that item, not a song's artist.
     private void OnSectionItemRightTapped(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind kind)
     {
-        LibraryContextMenu.Show(e.OriginalSource, anchor, e.GetPosition(anchor), kind, host, null, null);
+        LibraryContextMenu.Show(e, anchor, kind, host,
+            showAlbum: item => ShowAlbumRequested?.Invoke(this, item),
+            showArtist: kind == LibraryHubKind.Artists ? null : item => ShowArtistRequested?.Invoke(this, item));
     }
 }

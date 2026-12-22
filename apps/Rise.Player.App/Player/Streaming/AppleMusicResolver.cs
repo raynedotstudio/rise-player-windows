@@ -18,7 +18,7 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class AppleMusicResolver
 {
-    private const string LookupEndpoint = "https://itunes.apple.com/lookup";
+    internal const string LookupEndpoint = "https://itunes.apple.com/lookup";
     private const string SearchEndpoint = "https://itunes.apple.com/search";
 
     private readonly record struct CachedTrack(MusicTrack? Value);
@@ -26,15 +26,22 @@ internal static class AppleMusicResolver
     private static readonly ConcurrentDictionary<string, MusicTrack[]> LookupCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, CachedTrack> TrackSearchCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, MusicTrack[]> AlbumSearchCache = new(StringComparer.Ordinal);
+    // One request per catalog album for the session answers both things the album page asks of it: its artist, for
+    // More albums, and its music videos. A request that failed is not kept, so the next visit asks again.
+    private static readonly SessionLookupCache<AppleMusicCatalogAlbum> CatalogAlbumCache = new();
+
+    private static string SessionExpiredMessage => Strings.Get("Vm_AppleMusic_SessionExpired.Text");
 
     internal static async Task<AppleMusicResolution> ResolveAsync(string url, CancellationToken cancellationToken = default)
     {
         if (!AppleMusicLink.TryParse(url, out var link))
-            return AppleMusicResolution.Failure("This Apple Music link doesn't point to a song, album, playlist, artist or station.");
+            return AppleMusicResolution.Failure(Strings.Get("Vm_AppleMusic_LinkNotSupported.Text"));
 
         var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
         if (link.StationApiPath is { } stationPath)
             return await ResolveStationAsync(session, stationPath, cancellationToken).ConfigureAwait(false);
+        if (link.Kind == AppleMusicLinkKind.MusicVideo)
+            return await ResolveMusicVideoAsync(session, link, cancellationToken).ConfigureAwait(false);
         if (link.TracksApiPath is not { } tracksPath)
             return AppleMusicResolution.Failure("Apple Music returned no playable tracks for this link.");
 
@@ -60,7 +67,7 @@ internal static class AppleMusicResolver
 
         AppLog.Append("streaming.log", $"Apple Music {link.Kind} {link.Id} gave no songs (signed in: {session is not null}, expired: {sessionExpired}).");
         return AppleMusicResolution.Failure(sessionExpired
-            ? "Your Apple Music sign-in has expired. Sign in again in Settings > Streaming services."
+            ? SessionExpiredMessage
             : session is null && link.LookupId is null
                 ? "Sign in to Apple Music in Settings > Streaming services to open playlists, mixes and library items."
                 : "Apple Music returned no playable tracks for this link.");
@@ -79,10 +86,41 @@ internal static class AppleMusicResolver
         }
         catch (UnauthorizedAccessException)
         {
-            return AppleMusicResolution.Failure("Your Apple Music sign-in has expired. Sign in again in Settings > Streaming services.");
+            return AppleMusicResolution.Failure(SessionExpiredMessage);
         }
         AppLog.Append("streaming.log", $"Apple Music station {path} could not be read.");
         return AppleMusicResolution.Failure("Apple Music couldn't open this station.");
+    }
+
+    // A music video is one item to watch, not a list of songs. One that a card already lists needs no request and no
+    // sign-in; any other is read from the catalog. Where it then plays from is MusicVideoResolver's decision.
+    private static async Task<AppleMusicResolution> ResolveMusicVideoAsync(StreamingSession? session, AppleMusicLink link, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await AppleMusicVideos.FindAsync(link, session, cancellationToken).ConfigureAwait(false) is { } video)
+                return AppleMusicResolution.Success(new[] { AppleMusicVideos.ToTrack(video) });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return AppleMusicResolution.Failure(SessionExpiredMessage);
+        }
+        if (!AppleMusicApi.IsUsable(session)) return AppleMusicResolution.Failure(Strings.Get("Vm_MusicVideo_SignIn.Text"));
+        AppLog.Append("streaming.log", $"Apple Music video {link.Id} could not be read.");
+        return AppleMusicResolution.Failure(Strings.Get("Vm_MusicVideo_NotFound.Text"));
+    }
+
+    /// <summary>
+    /// A catalog album's first artist and music videos, from one request shared by everything that asks about the
+    /// album; null when the request fails. The request outlives the caller, so a page left early still fills the cache.
+    /// </summary>
+    internal static Task<AppleMusicCatalogAlbum?> GetCatalogAlbumAsync(StreamingSession session, string storefront, string albumId, CancellationToken cancellationToken) =>
+        CatalogAlbumCache.GetOrAddAsync($"{storefront}/{albumId}", () => LoadCatalogAlbumAsync(session, storefront, albumId), cancellationToken);
+
+    private static async Task<AppleMusicCatalogAlbum?> LoadCatalogAlbumAsync(StreamingSession session, string storefront, string albumId)
+    {
+        var json = await AppleMusicApi.GetAsync(session, $"catalog/{storefront}/albums/{albumId}?include=artists&views=related-videos").ConfigureAwait(false);
+        return json is null ? null : AppleMusicApiParser.ParseCatalogAlbum(json, storefront);
     }
 
     private const int MaxArtistAlbumPages = 3;
@@ -96,16 +134,13 @@ internal static class AppleMusicResolver
     {
         var session = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
         if (!AppleMusicApi.IsUsable(session)) return null;
-        var storefront = string.IsNullOrWhiteSpace(session.Storefront) ? AppleMusicLink.DefaultStorefront : session.Storefront;
+        var storefront = AppleMusicApi.StorefrontOf(session);
         try
         {
             string? artistId = null;
             if (albumUrl is not null && AppleMusicLink.TryParse(albumUrl, out var link) &&
                 link.Kind == AppleMusicLinkKind.Album && link.LookupId is { } albumId)
-            {
-                var albumJson = await AppleMusicApi.GetAsync(session, $"catalog/{link.Storefront}/albums/{albumId}?include=artists", cancellationToken).ConfigureAwait(false);
-                if (albumJson is not null) artistId = AppleMusicApiParser.ParseAlbumArtistId(albumJson);
-            }
+                artistId = (await GetCatalogAlbumAsync(session, storefront, albumId, cancellationToken).ConfigureAwait(false))?.ArtistId;
             if (artistId is null)
             {
                 var term = Uri.EscapeDataString(artistName.Trim());

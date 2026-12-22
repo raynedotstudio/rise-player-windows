@@ -14,7 +14,7 @@ internal static class ServiceIcons
     // The logos are large; decoding them at icon size keeps them sharp at 200% scale without the memory cost.
     private const int DecodeSize = 64;
 
-    // One decoded image per logo, shared by every icon and pill that shows it. Used on the UI thread only.
+    // One decoded image per logo, shared by every icon and source logo that shows it. Used on the UI thread only.
     private static readonly Dictionary<string, ImageSource> Logos = new(StringComparer.Ordinal);
 
     public static ImageSource LogoSource(string logo)

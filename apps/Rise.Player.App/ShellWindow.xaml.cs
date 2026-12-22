@@ -69,8 +69,8 @@ public sealed partial class ShellWindow : Window
         playerPage = new PlayerPage(ViewModel, handle);
         playerPage.Menus.SetHubNavigation(
             () => contentHubOpen && !inShellSettingsOpen,
-            album => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().OpenAlbumByNamePublic(album); },
-            artist => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().OpenArtistByNamePublic(artist); });
+            item => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().ShowAlbumOf(item); },
+            item => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().ShowArtistOf(item); });
         PlayerSettingsStore.Instance.HubMaterialChanged += OnHubMaterialChanged;
         OpenMenuButton.Flyout = playerPage.OpenFlyout;
         playerPage.AttachRenderer(playback);

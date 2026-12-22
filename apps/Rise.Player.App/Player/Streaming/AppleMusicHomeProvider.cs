@@ -58,7 +58,7 @@ internal sealed class AppleMusicHomeProvider : IStreamingHomeProvider
             : null;
         var storefront = !string.IsNullOrWhiteSpace(storefrontCode)
             ? storefrontCode
-            : (string.IsNullOrWhiteSpace(session.Storefront) ? "us" : session.Storefront);
+            : AppleMusicApi.StorefrontOf(session);
 
         var storefrontName = storefrontTask.Result is { } sfJson
             ? AppleMusicHomeParser.ParseStorefrontName(sfJson)

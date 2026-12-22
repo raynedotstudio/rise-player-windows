@@ -28,7 +28,11 @@ internal static class YtDlp
     // so expanding a long album never queues the track that was just picked behind it.
     private static readonly SemaphoreSlim BackgroundSlots = new(4, 4);
     private static readonly SemaphoreSlim UrgentSlots = new(2, 2);
-    private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> TrackCache = new(StringComparer.Ordinal);
+    // A long playlist resolves every one of its songs, so there is room for several.
+    private static readonly SessionLookupCache<string> TrackCache = new(capacity: 4096);
+    // Searches that ran are kept whether or not they found the video, so one with no official upload goes straight
+    // to its preview the next time. A search that could not run is not kept, and is tried again.
+    private static readonly SessionLookupCache<VideoSearch> VideoCache = new();
     private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<AlbumEntry>>>> AlbumCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, (DirectStream Stream, DateTimeOffset UsableUntil)> DirectCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Task<DirectStream?>> DirectInFlight = new(StringComparer.Ordinal);
@@ -49,21 +53,11 @@ internal static class YtDlp
     internal static Task<string?> ResolveTrackAsync(MusicTrack track, CancellationToken cancellationToken = default)
     {
         if (!IsInstalled()) return Task.FromResult<string?>(null);
-        var key = SessionKey(track);
-        var lazy = TrackCache.GetOrAdd(key, _ => new Lazy<Task<string?>>(
-            () => ResolveTrackCoreAsync(track), LazyThreadSafetyMode.ExecutionAndPublication));
-        return AwaitTrackAsync(key, lazy, cancellationToken);
+        return TrackCache.GetOrAddAsync(SessionKey(track), () => ResolveTrackCoreAsync(track), cancellationToken);
     }
 
     private static string SessionKey(MusicTrack track) => string.Create(CultureInfo.InvariantCulture,
         $"{track.Title}\n{track.Artist}\n{track.Album}\n{(long)track.Duration.TotalSeconds}");
-
-    private static async Task<string?> AwaitTrackAsync(string key, Lazy<Task<string?>> lazy, CancellationToken cancellationToken)
-    {
-        var result = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (result is null) TrackCache.TryRemove(key, out _);
-        return result;
-    }
 
     private static async Task<string?> ResolveTrackCoreAsync(MusicTrack track)
     {
@@ -88,7 +82,7 @@ internal static class YtDlp
     /// <summary>Forgets a track's remembered match, for one whose video no longer plays.</summary>
     internal static void ForgetMatch(MusicTrack track)
     {
-        TrackCache.TryRemove(SessionKey(track), out _);
+        TrackCache.Remove(SessionKey(track));
         try { Matches.Value?.Remove(track.Title, track.Artist, track.Album, track.Duration); }
         catch (RiseCoreException ex) { AppLog.Append("streaming.log", $"Match cache remove failed: {ex.Message}"); }
     }
@@ -138,14 +132,47 @@ internal static class YtDlp
     private static async Task<IReadOnlyList<YouTubeCandidate>> SearchCandidatesAsync(MusicTrack track)
     {
         var query = AppleMusicLinkParser.BuildSearchQuery(track);
-        var entries = await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", $"ytsearch3:{query}"]).ConfigureAwait(false);
+        return ToCandidates(await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", $"ytsearch3:{query}"]).ConfigureAwait(false));
+    }
+
+    private static List<YouTubeCandidate> ToCandidates(IReadOnlyList<RawEntry> entries)
+    {
         var candidates = new List<YouTubeCandidate>(entries.Count);
         foreach (var entry in entries)
         {
             if (entry.Id is null || entry.Title is null || !YouTubeMusicSearch.IsVideoId(entry.Id)) continue;
-            candidates.Add(new YouTubeCandidate(entry.Id, entry.Title, entry.Duration));
+            candidates.Add(new YouTubeCandidate(entry.Id, entry.Title, entry.Duration, entry.Channel));
         }
         return candidates;
+    }
+
+    private const int MusicVideoSearchHits = 5;
+
+    // A search for a music video that ran: the link that plays it, or none when no hit was confidently the video.
+    private sealed record VideoSearch(string? WatchUrl);
+
+    /// <summary>
+    /// Finds a music video's official upload on YouTube, as a link to YouTube itself so it plays as video. Null when
+    /// yt-dlp is missing or no hit is confidently the video. The answer is kept for the session only: the saved match
+    /// cache describes audio matches.
+    /// </summary>
+    internal static async Task<string?> ResolveMusicVideoAsync(MusicTrack video, CancellationToken cancellationToken = default)
+    {
+        if (!IsInstalled()) return null;
+        var search = await VideoCache.GetOrAddAsync(SessionKey(video), () => SearchMusicVideoAsync(video), cancellationToken).ConfigureAwait(false);
+        return search?.WatchUrl;
+    }
+
+    // Null when the search could not run or came back empty (yt-dlp failed or timed out), which says nothing about
+    // whether the video is on YouTube.
+    private static async Task<VideoSearch?> SearchMusicVideoAsync(MusicTrack video)
+    {
+        var query = MusicVideoMatchScorer.SearchQuery(video.Title, video.Artist);
+        // Someone is waiting on the video they just picked, so the search does not queue behind background work.
+        var entries = await RunRawAsync(["--no-warnings", "--flat-playlist", "--dump-json", $"ytsearch{MusicVideoSearchHits}:{query}"], urgent: true).ConfigureAwait(false);
+        if (entries.Count == 0) return null;
+        var videoId = MusicVideoMatchScorer.PickBest(ToCandidates(entries), video.Title, video.Artist, video.Duration);
+        return new VideoSearch(videoId is null ? null : YouTubeMusicSearch.VideoWatchUrl(videoId));
     }
 
     // Searches for the Apple album, then looks for a YouTube Music album with the same name that holds the track.
@@ -258,13 +285,13 @@ internal static class YtDlp
     }
 
     // A raw yt-dlp entry from a search or playlist. Album entries carry their own playlist title.
-    private sealed record RawEntry(string? Id, string? Title, string Url, string? PlaylistTitle, TimeSpan Duration);
+    private sealed record RawEntry(string? Id, string? Title, string Url, string? PlaylistTitle, TimeSpan Duration, string Channel);
 
     private sealed record AlbumEntry(string Name, IReadOnlyList<(string Id, string Title)> Tracks);
 
-    private static async Task<IReadOnlyList<RawEntry>> RunRawAsync(string[] arguments)
+    private static async Task<IReadOnlyList<RawEntry>> RunRawAsync(string[] arguments, bool urgent = false)
     {
-        var output = await RunAsync(arguments).ConfigureAwait(false);
+        var output = await RunAsync(arguments, urgent: urgent).ConfigureAwait(false);
         return output is null ? Array.Empty<RawEntry>() : ParseRawLines(output);
     }
 
@@ -364,7 +391,9 @@ internal static class YtDlp
             {
                 using var doc = JsonDocument.Parse(line);
                 var root = doc.RootElement;
-                var duration = root.TryGetProperty("duration", out var durationProp) && durationProp.TryGetDouble(out var seconds)
+                // A live stream or premiere has a null duration, which is not a number to read.
+                var duration = root.TryGetProperty("duration", out var durationProp) &&
+                    durationProp.ValueKind == JsonValueKind.Number && durationProp.TryGetDouble(out var seconds)
                     ? TimeSpan.FromSeconds(seconds)
                     : TimeSpan.Zero;
                 entries.Add(new RawEntry(
@@ -372,7 +401,8 @@ internal static class YtDlp
                     ReadString(root, "title"),
                     ReadString(root, "url") ?? string.Empty,
                     ReadString(root, "playlist_title"),
-                    duration));
+                    duration,
+                    ReadString(root, "channel") ?? ReadString(root, "uploader") ?? string.Empty));
             }
             catch (JsonException) { }
         }

@@ -316,9 +316,12 @@
                                             <Rectangle Width="3" Height="12" RadiusX="1.5" RadiusY="1.5" Fill="White" HorizontalAlignment="Right" Margin="0,0,1,0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
                                         </Grid>
                                     </Border>
-                                    <Button x:Name="QueuePlayPauseButton" Visibility="Collapsed" Width="40" Height="40" Padding="0" MinWidth="0" MinHeight="0" CornerRadius="4" Background="{ThemeResource SmokeFillColorDefaultBrush}" Foreground="White" BorderThickness="0" Tag="{x:Bind}" Click="OnQueuePlayPauseClick" x:Uid="Queue_PlayPause">
-                                        <FontIcon x:Name="QueuePlayPauseIcon" FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xE768;" FontSize="16" />
-                                    </Button>
+                                    <!-- The smoke dims the cover; the dark theme inside it gives the button a light glyph and hover fill over any artwork. -->
+                                    <Grid x:Name="QueuePlayPauseOverlay" Visibility="Collapsed" RequestedTheme="Dark" CornerRadius="4" Background="{ThemeResource SmokeFillColorDefaultBrush}">
+                                        <Button x:Name="QueuePlayPauseButton" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource MediaRowPlayButtonStyle}" Tag="{x:Bind}" Click="OnQueuePlayPauseClick" x:Uid="Queue_PlayPause">
+                                            <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xE768;" FontSize="16" />
+                                        </Button>
+                                    </Grid>
                                 </Grid>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" FontWeight="{x:Bind player:PlayerPage.EmphasisWeight(IsCurrent), Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />

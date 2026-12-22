@@ -20,8 +20,8 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
     // Raised when an album card is clicked; the host opens the album page.
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
 
-    // Raised by the album menu's Show artist item with the artist name.
-    public event EventHandler<string>? ArtistNameOpened;
+    // Raised by the album menu's Show artist item, with the album the menu was opened on.
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
 
     private readonly LibraryHubController hub;
     private readonly IContentHubHost viewModel;
@@ -182,7 +182,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
 
     private void OnItemRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        hub.ShowContextMenu(e.OriginalSource, ZoomedInList, e.GetPosition(ZoomedInList), LibraryHubKind.Albums, null, name => ArtistNameOpened?.Invoke(this, name));
+        hub.ShowContextMenu(e, ZoomedInList, LibraryHubKind.Albums, null, album => ShowArtistRequested?.Invoke(this, album));
     }
 }
 

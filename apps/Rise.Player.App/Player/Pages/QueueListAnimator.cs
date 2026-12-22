@@ -97,12 +97,16 @@ internal sealed class QueueListAnimator
         var isCurrent = row.DataContext is QueueItem { IsCurrent: true };
         if (FindDescendant<Grid>(row, g => g.Name == "WaveformBars") is { } bars)
             bars.Visibility = (!hovered).ToVisibility();
-        if (FindDescendant<Button>(row, b => b.Name == "QueuePlayPauseButton") is { } button)
+        if (FindDescendant<Grid>(row, g => g.Name == "QueuePlayPauseOverlay") is { } overlay)
         {
-            button.Tag = row.DataContext;
-            button.Visibility = hovered.ToVisibility();
-            if (FindDescendant<FontIcon>(button, i => i.Name == "QueuePlayPauseIcon") is { } icon)
-                icon.Glyph = isCurrent ? playPauseGlyph() : "\uE768";
+            overlay.Visibility = hovered.ToVisibility();
+            if (FindDescendant<Button>(overlay, b => b.Name == "QueuePlayPauseButton") is { } button)
+            {
+                button.Tag = row.DataContext;
+                // The glyph is the button's content, so it can be set before the button has ever been shown.
+                if (button.Content is FontIcon icon)
+                    icon.Glyph = isCurrent ? playPauseGlyph() : "\uE768";
+            }
         }
         if (FindDescendant<StackPanel>(row, p => p.Name == "QueueRowActions") is { } actions) actions.Opacity = hovered ? 1 : 0;
     }

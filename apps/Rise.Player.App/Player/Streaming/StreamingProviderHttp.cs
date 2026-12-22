@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -75,14 +76,25 @@ internal static class StreamingProviderHttp
         }
     }
 
-    internal static async Task<string?> TryGetPublicJsonAsync(string url, CancellationToken cancellationToken = default)
+    // Far more than any public JSON read here runs to.
+    private const int MaxPublicJsonChars = 2 * 1024 * 1024;
+
+    internal static Task<string?> TryGetPublicJsonAsync(string url, CancellationToken cancellationToken = default) =>
+        TryGetPublicTextAsync(url, MaxPublicJsonChars, userAgent: null, cancellationToken);
+
+    /// <summary>
+    /// A public page or script as text, cut off at <paramref name="maxChars"/>; null when it cannot be read.
+    /// <paramref name="userAgent"/> replaces the app's own, for a page that is served whole only to a browser.
+    /// </summary>
+    internal static async Task<string?> TryGetPublicTextAsync(string url, int maxChars, string? userAgent, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await StreamingHttp.GetStringAsync(new Uri(url), 2 * 1024 * 1024, cancellationToken)
+            return await StreamingHttp.GetStringAsync(new Uri(url), maxChars, cancellationToken, userAgent)
                 .ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        // An IOException is a connection that dropped while the response was still being read.
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or InvalidOperationException)
         {
             return null;
         }

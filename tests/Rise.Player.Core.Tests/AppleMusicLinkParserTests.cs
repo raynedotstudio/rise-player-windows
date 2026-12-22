@@ -105,6 +105,53 @@ public sealed class AppleMusicLinkParserTests
     }
 
     [TestMethod]
+    public void ParseLookupOrigin_ReadsASongsAlbumAndArtist()
+    {
+        const string json = """
+            { "resultCount": 1, "results": [ { "wrapperType": "track", "kind": "song",
+              "artistId": 479756766, "collectionId": 1499378108, "trackId": 1499378115,
+              "artistName": "The Weeknd", "collectionName": "After Hours", "trackName": "Alone Again",
+              "collectionViewUrl": "https://music.apple.com/us/album/alone-again/1499378108?i=1499378115&uo=4",
+              "artworkUrl100": "https://a/100x100bb.jpg", "releaseDate": "2020-03-20T07:00:00Z", "trackCount": 14 } ] }
+            """;
+
+        var origin = AppleMusicLinkParser.ParseLookupOrigin(json, "gb");
+
+        Assert.IsNotNull(origin);
+        // The album's own link, not the result's, which would open the one song.
+        Assert.AreEqual(
+            new CatalogAlbum("1499378108", "After Hours", "The Weeknd", "https://music.apple.com/gb/album/1499378108",
+                "https://a/600x600bb.jpg", 2020, 14),
+            origin.Album);
+        Assert.AreEqual(new StreamingArtistRef(StreamingProvider.AppleMusic, "479756766", "The Weeknd"), origin.Artist);
+        Assert.IsTrue(AppleMusicLink.TryParse(origin.Album!.Url, out var link));
+        Assert.AreEqual(AppleMusicLinkKind.Album, link.Kind);
+    }
+
+    [TestMethod]
+    public void ParseLookupOrigin_UsesTheCompilationsOwnArtistForTheAlbum()
+    {
+        const string json = """
+            { "results": [ { "artistId": 5000000001, "collectionId": 20, "artistName": "Fleetwood Mac",
+              "collectionArtistName": "Various Artists", "collectionName": "Now 12" } ] }
+            """;
+
+        var origin = AppleMusicLinkParser.ParseLookupOrigin(json, "us");
+
+        Assert.AreEqual("Various Artists", origin?.Album?.Artist);
+        Assert.AreEqual(new StreamingArtistRef(StreamingProvider.AppleMusic, "5000000001", "Fleetwood Mac"), origin?.Artist);
+    }
+
+    [TestMethod]
+    [DataRow("""{ "resultCount": 0, "results": [] }""")]
+    [DataRow("""{ "results": [ { "collectionName": "After Hours", "artistName": "The Weeknd" } ] }""")]
+    [DataRow("not json")]
+    public void ParseLookupOrigin_IsNullWithoutAnAlbumOrArtistId(string json)
+    {
+        Assert.IsNull(AppleMusicLinkParser.ParseLookupOrigin(json, "us"));
+    }
+
+    [TestMethod]
     public void BuildSearchQuery_CombinesArtistAndTitle()
     {
         var track = new MusicTrack("Alone Again", "Gilbert O'Sullivan", "Himself", null, null, TimeSpan.Zero);

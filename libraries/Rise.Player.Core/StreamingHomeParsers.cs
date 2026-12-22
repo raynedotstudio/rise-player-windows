@@ -675,7 +675,7 @@ public static class AppleMusicHomeParser
         return items;
     }
 
-    private static bool TryParseAmpResource(JsonElement resource, out StreamingHomeItem item, StreamingItemKind? fallbackKind = null, string storefront = "us")
+    internal static bool TryParseAmpResource(JsonElement resource, out StreamingHomeItem item, StreamingItemKind? fallbackKind = null, string storefront = "us")
     {
         var id = resource.ReadString("id");
         var type = resource.ReadString("type");
@@ -693,13 +693,19 @@ public static class AppleMusicHomeParser
             return false;
         }
 
-        // A station plays continuously wherever it appears, so it keeps its own kind in any shelf.
-        var kind = type == "stations" ? StreamingItemKind.Station : fallbackKind ?? type switch
+        // A station plays continuously and a music video is watched wherever it appears, so each keeps its own kind
+        // in any shelf.
+        var kind = type switch
         {
-            "playlists" or "library-playlists" => StreamingItemKind.Playlist,
-            "artists" or "library-artists" => StreamingItemKind.Artist,
-            "songs" or "library-songs" => StreamingItemKind.Track,
-            _ => StreamingItemKind.Album
+            "stations" => StreamingItemKind.Station,
+            "music-videos" or "library-music-videos" => StreamingItemKind.MusicVideo,
+            _ => fallbackKind ?? type switch
+            {
+                "playlists" or "library-playlists" => StreamingItemKind.Playlist,
+                "artists" or "library-artists" => StreamingItemKind.Artist,
+                "songs" or "library-songs" => StreamingItemKind.Track,
+                _ => StreamingItemKind.Album
+            }
         };
 
         var subtitle = a.ReadString("artistName");
@@ -709,7 +715,10 @@ public static class AppleMusicHomeParser
             subtitle = a.ReadObject("editorialNotes")?.ReadString("short") ?? string.Empty;
 
         var artworkTemplate = a.ReadObject("artwork")?.ReadString("url");
-        var artworkUrl = ScaleArtworkUrl(artworkTemplate, 600);
+        // A video's picture is a 16:9 frame; everything else has a square cover.
+        var artworkUrl = kind == StreamingItemKind.MusicVideo
+            ? ScaleArtworkUrl(artworkTemplate, VideoArtworkWidth, VideoArtworkHeight)
+            : ScaleArtworkUrl(artworkTemplate, 600);
         var durationMs = a.ReadInt("durationInMillis");
         var trackCount = a.ReadInt("trackCount");
         var playParams = a.ReadObject("playParams");
@@ -731,6 +740,7 @@ public static class AppleMusicHomeParser
                 StreamingItemKind.Playlist => $"https://music.apple.com/{sf}/playlist/{effectiveId}",
                 StreamingItemKind.Track => $"https://music.apple.com/{sf}/song/{effectiveId}",
                 StreamingItemKind.Artist => $"https://music.apple.com/{sf}/artist/{effectiveId}",
+                StreamingItemKind.MusicVideo => AppleMusicLink.MusicVideoUrl(effectiveId, sf),
                 _ => $"https://music.apple.com/{sf}/album/{effectiveId}"
             };
 
@@ -751,15 +761,21 @@ public static class AppleMusicHomeParser
         return true;
     }
 
-    internal static string? ScaleArtworkUrl(string? url, int size)
+    private const int VideoArtworkWidth = 640;
+    private const int VideoArtworkHeight = 360;
+
+    internal static string? ScaleArtworkUrl(string? url, int size) => ScaleArtworkUrl(url, size, size);
+
+    // Apple fits the picture inside the box asked for ("bb"), keeping its shape.
+    internal static string? ScaleArtworkUrl(string? url, int width, int height)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;
         return url
-            .Replace("{w}", size.ToString(), StringComparison.Ordinal)
-            .Replace("{h}", size.ToString(), StringComparison.Ordinal)
+            .Replace("{w}", width.ToString(), StringComparison.Ordinal)
+            .Replace("{h}", height.ToString(), StringComparison.Ordinal)
             .Replace("{c}", "bb", StringComparison.Ordinal)
             .Replace("{f}", "jpg", StringComparison.Ordinal)
-            .Replace("100x100bb", $"{size}x{size}bb", StringComparison.Ordinal)
-            .Replace("100x100", $"{size}x{size}", StringComparison.Ordinal);
+            .Replace("100x100bb", $"{width}x{height}bb", StringComparison.Ordinal)
+            .Replace("100x100", $"{width}x{height}", StringComparison.Ordinal);
     }
 }

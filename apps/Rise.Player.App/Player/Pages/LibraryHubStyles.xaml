@@ -301,7 +301,8 @@
         </Button>
     </DataTemplate>
 
-    <!-- Shared card templates for the Albums, Artists and artist details pages. The play button fades in on hover. -->
+    <!-- Shared card templates for the Albums, Artists and artist details pages. The play button fades in on hover.
+         An item that plays from a streaming service shows that service's logo at the bottom left of its artwork. -->
     <DataTemplate x:Key="SharedAlbumCardTemplate" x:DataType="local:LibraryHubEntry">
         <Grid Width="{x:Bind Card.CardWidth, Mode=OneWay}" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
@@ -311,8 +312,8 @@
             <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="6" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -378,7 +379,8 @@
             <Grid Height="{x:Bind Card.VideoArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -404,7 +406,8 @@
             <Grid Width="{x:Bind Card.VideoHorizontalArtWidth, Mode=OneWay}" Height="{x:Bind Card.VideoHorizontalArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoHorizontalPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
@@ -424,8 +427,8 @@
             <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="4" Compact="True" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
@@ -451,8 +454,21 @@
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                     <FontIcon Glyph="&#xE77B;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 </Grid>
-                <playerctl:SourcePill HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-4" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
-                <Button x:Name="PlayButton" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
+                <!-- A round photo has no corner, so the logo sits on its rim: the corner cell is centred where the
+                     circle's edge crosses the diagonal, at any card size. When the Artists page hides photos this
+                     area keeps its place, and the logo stays in it with the play button. -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="7*" />
+                        <RowDefinition Height="3*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="7*" />
+                    </Grid.ColumnDefinitions>
+                    <playerctl:SourcePill Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                </Grid>
+                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
@@ -476,18 +492,35 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
-                <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <Button x:Name="PlayButton" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
-                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
-                </Button>
+            <!-- The photo clips to its circle, so the logo on its rim is a sibling rather than a child. -->
+            <Grid Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
+                <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                    <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
+                    <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                    <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
+                    </Button>
+                </Grid>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="7*" />
+                        <RowDefinition Height="3*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="7*" />
+                    </Grid.ColumnDefinitions>
+                    <playerctl:SourcePill Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                </Grid>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                 <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="32" HorizontalAlignment="Left" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="0,4,0,0" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" />
+                <!-- When the Artists page hides photos this card has no art column, so the logo goes under the name. -->
+                <Border HorizontalAlignment="Left" Visibility="{x:Bind Card.InlineSourceVisibility, Mode=OneWay}">
+                    <playerctl:SourcePill Margin="0,4,0,0" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                </Border>
             </StackPanel>
         </Grid>
     </DataTemplate>

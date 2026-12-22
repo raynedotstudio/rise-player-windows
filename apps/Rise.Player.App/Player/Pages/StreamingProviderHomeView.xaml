@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:vm="using:Rise.App.Player.ViewModels"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
@@ -52,159 +53,26 @@
             </StackPanel>
         </DataTemplate>
 
-        <Style x:Key="StripPagerArrowButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="16" />
-            <Setter Property="Background" Value="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-
+        <!-- Medium and large cards run in one row; small ones in two, as a compact quick-picks grid. -->
         <DataTemplate x:Key="HorizontalStripSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
-            <StackPanel Spacing="10" Margin="0,0,0,28">
-                <StackPanel Spacing="2">
-                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
-                </StackPanel>
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <GridView
-                        Grid.Row="0"
-                        ItemsSource="{x:Bind Cards}"
-                        SelectionMode="None"
-                        IsItemClickEnabled="True"
-                        ItemClick="OnCardItemClick"
-                        RightTapped="OnItemRightTapped"
-                        ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
-                        ItemTemplate="{StaticResource SharedAlbumCardTemplate}"
-                        ContainerContentChanging="OnCardContainerContentChanging"
-                        Loaded="OnHorizontalStripLoaded"
-                        Unloaded="OnHorizontalStripUnloaded"
-                        ScrollViewer.HorizontalScrollMode="Disabled"
-                        ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                        ScrollViewer.VerticalScrollMode="Disabled"
-                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                        ScrollViewer.IsVerticalScrollChainingEnabled="True"
-                        Margin="-12,0"
-                        Padding="12,0,12,4">
-                        <GridView.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="1" />
-                            </ItemsPanelTemplate>
-                        </GridView.ItemsPanel>
-                    </GridView>
-                    <Button
-                        Grid.Row="0"
-                        Tag="left"
-                        Style="{StaticResource StripPagerArrowButtonStyle}"
-                        HorizontalAlignment="Left"
-                        Margin="4,0,0,0"
-                        Visibility="Collapsed"
-                        Click="OnStripArrowClick">
-                        <Button.Shadow>
-                            <ThemeShadow />
-                        </Button.Shadow>
-                        <FontIcon Glyph="&#xE76B;" FontSize="12" />
-                    </Button>
-                    <Button
-                        Grid.Row="0"
-                        Tag="right"
-                        Style="{StaticResource StripPagerArrowButtonStyle}"
-                        HorizontalAlignment="Right"
-                        Margin="0,0,4,0"
-                        Visibility="Collapsed"
-                        Click="OnStripArrowClick">
-                        <Button.Shadow>
-                            <ThemeShadow />
-                        </Button.Shadow>
-                        <FontIcon Glyph="&#xE76C;" FontSize="12" />
-                    </Button>
-                    <PipsPager
-                        Grid.Row="1"
-                        HorizontalAlignment="Center"
-                        Margin="0,6,0,0"
-                        Visibility="Collapsed"
-                        SelectedIndexChanged="OnStripPagerSelectedIndexChanged" />
-                </Grid>
-            </StackPanel>
+            <playerctl:MediaStripSection
+                Margin="0,0,0,28"
+                Title="{x:Bind Title}"
+                Subtitle="{x:Bind Subtitle}"
+                ItemsSource="{x:Bind Cards}"
+                ItemTemplate="{StaticResource SharedAlbumCardTemplate}"
+                RightTapped="OnItemRightTapped" />
         </DataTemplate>
 
         <DataTemplate x:Key="HorizontalCompactStripSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
-            <StackPanel Spacing="10" Margin="0,0,0,28">
-                <StackPanel Spacing="2">
-                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
-                </StackPanel>
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <GridView
-                        Grid.Row="0"
-                        ItemsSource="{x:Bind Cards}"
-                        SelectionMode="None"
-                        IsItemClickEnabled="True"
-                        ItemClick="OnCardItemClick"
-                        RightTapped="OnItemRightTapped"
-                        ItemContainerStyle="{StaticResource GridViewItemMediaCardStyle}"
-                        ItemTemplate="{StaticResource SharedHorizontalAlbumCardTemplate}"
-                        ContainerContentChanging="OnCardContainerContentChanging"
-                        Loaded="OnHorizontalStripLoaded"
-                        Unloaded="OnHorizontalStripUnloaded"
-                        ScrollViewer.HorizontalScrollMode="Disabled"
-                        ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                        ScrollViewer.VerticalScrollMode="Disabled"
-                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                        ScrollViewer.IsVerticalScrollChainingEnabled="True"
-                        Margin="-12,0"
-                        Padding="12,0,12,4">
-                        <GridView.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="2" />
-                            </ItemsPanelTemplate>
-                        </GridView.ItemsPanel>
-                    </GridView>
-                    <Button
-                        Grid.Row="0"
-                        Tag="left"
-                        Style="{StaticResource StripPagerArrowButtonStyle}"
-                        HorizontalAlignment="Left"
-                        Margin="4,0,0,0"
-                        Visibility="Collapsed"
-                        Click="OnStripArrowClick">
-                        <Button.Shadow>
-                            <ThemeShadow />
-                        </Button.Shadow>
-                        <FontIcon Glyph="&#xE76B;" FontSize="12" />
-                    </Button>
-                    <Button
-                        Grid.Row="0"
-                        Tag="right"
-                        Style="{StaticResource StripPagerArrowButtonStyle}"
-                        HorizontalAlignment="Right"
-                        Margin="0,0,4,0"
-                        Visibility="Collapsed"
-                        Click="OnStripArrowClick">
-                        <Button.Shadow>
-                            <ThemeShadow />
-                        </Button.Shadow>
-                        <FontIcon Glyph="&#xE76C;" FontSize="12" />
-                    </Button>
-                    <PipsPager
-                        Grid.Row="1"
-                        HorizontalAlignment="Center"
-                        Margin="0,6,0,0"
-                        Visibility="Collapsed"
-                        SelectedIndexChanged="OnStripPagerSelectedIndexChanged" />
-                </Grid>
-            </StackPanel>
+            <playerctl:MediaStripSection
+                Margin="0,0,0,28"
+                Title="{x:Bind Title}"
+                Subtitle="{x:Bind Subtitle}"
+                Rows="2"
+                ItemsSource="{x:Bind Cards}"
+                ItemTemplate="{StaticResource SharedHorizontalAlbumCardTemplate}"
+                RightTapped="OnItemRightTapped" />
         </DataTemplate>
 
         <DataTemplate x:Key="TrackListSectionTemplate" x:DataType="vm:StreamingSectionViewModel">
@@ -280,13 +148,12 @@
                                     Margin="8,0" />
 
                                 <Button
+                                    x:Uid="MediaRow_Play"
                                     Grid.Column="5"
                                     Command="{x:Bind PlayCommand}"
                                     Width="32"
                                     Height="32"
-                                    Padding="0"
-                                    CornerRadius="99"
-                                    ToolTipService.ToolTip="Play">
+                                    Style="{StaticResource MediaRowPlayButtonStyle}">
                                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="12" />
                                 </Button>
                             </Grid>

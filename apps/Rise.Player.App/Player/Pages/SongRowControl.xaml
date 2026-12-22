@@ -26,19 +26,6 @@
             <Grid>
                 <FontIcon x:Name="ArtPlaceholderIcon" Glyph="&#xE8D6;" FontSize="12" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <Image x:Name="ArtImage" Stretch="UniformToFill" />
-                <FontIcon
-                    x:Name="PlayIndicatorIcon"
-                    FontSize="12"
-                    Glyph="&#xE768;"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Opacity="0"
-                    RenderTransformOrigin="0.5,0.5"
-                    IsHitTestVisible="False">
-                    <FontIcon.RenderTransform>
-                        <ScaleTransform x:Name="PlayIndicatorScale" ScaleX="0.5" ScaleY="0.5" />
-                    </FontIcon.RenderTransform>
-                </FontIcon>
             </Grid>
         </Border>
 
@@ -51,20 +38,28 @@
                 Opacity="0.7"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 TextWrapping="NoWrap" />
-            <FontIcon
-                x:Name="TrackPlayIcon"
-                FontSize="12"
-                Glyph="&#xE768;"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Opacity="0"
-                RenderTransformOrigin="0.5,0.5"
-                IsHitTestVisible="False">
-                <FontIcon.RenderTransform>
-                    <ScaleTransform x:Name="TrackPlayScale" ScaleX="0.5" ScaleY="0.5" />
-                </FontIcon.RenderTransform>
-            </FontIcon>
         </Grid>
+
+        <!--  Plays this song. It fades in while the row is hovered, in place of the artwork, or of the track number
+              in a row without artwork.  -->
+        <Button
+            x:Name="RowPlayButton"
+            x:Uid="MediaRow_Play"
+            Grid.Column="1"
+            Width="28"
+            Height="28"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Opacity="0"
+            RenderTransformOrigin="0.5,0.5"
+            CornerRadius="{StaticResource MediaItemCornerRadius}"
+            Style="{StaticResource MediaRowPlayButtonStyle}"
+            Click="OnPlayClick">
+            <Button.RenderTransform>
+                <ScaleTransform x:Name="RowPlayScale" ScaleX="0.5" ScaleY="0.5" />
+            </Button.RenderTransform>
+            <FontIcon FontSize="12" Glyph="&#xE768;" />
+        </Button>
 
         <Grid Grid.Column="2" Margin="8,0,0,0" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
@@ -77,7 +72,7 @@
                 FontSize="{StaticResource CaptionTextBlockFontSize}"
                 TextTrimming="CharacterEllipsis" />
             <!--  A song from a streaming library shows its service's logo at the end of the title column.  -->
-            <playerctl:SourcePill x:Name="SourceBadge" Grid.Column="1" Compact="True" VerticalAlignment="Center" IsHitTestVisible="True" />
+            <playerctl:SourcePill x:Name="SourceLogo" Grid.Column="1" IconSize="16" VerticalAlignment="Center" />
         </Grid>
 
         <HyperlinkButton

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,6 +22,15 @@ internal static class AppleMusicApi
     internal static bool IsUsable([NotNullWhen(true)] StreamingSession? session) =>
         session is { AccessToken.Length: > 0, SecondaryToken.Length: > 0, IsExpired: false };
 
+    /// <summary>
+    /// The storefront (country catalog) to ask: the signed-in account's, since that is the catalog the account can
+    /// play. Without one, <paramref name="fallback"/> (the storefront a link names, say) or the default.
+    /// </summary>
+    internal static string StorefrontOf(StreamingSession? session, string? fallback = null) =>
+        session?.Storefront is { } own && !string.IsNullOrWhiteSpace(own) ? own
+        : !string.IsNullOrWhiteSpace(fallback) ? fallback
+        : AppleMusicLink.DefaultStorefront;
+
     internal static IReadOnlyDictionary<string, string> Headers(StreamingSession session) =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -34,6 +44,16 @@ internal static class AppleMusicApi
     /// <summary>Gets a path relative to <c>/v1/</c> (or an absolute <c>/v1/...</c> path); null when the request fails.</summary>
     internal static Task<string?> GetAsync(StreamingSession session, string path, CancellationToken cancellationToken = default) =>
         StreamingProviderHttp.TryGetAuthorizedJsonAsync(Url(path), session.AccessToken, Headers(session), cancellationToken);
+
+    /// <summary>
+    /// The catalog id of a song or album in the user's library (<paramref name="resources"/> is <c>songs</c> or
+    /// <c>albums</c>). Null when the request fails or the item has no catalog match, as an upload has none.
+    /// </summary>
+    internal static async Task<string?> FindCatalogIdAsync(StreamingSession session, string resources, string libraryId, CancellationToken cancellationToken = default)
+    {
+        var match = await GetAsync(session, $"me/library/{resources}/{libraryId}/catalog", cancellationToken).ConfigureAwait(false);
+        return match is null ? null : AppleMusicApiParser.ParseResourceIds(match).FirstOrDefault();
+    }
 
     /// <summary>Reads every page of a song list, up to <see cref="MaxTracks"/> songs.</summary>
     internal static async Task<IReadOnlyList<MusicTrack>> GetAllTracksAsync(StreamingSession session, string path, CancellationToken cancellationToken = default)

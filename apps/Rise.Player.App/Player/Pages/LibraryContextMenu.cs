@@ -5,11 +5,13 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Controls;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 using Rise.Library;
 using Windows.Foundation;
 
@@ -19,20 +21,40 @@ namespace Rise.App.Player;
 public static class LibraryContextMenu
 {
     // Shows the menu for the item under the pointer. The item's container carries the entry as its DataContext.
-    public static void Show(object? originalSource, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, Action<string>? showAlbum, Action<string>? showArtist, Action? removeFromRecent = null, params MenuFlyoutItemBase[] extraItems)
+    // showAlbum and showArtist get the entry the menu was opened on, since only its path can name a streaming
+    // service's album or artist; a null one leaves its item out.
+    // Opening the menu marks the right tap handled. Left unhandled, a touch or pen press-and-hold goes on to click
+    // the button under the finger, so holding a play button would open the menu and start playing as well.
+    public static void Show(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind kind, IContentHubHost viewModel, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist, Action? removeFromRecent = null, params MenuFlyoutItemBase[] extraItems)
     {
-        if (FindEntry(originalSource) is not { Paths.Count: > 0 } entry) return;
+        if (FindEntry(e.OriginalSource) is not { Paths.Count: > 0 } entry) return;
+        e.Handled = true;
         var flyout = Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent, MediaActions.All);
         for (var i = 0; i < extraItems.Length; i++) flyout.Items.Insert(i, extraItems[i]);
         if (extraItems.Length > 0) flyout.Items.Insert(extraItems.Length, new MenuFlyoutSeparator());
-        flyout.ShowAt(anchor, new FlyoutShowOptions { Position = position });
+        flyout.ShowAt(anchor, new FlyoutShowOptions { Position = e.GetPosition(anchor) });
     }
 
     // For an entry the caller already holds (a streaming card or song row). limit narrows what its media allows,
     // for items that can only be played and shared, such as an artist or a radio station.
-    internal static void ShowEntry(LibraryHubEntry entry, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, MediaActions limit) =>
-        Build(entry, kind, viewModel, showAlbum: null, showArtist: null, anchor.XamlRoot, removeFromRecent: null, limit)
+    internal static void ShowEntry(LibraryHubEntry entry, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, MediaActions limit, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist) =>
+        Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent: null, limit)
             .ShowAt(anchor, new FlyoutShowOptions { Position = position });
+
+    // For the streaming service's card or song row under the pointer, on any page that shows them. What its menu
+    // offers follows from the kind of item it is (StreamingCardFactory.MenuTargetFor). Opening the menu marks the
+    // right tap handled, for the reason Show gives.
+    internal static void ShowStreamingItem(RightTappedRoutedEventArgs e, UIElement anchor, IContentHubHost viewModel, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist)
+    {
+        for (var current = e.OriginalSource as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is not FrameworkElement { DataContext: { } data } || StreamingCardFactory.MenuTargetFor(data) is not { } target) continue;
+            if (target.Entry.Paths.Count == 0) return;
+            e.Handled = true;
+            ShowEntry(target.Entry, anchor, e.GetPosition(anchor), target.Kind, viewModel, target.Limit, showAlbum, showArtist);
+            return;
+        }
+    }
 
     public static LibraryHubEntry? FindEntry(object? source)
     {
@@ -44,8 +66,9 @@ public static class LibraryContextMenu
     }
 
     // Every item is offered only when the entry's media allows it (MediaSource.ActionsFor): a streamed or disc
-    // item simply has fewer actions, with no special cases here.
-    private static MenuFlyout Build(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, Action<string>? showAlbum, Action<string>? showArtist, XamlRoot xamlRoot, Action? removeFromRecent, MediaActions limit)
+    // item simply has fewer actions, with no special cases here. Show album and Show artist also need a page to
+    // open (MediaSource.HasDetailsPage), the same rule the player's own menus follow.
+    private static MenuFlyout Build(LibraryHubEntry entry, LibraryHubKind kind, IContentHubHost viewModel, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist, XamlRoot xamlRoot, Action? removeFromRecent, MediaActions limit)
     {
         var flyout = new MenuFlyout();
         var actions = MediaSource.ActionsFor(entry.Paths) & limit;
@@ -55,6 +78,7 @@ public static class LibraryContextMenu
         var isAlbum = kind == LibraryHubKind.Albums;
         var isArtist = kind == LibraryHubKind.Artists;
         var isSingle = isSong || isVideo;
+        bool HasPage(string name) => Allows(MediaActions.Details) && MediaSource.HasDetailsPage(entry.Paths[0], name);
 
         if (Allows(MediaActions.Play))
         {
@@ -72,8 +96,11 @@ public static class LibraryContextMenu
         }
         if (isVideo)
         {
+            // A video on this device shares its file; one that plays from the internet shares its public link.
             if (Allows(MediaActions.ShareFile))
                 flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
+            else if (Allows(MediaActions.ShareLink) && MediaSource.PublicLinkFor(entry.Paths[0]) is { } link)
+                flyout.Items.Add(Item(Strings.Get("Menu_ShareLink.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareTextAsync(link, entry.Title))));
         }
         else if ((actions & (MediaActions.ShareInfo | MediaActions.ShareLink | MediaActions.ShareFile)) != 0)
         {
@@ -81,17 +108,11 @@ public static class LibraryContextMenu
         }
         flyout.Items.Add(new MenuFlyoutSeparator());
 
-        if (isSong)
-        {
-            if (showAlbum is not null) flyout.Items.Add(Item(Strings.Get("Menu_ShowAlbum.Text"), Icons.Album, () => showAlbum(entry.Album)));
-            if (showArtist is not null) flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
-            flyout.Items.Add(new MenuFlyoutSeparator());
-        }
-        else if (isAlbum && showArtist is not null)
-        {
-            flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry.Artist)));
-            flyout.Items.Add(new MenuFlyoutSeparator());
-        }
+        if (isSong && showAlbum is not null && HasPage(entry.Album))
+            flyout.Items.Add(Item(Strings.Get("Menu_ShowAlbum.Text"), Icons.Album, () => showAlbum(entry)));
+        if ((isSong || isAlbum) && showArtist is not null && HasPage(entry.Artist))
+            flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry)));
+        flyout.Items.Add(new MenuFlyoutSeparator());
 
         if (Allows(MediaActions.ShowInExplorer))
             flyout.Items.Add(Item(Strings.Get("Menu_ShowInFileExplorer.Text"), Icons.OpenFileLocation, () => viewModel.RevealInExplorer(entry.Paths[0])));
@@ -102,7 +123,7 @@ public static class LibraryContextMenu
         if (isArtist && Allows(MediaActions.Details))
         {
             flyout.Items.Add(showArtist is not null
-                ? Item(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info, () => showArtist(entry.Title))
+                ? Item(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info, () => showArtist(entry))
                 : Disabled(Strings.Get("Menu_ArtistInfo.Text"), Icons.Info));
             if (Allows(MediaActions.Properties)) flyout.Items.Add(Disabled(Strings.Get("Menu_ArtistProperties.Text"), Icons.Properties));
         }

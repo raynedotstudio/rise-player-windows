@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Rise.Library.Native;
@@ -21,6 +22,12 @@ public sealed record MusicTrack(string Title, string Artist, string Album, strin
 
     /// <summary>The Spotify track id (22 base-62 characters) that plays this item; null when it is not from Spotify.</summary>
     public string? SpotifyId { get; init; }
+
+    /// <summary>
+    /// True for a music video: it plays as video from wherever the video can be found, and is never matched to an
+    /// audio upload or sent to a service's song player.
+    /// </summary>
+    public bool IsVideo { get; init; }
 
     internal static MusicTrack FromCatalog(CatalogTrack track) => new(
         track.Title, track.Artist, track.Album, track.ArtworkUrl, track.PreviewUrl,
@@ -55,6 +62,54 @@ public static class AppleMusicLinkParser
         {
             AppleMusicId = AppleMusicTrackUri.IsSongId(track.TrackId) ? track.TrackId : null
         });
+
+    /// <summary>
+    /// The album and artist named by the first result of an iTunes Lookup for a song or album id, which needs no
+    /// sign-in. The album's link is built in <paramref name="storefront"/>, because the link a song's result carries
+    /// points at the song. Null when the response names neither.
+    /// </summary>
+    public static StreamingItemOrigin? ParseLookupOrigin(string json, string storefront)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var result = document.RootElement.ReadArray("results").FirstOrDefault();
+            var artistName = result.ReadString("artistName").Trim();
+
+            var albumId = ReadNumericId(result, "collectionId");
+            var albumTitle = result.ReadString("collectionName").Trim();
+            // A compilation names its own artist apart from each song's.
+            var albumArtist = result.ReadString("collectionArtistName").Trim();
+            var album = albumId.Length > 0 && albumTitle.Length > 0
+                ? new CatalogAlbum(
+                    albumId,
+                    albumTitle,
+                    albumArtist.Length > 0 ? albumArtist : artistName,
+                    $"https://music.apple.com/{storefront}/album/{albumId}",
+                    AppleMusicHomeParser.ScaleArtworkUrl(result.ReadString("artworkUrl100"), 600),
+                    StreamingJsonHelpers.ParseReleaseYear(result.ReadString("releaseDate")),
+                    result.ReadInt("trackCount"))
+                : null;
+
+            var artistId = ReadNumericId(result, "artistId");
+            var artist = artistId.Length > 0 && artistName.Length > 0
+                ? new StreamingArtistRef(StreamingProvider.AppleMusic, artistId, artistName)
+                : null;
+
+            return album is null && artist is null ? null : new StreamingItemOrigin(album, artist);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // iTunes writes ids as numbers, and they are close to outgrowing 32 bits.
+    private static string ReadNumericId(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var id) && id > 0
+            ? id.ToString(CultureInfo.InvariantCulture)
+            : string.Empty;
 
     /// <summary>
     /// True when an Apple track has the same title and artist as a stream, ignoring case and surrounding spaces.

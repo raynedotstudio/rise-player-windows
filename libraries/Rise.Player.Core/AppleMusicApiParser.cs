@@ -13,6 +13,9 @@ public sealed record AppleMusicTrackPage(IReadOnlyList<MusicTrack> Tracks, strin
     public static AppleMusicTrackPage Empty { get; } = new(Array.Empty<MusicTrack>(), null);
 }
 
+/// <summary>What one catalog album request tells the album page: the album's first artist and its music videos.</summary>
+public sealed record AppleMusicCatalogAlbum(string? ArtistId, IReadOnlyList<StreamingHomeItem> Videos);
+
 /// <summary>
 /// Pure parsing for Apple Music API (<c>/v1/catalog</c> and <c>/v1/me/library</c>) song lists. No I/O.
 /// </summary>
@@ -118,26 +121,7 @@ public static partial class AppleMusicApiParser
             var albums = new List<CatalogAlbum>();
             foreach (var resource in root.ReadArray("data"))
             {
-                if (resource.ReadString("type") != "albums" || resource.ReadObject("attributes") is not { } attributes) continue;
-                var title = attributes.ReadString("name");
-                var url = attributes.ReadString("url");
-                if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(url)) continue;
-                var releaseDate = attributes.ReadString("releaseDate");
-                albums.Add(new CatalogAlbum(
-                    resource.ReadString("id"),
-                    title.Trim(),
-                    attributes.ReadString("artistName").Trim(),
-                    url,
-                    AppleMusicHomeParser.ScaleArtworkUrl(attributes.ReadObject("artwork")?.ReadString("url"), ArtworkSize),
-                    releaseDate.Length >= 4 && uint.TryParse(releaseDate.AsSpan(0, 4), out var year) ? year : 0,
-                    attributes.ReadInt("trackCount"))
-                {
-                    // Apple marks singles, and names EPs and singles in the title.
-                    IsSingle = ReadBool(attributes, "isSingle") ||
-                               title.EndsWith(" - Single", StringComparison.OrdinalIgnoreCase) ||
-                               title.EndsWith(" - EP", StringComparison.OrdinalIgnoreCase),
-                    IsClean = attributes.ReadString("contentRating") == "clean",
-                });
+                if (TryReadAlbum(resource) is { } album) albums.Add(album);
             }
             var next = root.ReadString("next");
             return (albums, string.IsNullOrWhiteSpace(next) ? null : next);
@@ -146,6 +130,86 @@ public static partial class AppleMusicApiParser
         {
             return (Array.Empty<CatalogAlbum>(), null);
         }
+    }
+
+    /// <summary>
+    /// The album and first artist of a song read with <c>include=albums,artists</c>, or of an album read with
+    /// <c>include=artists</c>. A song whose album is listed without its details still gives the album, from the
+    /// song's own album name and link. Null when the response names neither.
+    /// </summary>
+    public static StreamingItemOrigin? ParseOrigin(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var resource = document.RootElement.ReadArray("data").FirstOrDefault();
+            if (resource.ReadObject("attributes") is not { } attributes) return null;
+            var relationships = resource.ReadObject("relationships");
+
+            var album = resource.ReadString("type") == "albums"
+                ? TryReadAlbum(resource)
+                : TryReadAlbum(FirstRelated(relationships, "albums")) ?? AlbumOfSong(attributes);
+
+            // The related artist is the main artist alone; the item's own artist name can list several.
+            var related = FirstRelated(relationships, "artists");
+            var artistId = related.ReadString("id");
+            var artistName = related.ReadObject("attributes")?.ReadString("name");
+            if (string.IsNullOrWhiteSpace(artistName)) artistName = attributes.ReadString("artistName");
+            var artist = AppleMusicLink.IsNumeric(artistId) && !string.IsNullOrWhiteSpace(artistName)
+                ? new StreamingArtistRef(StreamingProvider.AppleMusic, artistId, artistName.Trim())
+                : null;
+
+            return album is null && artist is null ? null : new StreamingItemOrigin(album, artist);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static JsonElement FirstRelated(JsonElement? relationships, string name) =>
+        relationships?.ReadObject(name)?.ReadArray("data").FirstOrDefault() ?? default;
+
+    private static CatalogAlbum? TryReadAlbum(JsonElement resource)
+    {
+        if (resource.ReadString("type") != "albums" || resource.ReadObject("attributes") is not { } attributes) return null;
+        var title = attributes.ReadString("name");
+        var url = attributes.ReadString("url");
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(url)) return null;
+        return new CatalogAlbum(
+            resource.ReadString("id"),
+            title.Trim(),
+            attributes.ReadString("artistName").Trim(),
+            url,
+            AppleMusicHomeParser.ScaleArtworkUrl(attributes.ReadObject("artwork")?.ReadString("url"), ArtworkSize),
+            StreamingJsonHelpers.ParseReleaseYear(attributes.ReadString("releaseDate")),
+            attributes.ReadInt("trackCount"))
+        {
+            // Apple marks singles, and names EPs and singles in the title.
+            IsSingle = ReadBool(attributes, "isSingle") ||
+                       title.EndsWith(" - Single", StringComparison.OrdinalIgnoreCase) ||
+                       title.EndsWith(" - EP", StringComparison.OrdinalIgnoreCase),
+            IsClean = attributes.ReadString("contentRating") == "clean",
+        };
+    }
+
+    // A song's link is its album's link with the song added as ?i=, so the album can be read from the song alone.
+    private static CatalogAlbum? AlbumOfSong(JsonElement attributes)
+    {
+        var title = attributes.ReadString("albumName");
+        var url = attributes.ReadString("url");
+        var query = url.IndexOf('?');
+        if (query >= 0) url = url[..query];
+        if (string.IsNullOrWhiteSpace(title) || !AppleMusicLink.TryParse(url, out var link) || link.Kind != AppleMusicLinkKind.Album)
+            return null;
+        return new CatalogAlbum(
+            link.Id,
+            title.Trim(),
+            attributes.ReadString("artistName").Trim(),
+            url,
+            AppleMusicHomeParser.ScaleArtworkUrl(attributes.ReadObject("artwork")?.ReadString("url"), ArtworkSize),
+            StreamingJsonHelpers.ParseReleaseYear(attributes.ReadString("releaseDate")),
+            TrackCount: 0);
     }
 
     /// <summary>The catalog ids of the resources in a list response (such as an artist's similar artists), in order.</summary>
@@ -173,10 +237,94 @@ public static partial class AppleMusicApiParser
         try
         {
             using var document = JsonDocument.Parse(json);
+            return FirstArtistId(document.RootElement.ReadArray("data").FirstOrDefault());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? FirstArtistId(JsonElement resource)
+    {
+        if (resource.ValueKind != JsonValueKind.Object) return null;
+        var id = FirstRelated(resource.ReadObject("relationships"), "artists").ReadString("id");
+        return AppleMusicLink.IsNumeric(id) ? id : null;
+    }
+
+    /// <summary>
+    /// An album read with <c>include=artists&amp;views=related-videos</c>: its first artist and the music videos Apple
+    /// lists for it, either of which may be missing. Null when the response holds no album.
+    /// </summary>
+    public static AppleMusicCatalogAlbum? ParseCatalogAlbum(string json, string storefront)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
             var album = document.RootElement.ReadArray("data").FirstOrDefault();
             if (album.ValueKind != JsonValueKind.Object) return null;
-            var id = album.ReadObject("relationships")?.ReadObject("artists")?.ReadArray("data").FirstOrDefault().ReadString("id");
-            return id is not null && AppleMusicLink.IsNumeric(id) ? id : null;
+            var videos = album.ReadObject("views")?.ReadObject("related-videos")?.ReadArray("data") ?? Enumerable.Empty<JsonElement>();
+            return new AppleMusicCatalogAlbum(FirstArtistId(album), ReadMusicVideos(videos, storefront));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The music videos in a resource list, in order: a <c>music-videos</c> response, or one page of an artist's or
+    /// album's videos. Anything else in the list is skipped, as is a video with no name or catalog id.
+    /// </summary>
+    public static IReadOnlyList<StreamingHomeItem> ParseMusicVideos(string json, string storefront)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return ReadMusicVideos(document.RootElement.ReadArray("data"), storefront);
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<StreamingHomeItem>();
+        }
+    }
+
+    // Every music video is read by the one mapping the streaming home uses, so a video is the same item wherever it
+    // is listed.
+    private static IReadOnlyList<StreamingHomeItem> ReadMusicVideos(IEnumerable<JsonElement> resources, string storefront)
+    {
+        var videos = new List<StreamingHomeItem>();
+        foreach (var resource in resources)
+        {
+            if (AppleMusicHomeParser.TryParseAmpResource(resource, out var item, storefront: storefront) &&
+                item.Kind == StreamingItemKind.MusicVideo && AppleMusicLink.IsNumeric(item.Id) && item.ExternalUrl is not null)
+                videos.Add(item);
+        }
+        return videos;
+    }
+
+    /// <summary>
+    /// The catalog id of the album with this title by this artist in an album search; null when none matches. The
+    /// album with exactly this title wins; failing that, the first other edition of it ("Deluxe", "Remastered"),
+    /// since Apple lists an album's videos with every edition. The artist must be one the album credits.
+    /// </summary>
+    public static string? ParseAlbumSearch(string json, string albumTitle, string artistName)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var albums = document.RootElement.ReadObject("results")?.ReadObject("albums")?.ReadArray("data") ?? Enumerable.Empty<JsonElement>();
+            string? edition = null;
+            foreach (var album in albums)
+            {
+                var id = album.ReadString("id");
+                if (!AppleMusicLink.IsNumeric(id) || album.ReadObject("attributes") is not { } attributes) continue;
+                var title = attributes.ReadString("name");
+                if (!AlbumIdentity.ShareAnArtist(attributes.ReadString("artistName"), artistName)) continue;
+                if (string.Equals(title.Trim(), albumTitle.Trim(), StringComparison.OrdinalIgnoreCase)) return id;
+                if (edition is null && AlbumEditions.AreSameAlbum(title, albumTitle)) edition = id;
+            }
+            return edition;
         }
         catch (JsonException)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -10,6 +11,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 using Rise.Library;
 
 namespace Rise.App.Player;
@@ -35,6 +37,8 @@ public sealed partial class CollectionDetailsPage : UserControl
     private Func<CancellationToken, Task> loadContent = _ => Task.CompletedTask;
     private bool reloadOnEveryVisit;
     private bool loadedOnce;
+    // Set when a load has run to its end. One that leaving the page cancelled has not, and starts again on the way back.
+    private bool loadFinished;
     private LibraryHubEntry[] tracks = [];
     // A streaming collection's songs, index for index with tracks; empty for files.
     private IReadOnlyList<MusicTrack> remoteTracks = [];
@@ -45,6 +49,8 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     private CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string title, bool isPlaylist)
     {
+        // Made before the page's XAML is, which binds to it.
+        MusicVideos = new MusicVideosViewModel(viewModel);
         InitializeComponent();
         this.viewModel = viewModel;
         this.settings = settings;
@@ -81,8 +87,15 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     internal UIElement AlbumArtElement => AlbumArtFrame;
 
+    /// <summary>The album's Music videos section; it stays empty, and so hidden, for a playlist.</summary>
+    internal MusicVideosViewModel MusicVideos { get; }
+
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
-    public event EventHandler<string>? ArtistOpened;
+
+    // Raised by the artist link and the menus' Show album and Show artist items, with the item whose album or artist
+    // is wanted: a song row, or the album shown.
+    public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
+    public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
     public event EventHandler<Windows.UI.Color>? TintRequested;
     public event EventHandler<ElementTheme>? AppThemeRequested;
     public event EventHandler? RipSettingsRequested;
@@ -92,7 +105,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         var duration = new Duration(TimeSpan.FromMilliseconds(260));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var sb = new Storyboard();
-        foreach (var element in new FrameworkElement[] { HeroInfoPanel, TracksSection, MoreAlbumsSection })
+        foreach (var element in new FrameworkElement[] { HeroInfoPanel, TracksSection, MusicVideosSection, MoreAlbumsSection })
         {
             element.Opacity = 0;
             var transform = new TranslateTransform { X = offset };
@@ -119,13 +132,17 @@ public sealed partial class CollectionDetailsPage : UserControl
             ApplyDefaultTextColor();
             LibraryHubController.StartAlbumArt(AlbumArtFrame);
         }
-        else if (!reloadOnEveryVisit)
+        else if (!reloadOnEveryVisit && !LoadWasCutShort)
         {
             return;
         }
         loadedOnce = true;
         Reload();
     }
+
+    // Leaving the page cancels its load, and what had not arrived by then (music videos, more albums) would never
+    // show on the way back. A load still running on the page is left to finish.
+    private bool LoadWasCutShort => !loadFinished && loadCts is { IsCancellationRequested: true };
 
     // Starts loading the collection again, cancelling a load still in progress.
     private void Reload()
@@ -134,12 +151,19 @@ public sealed partial class CollectionDetailsPage : UserControl
         loadCts?.Dispose();
         loadCts = new CancellationTokenSource();
         var token = loadCts.Token;
-        viewModel.Run(() => loadContent(token));
+        loadFinished = false;
+        viewModel.Run(async () =>
+        {
+            await loadContent(token);
+            if (!token.IsCancellationRequested) loadFinished = true;
+        });
     }
 
     private void ShowTracks(LibraryHubEntry[] entries)
     {
         tracks = entries;
+        // The play button on each row starts the song the same way a click on the row does.
+        foreach (var track in tracks) track.PlayCommand = new RelayCommand(() => PlaySong(track));
         ItemList.ItemsSource = tracks;
         EmptyView.IsOpen = isPlaylist && tracks.Length == 0;
         StatsText.Text = Stats();
@@ -187,7 +211,12 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not LibraryHubEntry song) return;
+        if (e.ClickedItem is LibraryHubEntry song) PlaySong(song);
+    }
+
+    // Plays the song within the collection, so the songs after it follow.
+    private void PlaySong(LibraryHubEntry song)
+    {
         var index = Math.Max(0, Array.IndexOf(tracks, song));
         if (remoteTracks.Count == tracks.Length && index < remoteTracks.Count)
         {

@@ -6,6 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Rise.Library;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
@@ -42,6 +44,8 @@ public sealed partial class ContentHubView : UserControl
     private Thickness paddingTo;
     private DateTime paddingStarted;
     private readonly HubMediaBar hubMediaBar;
+    private readonly HubLinkResolver links;
+    private CancellationTokenSource? linkCts;
     private HubVideosPage? hubVideosPage;
     private HubPlaylistsPage? hubPlaylistsPage;
     private List<SidebarSection> layout = new();
@@ -62,8 +66,11 @@ public sealed partial class ContentHubView : UserControl
         this.onThemeChanged = onThemeChanged;
         InitializeComponent();
 
+        links = new HubLinkResolver(viewModel);
         hubMediaBar = new HubMediaBar(playerViewModel, hubSettings, playerMenus);
         hubMediaBar.NowPlayingRequested += (_, _) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
+        hubMediaBar.ShowAlbumRequested += OnShowAlbumRequested;
+        hubMediaBar.ShowArtistRequested += OnShowArtistRequested;
         hubMediaBar.PlayerActionRequested += (_, action) =>
         {
             if (action == HubPlayerAction.Settings)
@@ -92,8 +99,8 @@ public sealed partial class ContentHubView : UserControl
         ExtensionRegistry.EventRaised += OnExtensionEventRaised;
         ExtensionHost.Services[PlayerEvents.ArtworkPageColourService] = ApplyArtworkPageColourAsync;
         _ = RefreshDevicesSidebarAsync();
-        SongRowControl.ArtistRequested += OnSongRowArtistRequested;
-        SongRowControl.AlbumRequested += OnSongRowAlbumRequested;
+        SongRowControl.ArtistRequested += OnShowArtistRequested;
+        SongRowControl.AlbumRequested += OnShowAlbumRequested;
         RebuildSidebar();
         playerViewModel.PropertyChanged += OnViewModelPropertyChanged;
         HubTitle.Text = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault()?.Content?.ToString() ?? string.Empty;
@@ -147,8 +154,11 @@ public sealed partial class ContentHubView : UserControl
         hubSettings.WindowGlazeChanged -= OnGlazeSettingsChanged;
         HubSidebarStore.LayoutChanged -= OnSidebarLayoutChanged;
         viewModel.SavedPlaylistsChanged -= OnSavedPlaylistsChanged;
-        SongRowControl.ArtistRequested -= OnSongRowArtistRequested;
-        SongRowControl.AlbumRequested -= OnSongRowAlbumRequested;
+        SongRowControl.ArtistRequested -= OnShowArtistRequested;
+        SongRowControl.AlbumRequested -= OnShowAlbumRequested;
+        linkCts?.Cancel();
+        linkCts?.Dispose();
+        linkCts = null;
         HubNav.DisplayModeChanged -= OnDisplayModeChanged;
         HubNav.SizeChanged -= OnHubNavSizeChanged;
         playerViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
@@ -593,7 +603,7 @@ public sealed partial class ContentHubView : UserControl
 
         if (sidebarPlaylists.TryGetValue(tag, out var playlist))
         {
-            ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)));
+            ShowHubContent(WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)));
             return;
         }
 
@@ -606,7 +616,7 @@ public sealed partial class ContentHubView : UserControl
                 ShowSettings();
                 break;
             case "search":
-                ShowHubPage(ref hubSearchPage, () => new HubSearchPage(viewModel, hubSettings));
+                ShowHubPage(ref hubSearchPage, CreateSearchPage);
                 break;
             case "songs":
                 ShowHubPage(ref hubSongsPage, CreateSongsPage);
@@ -671,11 +681,6 @@ public sealed partial class ContentHubView : UserControl
         }
     }
 
-    // Lets the player menus navigate to an album or artist while the hub is open.
-    internal void OpenAlbumByNamePublic(string albumName) => OpenAlbumByName(albumName);
-
-    internal void OpenArtistByNamePublic(string artistName) => OpenArtistPage(artistName);
-
     private void OnTitleBarBackClick(object sender, RoutedEventArgs e) => GoBack();
 
     private void OnTitleBarPaneClick(object sender, RoutedEventArgs e) => HubNav.IsPaneOpen = !HubNav.IsPaneOpen;
@@ -714,6 +719,8 @@ public sealed partial class ContentHubView : UserControl
             hubHomePage = new HubHomePage(viewModel, hubSettings);
             hubHomePage.AlbumOpened += (_, album) => OpenAlbumPage(album);
             hubHomePage.StreamingPlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
+            hubHomePage.ShowAlbumRequested += OnShowAlbumRequested;
+            hubHomePage.ShowArtistRequested += OnShowArtistRequested;
         }
         hubHomePage.Refresh();
         HomeHost.Content = hubHomePage;
@@ -803,11 +810,11 @@ public sealed partial class ContentHubView : UserControl
 
     private void UpdateHubPagesBottomMargin() => ApplyCurrentPageBottomInset(CurrentMediaBarInset());
 
-    private void ApplyCurrentPageBottomInset(double inset)
-    {
-        var page = HomeContent.Visibility == Visibility.Visible ? HomeHost.Content : HubFrame.Content;
-        Rise.App.Player.Controls.HubScrollInset.Apply(page, inset);
-    }
+    private void ApplyCurrentPageBottomInset(double inset) =>
+        Rise.App.Player.Controls.HubScrollInset.Apply(CurrentPage(), inset);
+
+    // Home is shown outside HubFrame, so the page on screen is one or the other.
+    private object? CurrentPage() => HomeContent.Visibility == Visibility.Visible ? HomeHost.Content : HubFrame.Content;
 
     private void NavigateToSidebarSettings()
     {
@@ -846,12 +853,13 @@ public sealed partial class ContentHubView : UserControl
         return page;
     }
 
-    private void OpenArtistPage(string artistName, bool scrollToInfo = false)
+    // serviceArtist is the artist on the streaming service the request came from, when it came from one.
+    private void OpenArtistPage(string artistName, bool scrollToInfo = false, StreamingArtistRef? serviceArtist = null)
     {
-        var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items);
+        var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items, serviceArtist);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
-        details.AlbumNameOpened += (_, album) => OpenAlbumByName(album);
+        details.ShowAlbumRequested += OnShowAlbumRequested;
         details.TintRequested += (_, color) => SetArtistTint(color);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         if (scrollToInfo) details.ScrollToArtistInfoOnLoad();
@@ -861,8 +869,16 @@ public sealed partial class ContentHubView : UserControl
     private HubSongsPage CreateSongsPage()
     {
         var page = new HubSongsPage(viewModel);
-        page.AlbumNameOpened += (_, album) => OpenAlbumByName(album);
-        page.ArtistNameOpened += (_, name) => OpenArtistPage(name);
+        page.ShowAlbumRequested += OnShowAlbumRequested;
+        page.ShowArtistRequested += OnShowArtistRequested;
+        return page;
+    }
+
+    private HubSearchPage CreateSearchPage()
+    {
+        var page = new HubSearchPage(viewModel, hubSettings);
+        page.ShowAlbumRequested += OnShowAlbumRequested;
+        page.ShowArtistRequested += OnShowArtistRequested;
         return page;
     }
 
@@ -883,15 +899,19 @@ public sealed partial class ContentHubView : UserControl
     }
 
     private void OpenPlaylistPage(SavedPlaylist playlist) =>
-        ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
+        ShowHubContent(WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
 
     // A streaming service's playlist opens read-only in the playlist page; it is not added to the user's playlists.
     private void OpenStreamingPlaylistPage(StreamingHomeItem playlist) =>
-        ShowHubContent(CreatePlaylistPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
+        ShowHubContent(WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, playlist)), pushCurrent: true);
 
-    // A playlist page tints the window from its covers, as an album page does.
-    private CollectionDetailsPage CreatePlaylistPage(CollectionDetailsPage details)
+    // Every album, playlist and disc page is wired here, so each one's links open and each tints the window from
+    // its covers.
+    private CollectionDetailsPage WireCollectionPage(CollectionDetailsPage details)
     {
+        details.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        details.ShowAlbumRequested += OnShowAlbumRequested;
+        details.ShowArtistRequested += OnShowArtistRequested;
         details.TintRequested += (_, color) => SetArtistTint(color);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         return details;
@@ -901,27 +921,18 @@ public sealed partial class ContentHubView : UserControl
     {
         var page = new HubAlbumsPage(viewModel, hubSettings);
         page.AlbumOpened += (_, album) => OpenAlbumPage(album);
-        page.ArtistNameOpened += (_, name) => OpenArtistPage(name);
+        page.ShowArtistRequested += OnShowArtistRequested;
         return page;
     }
 
-    private void OpenAlbumPage(LibraryHubEntry album)
-    {
-        var details = new CollectionDetailsPage(viewModel, hubSettings, album);
-        details.AlbumOpened += (_, nextAlbum) => OpenAlbumPage(nextAlbum);
-        details.ArtistOpened += (_, name) => OpenArtistPage(name);
-        details.TintRequested += (_, color) => SetArtistTint(color);
-        details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
-        ShowHubContent(details, pushCurrent: true);
-    }
+    private void OpenAlbumPage(LibraryHubEntry album) =>
+        ShowHubContent(WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album)), pushCurrent: true);
 
     // Shows a physical audio CD using the same album page as library albums.
     internal void ShowAudioCd(AudioCdDisc disc)
     {
         var (album, tracks) = LibraryHubEntries.FromAudioCd(disc);
-        var details = new CollectionDetailsPage(viewModel, hubSettings, album, tracks, disc);
-        details.TintRequested += (_, color) => SetArtistTint(color);
-        details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
+        var details = WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album, tracks, disc));
         details.RipSettingsRequested += (_, _) =>
         {
             ShowSettings();
@@ -939,25 +950,42 @@ public sealed partial class ContentHubView : UserControl
         ShowHubContent(details);
     }
 
-    // A song row's artist link opens that artist. The album link needs the album entry, so it is looked up from the library.
-    private void OnSongRowArtistRequested(object? sender, LibraryHubEntry song) => OpenArtistPage(song.Artist);
+    // Every Show album and Show artist menu item, and a song row's album and artist links, end here, so they all
+    // open the same page for the same item.
+    private void OnShowAlbumRequested(object? sender, LibraryHubEntry item) => ShowAlbumOf(item);
 
-    private void OnSongRowAlbumRequested(object? sender, LibraryHubEntry song)
+    private void OnShowArtistRequested(object? sender, LibraryHubEntry item) => ShowArtistOf(item);
+
+    // Opens the album a song is on: the library's when the library has it, otherwise the song's streaming service's.
+    internal void ShowAlbumOf(LibraryHubEntry song) => FollowLink(
+        token => links.FindAlbumAsync(song, token),
+        OpenAlbumPage,
+        miss => miss == HubLinkMiss.NotInLibrary ? "Hub_ShowAlbum_NotInLibrary.Text" : "Hub_ShowAlbum_NotFound.Text");
+
+    // Opens the artist of a song or album, or the artist a streaming service's artist item names.
+    internal void ShowArtistOf(LibraryHubEntry item) => FollowLink(
+        token => links.FindArtistAsync(item, token),
+        artist => OpenArtistPage(artist.Name, serviceArtist: artist.Service),
+        _ => "Hub_ShowArtist_NotFound.Text");
+
+    // Finds where a link leads, then opens it, or says why it leads nowhere. A newer request replaces one still
+    // waiting on a streaming service, and an answer that arrives after the user has gone to another page is dropped
+    // instead of pulling them away from it.
+    private void FollowLink<T>(Func<CancellationToken, Task<HubLink<T>>> find, Action<T> open, Func<HubLinkMiss, string> notFoundKey) where T : class
     {
-        var album = LibraryHubEntries.FindAlbumContaining(Albums(), song);
-        if (album is not null) OpenAlbumPage(album);
+        linkCts?.Cancel();
+        linkCts?.Dispose();
+        linkCts = new CancellationTokenSource();
+        var token = linkCts.Token;
+        var from = CurrentPage();
+        viewModel.Run(async () =>
+        {
+            var link = await find(token);
+            if (token.IsCancellationRequested || !ReferenceEquals(from, CurrentPage())) return;
+            if (link.Target is { } target) open(target);
+            else viewModel.ShowStatusNotice(Strings.Get(notFoundKey(link.Miss)));
+        });
     }
-
-    // The song menu's Show album item only carries the album name.
-    private void OpenAlbumByName(string albumName)
-    {
-        var album = LibraryHubEntries.FindAlbumByTitle(Albums(), albumName);
-        if (album is not null) OpenAlbumPage(album);
-    }
-
-    // Album entries are built from the library index once per lookup, not once per callback.
-    private IReadOnlyList<LibraryHubEntry> Albums() =>
-        LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums);
 
     private void ShowHubPage<T>(ref T? page, Func<T> create) where T : UserControl
     {

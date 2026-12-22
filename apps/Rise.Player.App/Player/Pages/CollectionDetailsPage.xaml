@@ -85,6 +85,8 @@
                                 <playerctl:PlaylistCoverView x:Name="PlaylistCover" PlaceholderSize="72" Visibility="Collapsed" />
                                 <Image x:Name="AlbumArtImage" Stretch="UniformToFill" />
                                 <MediaPlayerElement x:Name="AlbumArtVideo" AreTransportControlsEnabled="False" Stretch="UniformToFill" Visibility="Collapsed" />
+                                <!-- The service an album or playlist plays from, when it is not all on this device. -->
+                                <playerctl:SourcePill x:Name="SourceLogo" Margin="10" IconSize="24" />
                             </Grid>
                         </Border>
                         <StackPanel x:Name="HeroInfoPanel" Grid.Column="1" VerticalAlignment="Center" Spacing="12">
@@ -96,27 +98,7 @@
                                 <TextBlock x:Name="SubtitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
                             </HyperlinkButton>
                             <TextBlock x:Name="DescriptionText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" Opacity="0.85" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
-                                <Border
-                                    x:Name="RemoteMediaBadge"
-                                    Visibility="Collapsed"
-                                    Height="24"
-                                    Padding="10,0"
-                                    CornerRadius="12"
-                                    VerticalAlignment="Center"
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    ToolTipService.ToolTip="Online streaming (not in local library)">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE753;" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" />
-                                        <TextBlock Text="Online" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" />
-                                    </StackPanel>
-                                </Border>
-                                <!-- A library album whose songs are in a streaming service's library. -->
-                                <playerctl:SourcePill x:Name="LibrarySourcePill" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
                             <playerctl:WrapPanel x:Name="CommandBar" HorizontalSpacing="8" VerticalSpacing="8">
                                 <SplitButton x:Name="PlayButton">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -204,9 +186,20 @@
                         Style="{StaticResource MediaListViewStyle}" />
                 </StackPanel>
 
+                <!-- The album's music videos, as Apple Music lists them. The section takes no space until some are found. -->
+                <playerctl:MediaStripSection
+                    x:Name="MusicVideosSection"
+                    x:Uid="Hub_MusicVideos"
+                    Margin="56,32,56,0"
+                    TextBrush="{StaticResource TextBrush}"
+                    ItemsSource="{x:Bind MusicVideos.Videos, Mode=OneWay}"
+                    ItemTemplate="{StaticResource SharedWideVideoCardTemplate}"
+                    Visibility="{x:Bind MusicVideos.SectionVisibility, Mode=OneWay}"
+                    RightTapped="OnMusicVideoRightTapped" />
+
                 <!-- Other albums by the same artist, split by whether they are in the library when signed into a streaming service. -->
                 <StackPanel x:Name="MoreAlbumsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
-                    <TextBlock Text="More albums by this artist" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                    <TextBlock x:Uid="Hub_MoreAlbumsByArtist" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
                     <controls:Segmented x:Name="MoreAlbumsSwitch" SelectedIndex="0" HorizontalAlignment="Left" Foreground="{StaticResource TextBrush}" SelectionChanged="OnMoreAlbumsSwitchChanged">
                         <controls:SegmentedItem x:Uid="Hub_InLibrary" Tag="InLibrary" Foreground="{StaticResource TextBrush}" />
                         <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />

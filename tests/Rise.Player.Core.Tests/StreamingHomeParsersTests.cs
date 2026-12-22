@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.App.Player;
 
@@ -403,5 +404,21 @@ public sealed class StreamingHomeParsersTests
         Assert.AreEqual("Band", tracks[0].Subtitle);
         Assert.AreEqual(TimeSpan.FromSeconds(200), tracks[0].Duration);
         Assert.AreEqual("https://open.spotify.com/track/t1", tracks[0].ExternalUrl);
+    }
+
+    [TestMethod]
+    public void AppleMusicParseAmpResources_KeepsMusicVideosAsVideosInAnyShelf()
+    {
+        const string json = """
+            { "data": [ { "id": "1445864491", "type": "music-videos", "attributes": { "name": "Bad Guy", "artistName": "Billie Eilish",
+              "artwork": { "url": "https://img.example/{w}x{h}{c}.{f}" } } } ] }
+            """;
+
+        var item = AppleMusicHomeParser.ParseAmpResources(json, StreamingItemKind.Track, "gb").Single();
+
+        // Not a song to queue in Apple Music's player, and not an album to open.
+        Assert.AreEqual(StreamingItemKind.MusicVideo, item.Kind);
+        Assert.AreEqual("https://music.apple.com/gb/music-video/1445864491", item.ExternalUrl);
+        Assert.AreEqual("https://img.example/640x360bb.jpg", item.ArtworkUrl);
     }
 }
