@@ -1,4 +1,7 @@
 using System;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -7,17 +10,29 @@ using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
+/// <summary>
+/// The shelves of one Explore tab. A page can hold hundreds of cards, and making them all at once freezes the app, so
+/// they are made a few at a time between frames, and only as far as a little way below what is on screen.
+/// </summary>
 public sealed partial class StreamingProviderHomeView : UserControl
 {
+    // How far below the visible page shelves are made ready.
+    private const double ReadyBelow = 500;
+
+    // The feed's sections made so far, always the first ones in its order.
+    private readonly ObservableCollection<StreamingSectionViewModel> shownSections = new();
+    private bool stepWaiting;
+
     public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(
         nameof(ViewModel),
         typeof(StreamingProviderHomeViewModel),
         typeof(StreamingProviderHomeView),
-        new PropertyMetadata(null));
+        new PropertyMetadata(null, OnViewModelChanged));
 
     public StreamingProviderHomeView()
     {
         InitializeComponent();
+        Loaded += (_, _) => ShowMore();
     }
 
     public StreamingProviderHomeViewModel? ViewModel
@@ -25,6 +40,66 @@ public sealed partial class StreamingProviderHomeView : UserControl
         get => (StreamingProviderHomeViewModel?)GetValue(ViewModelProperty);
         set => SetValue(ViewModelProperty, value);
     }
+
+    private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (StreamingProviderHomeView)d;
+        if (e.OldValue is StreamingProviderHomeViewModel old) old.Sections.CollectionChanged -= view.OnSectionsChanged;
+        if (e.NewValue is StreamingProviderHomeViewModel feed) feed.Sections.CollectionChanged += view.OnSectionsChanged;
+        view.shownSections.Clear();
+        view.ShowMore();
+    }
+
+    // A feed is replaced whole: emptied, then filled.
+    private void OnSectionsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action != NotifyCollectionChangedAction.Add) shownSections.Clear();
+        WaitForStep();
+    }
+
+    private void OnPageViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => ShowMore();
+
+    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e) => ShowMore();
+
+    /// <summary>Makes the next few cards when the page is short of them, then waits for them to be laid out.</summary>
+    internal void ShowMore()
+    {
+        if (stepWaiting || !IsLoaded || Visibility != Visibility.Visible || ViewModel is not { } feed) return;
+        var isFilled = PageScroll.ExtentHeight > PageScroll.VerticalOffset + PageScroll.ViewportHeight + ReadyBelow;
+        if (isFilled && shownSections.Count > 0) return;
+
+        if (shownSections.Count > 0 && shownSections[^1] is { HasMoreItems: true } last) last.ShowMoreItems();
+        else if (shownSections.Count < feed.Sections.Count)
+        {
+            var next = feed.Sections[shownSections.Count];
+            next.StartItems();
+            shownSections.Add(next);
+        }
+        else return;
+        WaitForStep();
+    }
+
+    private void WaitForStep()
+    {
+        if (stepWaiting) return;
+        stepWaiting = true;
+        SectionsList.LayoutUpdated += OnStepLaidOut;
+        // Nothing else may be about to change the layout.
+        SectionsList.InvalidateArrange();
+    }
+
+    // Low priority lets the frame be drawn and input handled before the next step.
+    private void OnStepLaidOut(object? sender, object e)
+    {
+        SectionsList.LayoutUpdated -= OnStepLaidOut;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            stepWaiting = false;
+            ShowMore();
+        });
+    }
+
+    internal void ScrollToTop() => PageScroll.ChangeView(null, 0, null, disableAnimation: true);
 
     // The grids' cards; a strip's cards are seen to by the strip itself (MediaStripSection).
     private void OnCardContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>

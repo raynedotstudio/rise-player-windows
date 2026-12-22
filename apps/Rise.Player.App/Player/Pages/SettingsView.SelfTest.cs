@@ -28,9 +28,9 @@ public sealed partial class SettingsView
         var origSound = ViewModel.SoundProfile;
         var origAmm = preferences.AmmContextMenu;
 
-        var p = personalisePage;
-        var pb = playbackPage;
-        ShowPage(2);
+        var p = PersonalisePage;
+        var pb = PlaybackPage;
+        ShowPage(SettingsPage.Personalise);
         try
         {
             ComboBoxTagHelper.SelectByTag(p.ThemeCombo, "Light");
@@ -68,8 +68,8 @@ public sealed partial class SettingsView
 
             if (ShellContextMenuRegistrar.IsAmmInstalled())
             {
-                ShowPage(0);
-                var lib = libraryPage;
+                ShowPage(SettingsPage.Library);
+                var lib = LibraryPage;
                 lib.AmmShowMenuToggle.IsOn = false;
                 await Task.Delay(50);
                 Check("AmmContextMenuDisabled", !preferences.AmmContextMenu.ShowMenu && !lib.AmmShowPropertiesToggle.IsEnabled && !lib.AmmShowConvertToggle.IsEnabled);

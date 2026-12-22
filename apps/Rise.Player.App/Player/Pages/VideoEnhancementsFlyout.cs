@@ -11,7 +11,7 @@ namespace Rise.App.Player;
 internal sealed class VideoEnhancementsFlyout
 {
     private readonly PlayerViewModel model;
-    private readonly StackPanel panel = new() { Spacing = 12 };
+    private readonly StackPanel panel = new() { Spacing = 12, Padding = new Thickness(0, 0, 0, 16) };
     private readonly ToggleSwitch enabledToggle = new()
     {
         OnContent = Strings.Get("Video_Enhancements_On.Text"),
@@ -62,7 +62,7 @@ internal sealed class VideoEnhancementsFlyout
         header.Children.Add(new TextBlock
         {
             Text = Strings.Get("Menu_Video_Enhancements.Text"),
-            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
             VerticalAlignment = VerticalAlignment.Center
         });
         Grid.SetColumn(enabledToggle, 1);

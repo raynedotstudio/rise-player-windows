@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Controls;
@@ -22,7 +23,7 @@ internal sealed partial class HubSearchPage : UserControl
     private readonly IPlayerSettings settings;
     private readonly LibrarySearchViewModel viewModel;
     // The groups on the page and what each shows, so one that has not changed stays as it is when others arrive.
-    private readonly List<(SearchSection Section, bool HasHeading, UIElement View)> shownSections = new();
+    private readonly List<ShownSection> shownSections = new();
     private bool filterBarShown;
     private Storyboard? filterBarAnimation;
 
@@ -72,6 +73,14 @@ internal sealed partial class HubSearchPage : UserControl
         UpdateSearchState();
     }
 
+    /// <summary>Fills in the search and runs it.</summary>
+    internal void SearchFor(string text)
+    {
+        SearchBox.Text = text;
+        viewModel.Query = text;
+        viewModel.SearchNow();
+    }
+
     // Results update as the user types. The view model debounces the query.
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -89,6 +98,7 @@ internal sealed partial class HubSearchPage : UserControl
     {
         if (FilterTokens.SelectedItem is not SearchFilterToken token) return;
         viewModel.Filter = token.Category;
+        ResultsHost.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     private void SelectFilter(SearchCategory filter)
@@ -210,13 +220,18 @@ internal sealed partial class HubSearchPage : UserControl
     private void ApplyResults()
     {
         var sections = viewModel.Sections;
-        var next = new List<(SearchSection Section, bool HasHeading, UIElement View)>(sections.Count);
+        var next = new List<ShownSection>(sections.Count);
         foreach (var section in sections)
         {
             // A filter's one group needs no heading: the filter bar already names it.
             var hasHeading = viewModel.Filter == SearchCategory.All || sections.Count > 1 || section.Provider is not null;
-            var shown = shownSections.FirstOrDefault(earlier => earlier.HasHeading == hasHeading && IsSameSection(earlier.Section, section));
-            next.Add((section, hasHeading, shown.View ?? BuildSection(section, hasHeading)));
+            var shown = shownSections.FirstOrDefault(earlier => earlier.HasHeading == hasHeading && IsStartOf(earlier, section));
+            if (shown is null) next.Add(BuildSection(section, hasHeading));
+            else
+            {
+                foreach (var entry in section.Entries.Skip(shown.Entries.Count).ToArray()) shown.Entries.Add(entry);
+                next.Add(shown);
+            }
         }
         shownSections.Clear();
         shownSections.AddRange(next);
@@ -228,9 +243,13 @@ internal sealed partial class HubSearchPage : UserControl
         NoResultsView.IsOpen = !string.IsNullOrWhiteSpace(viewModel.Query) && !viewModel.HasResults && !viewModel.IsSearchingOnline;
     }
 
-    private static bool IsSameSection(SearchSection first, SearchSection second) =>
-        first.Category == second.Category && first.Provider == second.Provider && first.HasMore == second.HasMore &&
-        first.Entries.SequenceEqual(second.Entries);
+    // One group on the page, and the entries it lists, which more can be added to.
+    private sealed record ShownSection(SearchSection Section, bool HasHeading, ObservableCollection<LibraryHubEntry> Entries, UIElement View);
+
+    // Further results go on the end of the group already there, so what is being looked at stays where it is.
+    private static bool IsStartOf(ShownSection shown, SearchSection section) =>
+        shown.Section.Category == section.Category && shown.Section.Provider == section.Provider && shown.Section.HasMore == section.HasMore &&
+        shown.Entries.Count <= section.Entries.Count && shown.Entries.SequenceEqual(section.Entries.Take(shown.Entries.Count));
 
     // Moves only what has to move: a view taken out and put back would play its entrance again.
     private void ShowSectionViews(IReadOnlyList<UIElement> views)
@@ -249,7 +268,7 @@ internal sealed partial class HubSearchPage : UserControl
     }
 
     // Each section uses its own default presentation: Songs as a list, everything else as cards.
-    private UIElement BuildSection(SearchSection section, bool hasHeading)
+    private ShownSection BuildSection(SearchSection section, bool hasHeading)
     {
         var panel = new StackPanel { Spacing = 12 };
         if (hasHeading) panel.Children.Add(BuildHeading(section));
@@ -279,9 +298,10 @@ internal sealed partial class HubSearchPage : UserControl
             if (section.Provider is null) OnLibraryCardContentChanging(args, section.Category);
             else StreamingCardFactory.PrepareCard(args);
         };
-        list.ItemsSource = section.Entries;
+        var entries = new ObservableCollection<LibraryHubEntry>(section.Entries);
+        list.ItemsSource = entries;
         panel.Children.Add(list);
-        return panel;
+        return new ShownSection(section, hasHeading, entries, panel);
     }
 
     private UIElement BuildHeading(SearchSection section)

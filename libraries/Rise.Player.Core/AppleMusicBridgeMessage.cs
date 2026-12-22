@@ -8,6 +8,8 @@ public enum AppleMusicBridgeMessageKind
 {
     /// <summary>The web player is ready; <see cref="AppleMusicBridgeMessage.IsAuthorized"/> says whether a subscriber is signed in.</summary>
     Ready,
+    /// <summary>Apple's web app renewed the sign-in; carries its tokens.</summary>
+    Session,
     /// <summary>A playback position, duration or play/pause change.</summary>
     State,
     /// <summary>A requested song is queued and starting; carries its metadata.</summary>
@@ -50,6 +52,11 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
     /// <summary>For a slow start only: when playback reached each stage, and the slowest requests.</summary>
     public string Diagnostics { get; init; } = "";
 
+    /// <summary>The renewed sign-in of a <see cref="AppleMusicBridgeMessageKind.Session"/> message. Never logged.</summary>
+    public string DeveloperToken { get; init; } = "";
+    public string UserToken { get; init; } = "";
+    public string Storefront { get; init; } = "";
+
     public static bool TryParse(string? json, [NotNullWhen(true)] out AppleMusicBridgeMessage? message)
     {
         message = null;
@@ -72,6 +79,9 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
                 Message = root.ReadString("message"),
                 Title = root.ReadString("title"),
                 ArtworkUrl = root.ReadString("artworkUrl"),
+                DeveloperToken = root.ReadString("developerToken"),
+                UserToken = root.ReadString("userToken"),
+                Storefront = root.ReadString("storefront"),
                 Diagnostics = root.ReadString("diagnostics"),
                 Artist = root.ReadString("artist"),
                 Album = root.ReadString("album")
@@ -87,6 +97,7 @@ public sealed record AppleMusicBridgeMessage(AppleMusicBridgeMessageKind Kind)
     private static AppleMusicBridgeMessageKind? KindOf(string type) => type switch
     {
         "ready" => AppleMusicBridgeMessageKind.Ready,
+        "session" => AppleMusicBridgeMessageKind.Session,
         "state" => AppleMusicBridgeMessageKind.State,
         "loaded" => AppleMusicBridgeMessageKind.Loaded,
         "nowPlaying" => AppleMusicBridgeMessageKind.NowPlaying,

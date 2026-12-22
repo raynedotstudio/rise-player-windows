@@ -99,15 +99,15 @@ internal static class SpotifyPathfinder
         }
     }
 
-    /// <summary>Searches all of Spotify, giving up to <paramref name="limit"/> results of each kind.</summary>
-    internal static Task<string?> SearchAsync(StreamingSession session, string term, int limit, CancellationToken cancellationToken) =>
+    /// <summary>Searches all of Spotify, giving up to <paramref name="limit"/> results of each kind from <paramref name="offset"/> on.</summary>
+    internal static Task<string?> SearchAsync(StreamingSession session, string term, int limit, CancellationToken cancellationToken, int offset = 0) =>
         QueryAsync(
             session,
             "searchDesktop",
             new Dictionary<string, object?>
             {
                 ["searchTerm"] = term,
-                ["offset"] = 0,
+                ["offset"] = offset,
                 ["limit"] = limit,
                 ["numberOfTopResults"] = 5,
                 ["includeAudiobooks"] = false,

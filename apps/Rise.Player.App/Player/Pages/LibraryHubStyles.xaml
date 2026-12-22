@@ -344,7 +344,7 @@
         </Grid>
     </DataTemplate>
 
-    <!-- Playlist card for the Playlists hub. Playlists have no cover, so a placeholder icon is shown. -->
+    <!-- Playlist card for the Playlists hub. A saved playlist's cover view makes its picture; a streaming service's playlist brings its own, shown over it. -->
     <DataTemplate x:Key="SharedPlaylistCardTemplate" x:DataType="local:PlaylistCard">
         <Grid Width="168" Padding="4" RowSpacing="4" Background="Transparent">
             <Grid.RowDefinitions>
@@ -353,6 +353,8 @@
             </Grid.RowDefinitions>
             <Grid Height="160" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="56" />
+                <Image Source="{x:Bind Cover}" Stretch="UniformToFill" />
+                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" />
             </Grid>
             <StackPanel Grid.Row="1" Padding="4,0" Spacing="0">
                 <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
@@ -370,6 +372,8 @@
             </Grid.ColumnDefinitions>
             <Grid Width="80" Height="80" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="32" />
+                <Image Source="{x:Bind Cover}" Stretch="UniformToFill" />
+                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" />
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />

@@ -42,6 +42,9 @@ public sealed class SessionLookupCache<T> where T : class
     /// <summary>Forgets the answer for <paramref name="key"/>, so the next caller looks it up afresh.</summary>
     public void Remove(string key) => lookups.TryRemove(key, out _);
 
+    /// <summary>Forgets every answer.</summary>
+    public void Clear() => lookups.Clear();
+
     // A lookup that throws before its first await fails its task like any other failure, where the Lazy would
     // otherwise keep the exception and throw it at every later caller.
     private static async Task<T?> RunAsync(Func<Task<T?>> lookUp) => await lookUp().ConfigureAwait(false);

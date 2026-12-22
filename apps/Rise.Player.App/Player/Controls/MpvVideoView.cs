@@ -26,6 +26,8 @@ public partial class MpvVideoView : UserControl, IDisposable
     private Stream? bitmapStream;
     private readonly MpvNative.RenderParam[] renderParameters;
     private readonly OnScreenWatcher onScreen;
+    private MpvPlaybackService? attached;
+    // Null until mpv has started.
     private MpvPlaybackService? playback;
     private volatile GpuPresentSurface? presentSurface;
     private GpuReadbackTarget? readbackTarget;
@@ -131,7 +133,17 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         ArgumentNullException.ThrowIfNull(service);
         ObjectDisposedException.ThrowIf(disposed, this);
-        service.InitializeRenderer();
+        attached = service;
+        service.RendererCreated += OnRendererCreated;
+        if (service.HasRenderer) StartRendering(service);
+    }
+
+    private void OnRendererCreated(object? sender, EventArgs args) =>
+        DispatcherQueue.TryEnqueue(() => StartRendering((MpvPlaybackService)sender!));
+
+    private void StartRendering(MpvPlaybackService service)
+    {
+        if (disposed || playback != null || service.IsDisposed) return;
         playback = service;
         renderTimer.Interval = TimeSpan.FromMilliseconds(service.RendersOnGpu ? 16 : 33);
         UpdatePresentSurface();
@@ -360,6 +372,8 @@ public partial class MpvVideoView : UserControl, IDisposable
         GC.SuppressFinalize(this);
         renderTimer.Stop();
         onScreen.Dispose();
+        if (attached != null) attached.RendererCreated -= OnRendererCreated;
+        attached = null;
         playback = null;
         gpuRenderRunning = false;
         gpuPresentActive = false;

@@ -1,0 +1,200 @@
+<UserControl x:Class="Rise.App.Player.QueueView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:player="using:Rise.App.Player" xmlns:playerctl="using:Rise.App.Player.Controls" xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+    <Grid x:Name="Root" Padding="12,16,4,0" AllowDrop="True" DragOver="OnFilesDragOver" Drop="OnFilesDrop">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchInvoked" />
+            <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoInvoked" />
+        </Grid.KeyboardAccelerators>
+
+        <StackPanel Margin="4,0,12,12">
+            <TextBlock x:Uid="Queue_Title" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level2" />
+            <TextBlock Text="{x:Bind ViewModel.QueueSummary, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <!-- The song playing stays in sight above the list, however far the list is scrolled. -->
+        <Border x:Name="NowPlayingCard" Grid.Row="1" Margin="0,0,12,12" Padding="10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="{x:Bind player:QueueView.VisibleWhenSet(ViewModel.CurrentQueueItem), Mode=OneWay}" PointerEntered="OnNowPlayingPointerEntered" PointerExited="OnNowPlayingPointerExited" RightTapped="OnNowPlayingRightTapped">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Width="56" Height="56">
+                    <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <player:AlbumArtView Artwork="{x:Bind ViewModel.CurrentQueueItem.Artwork, Mode=OneWay}" Compact="True" />
+                    </Border>
+                    <Grid RequestedTheme="Dark" CornerRadius="6" Background="{ThemeResource SmokeFillColorDefaultBrush}">
+                        <StackPanel x:Name="WaveformBars" Orientation="Horizontal" Spacing="3" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
+                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
+                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
+                        </StackPanel>
+                        <Button x:Name="NowPlayingButton" x:Uid="Queue_PlayPause" Opacity="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource MediaRowPlayButtonStyle}" Command="{x:Bind ViewModel.TogglePauseCommand}" GotFocus="OnNowPlayingButtonFocusChanged" LostFocus="OnNowPlayingButtonFocusChanged" IsTabStop="True">
+                            <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" FontSize="20" />
+                        </Button>
+                    </Grid>
+                </Grid>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock x:Uid="Queue_NowPlaying" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.CurrentQueueItem.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind ViewModel.CurrentQueueItem.ArtistAlbum, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- The tabs can be dragged into another order, which is kept; their menu moves them too. -->
+        <controls:TokenView Grid.Row="2" x:Name="Tabs" x:Uid="Queue_Tabs" Margin="0,0,12,8" SelectionMode="Single" CanDragItems="True" AllowDrop="True" ItemsSource="{x:Bind TabItems}" SelectionChanged="OnTabChanged" DragItemsStarting="OnTabDragStarting" DragOver="OnTabDragOver" Drop="OnTabDrop" DragItemsCompleted="OnTabDragCompleted" ContextRequested="OnTabMenuRequested">
+            <controls:TokenView.ItemTemplate>
+                <DataTemplate x:DataType="player:QueueTabItem">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind Label}" />
+                        <TextBlock Text="{x:Bind Count, Mode=OneWay}" Opacity="0.7" />
+                    </StackPanel>
+                </DataTemplate>
+            </controls:TokenView.ItemTemplate>
+        </controls:TokenView>
+
+        <AutoSuggestBox Grid.Row="3" x:Name="SearchBox" x:Uid="Queue_Search" Margin="0,0,12,8" QueryIcon="Find" Visibility="Collapsed" TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown" />
+
+        <ListView Grid.Row="4" x:Name="QueueList" x:Uid="Queue_List" ItemsSource="{x:Bind ViewModel.ShownQueueItems}" SelectionMode="None" IsItemClickEnabled="True" CanDragItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" AllowDrop="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" CanReorderItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted" ItemClick="OnItemClick" SelectionChanged="OnSelectionChanged" KeyDown="OnListKeyDown" RightTapped="OnListRightTapped" Padding="0,0,0,12">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="Padding" Value="8,0,4,0" />
+                    <Setter Property="MinHeight" Value="56" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="player:QueueItem">
+                    <Grid ColumnSpacing="12" Padding="0,6" Background="Transparent" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" PointerEntered="OnRowPointerEntered" PointerExited="OnRowPointerExited" RightTapped="OnRowRightTapped">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="40" Height="40" VerticalAlignment="Center">
+                            <Border CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                <player:AlbumArtView Artwork="{x:Bind Artwork, Mode=OneWay}" Compact="True" />
+                            </Border>
+                            <!-- The smoke dims the cover; the dark theme inside it gives the button a light glyph and hover fill over any artwork. -->
+                            <Grid x:Name="PlayOverlay" Visibility="Collapsed" RequestedTheme="Dark" CornerRadius="4" Background="{ThemeResource SmokeFillColorDefaultBrush}">
+                                <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource MediaRowPlayButtonStyle}" Tag="{x:Bind}" Click="OnRowPlayClick" x:Uid="Queue_PlayRow">
+                                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xE768;" FontSize="16" />
+                                </Button>
+                            </Grid>
+                        </Grid>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <Grid Visibility="{x:Bind player:PlayerPage.ToVisibility(HasArtistAlbum), Mode=OneWay}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <!-- Marks a song Smart queue chose. -->
+                                <FontIcon x:Uid="Queue_Suggested" Glyph="&#xE945;" FontSize="11" Margin="0,0,6,0" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsSuggested)}" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind ArtistAlbum, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Grid>
+                        </StackPanel>
+                        <TextBlock x:Name="RowLength" Grid.Column="2" Text="{x:Bind DurationText, Mode=OneWay}" Margin="0,0,8,0" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel x:Name="RowActions" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Visibility="Collapsed">
+                            <Button Style="{StaticResource QueueRowButtonStyle}" Tag="{x:Bind}" Click="OnRowRemoveClick" x:Uid="Queue_Remove">
+                                <FontIcon Glyph="&#xE711;" FontSize="12" />
+                            </Button>
+                            <Button Style="{StaticResource QueueRowButtonStyle}" Tag="{x:Bind}" Click="OnRowMoreClick" x:Uid="Queue_More">
+                                <FontIcon Glyph="&#xE712;" FontSize="14" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <StackPanel Grid.Row="4" x:Name="EmptyState" Spacing="12" Padding="16" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+            <FontIcon x:Name="EmptyIcon" Glyph="&#xE90B;" FontSize="32" Foreground="{ThemeResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="EmptyText" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+            <Button x:Name="EmptyAddButton" HorizontalAlignment="Center" Command="{x:Bind ViewModel.AddToQueueCommand}" IsEnabled="{x:Bind ViewModel.CanOpenSource, Mode=OneWay}" x:Uid="Queue_AddEmpty" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="5" Margin="0,0,12,12" Spacing="8">
+            <!-- What the last change did, with a way back, for a few seconds. -->
+            <Grid x:Name="UndoBar" Visibility="Collapsed" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.QueueUndoText, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                <Button Grid.Column="1" x:Uid="Queue_Undo" Command="{x:Bind ViewModel.UndoQueueCommand}" Style="{StaticResource PlayerControlButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Padding="12,6" />
+            </Grid>
+
+            <Grid x:Name="SelectionBar" Visibility="Collapsed" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="SelectionText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                    <Button x:Uid="Queue_SelectAll" Style="{StaticResource SidebarToolButtonStyle}" Click="OnSelectAllClick">
+                        <FontIcon Glyph="&#xE8B3;" FontSize="15" />
+                    </Button>
+                    <Button x:Name="SelectionMoreButton" x:Uid="Queue_SelectionActions" Style="{StaticResource SidebarToolButtonStyle}" Click="OnSelectionMoreClick">
+                        <FontIcon Glyph="&#xE712;" FontSize="15" />
+                    </Button>
+                    <Button x:Name="SelectionRemoveButton" x:Uid="Queue_Remove" Style="{StaticResource SidebarToolButtonStyle}" Click="OnSelectionRemoveClick">
+                        <FontIcon Glyph="&#xE74D;" FontSize="15" />
+                    </Button>
+                    <Button x:Uid="Queue_SelectDone" Style="{StaticResource PlayerControlButtonStyle}" Padding="12,6" Click="OnSelectDoneClick" />
+                </StackPanel>
+            </Grid>
+
+            <Grid ColumnSpacing="12" Padding="12,8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE945;" FontSize="16" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Uid="Queue_SmartTitle" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Uid="Queue_SmartText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="2" x:Uid="Queue_SmartSwitch" MinWidth="0" OnContent="" OffContent="" IsOn="{x:Bind ViewModel.SmartQueueEnabled, Mode=TwoWay}" />
+            </Grid>
+        </StackPanel>
+
+        <!-- Last, so it lies over the list. -->
+        <Border x:Name="QueueTools" Style="{StaticResource SidebarToolsStyle}" Margin="0,0,20,0">
+            <playerctl:TransportPanel Spacing="2">
+                <ToggleButton x:Name="SearchButton" Style="{StaticResource SidebarToolToggleButtonStyle}" Click="OnSearchButtonClick" x:Uid="Queue_SearchButton">
+                    <FontIcon Glyph="&#xE721;" FontSize="15" />
+                </ToggleButton>
+                <Button Style="{StaticResource SidebarToolButtonStyle}" Command="{x:Bind ViewModel.AddToQueueCommand}" IsEnabled="{x:Bind ViewModel.CanOpenSource, Mode=OneWay}" x:Uid="Queue_Add">
+                    <FontIcon Glyph="&#xE710;" FontSize="15" />
+                </Button>
+                <ToggleButton Style="{StaticResource SidebarToolToggleButtonStyle}" Command="{x:Bind ViewModel.ToggleShuffleCommand}" IsChecked="{x:Bind ViewModel.IsShuffling, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanShuffle, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShuffleRepeatInQueue), Mode=OneWay}" x:Uid="Transport_Shuffle">
+                    <Grid Width="20" Height="20">
+                        <FontIcon Glyph="&#xE8B1;" FontSize="16" />
+                        <Line X1="0" Y1="1" X2="1" Y2="0" Stretch="Fill" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.8" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowShuffleOffSlash), Mode=OneWay}" />
+                    </Grid>
+                </ToggleButton>
+                <ToggleButton Style="{StaticResource SidebarToolToggleButtonStyle}" Command="{x:Bind ViewModel.ToggleRepeatCommand}" IsChecked="{x:Bind ViewModel.IsRepeating, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanRepeat, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShuffleRepeatInQueue), Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.RepeatText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.RepeatText, Mode=OneWay}">
+                    <Grid Width="20" Height="20">
+                        <FontIcon Glyph="{x:Bind ViewModel.RepeatGlyph, Mode=OneWay}" FontSize="16" />
+                        <Line X1="0" Y1="1" X2="1" Y2="0" Stretch="Fill" Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.8" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowRepeatOffSlash), Mode=OneWay}" />
+                    </Grid>
+                </ToggleButton>
+                <Button x:Name="MoreButton" Style="{StaticResource SidebarToolButtonStyle}" Click="OnMoreClick" x:Uid="Queue_More">
+                    <FontIcon Glyph="&#xE712;" FontSize="15" />
+                </Button>
+                <Button Style="{StaticResource SidebarToolButtonStyle}" Command="{x:Bind ViewModel.ToggleQueueCommand}" x:Uid="Queue_Close">
+                    <FontIcon Glyph="&#xE8BB;" FontSize="13" />
+                </Button>
+            </playerctl:TransportPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -80,11 +80,12 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
 
     partial void OnQueryChanged(string value) => RestartSearch();
 
-    partial void OnFilterChanged(SearchCategory value) => RestartSearch();
+    // Only typing is waited out: a choice is made once, and its results are expected at once.
+    partial void OnFilterChanged(SearchCategory value) => SearchNow();
 
-    partial void OnSortFieldChanged(LibrarySortField value) => RestartSearch();
+    partial void OnSortFieldChanged(LibrarySortField value) => SearchNow();
 
-    partial void OnDescendingChanged(bool value) => RestartSearch();
+    partial void OnDescendingChanged(bool value) => SearchNow();
 
     // Results wait for typing to pause, so each keystroke does not run a search.
     private void RestartSearch()
@@ -182,7 +183,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
 
     private void ApplySearch()
     {
-        host.Run(() => online.SearchAsync(Query));
+        host.Run(() => online.SearchAsync(Query, Filter));
         ShowResults();
     }
 

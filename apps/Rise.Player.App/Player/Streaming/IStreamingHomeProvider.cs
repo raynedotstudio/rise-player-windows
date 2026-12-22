@@ -6,7 +6,8 @@ namespace Rise.App.Player;
 internal interface IStreamingHomeProvider
 {
     StreamingProvider Provider { get; }
-    Task<StreamingHomeFeed> LoadHomeAsync(StreamingSession? session, CancellationToken cancellationToken = default);
+    /// <summary>What one of the service's Explore tabs shows.</summary>
+    Task<StreamingHomeFeed> LoadAsync(ExploreTab tab, StreamingSession? session, CancellationToken cancellationToken = default);
 }
 
 internal interface IStreamingAuthService

@@ -142,11 +142,7 @@ public sealed partial class PlayerViewModel
                     {
                         queue.Append(new[] { path });
                         lastApplied = queue.Files.ToArray();
-                        var item = CreateQueueItem(queue.Count - 1, path, isCurrent: false, out var needsTags);
-                        QueueItems.Add(item);
-                        RebuildQueueAlbumItems();
-                        QueueChanged?.Invoke(this, EventArgs.Empty);
-                        if (needsTags) _ = LoadQueueTagsAsync(new[] { (item, path) });
+                        AppendQueueItems(queue.Count - 1);
                         NotifyNavigation();
                         UpdateNextPath();
                         continue;
@@ -200,7 +196,8 @@ public sealed partial class PlayerViewModel
         streaming.Register(path, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl)
         {
             // A music video that could only be given as its service's short preview is marked, so playing it says so.
-            IsVideoPreview = track.IsVideo && path == track.PreviewUrl
+            IsVideoPreview = track.IsVideo && path == track.PreviewUrl,
+            Duration = track.Duration,
         });
     }
 
@@ -285,7 +282,8 @@ public sealed partial class PlayerViewModel
             {
                 if (streaming.TryGet(path, out _))
                     artworkTask = GetArtworkSafeAsync(path);
-                else
+                // A station's player says which song is on; its link only names the station.
+                else if (!AppleMusicTrackUri.TryGetStationId(path, out _))
                     StartStreamMetadataResolution(path, openVersion);
             }
             var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
@@ -295,6 +293,16 @@ public sealed partial class PlayerViewModel
                 : await playback.OpenAsync(path);
             PerfLog.Measure($"open {(MediaSource.IsYouTubeMusic(path) ? "youtube music" : MediaSource.IsStream(path) ? "stream" : "local")}", openStarted);
             if (disposed || openVersion != currentOpenVersion) return;
+            // A station was queued under its own name; what is shown is the song it starts with.
+            if (playback is IContinuousPlayback { NowPlaying: { } song } && song.Path == path)
+            {
+                var info = new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl);
+                if (streaming.TryGet(path, out var station)) info = info.FilledFrom(station);
+                streaming.Register(path, info);
+                artworkTask = GetArtworkSafeAsync(path);
+                foreach (var item in QueueItems.Where(item => item.Path == path))
+                    item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
+            }
             if (streaming.TryGet(path, out var remote))
             {
                 props = props with { Title = remote.Title, Artist = remote.Artist, Album = remote.Album };
@@ -460,6 +468,8 @@ public sealed partial class PlayerViewModel
     {
         if (disposed || !ReferenceEquals(sender, playback) ||
             !string.Equals(queue.Current, change.Path, StringComparison.OrdinalIgnoreCase)) return;
+        // A break between songs has no name, so what is shown stays.
+        if (string.IsNullOrWhiteSpace(change.Title)) return;
         var info = new RemoteTrackInfo(change.Title, change.Artist, change.Album, change.ArtworkUrl);
         streaming.Register(change.Path, info);
         var openVersion = currentOpenVersion;

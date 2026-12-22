@@ -1,34 +1,78 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 using Rise.Library;
 
 namespace Rise.App.Player;
 
-// View-facing wrapper that exposes display text for the card template.
-public sealed record PlaylistCard(PlaylistSummary Summary)
+/// <summary>A playlist on the Playlists page: one saved in the app, or one in the streaming service's library.</summary>
+public sealed class PlaylistCard
 {
-    public SavedPlaylist Playlist => Summary.Playlist;
+    public PlaylistCard(PlaylistSummary summary)
+    {
+        Playlist = summary.Playlist;
+        Name = summary.Name;
+        TrackCountText = summary.TrackCount == 1
+            ? Strings.Get("Playlists_TrackCount_One.Text")
+            : Strings.Format("Playlists_TrackCount_Many.Text", summary.TrackCount);
+        RuntimeText = LibraryHubRules.RuntimeLabel(summary.Duration);
+    }
 
-    public string Name => Summary.Name;
+    // The service lists its playlists without saying how many songs each has.
+    internal PlaylistCard(StreamingHomeItem streamed, LibraryHubEntry entry)
+    {
+        Streamed = streamed;
+        Entry = entry;
+        Name = streamed.Title;
+        TrackCountText = StreamingProviderNames.Of(streamed.Provider);
+        RuntimeText = string.Empty;
+        Source = LibraryHubEntries.SourceOfProvider(streamed.Provider);
+        if (Uri.TryCreate(streamed.ArtworkUrl, UriKind.Absolute, out var cover)) Cover = LibraryHubController.ToBitmap(cover, 224);
+    }
 
-    public string TrackCountText => Summary.TrackCount == 1
-        ? Strings.Get("Playlists_TrackCount_One.Text")
-        : Strings.Format("Playlists_TrackCount_Many.Text", Summary.TrackCount);
+    /// <summary>The saved playlist; null for a streaming service's.</summary>
+    public SavedPlaylist? Playlist { get; }
 
-    public string RuntimeText => LibraryHubRules.RuntimeLabel(Summary.Duration);
+    /// <summary>The streaming service's playlist; null for a saved one.</summary>
+    internal StreamingHomeItem? Streamed { get; }
+
+    /// <summary>What a streaming playlist's menu acts on.</summary>
+    internal LibraryHubEntry? Entry { get; }
+
+    public string Name { get; }
+
+    public string TrackCountText { get; }
+
+    public string RuntimeText { get; }
+
+    public LibraryItemSource Source { get; }
+
+    /// <summary>The service's own picture. A saved playlist's is made by its cover view instead.</summary>
+    public ImageSource? Cover { get; }
+
+    // What a screen reader reads out for the card.
+    public override string ToString() => Name;
 }
 
 public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
 {
     private readonly IContentHubHost viewModel;
+    private IReadOnlyList<PlaylistCard> savedCards = [];
+    private IReadOnlyList<PlaylistCard> streamedCards = [];
+    // Set until the service has answered, so the page does not say it is empty and then fill up.
+    private bool awaitingStreamed = true;
+    private CancellationTokenSource? streamedCts;
     private bool sortDescending;
     private bool isEmpty = true;
     private RadioMenuFlyoutItem? ascendingSortItem;
@@ -41,24 +85,73 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     {
         InitializeComponent();
         this.viewModel = viewModel;
+        // A button holding an icon and a text has no name of its own for a screen reader.
+        AutomationProperties.SetName(NewPlaylistButton, Strings.Get("Playlists_New.Text"));
+        AutomationProperties.SetName(EmptyNewPlaylistButton, Strings.Get("Playlists_New.Text"));
+        AutomationProperties.SetName(ImportButton, Strings.Get("Playlists_Import.Text"));
         SortButton.Flyout = BuildSortMenu();
         SortByText.Text = Strings.Get("Hub_Sort_Ascending");
         viewModel.SavedPlaylistsChanged += () => DispatcherQueue.TryEnqueue(() => viewModel.Run(RefreshAsync));
-        Loaded += (_, _) => viewModel.Run(RefreshAsync);
+        Loaded += (_, _) =>
+        {
+            StreamingLibraryStore.Changed += OnStreamingLibraryChanged;
+            viewModel.Run(RefreshAsync);
+            viewModel.Run(RefreshStreamedAsync);
+        };
+        Unloaded += (_, _) =>
+        {
+            StreamingLibraryStore.Changed -= OnStreamingLibraryChanged;
+            streamedCts?.Cancel();
+        };
     }
+
+    // Raised when the fused library is turned on or off, and when signing in or out changes what it holds.
+    private void OnStreamingLibraryChanged(object? sender, EventArgs e) => viewModel.Run(RefreshStreamedAsync);
 
     // Raised when a playlist row is opened, so the window can show its details.
     public event EventHandler<SavedPlaylist>? PlaylistOpened;
 
+    public event EventHandler<StreamingHomeItem>? StreamingPlaylistOpened;
+
     private async Task RefreshAsync()
     {
-        var summaries = await viewModel.LoadPlaylistSummariesAsync();
-        var sorted = sortDescending
-            ? summaries.OrderByDescending(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
-            : summaries.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
-        var cards = sorted.Select(s => new PlaylistCard(s)).ToList();
+        savedCards = (await viewModel.LoadPlaylistSummariesAsync()).Select(summary => new PlaylistCard(summary)).ToArray();
+        ShowCards();
+    }
+
+    // While the libraries are fused, the playlists in the listener's Apple Music library are shown among their own.
+    private async Task RefreshStreamedAsync()
+    {
+        streamedCts?.Cancel();
+        var cts = streamedCts = new CancellationTokenSource();
+        try
+        {
+            // Both the question and the sign-in are answered from disk.
+            var wanted = await Task.Run(() => AppleMusicPlaylists.AreWanted);
+            var playlists = wanted ? await Task.Run(() => AppleMusicPlaylists.LoadAsync(cts.Token), cts.Token) : [];
+            if (cts.IsCancellationRequested) return;
+            // Without an answer the ones already shown stay.
+            if (playlists is not null)
+                streamedCards = playlists.Select(playlist => new PlaylistCard(playlist,
+                    StreamingCardFactory.Create(playlist, LibraryCardSize.Medium, item => StreamingCardFactory.Play(viewModel, item)))).ToArray();
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        awaitingStreamed = false;
+        ShowCards();
+    }
+
+    private void ShowCards()
+    {
+        var all = savedCards.Concat(streamedCards);
+        var cards = (sortDescending
+            ? all.OrderByDescending(card => card.Name, StringComparer.CurrentCultureIgnoreCase)
+            : all.OrderBy(card => card.Name, StringComparer.CurrentCultureIgnoreCase)).ToArray();
         PlaylistGrid.ItemsSource = cards;
-        var empty = cards.Count == 0;
+        if (cards.Length == 0 && awaitingStreamed) return;
+        var empty = cards.Length == 0;
         CommandBar.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         PlaylistGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         EmptyView.IsOpen = empty;
@@ -69,11 +162,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         }
     }
 
-    private void OnNewPlaylistClick(object sender, RoutedEventArgs e) => viewModel.Run(async () =>
-    {
-        var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
-        if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
-    });
+    private void OnNewPlaylistClick(object sender, RoutedEventArgs e) =>
+        viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel, []));
 
     // The segmented control raises SelectionChanged while it loads, so ignore calls before the grid exists.
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
@@ -106,7 +196,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         sortDescending = value;
         SyncSortMenu();
         SortByText.Text = Strings.Get(value ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
-        viewModel.Run(RefreshAsync);
+        ShowCards();
     }
 
     private void OnImportClick(object sender, RoutedEventArgs e) => viewModel.Run(async () =>
@@ -117,23 +207,47 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
 
     private void OnPlaylistClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is PlaylistCard card) PlaylistOpened?.Invoke(this, card.Playlist);
+        if (e.ClickedItem is not PlaylistCard card) return;
+        if (card.Playlist is { } saved) PlaylistOpened?.Invoke(this, saved);
+        else if (card.Streamed is { } streamed) StreamingPlaylistOpened?.Invoke(this, streamed);
     }
 
     // Remove only forgets the reference. The playlist file stays on disk.
     private void OnPlaylistRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (FindPlaylist(e.OriginalSource) is not { } playlist) return;
+        if (FindCard(e.OriginalSource) is not { } card) return;
+        if (card.Entry is { Paths.Count: > 0 } streamed && StreamingCardFactory.MenuTargetFor(streamed) is { } target)
+        {
+            e.Handled = true;
+            LibraryContextMenu.ShowEntry(streamed, PlaylistGrid, e.GetPosition(PlaylistGrid), target.Kind, viewModel, target.Limit, showAlbum: null, showArtist: null);
+            return;
+        }
+        if (card.Playlist is not { } playlist) return;
 
         var flyout = new MenuFlyout();
         flyout.Items.Add(Item(Strings.Get("Menu_Play.Text"), Icons.Play, () => viewModel.Run(() => PlayAsync(playlist))));
         flyout.Items.Add(Item(Strings.Get("Menu_Queue.Text"), Icons.Queue, () => viewModel.Run(() => QueueAsync(playlist))));
         flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(Item(Strings.Get("Menu_ChangeCover.Text"), Icons.Cover, () => viewModel.Run(() => ChangeCoverAsync(playlist))));
+        if (!string.IsNullOrWhiteSpace(playlist.CoverPath))
+            flyout.Items.Add(Item(Strings.Get("Menu_RemoveCover.Text"), Icons.Delete, () => viewModel.Run(() => viewModel.SetPlaylistCoverAsync(playlist, null))));
+        flyout.Items.Add(Item(Strings.Get("Menu_EditDescription.Text"), Icons.Info, () => viewModel.Run(() => EditDescriptionAsync(playlist))));
         flyout.Items.Add(Item(Strings.Get("Menu_RenamePlaylist.Text"), Icons.Rename, () => viewModel.Run(() => RenameAsync(playlist))));
         flyout.Items.Add(Item(Strings.Get("Menu_ExportPlaylist.Text"), Icons.Export, () => viewModel.Run(() => ExportAsync(playlist))));
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(Item(Strings.Get("Menu_RemovePlaylist.Text"), Icons.Delete, () => viewModel.RemoveSavedPlaylist(playlist)));
         flyout.ShowAt(PlaylistGrid, new FlyoutShowOptions { Position = e.GetPosition(PlaylistGrid) });
+    }
+
+    private async Task ChangeCoverAsync(SavedPlaylist playlist)
+    {
+        if (await viewModel.PickPlaylistCoverAsync() is { } picked) await viewModel.SetPlaylistCoverAsync(playlist, picked);
+    }
+
+    private async Task EditDescriptionAsync(SavedPlaylist playlist)
+    {
+        if (await PlaylistDescriptionDialog.ShowAsync(XamlRoot, playlist.Description) is { } description)
+            await viewModel.SetPlaylistDescriptionAsync(playlist, description);
     }
 
     private async Task RenameAsync(SavedPlaylist playlist)
@@ -160,11 +274,11 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         if (paths.Count > 0) viewModel.EnqueuePaths(paths, playNext: false);
     }
 
-    private static SavedPlaylist? FindPlaylist(object? source)
+    private static PlaylistCard? FindCard(object? source)
     {
         for (var current = source as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (current is FrameworkElement { DataContext: PlaylistCard card }) return card.Playlist;
+            if (current is FrameworkElement { DataContext: PlaylistCard card }) return card;
         }
         return null;
     }

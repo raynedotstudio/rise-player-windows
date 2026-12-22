@@ -1,11 +1,25 @@
-using Microsoft.UI.Xaml;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-// A settings page shown from the token bar. Page indexes match SettingsView.ShowPage.
-internal sealed record SettingsSegment(int Page, string Glyph, string LabelKey)
+/// <summary>The pages of the settings, which are also the tabs above them.</summary>
+internal enum SettingsPage
+{
+    /// <summary>Includes extensions.</summary>
+    General,
+    Personalise,
+    /// <summary>Includes streaming services.</summary>
+    Library,
+    /// <summary>Includes lyrics and subtitles.</summary>
+    Playback,
+    About,
+}
+
+// A settings page shown from the token bar.
+internal sealed record SettingsSegment(SettingsPage Page, string Glyph, string LabelKey)
 {
     public string Label => Strings.Get(LabelKey);
-    public Visibility IconVisibility => string.IsNullOrEmpty(Glyph) ? Visibility.Collapsed : Visibility.Visible;
+
+    // What a screen reader reads out for the tab.
+    public override string ToString() => Label;
 }

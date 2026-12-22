@@ -13,7 +13,7 @@
                 <ControlTemplate TargetType="local:ContentUnavailableView">
                     <Grid
                         x:Name="RootGrid"
-                        Margin="0,-108,0,0"
+                        Margin="{TemplateBinding Offset}"
                         Padding="{TemplateBinding Padding}"
                         HorizontalAlignment="{TemplateBinding HorizontalAlignment}"
                         VerticalAlignment="{TemplateBinding VerticalAlignment}"
@@ -26,7 +26,7 @@
                             <ContentPresenter
                                 x:Name="ContentPresenter"
                                 HorizontalAlignment="Center"
-                                Opacity="0.6"
+                                Opacity="{TemplateBinding ContentOpacity}"
                                 Margin="{StaticResource ContentUnavailableViewContentMargin}"
                                 x:DeferLoadStrategy="Lazy"
                                 Content="{TemplateBinding Content}"

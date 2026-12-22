@@ -112,6 +112,7 @@ public static class LibraryContextMenu
             flyout.Items.Add(Item(Strings.Get("Menu_ShowAlbum.Text"), Icons.Album, () => showAlbum(entry)));
         if ((isSong || isAlbum) && showArtist is not null && HasPage(entry.Artist))
             flyout.Items.Add(Item(Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => showArtist(entry)));
+        if (isSong && ITunesStore.CanShow(entry.Paths[0])) flyout.Items.Add(ITunesStore.MenuItem(entry.Paths[0], viewModel));
         flyout.Items.Add(new MenuFlyoutSeparator());
 
         if (Allows(MediaActions.ShowInExplorer))
@@ -164,7 +165,9 @@ public static class LibraryContextMenu
         {
             items.Add(Item(playlist.Name, Icons.Playlist, () => viewModel.Run(() => viewModel.AddPathsToPlaylistAsync(playlist, paths))));
         }
-        items.Add(Item(Strings.Get("Menu_NewPlaylist.Text"), Icons.Playlist, () => viewModel.Run(() => viewModel.CreatePlaylistAsync(title, paths))));
+        MenuFlyoutItem create = null!;
+        create = Item(Strings.Get("Menu_NewPlaylist.Text"), Icons.Playlist, () => viewModel.Run(() => NewPlaylistDialog.CreateAsync(create.XamlRoot, viewModel, paths, title)));
+        items.Add(create);
     }
 
     // Song, album and artist sharing: info text, file(s), and streaming service links.
@@ -205,7 +208,8 @@ public static class LibraryContextMenu
         links.IsEnabled = online;
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareAppleMusicLink.Text"), StreamingLogos.AppleMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareSpotifyLink.Text"), StreamingLogos.Spotify, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));
-        links.Items.Add(Item(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), null, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), StreamingLogos.YouTubeMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareDeezerLink.Text"), StreamingLogos.Deezer, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Deezer, viewModel))));
         items.Add(links);
     }
 
@@ -236,6 +240,15 @@ public static class LibraryContextMenu
         {
             url = $"https://open.spotify.com/search/{Uri.EscapeDataString(query)}";
         }
+        else if (service == MusicLinkService.Deezer)
+        {
+            url = await DeezerPages.FindUrlAsync(kind switch
+            {
+                LibraryHubKind.Albums => DeezerItemKind.Album,
+                LibraryHubKind.Artists => DeezerItemKind.Artist,
+                _ => DeezerItemKind.Track,
+            }, entry.Title, entry.Artist) ?? DeezerLinks.SearchPage(query);
+        }
         else
         {
             url = $"https://music.youtube.com/search?q={Uri.EscapeDataString(query)}";
@@ -248,6 +261,7 @@ public static class LibraryContextMenu
         AppleMusic,
         Spotify,
         YouTubeMusic,
+        Deezer,
     }
 
     // Single-file actions that the library menu shares with the Explorer shell menu.

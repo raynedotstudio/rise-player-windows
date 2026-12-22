@@ -58,6 +58,7 @@ internal static class PlayerSettings
     private const string KeyStreamingEnabled = "Player.Stream.Enabled";
     private const string KeyStreamQuality = "Player.Stream.Quality";
     private const string KeyBrowserCookies = "Player.Stream.BrowserCookies";
+    private const string KeyQueueTabs = "Player.QueueTabs";
     private const string KeySmartQueue = "Player.Stream.SmartQueue";
     private const string KeyFusedLibrary = "Player.Stream.FusedLibrary";
     private const string KeyLibrarySourceFilter = "Library.SourceFilter";
@@ -300,6 +301,10 @@ internal static class PlayerSettings
     internal static void SaveStreamQuality(string quality) => Write(KeyStreamQuality, quality);
 
     // When on, similar songs join the end of the queue as its last song starts.
+    internal static IReadOnlyList<QueueTab> LoadQueueTabs() => QueueTabs.Parse(Read<string?>(KeyQueueTabs, null));
+
+    internal static void SaveQueueTabs(IEnumerable<QueueTab> tabs) => Write(KeyQueueTabs, QueueTabs.Format(tabs));
+
     internal static bool LoadSmartQueue() => Bool(KeySmartQueue);
 
     internal static void SaveSmartQueue(bool enabled) => Write(KeySmartQueue, enabled);

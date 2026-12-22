@@ -11,6 +11,21 @@ public sealed class StreamingCatalogTests
     private const string ArtistId = "3333333333333333333333";
 
     [TestMethod]
+    public void FurtherResults_FollowInOrderWithoutRepeatsOrUnreadablePages()
+    {
+        static StreamingSearchResults Page(params string[] ids) => new()
+        {
+            Albums = ids.Select(id => new StreamingHomeItem(id, id, "", null, null, null, default, 0, 0, StreamingItemKind.Album, StreamingProvider.AppleMusic)).ToArray(),
+        };
+
+        var further = StreamingSearchResults.Further(Page("1", "2").Albums, [Page("2", "3"), null, Page("3", "4")], SearchCategory.Albums);
+
+        CollectionAssert.AreEqual(new[] { "3", "4" }, further.Select(item => item.Id).ToArray());
+        Assert.AreEqual(0, Page("1").Of(SearchCategory.Songs).Count);
+        Assert.AreEqual(0, Page("1").Of(SearchCategory.All).Count);
+    }
+
+    [TestMethod]
     public void AppleSearch_ReadsEveryKindAndLeavesOutSongsThatCannotPlay()
     {
         const string json = """

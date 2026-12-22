@@ -126,9 +126,10 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" Foreground="{x:Bind TitleBrush, Mode=OneWay}" Visibility="{x:Bind ShowGlyph, Mode=OneWay}" />
                             <Image Source="{x:Bind Image, Mode=OneWay}" Width="16" Height="16" VerticalAlignment="Center" Visibility="{x:Bind ShowImage, Mode=OneWay}" />
+                            <ProgressRing IsActive="{x:Bind IsWorking}" Width="18" Height="18" MinWidth="0" MinHeight="0" VerticalAlignment="Center" Visibility="{x:Bind ShowSpinner}" />
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Title}" Visibility="{x:Bind ShowTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="{x:Bind TitleBrush, Mode=OneWay}" />
-                                <TextBlock Text="{x:Bind Body}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind Body, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <Button Width="32" Height="32" Padding="0" Visibility="{x:Bind ShowCopy, Mode=OneWay}" x:Uid="Notice_CopyButton" Click="OnCopyNoticeClick" Tag="{Binding}">
@@ -140,7 +141,7 @@
                                 </Button>
                             </StackPanel>
                         </Grid>
-                        <ProgressBar Grid.Row="1" Margin="-16,0,-16,0" Height="3" Minimum="0" Maximum="100" Value="{x:Bind Progress, Mode=OneWay}" Visibility="{x:Bind ShowProgress, Mode=OneWay}" />
+                        <ProgressBar Grid.Row="1" Margin="-16,0,-16,0" Height="3" Minimum="0" Maximum="100" IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}" Value="{x:Bind Progress, Mode=OneWay}" Visibility="{x:Bind ShowProgress, Mode=OneWay}" />
                         </Grid>
                     </Border>
                 </DataTemplate>

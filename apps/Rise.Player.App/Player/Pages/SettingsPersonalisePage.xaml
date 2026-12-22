@@ -67,8 +67,6 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
-
-
             <controls:SettingsCard x:Uid="Settings_AccentColour">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE790;" />
@@ -151,9 +149,6 @@
                     <controls:SettingsCard x:Uid="Settings_ShowControlsWhenPaused">
                         <ToggleSwitch x:Name="ShowControlsWhenPausedToggle" x:FieldModifier="internal" Toggled="OnShowControlsWhenPausedToggled" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_StartInContentHub">
-                        <ToggleSwitch x:Name="StartInContentHubToggle" x:FieldModifier="internal" Toggled="OnStartInContentHubToggled" />
-                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_DismissControlsAfter">
                         <ComboBox x:Name="DismissControlsCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnDismissControlsSelectionChanged">
                             <ComboBoxItem Tag="0" x:Uid="Settings_DismissNever" />
@@ -169,56 +164,6 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
-            <controls:SettingsExpander x:Name="LyricsAppearanceExpander" x:FieldModifier="internal" x:Uid="Settings_LyricsAppearance">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xF12E;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_LyricsFontFamily">
-                        <ComboBox x:Name="LyricsFontCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnLyricsFontSelectionChanged" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsFontSize">
-                        <Slider x:Name="LyricsFontSizeSlider" x:FieldModifier="internal" Width="180" Minimum="12" Maximum="48" StepFrequency="2" Value="{x:Bind Lyrics.FontSize, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsFontWeight">
-                        <ComboBox x:Name="LyricsFontWeightCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnLyricsFontWeightSelectionChanged" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsAlignment">
-                        <ComboBox x:Name="LyricsAlignmentCombo" x:FieldModifier="internal" MinWidth="140" SelectedIndex="{x:Bind Lyrics.TextAlignmentIndex, Mode=TwoWay}">
-                            <ComboBoxItem x:Uid="Settings_LyricsAlignment_Left" Tag="Left" />
-                            <ComboBoxItem x:Uid="Settings_LyricsAlignment_Center" Tag="Center" />
-                            <ComboBoxItem x:Uid="Settings_LyricsAlignment_Right" Tag="Right" />
-                        </ComboBox>
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsLineSpacing">
-                        <Slider x:Name="LyricsLineSpacingSlider" x:FieldModifier="internal" Width="180" Minimum="0" Maximum="24" StepFrequency="2" Value="{x:Bind Lyrics.LineSpacing, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsSyncOffset">
-                        <Slider x:Name="LyricsSyncOffsetSlider" x:FieldModifier="internal" Width="180" Minimum="-2000" Maximum="2000" StepFrequency="50" TickFrequency="500" TickPlacement="Outside" Value="{x:Bind Lyrics.SyncOffsetMs, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsWordSync">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsWordSyncEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsFadeInactive">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsFadeInactiveEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsShowCredits">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsShowCreditsEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-        </StackPanel>
-
-        <StackPanel x:Name="NotificationsAppearanceSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" Text="Notifications" />
-            <player:NoticePositionSettingCard x:Name="NoticePositionCard" x:FieldModifier="internal" Changed="OnNoticePositionChanged" />
-
-            <controls:SettingsCard x:Uid="Settings_NoticeTimeout">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE916;" />
-                </controls:SettingsCard.HeaderIcon>
-                <NumberBox x:Name="NoticeTimeoutBox" x:FieldModifier="internal" Minimum="0" Maximum="60" SpinButtonPlacementMode="Compact" MinWidth="180" ValueChanged="OnNoticeTimeoutChanged" />
-            </controls:SettingsCard>
         </StackPanel>
 
         
@@ -263,6 +208,9 @@
                     <controls:SettingsCard x:Uid="Settings_SidebarShowHeader">
                         <ToggleSwitch x:Name="SidebarMusicHeaderToggle" x:FieldModifier="internal" Toggled="OnSidebarHeaderToggled" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="SidebarExploreCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Explore">
+                        <ToggleSwitch x:Name="SidebarExploreToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Name="SidebarSongsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Songs">
                         <ToggleSwitch x:Name="SidebarSongsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
                     </controls:SettingsCard>
@@ -290,116 +238,6 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
         </StackPanel>
-
-        <TextBlock x:Name="SubtitlesHeader" x:FieldModifier="internal" Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Subtitles" />
-
-        <Grid Margin="0,0,-8,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1*"/>
-                <ColumnDefinition Width="auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="SubtitlePreviewHeader" x:FieldModifier="internal" Style="{StaticResource SubtitleTextBlockStyle}" Opacity="0.6" VerticalAlignment="Center" Text="Preview" />
-            <controls:Segmented Grid.Column="1" x:Name="SubtitlePreviewBackgroundSegments" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" SelectedIndex="0" SelectionChanged="OnSubtitlePreviewBackgroundChanged">
-                <controls:SegmentedItem x:Name="SubtitlePreviewAccentSegment" Tag="Accent">
-                    <controls:SegmentedItem.Icon>
-                        <FontIcon Glyph="&#xE790;"/>
-                    </controls:SegmentedItem.Icon>
-                </controls:SegmentedItem>
-                <controls:SegmentedItem x:Name="SubtitlePreviewPictureSegment" Tag="Picture">
-                    <controls:SegmentedItem.Icon>
-                        <FontIcon Glyph="&#xE91B;"/>
-                    </controls:SegmentedItem.Icon>
-                </controls:SegmentedItem>
-            </controls:Segmented>
-        </Grid>
-        <Border x:Name="SubtitlePreviewHost" CornerRadius="6" HorizontalAlignment="Stretch" Margin="2,0,2,8" Background="{ThemeResource AccentAAFillColorDefaultBrush}">
-            <Grid Padding="16">
-                <Border x:Name="SubtitlePreviewBox" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8" CornerRadius="6">
-                        <Grid>
-                            <TextBlock x:Name="SubtitlePreviewShadow" Text="Every time God closes a door, he opens up the opportunity for a much bigger wedding venue." TextAlignment="Center" TextWrapping="Wrap" Foreground="#FF000000" Opacity="0" RenderTransformOrigin="0.5,0.5">
-                                <TextBlock.RenderTransform>
-                                    <TranslateTransform x:Name="SubtitlePreviewShadowOffset" />
-                                </TextBlock.RenderTransform>
-                            </TextBlock>
-                            <TextBlock x:Name="SubtitlePreviewText" Text="Every time God closes a door, he opens up the opportunity for a much bigger wedding venue." TextAlignment="Center" TextWrapping="Wrap" />
-                        </Grid>
-                    </Border>
-            </Grid>
-        </Border>
-
-        <controls:SettingsExpander x:Uid="Settings_SubtitleText">
-            <controls:SettingsExpander.HeaderIcon>
-                <FontIcon Glyph="&#xE8D2;" />
-            </controls:SettingsExpander.HeaderIcon>
-            <controls:SettingsExpander.Items>
-                <controls:SettingsCard x:Uid="Settings_SubtitleFont">
-                    <playerctl:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
-                        <ComboBox x:Name="SubtitleFontCombo" x:FieldModifier="internal" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="200" />
-                        <Slider x:Name="SubtitleSizeSlider" Minimum="20" Maximum="100" Width="160" ValueChanged="OnSubtitleStyleChanged" />
-                    </playerctl:WrapPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleTextColour">
-                    <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <ComboBox x:Name="SubtitleTextColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <controls:ColorPickerButton x:Name="SubtitleTextColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
-                    </playerctl:WrapPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleOutline">
-                    <ToggleSwitch x:Name="SubtitleOutlineToggle" Toggled="OnSubtitleStyleToggled" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleOutlineColour">
-                    <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <ComboBox x:Name="SubtitleOutlineColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <controls:ColorPickerButton x:Name="SubtitleOutlineColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
-                    </playerctl:WrapPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleShadow">
-                    <Slider x:Name="SubtitleShadowSlider" Minimum="0" Maximum="6" StepFrequency="1" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-            </controls:SettingsExpander.Items>
-        </controls:SettingsExpander>
-
-        <controls:SettingsExpander x:Uid="Settings_SubtitleBackgroundGroup">
-            <controls:SettingsExpander.HeaderIcon>
-                <FontIcon Glyph="&#xE81E;" />
-            </controls:SettingsExpander.HeaderIcon>
-            <controls:SettingsExpander.Items>
-                <controls:SettingsCard x:Uid="Settings_SubtitleBackground">
-                    <ToggleSwitch x:Name="SubtitleBackgroundToggle" Toggled="OnSubtitleStyleToggled" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleBackgroundColour">
-                    <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <ComboBox x:Name="SubtitleBackgroundColourCombo" SelectionChanged="OnSubtitleStyleComboChanged" MinWidth="140" />
-                        <controls:ColorPickerButton x:Name="SubtitleBackgroundColourPickButton" x:Uid="Settings_SubtitleCustomColour" />
-                    </playerctl:WrapPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleBackgroundOpacity">
-                    <Slider x:Name="SubtitleBackgroundOpacitySlider" Minimum="0" Maximum="100" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitlePadding">
-                    <Slider x:Name="SubtitlePaddingSlider" Minimum="0" Maximum="40" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleCornerRadius">
-                    <Slider x:Name="SubtitleCornerRadiusSlider" Minimum="0" Maximum="40" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_SubtitleBlur">
-                    <Slider x:Name="SubtitleBlurSlider" Minimum="0" Maximum="30" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-            </controls:SettingsExpander.Items>
-        </controls:SettingsExpander>
-
-        <controls:SettingsExpander x:Uid="Settings_SubtitlePosition">
-            <controls:SettingsExpander.HeaderIcon>
-                <FontIcon Glyph="&#xE8A0;" />
-            </controls:SettingsExpander.HeaderIcon>
-            <controls:SettingsExpander.Items>
-                <controls:SettingsCard x:Uid="Settings_SubtitleBottomMargin">
-                    <Slider x:Name="SubtitleBottomMarginSlider" Minimum="0" Maximum="50" Width="200" ValueChanged="OnSubtitleStyleChanged" />
-                </controls:SettingsCard>
-            </controls:SettingsExpander.Items>
-        </controls:SettingsExpander>
-
-        <HyperlinkButton x:Name="MoreSubtitleOptionsLink" x:Uid="Settings_MoreSubtitleOptions" Margin="0,8,0,0" Click="OnMoreSubtitleOptionsClick" />
 
         <ContentDialog x:Name="CustomiseControlsDialog" x:FieldModifier="internal" x:Uid="Settings_CustomiseControlsDialog" CloseButtonText="">
             <ScrollViewer MaxHeight="520">

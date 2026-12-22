@@ -45,21 +45,6 @@ internal static class LyricFileReader
         return Array.Empty<LyricLine>();
     }
 
-    internal static IReadOnlyList<string> ReadComposers(string path)
-    {
-        if (!IsLocalFile(path)) return Array.Empty<string>();
-        try
-        {
-            using var tagFile = TagLib.File.Create(path);
-            return tagFile.Tag.Composers?.Where(w => !string.IsNullOrWhiteSpace(w)).ToArray() ?? Array.Empty<string>();
-        }
-        catch (Exception ex)
-        {
-            LogTagFailure("read composers from", path, ex);
-            return Array.Empty<string>();
-        }
-    }
-
     internal static int GetDurationSeconds(string path)
     {
         if (!IsLocalFile(path)) return 0;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
@@ -10,13 +11,18 @@ internal sealed class SpotifyHomeProvider : IStreamingHomeProvider
 {
     public StreamingProvider Provider => StreamingProvider.Spotify;
 
-    public async Task<StreamingHomeFeed> LoadHomeAsync(StreamingSession? session, CancellationToken cancellationToken = default)
+    public async Task<StreamingHomeFeed> LoadAsync(ExploreTab tab, StreamingSession? session, CancellationToken cancellationToken = default)
     {
         if (session is not null && !string.IsNullOrWhiteSpace(session.AccessToken) && !session.IsExpired)
         {
             try
             {
-                return await LoadPersonalizedAsync(session, cancellationToken).ConfigureAwait(false);
+                return tab switch
+                {
+                    ExploreTab.Library => await LoadLibraryAsync(session, cancellationToken).ConfigureAwait(false),
+                    ExploreTab.LikedSongs => await LoadLikedSongsAsync(session, cancellationToken).ConfigureAwait(false),
+                    _ => await LoadPersonalizedAsync(session, cancellationToken).ConfigureAwait(false)
+                };
             }
             catch (UnauthorizedAccessException)
             {
@@ -51,7 +57,29 @@ internal sealed class SpotifyHomeProvider : IStreamingHomeProvider
             },
             cancellationToken);
 
-        var libraryTask = SpotifyPathfinder.QueryAsync(
+        await Task.WhenAll(profileTask, homeTask).ConfigureAwait(false);
+
+        var profile = profileTask.Result is { } profileJson
+            ? SpotifyHomeParser.ParsePathfinderProfile(profileJson)
+            : null;
+        profile ??= Account;
+
+        var sections = homeTask.Result is { } homeJson
+            ? SpotifyHomeParser.ParsePathfinderHomeSections(homeJson)
+            : Array.Empty<StreamingHomeSection>();
+
+        if (sections.Count == 0)
+            return await LoadPublicCatalogAsync("Connected to Spotify, but no personalized items were returned. Showing public catalog.", cancellationToken)
+                .ConfigureAwait(false);
+
+        return new StreamingHomeFeed(StreamingProvider.Spotify, profile, sections, IsPersonalized: true);
+    }
+
+    private static StreamingAccountProfile Account { get; } = new(StreamingProvider.Spotify, IsSignedIn: true, "Spotify Account", "Signed in");
+
+    private static async Task<StreamingHomeFeed> LoadLibraryAsync(StreamingSession session, CancellationToken cancellationToken)
+    {
+        var json = await SpotifyPathfinder.QueryAsync(
             session,
             "libraryV3",
             new Dictionary<string, object?>
@@ -60,53 +88,46 @@ internal sealed class SpotifyHomeProvider : IStreamingHomeProvider
                 ["order"] = null,
                 ["textFilter"] = "",
                 ["features"] = new[] { "LIKED_SONGS", "YOUR_EPISODES" },
-                ["limit"] = 18,
+                ["limit"] = 50,
                 ["offset"] = 0,
                 ["flatten"] = false,
                 ["expandedFolders"] = Array.Empty<string>(),
                 ["folderUri"] = null,
                 ["includeFoldersWhenFlattening"] = true
             },
-            cancellationToken);
-
-        var likedTracksTask = SpotifyPathfinder.QueryAsync(
-            session,
-            "fetchLibraryTracks",
-            new Dictionary<string, object?> { ["offset"] = 0, ["limit"] = 15 },
-            cancellationToken);
-
-        await Task.WhenAll(profileTask, homeTask, libraryTask, likedTracksTask).ConfigureAwait(false);
-
-        var profile = profileTask.Result is { } profileJson
-            ? SpotifyHomeParser.ParsePathfinderProfile(profileJson)
-            : null;
-        profile ??= new StreamingAccountProfile(StreamingProvider.Spotify, IsSignedIn: true, "Spotify Account", "Signed in");
+            cancellationToken,
+            throwOnUnauthorized: true).ConfigureAwait(false);
 
         var sections = new List<StreamingHomeSection>();
-
-        if (homeTask.Result is { } homeJson)
-            sections.AddRange(SpotifyHomeParser.ParsePathfinderHomeSections(homeJson));
-
-        if (libraryTask.Result is { } libraryJson)
+        if (json is not null)
         {
-            var (playlists, albums, artists) = SpotifyHomeParser.ParsePathfinderLibrary(libraryJson);
+            var (playlists, albums, artists) = SpotifyHomeParser.ParsePathfinderLibrary(json);
             AddSectionIfAny(sections, "Your Library Playlists", "Saved playlists", StreamingSectionLayout.Grid, playlists, StreamingCardSize.Large);
             AddSectionIfAny(sections, "Saved Albums", "From Your Library", StreamingSectionLayout.Grid, albums, StreamingCardSize.Medium);
             AddSectionIfAny(sections, "Artists You Follow", "From Your Library", StreamingSectionLayout.Grid, artists, StreamingCardSize.Small);
         }
-
-        if (likedTracksTask.Result is { } likedJson)
-        {
-            var tracks = SpotifyHomeParser.ParsePathfinderLibraryTracks(likedJson);
-            AddSectionIfAny(sections, "Liked Songs", "Saved in Your Library", StreamingSectionLayout.TrackList, tracks, StreamingCardSize.Small);
-        }
-
-        if (sections.Count == 0)
-            return await LoadPublicCatalogAsync("Connected to Spotify, but no personalized items were returned. Showing public catalog.", cancellationToken)
-                .ConfigureAwait(false);
-
-        return new StreamingHomeFeed(StreamingProvider.Spotify, profile, sections, IsPersonalized: true);
+        return Saved(sections);
     }
+
+    private static async Task<StreamingHomeFeed> LoadLikedSongsAsync(StreamingSession session, CancellationToken cancellationToken)
+    {
+        var json = await SpotifyPathfinder.QueryAsync(
+            session,
+            "fetchLibraryTracks",
+            new Dictionary<string, object?> { ["offset"] = 0, ["limit"] = 50 },
+            cancellationToken,
+            throwOnUnauthorized: true).ConfigureAwait(false);
+
+        var sections = new List<StreamingHomeSection>();
+        if (json is not null)
+            AddSectionIfAny(sections, "Liked Songs", "Saved in Your Library", StreamingSectionLayout.TrackList,
+                SpotifyHomeParser.ParsePathfinderLibraryTracks(json), StreamingCardSize.Small);
+        return Saved(sections);
+    }
+
+    private static StreamingHomeFeed Saved(IReadOnlyList<StreamingHomeSection> sections) => new(
+        StreamingProvider.Spotify, Account, sections, IsPersonalized: true,
+        Notice: sections.Count == 0 ? Strings.Get("Explore_LibraryEmpty.Text") : null);
 
     private static async Task<StreamingHomeFeed> LoadPublicCatalogAsync(string notice, CancellationToken cancellationToken)
     {

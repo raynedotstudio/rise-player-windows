@@ -9,6 +9,7 @@
     <Border
         x:Name="BarSurface"
         MinHeight="128"
+        SizeChanged="OnBarSizeChanged"
         Padding="8"
         VerticalAlignment="Stretch"
         HorizontalAlignment="Stretch"
@@ -49,10 +50,9 @@
                 Click="OnNowPlayingClick"
                 RightTapped="OnNowPlayingRightTapped"
                 x:Uid="ContentHub_NowPlayingButton">
-                <Grid Width="110" Height="110">
+                <!-- Widened to the shape of what is playing: see UpdateCardShape. -->
+                <Grid x:Name="ArtworkCard" Width="110" Height="110">
                     <Border
-                        Width="110"
-                        Height="110"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
                         BorderThickness="0"
                         Translation="0,0,28"
@@ -62,14 +62,13 @@
                             <ThemeShadow />
                         </Border.Shadow>
                         <Grid>
-                            <player:AlbumArtView Compact="True" CornerRadius="{ThemeResource ControlCornerRadius}" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
-                            <Image x:Name="VideoThumbnailImage" Stretch="UniformToFill" />
+                            <player:AlbumArtView x:Name="CoverView" Compact="True" CornerRadius="{ThemeResource ControlCornerRadius}" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
+                            <Image x:Name="VideoThumbnailImage" Stretch="UniformToFill" ImageOpened="OnVideoThumbnailOpened" />
+                            <playerctl:SourcePill Margin="6" IconSize="20" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
                         </Grid>
                     </Border>
                     <Border
                         x:Name="ArtworkHoverOverlay"
-                        Width="110"
-                        Height="110"
                         CornerRadius="{ThemeResource ControlCornerRadius}"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"

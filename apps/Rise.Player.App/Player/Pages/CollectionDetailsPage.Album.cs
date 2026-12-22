@@ -94,18 +94,17 @@ public sealed partial class CollectionDetailsPage
 
     private async Task LoadAlbumAsync(CancellationToken ct)
     {
-        // The videos are looked up alongside everything else and awaited last, so the rest of the page never waits
-        // for them. A disc has none to look up.
+        // Each part of the page comes from somewhere else, so they load together and each shows as soon as it arrives.
+        // A disc has no videos to look up.
         var album = ShownAlbum;
-        var videos = isDisc
-            ? Task.CompletedTask
-            : MusicVideos.LoadAsync(token => AppleMusicVideos.FindForAlbumAsync(album.Title, album.Artist, album.Paths, token), ct);
-        if (isRemoteAlbum && tracks.Length == 0)
-            await LoadRemoteAlbumTracksAsync(ct);
-        await LoadAlbumHeroAsync(ct);
-        await LoadAlbumInfoAsync(ct);
-        await LoadMoreAlbumsAsync(ct);
-        await videos;
+        await Task.WhenAll(
+            isRemoteAlbum && tracks.Length == 0 ? LoadRemoteAlbumTracksAsync(ct) : Task.CompletedTask,
+            LoadAlbumHeroAsync(ct),
+            LoadAlbumInfoAsync(ct),
+            LoadMoreAlbumsAsync(ct),
+            isDisc
+                ? Task.CompletedTask
+                : MusicVideos.LoadAsync(token => AppleMusicVideos.FindForAlbumAsync(album.Title, album.Artist, album.Paths, token), ct));
     }
 
     private async Task LoadRemoteAlbumTracksAsync(CancellationToken ct)
@@ -160,24 +159,15 @@ public sealed partial class CollectionDetailsPage
         var canvasTask = isDisc || !settings.InternetArtistArt || !settings.AnimatedArt
             ? Task.FromResult<Uri?>(null)
             : FindCanvasSafeAsync(album, ct);
-        await Task.WhenAll(mediaTask, coverTask, canvasTask);
 
-        var media = await mediaTask;
+        // The cover is on this PC or one small request away, so it never waits for Apple's page.
         var cover = await coverTask;
-        if (cover is null && isRemoteAlbum)
-        {
-            var remoteArt = album.ArtworkUrl ?? remoteTracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl;
-            if (Uri.TryCreate(remoteArt, UriKind.Absolute, out var remoteUri))
-                cover = remoteUri;
-        }
-        var source = media?.BackgroundColor;
-        if (source is null && cover is not null) source = await ArtistArtColor.DominantAsync(cover);
+        // Without one here, the album's own tracks bring it (LoadRemoteAlbumTracksAsync).
+        if (cover is null && isRemoteAlbum && Uri.TryCreate(album.ArtworkUrl, UriKind.Absolute, out var remoteCover))
+            cover = remoteCover;
 
         // The page may have been left while art was loading. Applying now would start video on a detached page.
         if (!IsLoaded) return;
-
-        // The colour is applied before the hero appears, so the image never shows on a bare background.
-        if (source is { } color) SetPageBackground(color);
         if (cover is not null)
         {
             ShowCoverImage(cover);
@@ -189,10 +179,21 @@ public sealed partial class CollectionDetailsPage
             // and its placeholder, so the service's logo still has somewhere to sit.
             AlbumArtFrame.Visibility = Visibility.Collapsed;
         }
-        if ((await canvasTask ?? media?.Video) is { } heroVideo)
-            StartAnimatedArt(heroVideo, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
-        if (media?.Video is { } video)
+
+        var media = await mediaTask;
+        // Showing the cover usually gives the page its colour. It is kept, so the page does not change colour twice.
+        if (sourceColor is null)
+        {
+            var colour = media?.BackgroundColor;
+            if (colour is null && cover is not null) colour = await ArtistArtColor.DominantAsync(cover);
+            if (IsLoaded && sourceColor is null && colour is { } background) SetPageBackground(background);
+        }
+        if (IsLoaded && media?.Video is { } video)
             StartAnimatedArt(video, AlbumArtVideo, AlbumArtImage);
+
+        var heroVideo = await canvasTask ?? media?.Video;
+        if (IsLoaded && heroVideo is not null)
+            StartAnimatedArt(heroVideo, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
     }
 
     // A missing canvas never holds up the rest of the hero.

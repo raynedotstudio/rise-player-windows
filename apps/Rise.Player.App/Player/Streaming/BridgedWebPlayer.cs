@@ -57,6 +57,12 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
 
     protected abstract bool TryParse(string json, [NotNullWhen(true)] out TMessage? message);
 
+    /// <summary>Loads the player page again.</summary>
+    protected virtual void Restart(CoreWebView2 core) => core.Reload();
+
+    /// <summary>Called on the UI thread each time a page has loaded.</summary>
+    protected virtual Task OnPageLoadedAsync(CoreWebView2 core) => Task.CompletedTask;
+
     /// <summary>Starts the player page, or reloads it so it picks up a session signed in since it loaded.</summary>
     public Task StartAsync(bool reload) => OnUiThreadAsync(async () =>
     {
@@ -68,7 +74,7 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
             return;
         }
         await initialization;
-        if (reload) core!.Reload();
+        if (reload) Restart(core!);
     });
 
     /// <summary>
@@ -99,7 +105,7 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
 
         core = host.CoreWebView2;
         BlockPictures(core);
-        core.NavigationCompleted += (_, _) => _ = TrimMemoryAsync();
+        core.NavigationCompleted += OnNavigationCompleted;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -108,6 +114,21 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(HidePageScript);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(ReadBridgeScript());
         core.Navigate(StartUrl());
+    }
+
+    private async void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
+    {
+        _ = TrimMemoryAsync();
+        // An error status still comes with a page of the service; without any status there is none.
+        if (!args.IsSuccess && args.HttpStatusCode == 0) return;
+        try
+        {
+            await OnPageLoadedAsync(sender);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The player was closed meanwhile.
+        }
     }
 
     // Starting the page leaves a lot behind that it does not need again. The browser gives memory back when its target
@@ -215,7 +236,11 @@ internal abstract class BridgedWebPlayer<TMessage> : IDisposable where TMessage 
 
     private void CloseBrowser()
     {
-        if (core is not null) core.WebMessageReceived -= OnWebMessageReceived;
+        if (core is not null)
+        {
+            core.WebMessageReceived -= OnWebMessageReceived;
+            core.NavigationCompleted -= OnNavigationCompleted;
+        }
         core = null;
         initialization = null;
         if (host is null) return;

@@ -230,6 +230,26 @@ pub unsafe extern "C" fn rise_queue_swap(
     guard(|| unsafe { with_queue(queue, |q| Ok(q.swap(a, b)?)) })
 }
 
+/// Makes `order_json` (a JSON array of positions, first to play first) the order tracks play in and
+/// removes every track it leaves out. It must name the current track, which stays current. While
+/// shuffling, only the shuffle order changes.
+///
+/// # Safety
+/// `queue` must be a live handle; `order_json` valid.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_arrange(
+    queue: *const RiseQueue,
+    order_json: *const c_char,
+    shuffling: bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let order = unsafe { json_arg::<Vec<usize>>(order_json, "order_json") }?;
+        // SAFETY: caller contract.
+        unsafe { with_queue(queue, |q| Ok(q.arrange(&order, shuffling)?)) }
+    })
+}
+
 /// Moves a track from `from` to `to`; the current track stays current.
 ///
 /// # Safety

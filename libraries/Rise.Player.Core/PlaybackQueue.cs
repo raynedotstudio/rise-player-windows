@@ -70,6 +70,26 @@ public sealed class PlaybackQueue : IDisposable
         Update(() => native.Move(from, to));
     }
 
+    /// <summary>
+    /// Makes <paramref name="order"/> (positions in <see cref="Files"/>, first to play first) the order tracks play in,
+    /// and removes every track it leaves out. It must hold the current track, which stays current. While shuffling the
+    /// list itself keeps its order, for when shuffle is turned off.
+    /// </summary>
+    public void Arrange(IReadOnlyList<int> order, bool shuffling) => Update(() => native.Arrange(order, shuffling));
+
+    /// <summary>Makes a track current without disturbing the order: a shuffle carries on from where that track is in it.</summary>
+    public void JumpTo(int index, bool shuffling)
+    {
+        Index = index;
+        if (!shuffling) return;
+        for (var i = 0; i < state.ShuffleOrder.Count; i++)
+        {
+            if (state.ShuffleOrder[i] != index) continue;
+            ShufflePosition = i;
+            return;
+        }
+    }
+
     public void Clear() => Update(native.Clear);
 
     public void ResetShuffle() => Update(native.ResetShuffle);

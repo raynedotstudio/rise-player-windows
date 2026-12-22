@@ -15,7 +15,7 @@ public sealed record AudioCdTrack(int Number, string Title, string Artist, TimeS
 public sealed record AudioCdDisc(string Device, string DiscId, string Title, string Artist, string Genre, uint Year,
     IReadOnlyList<AudioCdTrack> Tracks, byte[]? Artwork);
 
-internal sealed record AudioCdTrackMetadata(string Device, string DiscId, string Title, string Artist, string Album, byte[]? Artwork);
+internal sealed record AudioCdTrackMetadata(string Device, string DiscId, string Title, string Artist, string Album, byte[]? Artwork, TimeSpan Duration);
 
 // Holds the current disc's track metadata so queue rows, playback properties and artwork lookups share one source.
 internal static class AudioCdRegistry
@@ -28,7 +28,7 @@ internal static class AudioCdRegistry
         foreach (var track in disc.Tracks)
         {
             Tracks[track.Path] = new AudioCdTrackMetadata(disc.Device, disc.DiscId, track.Title, track.Artist,
-                disc.Title, disc.Artwork);
+                disc.Title, disc.Artwork, track.Duration);
         }
     }
 

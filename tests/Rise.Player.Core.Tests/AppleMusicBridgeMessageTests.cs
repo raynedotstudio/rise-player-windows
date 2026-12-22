@@ -15,6 +15,16 @@ public sealed class AppleMusicBridgeMessageTests
     }
 
     [TestMethod]
+    public void TryParse_ReadsRenewedSession()
+    {
+        Assert.IsTrue(AppleMusicBridgeMessage.TryParse("""{"type":"session","developerToken":"dev","userToken":"user","storefront":"gb"}""", out var message));
+        Assert.AreEqual(AppleMusicBridgeMessageKind.Session, message.Kind);
+        Assert.AreEqual("dev", message.DeveloperToken);
+        Assert.AreEqual("user", message.UserToken);
+        Assert.AreEqual("gb", message.Storefront);
+    }
+
+    [TestMethod]
     public void TryParse_ReadsStateMessages()
     {
         Assert.IsTrue(AppleMusicBridgeMessage.TryParse("""{"type":"state","playing":true,"positionMs":1234.6,"durationMs":250051}""", out var message));

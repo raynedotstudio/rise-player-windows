@@ -148,14 +148,30 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <!-- Queue header commands: the same size as the mini transport buttons. -->
-    <Style x:Key="QueueHeaderButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
-        <Setter Property="Width" Value="36" />
-        <Setter Property="Height" Value="36" />
+    <!-- The floating box of buttons over a sidebar panel, as the lyrics panel has. SidebarPanelLook shows and hides it. -->
+    <Style x:Key="SidebarToolsStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="Margin" Value="0,0,8,0" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style x:Key="QueueHeaderToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource PlayerControlToggleButtonStyle}">
-        <Setter Property="Width" Value="36" />
-        <Setter Property="Height" Value="36" />
+    <Style x:Key="SidebarToolButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style x:Key="SidebarToolToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource PlayerControlToggleButtonStyle}">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <!-- Carries the accent colour to the light behind the album art, which BeatGlow paints. The border itself is never drawn. -->
+    <Style x:Key="BeatGlowStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
     </Style>
     <!-- Row actions in the queue list. -->
     <Style x:Key="QueueRowButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerControlButtonStyle}">

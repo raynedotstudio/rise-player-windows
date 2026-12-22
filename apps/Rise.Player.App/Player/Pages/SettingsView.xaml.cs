@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
@@ -20,12 +21,17 @@ public sealed partial class SettingsView : UserControl
     private readonly IPlayerSettings preferences = PlayerSettingsStore.Instance;
     private readonly SettingsViewModel settings;
     private readonly ExtensionCatalogViewModel catalog;
-    private readonly SettingsPlaybackPage playbackPage;
-    private readonly SettingsPersonalisePage personalisePage;
-    private readonly SettingsLibraryPage libraryPage;
-    private readonly SettingsExtensionsPage extensionsPage;
-    private readonly SettingsAboutPage aboutPage;
-    private StackPanel? allPagesPanel;
+    // Each page is made when it is first needed. Making them all together held the app up whenever settings opened.
+    private SettingsGeneralPage? generalPage;
+    private SettingsStreamingPage? streamingPage;
+    private SettingsPlaybackPage? playbackPage;
+    private SettingsTextPage? textPage;
+    private SettingsPersonalisePage? personalisePage;
+    private SettingsLibraryPage? libraryPage;
+    private SettingsExtensionsPage? extensionsPage;
+    private SettingsAboutPage? aboutPage;
+    private readonly StackPanel shownParts = new() { Spacing = 24 };
+    private bool isReady;
 
     public PlayerViewModel ViewModel { get; }
 
@@ -39,6 +45,8 @@ public sealed partial class SettingsView : UserControl
 
         if (compactSidebar)
         {
+            // The sidebar has a heading of its own above this.
+            RootGrid.Margin = new Thickness(0);
             SettingsScroll.Margin = new Thickness(0, 8, 0, 0);
             SettingsFrame.Margin = new Thickness(0, -8, 0, 56);
         }
@@ -50,128 +58,179 @@ public sealed partial class SettingsView : UserControl
             RootGrid.RequestedTheme = theme;
             onThemeChanged(theme);
         };
-        playbackPage = new SettingsPlaybackPage { ViewModel = viewModel, Settings = settings, Preferences = preferences };
-        personalisePage = new SettingsPersonalisePage { ViewModel = viewModel, Settings = settings, Preferences = preferences };
-        personalisePage.ThemeChanged += theme =>
-        {
-            RootGrid.RequestedTheme = theme;
-            onThemeChanged(theme);
-        };
-        personalisePage.SubtitleOptionsRequested += () => ShowSubtitleOptions(1, () => playbackPage.ScrollToSubtitles());
-        playbackPage.SubtitleOptionsRequested += () => ShowSubtitleOptions(2, () => personalisePage.ScrollToSubtitles());
-        libraryPage = new SettingsLibraryPage { ViewModel = viewModel, Settings = settings, Preferences = preferences };
-        extensionsPage = new SettingsExtensionsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = viewModel };
-        aboutPage = new SettingsAboutPage();
-
         SettingsTokenView.ItemsSource = segments;
 
         ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
         Unloaded += (_, _) => ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
 
         RootGrid.RequestedTheme = settings.Theme;
-        playbackPage.SetInitializing(true);
-        personalisePage.SetInitializing(true);
-        libraryPage.SetInitializing(true);
-        try
-        {
-            SyncAllFromState();
-        }
-        finally
-        {
-            playbackPage.SetInitializing(false);
-            personalisePage.SetInitializing(false);
-            libraryPage.SetInitializing(false);
-        }
-        UpdateComponentStates();
+        isReady = true;
         SettingsTokenView.SelectedItem = segments[0];
         ShowPage(segments[0].Page);
     }
 
+    private SettingsGeneralPage GeneralPage => generalPage ??= Ready(
+        new SettingsGeneralPage { ViewModel = ViewModel, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+
+    private SettingsStreamingPage StreamingPage => streamingPage ??= Ready(
+        new SettingsStreamingPage { Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+
+    private SettingsTextPage TextPage => textPage ??= Ready(
+        new SettingsTextPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+
+    private SettingsPlaybackPage PlaybackPage => playbackPage ??= Ready(
+        new SettingsPlaybackPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
+        page =>
+        {
+            page.SyncFromState();
+            page.ApplyComponentStates(IsEqualiserReady);
+        });
+
+    private SettingsLibraryPage LibraryPage => libraryPage ??= Ready(
+        new SettingsLibraryPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+
+    private SettingsPersonalisePage PersonalisePage
+    {
+        get
+        {
+            if (personalisePage is not null) return personalisePage;
+            personalisePage = Ready(
+                new SettingsPersonalisePage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
+                page =>
+                {
+                    page.SyncFromState();
+                    page.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
+                });
+            personalisePage.ThemeChanged += theme =>
+            {
+                RootGrid.RequestedTheme = theme;
+                onThemeChanged(theme);
+            };
+            return personalisePage;
+        }
+    }
+
+    private SettingsExtensionsPage ExtensionsPage => extensionsPage ??= new SettingsExtensionsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = ViewModel };
+
+    private SettingsAboutPage AboutPage => aboutPage ??= new SettingsAboutPage();
+
+    private bool IsEqualiserReady => PlayerSettingsStore.Instance.IsComponentEnabled("Equaliser") && ViewModel.IsEqualiserInstalled;
+
+    // Fills a new page from what is saved, without taking that for the user changing settings.
+    private static T Ready<T>(T page, Action<T, bool> setInitializing, Action<T> sync)
+    {
+        setInitializing(page, true);
+        try
+        {
+            sync(page);
+        }
+        finally
+        {
+            setInitializing(page, false);
+        }
+        return page;
+    }
+
     private void SyncAllFromState()
     {
-        playbackPage.SyncFromState();
-        personalisePage.SyncFromState();
-        libraryPage.SyncFromState();
+        generalPage?.SyncFromState();
+        streamingPage?.SyncFromState();
+        textPage?.SyncFromState();
+        playbackPage?.SyncFromState();
+        personalisePage?.SyncFromState();
+        libraryPage?.SyncFromState();
     }
 
     private void RefreshExtensionList()
     {
         UpdateComponentStates();
-        playbackPage.RefreshLyricsExtensionState();
-        personalisePage.RefreshLyricsExtensionState();
+        textPage?.RefreshLyricsExtensionState();
     }
 
     private void OnExtensionsReloaded()
     {
         RefreshExtensionList();
-        libraryPage.SyncFromState();
-        extensionsPage.Refresh();
+        libraryPage?.SyncFromState();
+        extensionsPage?.Refresh();
     }
 
     private void OnSettingsTokenViewSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (SettingsTokenView.SelectedItem is SettingsSegment segment)
-            ShowPage(segment.Page);
+        if (SettingsTokenView.SelectedItem is not SettingsSegment segment) return;
+        ShowPage(segment.Page);
+        ShowSelectedTab();
     }
+
+    // The tabs scroll where there is no room for them all, and a setting found by search can be on any of them.
+    private void ShowSelectedTab() =>
+        (SettingsTokenView.ContainerFromItem(SettingsTokenView.SelectedItem) as UIElement)?.StartBringIntoView();
 
     // Opens the Library segment with the library locations expander expanded, so folders can be added there.
-    public void ShowLibraryLocations()
-    {
-        SelectSegment(0);
-        ShowPage(0);
-        libraryPage.ExpandLibraryLocations();
-    }
+    public void ShowLibraryLocations() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandLibraryLocations());
 
     // Opens the Library segment with the CD ripping options expander expanded.
-    public void ShowCdRippingOptions()
+    public void ShowCdRippingOptions() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandCdRipping());
+
+    // Opens the lyrics section, which is the second half of the Playback tab.
+    public void ShowLyricsSettings() => OpenAt(SettingsPage.Playback, () => BringIntoView(TextPage, ratio: 0));
+
+    // The tabs go back to the first one when their template is applied, so on settings that have only just been made that
+    // has to happen before a tab is chosen, and it can only happen once they are on the page.
+    private void OpenAt(SettingsPage page, Action then)
     {
-        SelectSegment(0);
-        ShowPage(0);
-        libraryPage.ExpandCdRipping();
+        if (IsLoaded)
+        {
+            SettingsTokenView.ApplyTemplate();
+            SelectSegment(page);
+            ShowPage(page);
+            then();
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            Loaded -= OnLoaded;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (IsLoaded) OpenAt(page, then);
+            });
+        }
+        Loaded += OnLoaded;
     }
 
-    private void SelectSegment(int page)
+    private void SelectSegment(SettingsPage page)
     {
         var segment = segments.First(s => s.Page == page);
         if (!ReferenceEquals(SettingsTokenView.SelectedItem, segment))
             SettingsTokenView.SelectedItem = segment;
     }
 
-    private void ShowPage(int page)
+    private void ShowPage(SettingsPage page)
     {
-        // SelectionChanged can fire during InitializeComponent, before the page fields are assigned.
-        if (SettingsFrame is null || libraryPage is null || playbackPage is null || personalisePage is null || aboutPage is null) return;
+        // SelectionChanged can fire during InitializeComponent, before there is anything to show.
+        if (!isReady || shownPage == page) return;
+        shownPage = page;
 
-        SettingsFrame.Content = null;
-        allPagesPanel?.Children.Clear();
-
-        UIElement? content;
-        if (page == -1)
-        {
-            allPagesPanel ??= new StackPanel { Spacing = 24 };
-            allPagesPanel.Children.Add(libraryPage);
-            allPagesPanel.Children.Add(playbackPage);
-            allPagesPanel.Children.Add(personalisePage);
-            allPagesPanel.Children.Add(RefreshAndReturn(extensionsPage));
-            allPagesPanel.Children.Add(aboutPage);
-            content = allPagesPanel;
-        }
-        else
-        {
-            content = page switch
-            {
-                0 => libraryPage,
-                1 => playbackPage,
-                2 => personalisePage,
-                3 => aboutPage,
-                4 => RefreshAndReturn(extensionsPage),
-                _ => null,
-            };
-        }
-        SettingsFrame.Content = content;
-        if (content is not null)
-            SlidePageUp(content);
+        shownParts.Children.Clear();
+        foreach (var part in PartsOf(page)) shownParts.Children.Add(part);
+        // Its list is read afresh each time it is shown.
+        if (page == SettingsPage.General) ExtensionsPage.Refresh();
+        SettingsFrame.Content = shownParts;
+        SettingsScroll.ChangeView(null, 0, null, disableAnimation: true);
+        SlidePageUp(shownParts);
     }
+
+    private SettingsPage? shownPage;
+
+    // What a tab holds, from the top down.
+    private UserControl[] PartsOf(SettingsPage page) => page switch
+    {
+        SettingsPage.General => [GeneralPage, ExtensionsPage],
+        SettingsPage.Personalise => [PersonalisePage],
+        SettingsPage.Library => [LibraryPage, StreamingPage],
+        SettingsPage.Playback => [PlaybackPage, TextPage],
+        _ => [AboutPage],
+    };
 
     // Fades the page in while sliding it up from slightly below its final position.
     private static void SlidePageUp(UIElement page)
@@ -198,120 +257,172 @@ public sealed partial class SettingsView : UserControl
         storyboard.Begin();
     }
 
-    private static SettingsExtensionsPage RefreshAndReturn(SettingsExtensionsPage page)
-    {
-        page.Refresh();
-        return page;
-    }
-
-    // Switches to the target segment and scrolls its subtitle section into view.
-    private void ShowSubtitleOptions(int segment, Action scroll)
-    {
-        SelectSegment(segment);
-        scroll();
-    }
-
-    // A searchable setting: its localised label, the segment it lives on, and how to scroll to it.
-    private sealed record SettingTarget(string LabelKey, int Segment, Func<SettingsView, FrameworkElement> Element)
-    {
-        public string Label => Strings.Get(LabelKey);
-    }
-
     private readonly SettingsSegment[] segments =
     {
-        new(-1, "", "Settings_Segment_All.Content"),
-        new(0, "\uEA69", "Settings_Segment_Library.Content"),
-        new(1, "\uE768", "Settings_Segment_Playback.Content"),
-        new(2, "\uE771", "Settings_Segment_Personalise.Content"),
-        new(4, "\uEA86", "Settings_Segment_Extensions.Content"),
-        new(3, "\uE946", "Settings_AboutCommand.Label"),
+        new(SettingsPage.General, "\uE713", "Settings_Segment_General.Content"),
+        new(SettingsPage.Personalise, "\uE771", "Settings_Segment_Personalise.Content"),
+        new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
+        new(SettingsPage.Playback, "\uE768", "Settings_Segment_Playback.Content"),
+        new(SettingsPage.About, "\uE946", "Settings_AboutCommand.Label"),
     };
 
-    private static readonly SettingTarget[] searchTargets =
+    private SettingsSearchIndex? searchIndex;
+
+    // Made afresh each time the search is started, since which settings apply changes with extensions and devices.
+    private void OnSettingsSearchGotFocus(object sender, RoutedEventArgs args)
     {
-        new("Settings_Theme.Header", 2, v => v.personalisePage.ThemeCombo),
-        new("Settings_NoticePosition.Header", 2, v => v.personalisePage.NoticePositionCard.PositionCombo),
-        new("Settings_WindowBackground.Header", 2, v => v.personalisePage.WindowBackgroundCombo),
-        new("Settings_SectionVisualiser.Header", 2, v => v.personalisePage.VisualiserSection),
-        new("Settings_Subtitles.Text", 2, v => v.personalisePage.SubtitlesHeader),
-        new("Settings_SubtitleFont.Header", 2, v => v.personalisePage.SubtitleFontCombo),
-        new("Settings_Crossfade.Header", 1, v => v.playbackPage.CrossfadeExpander.EnabledToggle),
-        new("Settings_AlwaysResume.Header", 0, v => v.libraryPage.AutoResumeToggle),
-        new("Settings_ShowRecentMedia.Header", 0, v => v.libraryPage.ShowRecentToggle),
-        new("Settings_PlaybackPositionHistory.Header", 0, v => v.libraryPage.PositionHistoryToggle),
-        new("Settings_VolumeBoost.Header", 1, v => v.playbackPage.VolumeBoostSlider),
-        new("Settings_AutoResize.Header", 1, v => v.playbackPage.AutoResizeCombo),
-        new("Settings_AudioDevice.Header", 1, v => v.playbackPage.AudioDeviceCombo),
-        new("Settings_EmbedExternalSubtitles.Header", 1, v => v.playbackPage.EmbedExternalSubtitlesToggle),
-        new("Settings_LyricsInternet.Header", 1, v => v.playbackPage.LyricsInternetToggle),
-        new("Settings_StreamQuality.Header", 1, v => v.playbackPage.StreamQualityCombo),
-        new("Settings_SoundProfile.Header", 1, v => v.playbackPage.SoundProfileCombo),
-    };
+        searchHasFocus = true;
+        searchIndex = BuildSearchIndex();
+    }
+
+    private const double SearchBoxWidth = 260;
+    private double tokensWidth = double.PositiveInfinity;
+    private bool searchIsButton;
+    private bool searchIsOpen;
+    private bool searchHasFocus;
+
+    private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // The last tab only exists once there has been room to show it; until then the tabs need more than there is.
+        if (SettingsTokenView.Visibility == Visibility.Visible && SettingsTokenView.ItemsPanelRoot is { } panel
+            && SettingsTokenView.ContainerFromIndex(segments.Length - 1) is FrameworkElement { ActualWidth: > 0 } last)
+            tokensWidth = last.TransformToVisual(panel).TransformPoint(default).X + last.ActualWidth;
+
+        searchIsButton = HeaderRow.ActualWidth < tokensWidth + HeaderRow.ColumnSpacing + SearchBoxWidth;
+        if (!searchIsButton) searchIsOpen = false;
+        ShowSearch();
+    }
+
+    // With no room beside the tabs the search is a button, so the tabs are never cut short for it. Pressed, the box takes
+    // the tabs' place until it is done with.
+    private void ShowSearch()
+    {
+        var isOverTabs = searchIsButton && searchIsOpen;
+        SettingsSearchButton.Visibility = (searchIsButton && !searchIsOpen).ToVisibility();
+        SettingsSearchBox.Visibility = (!searchIsButton || searchIsOpen).ToVisibility();
+        SettingsTokenView.Visibility = (!isOverTabs).ToVisibility();
+        Grid.SetColumn(SettingsSearchBox, isOverTabs ? 0 : 1);
+        Grid.SetColumnSpan(SettingsSearchBox, isOverTabs ? 2 : 1);
+        SettingsSearchBox.Width = isOverTabs ? double.NaN : SearchBoxWidth;
+    }
+
+    private void OnSettingsSearchButtonClick(object sender, RoutedEventArgs args)
+    {
+        searchIsOpen = true;
+        ShowSearch();
+        SettingsSearchBox.UpdateLayout();
+        SettingsSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void CloseSearch()
+    {
+        if (!searchIsOpen) return;
+        searchIsOpen = false;
+        SettingsSearchBox.Text = "";
+        SettingsSearchBox.ItemsSource = null;
+        ShowSearch();
+    }
+
+    private void OnSettingsSearchLostFocus(object sender, RoutedEventArgs args)
+    {
+        searchHasFocus = false;
+        // Focus also leaves for a moment on its way between the box, its buttons and the list under it.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!searchHasFocus && !SettingsSearchBox.IsSuggestionListOpen) CloseSearch();
+        });
+    }
+
+    private void OnSettingsSearchKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != Windows.System.VirtualKey.Escape || !searchIsOpen) return;
+        args.Handled = true;
+        CloseSearch();
+        SettingsSearchButton.Focus(FocusState.Keyboard);
+    }
+
+    private SettingsSearchIndex BuildSearchIndex()
+    {
+        var index = new SettingsSearchIndex();
+        foreach (var segment in segments)
+        {
+            foreach (var part in PartsOf(segment.Page)) index.AddPage(segment.Page, segment.Label, part);
+        }
+        return index;
+    }
 
     private void OnSettingsSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        var query = sender.Text?.Trim() ?? string.Empty;
-        sender.ItemsSource = query.Length == 0
-            ? null
-            : searchTargets.Where(t => t.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        if (string.IsNullOrWhiteSpace(sender.Text))
+        {
+            sender.ItemsSource = null;
+            return;
+        }
+        var found = (searchIndex ??= BuildSearchIndex()).Find(sender.Text);
+        sender.ItemsSource = found.Count > 0 ? found
+            : new[] { new SettingsSearchResult(Strings.Get("Settings_SearchNothing.Text"), "", SettingsPage.General, null, Array.Empty<SettingsExpander>()) };
     }
 
-    private void OnSettingsSearchSuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is not SettingTarget target) return;
-        sender.Text = string.Empty;
-        GoToSetting(target);
-    }
-
+    // Enter without choosing takes the best match.
     private void OnSettingsSearchQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        var query = args.QueryText?.Trim() ?? string.Empty;
-        var match = searchTargets.FirstOrDefault(t => t.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase));
-        if (match is null) return;
-        sender.Text = string.Empty;
-        GoToSetting(match);
+        var chosen = args.ChosenSuggestion as SettingsSearchResult
+            ?? (searchIndex ??= BuildSearchIndex()).Find(args.QueryText ?? "").FirstOrDefault();
+        if (chosen?.Element is null) return;
+        sender.Text = "";
+        sender.ItemsSource = null;
+        CloseSearch();
+        GoToSetting(chosen);
     }
 
-    // Switches to the setting's segment, then brings its element into view.
-    private void GoToSetting(SettingTarget target)
+    // Opens the setting's page and whatever it is folded inside, then scrolls to it and picks it out for a moment.
+    private void GoToSetting(SettingsSearchResult setting)
     {
-        // Keep the segment and the shown page in step; ShowPage is the single source of truth for which page is visible.
-        SelectSegment(target.Segment);
-        ShowPage(target.Segment);
-        var element = target.Element(this);
-        DispatcherQueue.TryEnqueue(() => element.StartBringIntoView());
+        SelectSegment(setting.Page);
+        ShowPage(setting.Page);
+        foreach (var expander in setting.Expanders) expander.IsExpanded = true;
+        if (setting.Element is SettingsExpander own) own.IsExpanded = true;
+
+        BringIntoView(setting.Element!, ratio: 0.3, () => PickOut(setting.Element!));
     }
 
-    // About is reached only from the overflow menu, so it is not a segment.
-    private void OnAboutClick(object sender, RoutedEventArgs e)
+    // Scrolls once the page has been laid out and has slid into place, or it would scroll to where the setting was.
+    private void BringIntoView(FrameworkElement element, double ratio, Action? then = null)
     {
-        if (SettingsFrame is null || aboutPage is null) return;
-        SettingsFrame.Content = aboutPage;
-    }
-
-    private void OnFeedbackClick(object sender, RoutedEventArgs e)
-        => _ = ExtensionRegistry.OpenLinkAsync(ExtensionRegistry.FeedbackUriRequest);
-
-    private void OnLanguageMenuClick(object sender, RoutedEventArgs e)
-    {
-        var flyout = new MenuFlyout();
-        foreach (var (tag, key) in new[]
+        var settled = DispatcherQueue.CreateTimer();
+        searchTimer = settled;
+        settled.Interval = TimeSpan.FromMilliseconds(320);
+        settled.IsRepeating = false;
+        settled.Tick += (_, _) =>
         {
-            ("en-GB", "Settings_Language_EnGB.Content"),
-            ("en-US", "Settings_Language_EnUS.Content"),
-            ("es-ES", "Settings_Language_EsES.Content"),
-        })
+            if (!ReferenceEquals(searchTimer, settled)) return;
+            // The tabs may not have been made yet when this one was chosen.
+            ShowSelectedTab();
+            element.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true, VerticalAlignmentRatio = ratio });
+            then?.Invoke();
+        };
+        settled.Start();
+    }
+
+    // Kept so the timer is not collected before it ticks, and so a newer search replaces an older one.
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? searchTimer;
+
+    private void PickOut(FrameworkElement setting)
+    {
+        if (setting is not Control card) return;
+        card.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        card.BorderThickness = new Thickness(2);
+        var done = DispatcherQueue.CreateTimer();
+        searchTimer = done;
+        done.Interval = TimeSpan.FromSeconds(1.8);
+        done.IsRepeating = false;
+        done.Tick += (_, _) =>
         {
-            var item = new ToggleMenuFlyoutItem { Text = Strings.Get(key), Tag = tag, IsChecked = tag == settings.Language };
-            item.Click += (s, _) =>
-            {
-                if (s is ToggleMenuFlyoutItem { Tag: string selected })
-                    settings.SetLanguage(selected, Strings.Get(key));
-            };
-            flyout.Items.Add(item);
-        }
-        flyout.ShowAt(sender as FrameworkElement);
+            card.ClearValue(Control.BorderBrushProperty);
+            card.ClearValue(Control.BorderThicknessProperty);
+        };
+        done.Start();
     }
 
     private void OnResetSettingsClick(object sender, RoutedEventArgs e) =>
@@ -341,8 +452,7 @@ public sealed partial class SettingsView : UserControl
 
         await ViewModel.ChangeVisualisationCommand.ExecuteAsync(AudioVisualisation.AlbumArt.ToString());
         ViewModel.VisualiserMode = false;
-        playbackPage.ResetFromDefaults();
-        await personalisePage.ResetLyricsFromDefaultsAsync();
+        await TextPage.ResetLyricsFromDefaultsAsync();
         if (!ViewModel.IsPitchPreserved)
             ViewModel.TogglePreservePitchCommand.Execute(null);
         ViewModel.SelectSoundProfileCommand.Execute(SoundProfile.Flat.ToString());
@@ -352,9 +462,7 @@ public sealed partial class SettingsView : UserControl
 
     private void UpdateComponentStates()
     {
-        var eqEnabled = PlayerSettingsStore.Instance.IsComponentEnabled("Equaliser");
-        var eqInstalled = eqEnabled && ViewModel.IsEqualiserInstalled;
-        playbackPage.ApplyComponentStates(eqInstalled);
-        personalisePage.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
+        playbackPage?.ApplyComponentStates(IsEqualiserReady);
+        personalisePage?.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
     }
 }

@@ -51,6 +51,9 @@ internal sealed class PlayerMenus : IDisposable
         navigateArtist = showArtist;
     }
 
+    /// <summary>Where the queue's Show album and Show artist lead: nowhere while the hub is not behind the player.</summary>
+    internal QueueNavigation QueueNavigation => hubOpen?.Invoke() == true ? new(navigateAlbum, navigateArtist) : new(null, null);
+
     internal PlayerMenus(PlayerViewModel model, IntPtr owner, Action showVideoPanel, Action showSettingsPanel,
         Action<TransportControl> showBarFlyout)
     {
@@ -192,6 +195,7 @@ internal sealed class PlayerMenus : IDisposable
     {
         ComposeHubNavigation(items, Strings.Get("Menu_ShowAlbum.Text"), Icons.Album, () => model.Properties?.Album, () => navigateAlbum);
         ComposeHubNavigation(items, Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => model.Properties?.Artist, () => navigateArtist);
+        ComposeITunesStore(items);
 
         // Share, Cast
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
@@ -234,6 +238,15 @@ internal sealed class PlayerMenus : IDisposable
             }
             item.Visibility = (hasPage && navigate() is not null && (hubOpen?.Invoke() ?? false)).ToVisibility();
         });
+    }
+
+    private void ComposeITunesStore(IList<MenuFlyoutItemBase> items)
+    {
+        var item = new MenuFlyoutItem { Text = Strings.Get("Menu_ShowInITunesStore.Text"), Icon = MenuIcons.Create(Icons.OpenInNewWindow) };
+        item.Click += (_, _) => { if (model.Properties?.Path is { } path) ITunesStore.Show(path, model); };
+        items.Add(item);
+        overflowGroup.Add(item);
+        updates.Add(() => item.Visibility = ITunesStore.CanShow(model.Properties?.Path).ToVisibility());
     }
 
     // Extensions load in the background, so their menu items are added after the menus are first composed.

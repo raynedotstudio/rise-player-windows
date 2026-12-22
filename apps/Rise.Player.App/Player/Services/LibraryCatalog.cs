@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Rise.Library;
 using Rise.Library.Native;
 
@@ -9,6 +10,9 @@ namespace Rise.App.Player.Services;
 // never rebuild it themselves.
 internal sealed class LibraryCatalog : IDisposable
 {
+    // Far longer than any page takes between asking for the catalog and reading from it.
+    private static readonly TimeSpan RetireDelay = TimeSpan.FromSeconds(5);
+
     private readonly LibraryIndexer indexer;
     private readonly object gate = new();
     private RiseHubCatalog? current;
@@ -36,8 +40,7 @@ internal sealed class LibraryCatalog : IDisposable
                 // Compared on read rather than on the event, so a page that re-reads first never gets the old songs.
                 var version = StreamingLibraryStore.Version;
                 if (current is not null && version == streamingVersion) return current;
-                current?.Dispose();
-                current = null;
+                Retire();
                 try
                 {
                     streamingVersion = version;
@@ -52,15 +55,19 @@ internal sealed class LibraryCatalog : IDisposable
         }
     }
 
-    // A call already running on the old catalog finishes safely: its handle is released only after the call returns.
     private void OnSourceChanged(object? sender, EventArgs e)
     {
-        lock (gate)
-        {
-            current?.Dispose();
-            current = null;
-        }
+        lock (gate) Retire();
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // The index changes on a background thread, so a page may have just been handed the old catalog and not read it yet.
+    // Closing it at once would crash that page; it is closed a little later instead, still promptly for its memory.
+    private void Retire()
+    {
+        if (current is not { } old) return;
+        current = null;
+        _ = Task.Delay(RetireDelay).ContinueWith(_ => old.Dispose(), TaskScheduler.Default);
     }
 
     public void Dispose()

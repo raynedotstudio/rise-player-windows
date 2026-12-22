@@ -92,6 +92,16 @@ public sealed class RiseHubCatalog : IDisposable
     }
 
     /// <summary>
+    /// The artists named by <paramref name="credits"/> (one credit per song, such as "Anne-Marie &amp; Little Mix"),
+    /// the most credited first. The songs need not be in the library.
+    /// </summary>
+    public string[] ArtistsIn(IEnumerable<string> credits)
+    {
+        Check(RiseNative.rise_hub_catalog_artists_in(_handle, Json(credits.ToArray(), RiseJsonContext.Default.StringArray), out var json));
+        return TakeJson(json, RiseJsonContext.Default.StringArray);
+    }
+
+    /// <summary>
     /// Matches <paramref name="query"/> against the sections <paramref name="filter"/> includes. On
     /// <see cref="LibrarySearchFilter.All"/> sections and entries are ranked by relevance; otherwise entries follow the sort.
     /// </summary>

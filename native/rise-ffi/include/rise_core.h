@@ -353,6 +353,15 @@ RiseStatus rise_hub_catalog_rows_for_paths(const RiseHubCatalog *catalog,
                                            const char *paths_json,
                                            RiseBuffer *out);
 
+// Writes the artists that `credits_json` (a JSON array with each song's credit) names, as a JSON
+// array of names with the most credited first. The songs need not be in the catalog.
+//
+// # Safety
+// `catalog` must be a live handle; `credits_json` a valid string argument; `out` writable.
+RiseStatus rise_hub_catalog_artists_in(const RiseHubCatalog *catalog,
+                                       const char *credits_json,
+                                       RiseBuffer *out);
+
 // Searches the catalog. `request_json` is `{query, filter?, sort?, descending?}` with filter
 // `all|songs|albums|artists|videos`. Writes `[{kind, entries: [position...]}]`: on the All filter
 // sections and entries are ranked by relevance, otherwise entries follow the sort.
@@ -606,6 +615,14 @@ RiseStatus rise_queue_remove_at(const RiseQueue *queue, size_t position, bool *o
 // # Safety
 // `queue` must be a live handle.
 RiseStatus rise_queue_swap(const RiseQueue *queue, size_t a, size_t b);
+
+// Makes `order_json` (a JSON array of positions, first to play first) the order tracks play in and
+// removes every track it leaves out. It must name the current track, which stays current. While
+// shuffling, only the shuffle order changes.
+//
+// # Safety
+// `queue` must be a live handle; `order_json` valid.
+RiseStatus rise_queue_arrange(const RiseQueue *queue, const char *order_json, bool shuffling);
 
 // Moves a track from `from` to `to`; the current track stays current.
 //

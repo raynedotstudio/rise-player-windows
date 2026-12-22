@@ -6,7 +6,7 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
-internal readonly record struct MediaTags(string Title, string Artist, string Album, byte[]? Artwork);
+internal readonly record struct MediaTags(string Title, string Artist, string Album, byte[]? Artwork, TimeSpan Duration = default);
 
 /// <summary>
 /// Reads and caches the tags shown on queue rows using the native Rust tag parser.
@@ -44,7 +44,8 @@ internal static class MediaTagReader
                 string.IsNullOrWhiteSpace(nativeTags.Title) ? fallbackTitle : nativeTags.Title,
                 nativeTags.Artist ?? string.Empty,
                 nativeTags.Album ?? string.Empty,
-                Shared(nativeTags.Artwork));
+                Shared(nativeTags.Artwork),
+                nativeTags.Duration);
         }
 
         return new MediaTags(fallbackTitle, string.Empty, string.Empty, null);

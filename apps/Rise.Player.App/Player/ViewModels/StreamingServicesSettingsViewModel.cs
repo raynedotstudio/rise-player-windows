@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -28,6 +29,14 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     }
 
     public IReadOnlyList<StreamingProviderAccountViewModel> Providers { get; }
+
+    public StreamingProviderAccountViewModel AppleMusic => Providers.First(account => account.Provider == StreamingProvider.AppleMusic);
+
+    public StreamingProviderAccountViewModel Spotify => Providers.First(account => account.Provider == StreamingProvider.Spotify);
+
+    /// <summary>Which service is signed in to, shown without opening the list of them.</summary>
+    [ObservableProperty]
+    public partial string AccountDescription { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ErrorVisibility))]
@@ -61,6 +70,9 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     {
         foreach (var provider in Providers)
             provider.Refresh();
+        AccountDescription = Providers.FirstOrDefault(provider => provider.IsSignedIn) is { } active
+            ? Strings.Format("Settings_StreamingAccounts_SignedIn", active.Name)
+            : Strings.Get("Settings_StreamingAccounts_SignedOut");
         FusedLibraryDescription = DescribeFusedLibrary(StreamingLibraryStore.Status);
     }
 
@@ -69,8 +81,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     private static string DescribeFusedLibrary(StreamingLibraryStatus status) => status switch
     {
-        { Provider: { } provider, IsReading: true } =>
-            Strings.Format("Settings_FusedLibrary_Reading.Text", StreamingProviderNames.Of(provider), status.SongCount.ToString("N0")),
+        { IsReading: true, Provider: not null } => status.ReadingText,
         { Provider: { } provider, ReadFailed: true } =>
             Strings.Format("Settings_FusedLibrary_Failed.Text", StreamingProviderNames.Of(provider)),
         { Provider: { } provider } =>
@@ -125,7 +136,7 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
 
     public string StatusDescription =>
         IsSignedIn ? "Signed in"
-        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. Rise uses one streaming service at a time."
+        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. Rise Player uses one streaming service at a time."
         : "Not signed in";
 
     public string ActionButtonText => IsSignedIn ? "Sign out" : "Sign in";

@@ -22,6 +22,8 @@ internal interface IPlayerSettings
     string StreamQuality { get; set; }
     bool BrowserCookies { get; set; }
     bool SmartQueue { get; set; }
+    /// <summary>The queue panel's tabs in the order the user keeps them.</summary>
+    IReadOnlyList<QueueTab> QueueTabs { get; set; }
     bool FusedLibrary { get; set; }
     PlayerSettings.SubtitleStyle SubtitleStyle { get; set; }
     ElementTheme Theme { get; set; }

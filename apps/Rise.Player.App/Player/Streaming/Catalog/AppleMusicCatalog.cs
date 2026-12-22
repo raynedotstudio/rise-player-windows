@@ -9,8 +9,8 @@ namespace Rise.App.Player;
 /// <summary>Apple Music's catalogue, in the storefront of the signed-in account.</summary>
 internal sealed class AppleMusicCatalog(StreamingSession session) : IStreamingCatalog
 {
-    // The most of each kind Apple gives for one search.
-    private const int SearchLimit = 25;
+    // The most of each kind Apple gives for one request.
+    private const int SearchLimit = StreamingCatalog.SearchPageSize;
     private const int AlbumsPerRequest = 20;
     private const int ParallelRequests = 4;
     // Bounds the requests one artist can take, far beyond any real discography.
@@ -35,11 +35,20 @@ internal sealed class AppleMusicCatalog(StreamingSession session) : IStreamingCa
 
     public string CacheKey => $"{StreamingProvider.AppleMusic}:{storefront}";
 
-    public async Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken)
+    public async Task<StreamingSearchResults?> SearchAsync(string term, SearchCategory category, int offset, CancellationToken cancellationToken)
     {
+        var types = category switch
+        {
+            SearchCategory.Songs => "songs",
+            SearchCategory.Albums => "albums",
+            SearchCategory.Artists => "artists",
+            SearchCategory.Videos => "music-videos",
+            SearchCategory.Playlists => "playlists",
+            _ => "songs,albums,artists,music-videos,playlists",
+        };
         var json = await AppleMusicApi.GetAsync(
             session,
-            $"catalog/{storefront}/search?types=songs,albums,artists,music-videos,playlists&limit={SearchLimit}&term={Uri.EscapeDataString(term)}",
+            $"catalog/{storefront}/search?types={types}&limit={SearchLimit}&offset={offset}&term={Uri.EscapeDataString(term)}",
             cancellationToken).ConfigureAwait(false);
         if (json is null) return null;
         var results = AppleMusicCatalogParser.ParseSearch(json, storefront);
@@ -52,14 +61,33 @@ internal sealed class AppleMusicCatalog(StreamingSession session) : IStreamingCa
             ? new StreamingArtistRef(StreamingProvider.AppleMusic, id, name)
             : null;
 
-    public async Task<StreamingArtistCatalog?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken)
+    public async Task<StreamingArtistPage?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken)
     {
         var json = await AppleMusicApi.GetAsync(session, $"catalog/{storefront}/artists/{artist.Id}?views={ArtistViews}", cancellationToken).ConfigureAwait(false);
         if (json is null || AppleMusicCatalogParser.ParseArtistViews(json, storefront) is not { } views) return null;
 
-        // The page carries the start of each view. Top songs is a short list by nature; the rest are read to the end.
-        Task<IReadOnlyList<StreamingHomeItem>> ReadAll(string view) => ReadToEndAsync(views.GetValueOrDefault(view), cancellationToken);
         IReadOnlyList<StreamingHomeItem> Start(string view) => views.GetValueOrDefault(view)?.Items ?? [];
+        Remember(Start(MusicVideos));
+        var start = new StreamingArtistCatalog(artist)
+        {
+            TopSongs = Start(TopSongs),
+            LatestRelease = Start(LatestRelease).FirstOrDefault(),
+            Albums = Start(FullAlbums),
+            Singles = Start(Singles),
+            LiveAlbums = Start(LiveAlbums),
+            Compilations = Start(Compilations),
+            AppearsOn = Start(AppearsOn),
+            Playlists = Start(Playlists),
+            MusicVideos = Start(MusicVideos),
+        };
+        // Top songs is a short list by nature, so what it has further on is never read.
+        var hasMore = views.Any(view => view.Key is not (TopSongs or LatestRelease) && view.Value.Next is not null);
+        return new StreamingArtistPage(start, hasMore ? ReadWholeAsync(start, views, cancellationToken) : Task.FromResult(start));
+    }
+
+    private async Task<StreamingArtistCatalog> ReadWholeAsync(StreamingArtistCatalog start, IReadOnlyDictionary<string, StreamingItemPage> views, CancellationToken cancellationToken)
+    {
+        Task<IReadOnlyList<StreamingHomeItem>> ReadAll(string view) => ReadToEndAsync(views.GetValueOrDefault(view), cancellationToken);
         var albums = ReadAll(FullAlbums);
         var singles = ReadAll(Singles);
         var live = ReadAll(LiveAlbums);
@@ -70,10 +98,8 @@ internal sealed class AppleMusicCatalog(StreamingSession session) : IStreamingCa
         await Task.WhenAll(albums, singles, live, compilations, appearsOn, playlists, videos).ConfigureAwait(false);
 
         Remember(videos.Result);
-        return new StreamingArtistCatalog(artist)
+        return start with
         {
-            TopSongs = Start(TopSongs),
-            LatestRelease = Start(LatestRelease).FirstOrDefault(),
             Albums = albums.Result,
             Singles = singles.Result,
             LiveAlbums = live.Result,

@@ -190,6 +190,27 @@ pub unsafe extern "C" fn rise_hub_catalog_rows_for_paths(
     })
 }
 
+/// Writes the artists that `credits_json` (a JSON array with each song's credit) names, as a JSON
+/// array of names with the most credited first. The songs need not be in the catalog.
+///
+/// # Safety
+/// `catalog` must be a live handle; `credits_json` a valid string argument; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_hub_catalog_artists_in(
+    catalog: *const RiseHubCatalog,
+    credits_json: *const c_char,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let credits = unsafe { json_arg::<Vec<String>>(credits_json, "credits_json") }?;
+        // SAFETY: caller contract.
+        let artists = unsafe { with_catalog(catalog, |c| Ok(c.artists_in(&credits))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, json_buffer(&artists)?, "out") }
+    })
+}
+
 /// Searches the catalog. `request_json` is `{query, filter?, sort?, descending?}` with filter
 /// `all|songs|albums|artists|videos`. Writes `[{kind, entries: [position...]}]`: on the All filter
 /// sections and entries are ranked by relevance, otherwise entries follow the sort.

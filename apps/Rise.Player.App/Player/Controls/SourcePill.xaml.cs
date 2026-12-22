@@ -66,6 +66,7 @@ public sealed partial class SourcePill : UserControl
         var source = Source;
         Visibility = source == LibraryItemSource.Local ? Visibility.Collapsed : Visibility.Visible;
         if (source == LibraryItemSource.Local) return;
+        if (Root is null) FindName(nameof(Root));
 
         StreamingProvider? service = source switch
         {

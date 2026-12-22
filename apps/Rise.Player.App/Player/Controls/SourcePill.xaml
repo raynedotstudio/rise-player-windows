@@ -6,9 +6,10 @@
     VerticalAlignment="Bottom"
     Visibility="Collapsed">
 
-    <!-- The service's logo alone, with no chip or name. The logos are opaque shapes, so they read over any cover;
+    <!-- Made only for an item that has a logo: most cards do not, and every card has one of these.
+         The service's logo alone, with no chip or name. The logos are opaque shapes, so they read over any cover;
          the hairline keeps a white logo visible on a white cover. -->
-    <Grid x:Name="Root" Width="20" Height="20">
+    <Grid x:Name="Root" x:Load="False" Width="20" Height="20">
         <Image x:Name="LogoImage" Stretch="Uniform" Visibility="Collapsed" />
         <Border
             x:Name="LogoEdge"

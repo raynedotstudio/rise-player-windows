@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,31 +16,67 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class StreamingCatalog
 {
+    /// <summary>How many results of each kind one search request gives.</summary>
+    internal const int SearchPageSize = 25;
+    // Read together when one kind is asked for, which makes 125 results of it. Past that they have little to do with the search.
+    private const int FurtherSearchPages = 4;
+
     // Kept for the session, so going back to a search or an artist shows it at once. Failures are not kept.
     private static readonly SessionLookupCache<StreamingSearchResults> Searches = new(capacity: 64, StringComparer.OrdinalIgnoreCase);
-    private static readonly SessionLookupCache<StreamingArtistCatalog> Artists = new(capacity: 64);
+    private static readonly SessionLookupCache<IReadOnlyList<StreamingHomeItem>> FurtherResults = new(capacity: 64, StringComparer.OrdinalIgnoreCase);
+    private static readonly SessionLookupCache<StreamingArtistPage> Artists = new(capacity: 64);
 
     /// <summary>Searches the whole catalogue; null when there is none to search or the search failed.</summary>
     internal static Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken) =>
         AskAsync(catalog => Searches.GetOrAddAsync(
             $"{catalog.CacheKey}\n{term}",
-            () => catalog.SearchAsync(term, CancellationToken.None),
+            () => catalog.SearchAsync(term, SearchCategory.All, offset: 0, CancellationToken.None),
             cancellationToken), cancellationToken);
 
     /// <summary>
-    /// Everything the catalogue has for an artist. <paramref name="known"/> is the artist on the service a page was
+    /// The next results of one kind after the <paramref name="first"/> that <see cref="SearchAsync"/> gave; null when
+    /// they could not be read.
+    /// </summary>
+    internal static Task<IReadOnlyList<StreamingHomeItem>?> SearchFurtherAsync(
+        string term, SearchCategory category, IReadOnlyList<StreamingHomeItem> first, CancellationToken cancellationToken) =>
+        AskAsync(catalog => FurtherResults.GetOrAddAsync($"{catalog.CacheKey}\n{category}\n{term}", async () =>
+        {
+            var pages = await Task.WhenAll(Enumerable.Range(1, FurtherSearchPages).Select(page =>
+                catalog.SearchAsync(term, category, page * SearchPageSize, CancellationToken.None))).ConfigureAwait(false);
+            return pages.Any(page => page is not null) ? StreamingSearchResults.Further(first, pages, category) : null;
+        }, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// The catalogue's page for an artist, whose whole never fails: a part that cannot be read leaves what there was at
+    /// the start, and is asked for again next time. <paramref name="known"/> is the artist on the service a page was
     /// opened from; without it, or when that is another service, the artist is found by exact name.
     /// </summary>
-    internal static Task<StreamingArtistCatalog?> GetArtistAsync(string name, StreamingArtistRef? known, CancellationToken cancellationToken) =>
+    internal static Task<StreamingArtistPage?> GetArtistAsync(string name, StreamingArtistRef? known, CancellationToken cancellationToken) =>
         AskAsync(catalog =>
         {
             var artist = known?.Provider == catalog.Provider ? known : null;
-            return Artists.GetOrAddAsync($"{catalog.CacheKey}\n{artist?.Id ?? name.Trim().ToUpperInvariant()}", async () =>
+            var key = $"{catalog.CacheKey}\n{artist?.Id ?? name.Trim().ToUpperInvariant()}";
+            return Artists.GetOrAddAsync(key, async () =>
             {
                 artist ??= await catalog.FindArtistAsync(name, CancellationToken.None).ConfigureAwait(false);
-                return artist is null ? null : await catalog.GetArtistAsync(artist, CancellationToken.None).ConfigureAwait(false);
+                if (artist is null || await catalog.GetArtistAsync(artist, CancellationToken.None).ConfigureAwait(false) is not { } page) return null;
+                return page with { Whole = WholeOrStartAsync(page, key) };
             }, cancellationToken);
         }, cancellationToken);
+
+    private static async Task<StreamingArtistCatalog> WholeOrStartAsync(StreamingArtistPage page, string key)
+    {
+        try
+        {
+            return await page.Whole.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsReadFailure(ex))
+        {
+            LogFailure(ex);
+            Artists.Remove(key);
+            return page.Start;
+        }
+    }
 
     /// <summary>The songs of an artist's releases, release by release; null when they could not be read.</summary>
     internal static Task<IReadOnlyList<StreamingAlbumSongs>?> GetSongsAsync(StreamingArtistCatalog artist, CancellationToken cancellationToken) =>
@@ -57,13 +94,18 @@ internal static class StreamingCatalog
             {
                 return Open() is { } catalog ? await ask(catalog).ConfigureAwait(false) : null;
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
-                ex is (HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException))
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsReadFailure(ex))
             {
-                AppLog.Append("streaming.log", $"The service's catalogue could not be read: {ex.Message}");
+                LogFailure(ex);
                 return null;
             }
         }, cancellationToken);
+
+    private static bool IsReadFailure(Exception ex) =>
+        ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException;
+
+    private static void LogFailure(Exception ex) =>
+        AppLog.Append("streaming.log", $"The service's catalogue could not be read: {ex.Message}");
 
     private static IStreamingCatalog? Open()
     {

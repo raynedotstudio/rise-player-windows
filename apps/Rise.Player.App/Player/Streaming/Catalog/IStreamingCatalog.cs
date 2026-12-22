@@ -16,12 +16,17 @@ internal interface IStreamingCatalog
     /// <summary>Names the catalogue, so answers from one country's are not kept for another's.</summary>
     string CacheKey { get; }
 
-    Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken);
+    /// <summary>
+    /// One page of a search, starting <paramref name="offset"/> results in. <paramref name="category"/> is the kind
+    /// wanted; a service may answer with the other kinds too.
+    /// </summary>
+    Task<StreamingSearchResults?> SearchAsync(string term, SearchCategory category, int offset, CancellationToken cancellationToken);
 
     /// <summary>The artist with exactly this name; null when there is none.</summary>
     Task<StreamingArtistRef?> FindArtistAsync(string name, CancellationToken cancellationToken);
 
-    Task<StreamingArtistCatalog?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken);
+    /// <summary>The artist's page, as soon as the first of its sections are known; the rest is still being read.</summary>
+    Task<StreamingArtistPage?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken);
 
     /// <summary>The songs of each release, in the order given. A release that cannot be read is left out.</summary>
     Task<IReadOnlyList<StreamingAlbumSongs>> GetSongsAsync(IReadOnlyList<StreamingHomeItem> releases, CancellationToken cancellationToken);

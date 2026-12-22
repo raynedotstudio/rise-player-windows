@@ -297,9 +297,6 @@
   <data name="Settings_CrossfadeLength.Header" xml:space="preserve">
     <value>Duración del fundido cruzado</value>
   </data>
-  <data name="Settings_Subtitles.Text" xml:space="preserve">
-    <value>Subtítulos</value>
-  </data>
   <data name="Settings_SubtitleSize.Header" xml:space="preserve">
     <value>Tamaño</value>
   </data>
@@ -411,12 +408,6 @@
   <data name="Settings_CustomColours_Add.Content" xml:space="preserve">
     <value>Añadir</value>
   </data>
-  <data name="Settings_SectionAudio.Text" xml:space="preserve">
-    <value>Procesamiento de audio</value>
-  </data>
-  <data name="Settings_SectionStreaming.Text" xml:space="preserve">
-    <value>Streaming</value>
-  </data>
   <data name="Settings_SoundProfile.Header" xml:space="preserve">
     <value>Perfil de sonido</value>
   </data>
@@ -481,7 +472,7 @@
     <value>Ejecuta comandos de mpv o consulta propiedades en tiempo de ejecución</value>
   </data>
   <data name="Settings_SectionExtensions.Text" xml:space="preserve">
-    <value>Extensiones de Rise</value>
+    <value>Extensiones de Rise Player</value>
   </data>
   <data name="Settings_SectionMpvPlugins.Text" xml:space="preserve">
     <value>mpv</value>
@@ -654,33 +645,6 @@
   <data name="Settings_SectionAbout.Text" xml:space="preserve">
     <value>Acerca de</value>
   </data>
-  <data name="Settings_Credits_Rayne.Header" xml:space="preserve">
-    <value>Created by rayne.studio</value>
-  </data>
-  <data name="Settings_Credits_Mpv.Header" xml:space="preserve">
-    <value>libmpv (mpv) - GPL-2.0-or-later</value>
-  </data>
-  <data name="Settings_Credits_Ffmpeg.Header" xml:space="preserve">
-    <value>FFmpeg y mpv-winbuild - shinchiro</value>
-  </data>
-  <data name="Settings_Credits_Vlc.Header" xml:space="preserve">
-    <value>VLC y libvlc - GPL-2.0-or-later</value>
-  </data>
-  <data name="Settings_Credits_Lrclib.Header" xml:space="preserve">
-    <value>LRCLIB - biblioteca abierta de letras LRC</value>
-  </data>
-  <data name="Settings_Credits_Unison.Header" xml:space="preserve">
-    <value>Unison - letras sincronizadas por la comunidad</value>
-  </data>
-  <data name="Settings_Credits_WindowsAppSdk.Header" xml:space="preserve">
-    <value>Windows App SDK - MIT</value>
-  </data>
-  <data name="Settings_Credits_CommunityToolkit.Header" xml:space="preserve">
-    <value>Windows Community Toolkit (Mvvm, Settings Controls, Segmented, Sizers) - MIT</value>
-  </data>
-  <data name="Settings_Credits_TagLib.Header" xml:space="preserve">
-    <value>TagLib# - LGPL-2.1</value>
-  </data>
   <data name="Settings_DefaultPlayer.Header" xml:space="preserve">
     <value>Establecer como reproductor multimedia predeterminado</value>
   </data>
@@ -689,9 +653,6 @@
   </data>
   <data name="Settings_OpenDefaultApps.Content" xml:space="preserve">
     <value>Abrir Aplicaciones predeterminadas</value>
-  </data>
-  <data name="Settings_Segment_All.Content" xml:space="preserve">
-    <value>Todo</value>
   </data>
   <data name="Settings_Segment_Library.Content" xml:space="preserve">
     <value>Biblioteca</value>
@@ -702,20 +663,11 @@
   <data name="Settings_SectionNowPlaying.Text" xml:space="preserve">
     <value>Reproduciendo ahora</value>
   </data>
-  <data name="Settings_MoreSubtitleOptionsPersonalise.Content" xml:space="preserve">
-    <value>Más opciones de subtítulos en Personalizar</value>
-  </data>
-  <data name="Settings_MoreSubtitleOptions.Content" xml:space="preserve">
-    <value>Más opciones de subtítulos en Reproducción</value>
-  </data>
   <data name="Settings_Segment_Playback.Content" xml:space="preserve">
     <value>Reproducción</value>
   </data>
   <data name="Settings_Segment_Personalise.Content" xml:space="preserve">
     <value>Personalización</value>
-  </data>
-  <data name="Settings_Segment_Extensions.Content" xml:space="preserve">
-    <value>Extensiones</value>
   </data>
   <data name="Settings_NoExtensions.Text" xml:space="preserve">
     <value>No hay extensiones instaladas.</value>
@@ -897,15 +849,6 @@
   <data name="Shell_Feedback.ToolTipService.ToolTip" xml:space="preserve">
     <value>Enviar comentarios</value>
   </data>
-  <data name="Settings_AboutGitHub.AutomationProperties.Name" xml:space="preserve">
-    <value>Abrir Rise Player en GitHub</value>
-  </data>
-  <data name="Settings_AboutGitHub.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Abrir Rise Player en GitHub</value>
-  </data>
-  <data name="Settings_AboutGitHubLink.Content" xml:space="preserve">
-    <value>GitHub</value>
-  </data>
   <data name="NowPlaying_Bar.AutomationProperties.Name" xml:space="preserve">
     <value>Reproduciendo</value>
   </data>
@@ -1019,45 +962,6 @@
   </data>
   <data name="Transport_Options.ToolTipService.ToolTip" xml:space="preserve">
     <value>MÁs opciones</value>
-  </data>
-  <data name="Home_OpenMedia.Text" xml:space="preserve">
-    <value>Abrir medios</value>
-  </data>
-  <data name="Home_Files.Header" xml:space="preserve">
-    <value>Abrir archivo(s)</value>
-  </data>
-  <data name="Home_FilesDesc.Text" xml:space="preserve">
-    <value>Busca archivos de audio o vídeo locales</value>
-  </data>
-  <data name="Home_Folder.Header" xml:space="preserve">
-    <value>Abrir carpeta</value>
-  </data>
-  <data name="Home_FolderDesc.Text" xml:space="preserve">
-    <value>Pone en cola y reproduce todos los medios compatibles de una carpeta</value>
-  </data>
-  <data name="Home_Url.Header" xml:space="preserve">
-    <value>Abrir URL</value>
-  </data>
-  <data name="Home_UrlDesc.Text" xml:space="preserve">
-    <value>Reproduce en streaming HLS, DASH, HTTP, RTSP o vídeo web</value>
-  </data>
-  <data name="Home_AudioCd.Header" xml:space="preserve">
-    <value>Abrir CD de audio</value>
-  </data>
-  <data name="Home_AudioCdDesc.Text" xml:space="preserve">
-    <value>Reproduce pistas de un CD de audio en tu unidad</value>
-  </data>
-  <data name="Home_Dvd.Header" xml:space="preserve">
-    <value>Abrir DVD</value>
-  </data>
-  <data name="Home_DvdDesc.Text" xml:space="preserve">
-    <value>Reproduce un DVD desde tu unidad o una imagen .iso</value>
-  </data>
-  <data name="Home_RecentlyPlayed.Text" xml:space="preserve">
-    <value>Reproducido recientemente</value>
-  </data>
-  <data name="Home_Clear.Content" xml:space="preserve">
-    <value>Borrar</value>
   </data>
   <data name="Home_Settings.Content" xml:space="preserve">
     <value>Configuración</value>
@@ -1603,7 +1507,7 @@
     <value>Lista vacia</value>
   </data>
   <data name="PlaylistDetails_Empty.Message" xml:space="preserve">
-    <value>Ninguno de los archivos de esta lista esta disponible.</value>
+    <value>Las canciones que añadas a esta lista aparecerán aquí.</value>
   </data>
   <data name="Vm_Playlist_Empty.Text" xml:space="preserve">
     <value>Esta lista no tiene elementos reproducibles.</value>
@@ -1704,7 +1608,7 @@ Canción de {1}</value>
     <value>Información</value>
   </data>
   <data name="Settings_SectionInternet.Text" xml:space="preserve">
-    <value>Funciones de Internet habilitadas</value>
+    <value>Información de artistas y álbumes</value>
   </data>
   <data name="Settings_SectionIndexing.Text" xml:space="preserve">
     <value>Indexación</value>
@@ -1851,17 +1755,8 @@ n del dispositivo</value>
   <data name="Settings_AddFolderText.Text" xml:space="preserve">
     <value>Añadir carpeta</value>
   </data>
-  <data name="Home_RecentPlay.Text" xml:space="preserve">
-    <value>Reproducir</value>
-  </data>
-  <data name="Home_RecentProperties.Text" xml:space="preserve">
-    <value>Propiedades</value>
-  </data>
   <data name="Feedback_Report.Text" xml:space="preserve">
     <value>Enviar comentarios</value>
-  </data>
-  <data name="Home_RecentRemove.Text" xml:space="preserve">
-    <value>Quitar</value>
   </data>
   <data name="Flyout_OpenFiles.Text" xml:space="preserve">
     <value>Abrir archivos</value>
@@ -1988,9 +1883,6 @@ n del dispositivo</value>
   </data>
   <data name="Queue_List.AutomationProperties.Name" xml:space="preserve">
     <value>Cola</value>
-  </data>
-  <data name="Queue_Empty.Text" xml:space="preserve">
-    <value>AÚn no hay nada en la cola</value>
   </data>
   <data name="Common_Ok.Content" xml:space="preserve">
     <value>Aceptar</value>
@@ -3057,7 +2949,7 @@ n del dispositivo</value>
     <value>Add lyrics, visualisers and more with extensions from the built-in catalogue.</value>
   </data>
   <data name="Onboarding_KeySettings_Description.Text" xml:space="preserve">
-    <value>Tune how Rise looks and behaves. You can change these later in Settings.</value>
+    <value>Ajusta el aspecto y el comportamiento de Rise Player. Puedes cambiarlo más tarde en Configuración.</value>
   </data>
   <data name="Onboarding_AddMedia_FolderCount_One.Text" xml:space="preserve">
     <value>1 folder ready to index</value>
@@ -3337,7 +3229,7 @@ n del dispositivo</value>
     <value>Leyendo tu biblioteca de {0}… {1} canciones por ahora</value>
   </data>
   <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
-    <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez; Rise lo intentará de nuevo al iniciarse.</value>
+    <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez; Rise Player lo intentará de nuevo al iniciarse.</value>
   </data>
   <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
     <value>{0} canciones de tu biblioteca de {1} están en tu biblioteca</value>
@@ -3452,5 +3344,377 @@ n del dispositivo</value>
   </data>
   <data name="Hub_ArtistSongsFailed" xml:space="preserve">
     <value>No se pudieron cargar todas las canciones. Se muestran las de tu biblioteca.</value>
+  </data>
+  <data name="ContentHub_Explore.Content" xml:space="preserve">
+    <value>Explorar</value>
+  </data>
+  <data name="Settings_SidebarItem_Explore.Header" xml:space="preserve">
+    <value>Explorar</value>
+  </data>
+  <data name="Explore_Tabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Secciones de Explorar</value>
+  </data>
+  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="Explore_Tab_ListenNow.Text" xml:space="preserve">
+    <value>Escuchar</value>
+  </data>
+  <data name="Explore_Tab_New.Text" xml:space="preserve">
+    <value>Novedades</value>
+  </data>
+  <data name="Explore_Tab_Radio.Text" xml:space="preserve">
+    <value>Radio</value>
+  </data>
+  <data name="Explore_Tab_Charts.Text" xml:space="preserve">
+    <value>Éxitos</value>
+  </data>
+  <data name="Explore_Tab_Library.Text" xml:space="preserve">
+    <value>Tu biblioteca</value>
+  </data>
+  <data name="Explore_Tab_Home.Text" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="Explore_Tab_LikedSongs.Text" xml:space="preserve">
+    <value>Canciones que te gustan</value>
+  </data>
+  <data name="Explore_Featured.Text" xml:space="preserve">
+    <value>Destacado</value>
+  </data>
+  <data name="Explore_LiveRadio.Text" xml:space="preserve">
+    <value>Radio en directo</value>
+  </data>
+  <data name="Explore_RadioEpisodes.Text" xml:space="preserve">
+    <value>Episodios de radio</value>
+  </data>
+  <data name="Explore_YourStation.Text" xml:space="preserve">
+    <value>Para ti</value>
+  </data>
+  <data name="Explore_Unavailable.Text" xml:space="preserve">
+    <value>No se ha podido cargar esta página. Comprueba tu conexión y actualiza.</value>
+  </data>
+  <data name="Explore_LibraryEmpty.Text" xml:space="preserve">
+    <value>Aún no hay nada aquí. La música que guardes en tu servicio aparecerá aquí.</value>
+  </data>
+  <data name="Explore_NothingPersonal.Text" xml:space="preserve">
+    <value>Apple Music aún no tiene recomendaciones para ti, así que esto es lo que todos escuchan.</value>
+  </data>
+  <data name="Explore_SignInApple.Text" xml:space="preserve">
+    <value>Inicia sesión en Apple Music para ver recomendaciones para ti.</value>
+  </data>
+  <data name="Explore_ExpiredApple.Text" xml:space="preserve">
+    <value>Tu sesión de Apple Music ha caducado. Vuelve a iniciar sesión para ver recomendaciones para ti.</value>
+  </data>
+  <data name="Settings_SearchNothing.Text" xml:space="preserve">
+    <value>Ningún ajuste coincide</value>
+  </data>
+  <data name="About_Version.Text" xml:space="preserve">
+    <value>Versión {0}</value>
+  </data>
+  <data name="About_WhatsNew.Content" xml:space="preserve">
+    <value>Novedades</value>
+  </data>
+  <data name="About_Feedback.Content" xml:space="preserve">
+    <value>Enviar comentarios</value>
+  </data>
+  <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Copia las versiones de la aplicación y de Windows para un informe de errores</value>
+  </data>
+  <data name="About_Studio.Header" xml:space="preserve">
+    <value>Creado por rayne.studio</value>
+  </data>
+  <data name="About_Studio.Description" xml:space="preserve">
+    <value>Descubre en qué más estamos trabajando</value>
+  </data>
+  <data name="About_Source.Header" xml:space="preserve">
+    <value>Código fuente</value>
+  </data>
+  <data name="About_Source.Description" xml:space="preserve">
+    <value>Consulta el código, informa de un problema o sugiere una idea en GitHub</value>
+  </data>
+  <data name="About_BuiltWith.Text" xml:space="preserve">
+    <value>Proyectos de código abierto</value>
+  </data>
+  <data name="About_Credit_Mpv.Text" xml:space="preserve">
+    <value>Reproduce tu música y tus vídeos</value>
+  </data>
+  <data name="About_Credit_Ffmpeg.Text" xml:space="preserve">
+    <value>Descodifica todos los formatos, en compilaciones de shinchiro</value>
+  </data>
+  <data name="About_Credit_Vlc.Text" xml:space="preserve">
+    <value>VLC y libvlc</value>
+  </data>
+  <data name="About_Credit_Lrclib.Text" xml:space="preserve">
+    <value>Biblioteca abierta de letras sincronizadas</value>
+  </data>
+  <data name="About_Credit_Unison.Text" xml:space="preserve">
+    <value>Letras sincronizadas por la comunidad</value>
+  </data>
+  <data name="About_Credit_WindowsAppSdk.Text" xml:space="preserve">
+    <value>El aspecto y los controles de Windows</value>
+  </data>
+  <data name="About_Credit_Toolkit.Text" xml:space="preserve">
+    <value>Tarjetas de ajustes, divisores y más controles</value>
+  </data>
+  <data name="About_Credit_TagLib.Text" xml:space="preserve">
+    <value>Lee y escribe los datos de las canciones</value>
+  </data>
+  <data name="Queue_NothingNext" xml:space="preserve">
+    <value>Nada a continuación</value>
+  </data>
+  <data name="Queue_OneNext" xml:space="preserve">
+    <value>1 canción a continuación</value>
+  </data>
+  <data name="Queue_CountNext" xml:space="preserve">
+    <value>{0} canciones a continuación</value>
+  </data>
+  <data name="Queue_NowPlaying.Text" xml:space="preserve">
+    <value>Reproduciendo</value>
+  </data>
+  <data name="Queue_TabUpNext.Text" xml:space="preserve">
+    <value>A continuación</value>
+  </data>
+  <data name="Queue_TabHistory.Text" xml:space="preserve">
+    <value>Historial</value>
+  </data>
+  <data name="Queue_Tabs.AutomationProperties.Name" xml:space="preserve">
+    <value>Listas de la cola</value>
+  </data>
+  <data name="Queue_Search.PlaceholderText" xml:space="preserve">
+    <value>Buscar en la cola</value>
+  </data>
+  <data name="Queue_Search.AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar en la cola</value>
+  </data>
+  <data name="Queue_SearchButton.AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar en la cola</value>
+  </data>
+  <data name="Queue_SearchButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Buscar en la cola (Ctrl+F)</value>
+  </data>
+  <data name="Queue_PlayRow.AutomationProperties.Name" xml:space="preserve">
+    <value>Reproducir</value>
+  </data>
+  <data name="Queue_PlayRow.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reproducir</value>
+  </data>
+  <data name="Queue_Suggested.AutomationProperties.Name" xml:space="preserve">
+    <value>Añadida por la cola inteligente</value>
+  </data>
+  <data name="Queue_Suggested.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Añadida por la cola inteligente</value>
+  </data>
+  <data name="Queue_NoMatches" xml:space="preserve">
+    <value>Ninguna canción de la cola coincide</value>
+  </data>
+  <data name="Queue_HistoryEmpty" xml:space="preserve">
+    <value>Aquí se muestran las canciones reproducidas</value>
+  </data>
+  <data name="Queue_UpNextEmpty" xml:space="preserve">
+    <value>Nada a continuación. Añade canciones o suelta archivos aquí.</value>
+  </data>
+  <data name="Queue_Undo.Content" xml:space="preserve">
+    <value>Deshacer</value>
+  </data>
+  <data name="Queue_SelectAll.AutomationProperties.Name" xml:space="preserve">
+    <value>Seleccionar todo</value>
+  </data>
+  <data name="Queue_SelectAll.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Seleccionar todo</value>
+  </data>
+  <data name="Queue_SelectionActions.AutomationProperties.Name" xml:space="preserve">
+    <value>Acciones para las canciones seleccionadas</value>
+  </data>
+  <data name="Queue_SelectionActions.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Acciones para las canciones seleccionadas</value>
+  </data>
+  <data name="Queue_SelectDone.Content" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="Queue_Selected" xml:space="preserve">
+    <value>{0} seleccionadas</value>
+  </data>
+  <data name="Queue_SmartTitle.Text" xml:space="preserve">
+    <value>Cola inteligente</value>
+  </data>
+  <data name="Queue_SmartText.Text" xml:space="preserve">
+    <value>Añade canciones similares cuando se acaba la cola</value>
+  </data>
+  <data name="Queue_SmartSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Cola inteligente</value>
+  </data>
+  <data name="Queue_PlayLast" xml:space="preserve">
+    <value>Reproducir al final</value>
+  </data>
+  <data name="Queue_Select" xml:space="preserve">
+    <value>Seleccionar canciones</value>
+  </data>
+  <data name="Queue_RemoveArtist" xml:space="preserve">
+    <value>Quitar todo de {0}</value>
+  </data>
+  <data name="Queue_StopAfter" xml:space="preserve">
+    <value>Detener después de esta canción</value>
+  </data>
+  <data name="Queue_Sort" xml:space="preserve">
+    <value>Ordenar lo siguiente</value>
+  </data>
+  <data name="Queue_Sort_Title" xml:space="preserve">
+    <value>Título</value>
+  </data>
+  <data name="Queue_Sort_Artist" xml:space="preserve">
+    <value>Artista</value>
+  </data>
+  <data name="Queue_Sort_Album" xml:space="preserve">
+    <value>Álbum</value>
+  </data>
+  <data name="Queue_Sort_Length" xml:space="preserve">
+    <value>Duración</value>
+  </data>
+  <data name="Queue_Sort_Reverse" xml:space="preserve">
+    <value>Invertir el orden</value>
+  </data>
+  <data name="Queue_Sort_Mix" xml:space="preserve">
+    <value>Mezclar una vez</value>
+  </data>
+  <data name="Queue_SaveTitle" xml:space="preserve">
+    <value>Guardar la cola como lista</value>
+  </data>
+  <data name="Queue_SaveButton" xml:space="preserve">
+    <value>Guardar</value>
+  </data>
+  <data name="Queue_Saved" xml:space="preserve">
+    <value>La cola se guardó como {0}</value>
+  </data>
+  <data name="Queue_SavedSome" xml:space="preserve">
+    <value>La cola se guardó como {0}, sin {1} canciones en streaming</value>
+  </data>
+  <data name="Queue_RemoveDuplicates" xml:space="preserve">
+    <value>Quitar duplicados</value>
+  </data>
+  <data name="Queue_NoDuplicates" xml:space="preserve">
+    <value>No hay duplicados en la cola</value>
+  </data>
+  <data name="Queue_ClearPlayed" xml:space="preserve">
+    <value>Borrar historial</value>
+  </data>
+  <data name="Queue_ClearNext" xml:space="preserve">
+    <value>Borrar lo siguiente</value>
+  </data>
+  <data name="Queue_Done_Moved" xml:space="preserve">
+    <value>Orden de la cola cambiado</value>
+  </data>
+  <data name="Queue_Done_Sorted" xml:space="preserve">
+    <value>Lo siguiente se ha reordenado</value>
+  </data>
+  <data name="Queue_Done_ClearedNext" xml:space="preserve">
+    <value>Se borró lo siguiente</value>
+  </data>
+  <data name="Queue_Done_ClearedPlayed" xml:space="preserve">
+    <value>Historial borrado</value>
+  </data>
+  <data name="Queue_Done_RemovedOne" xml:space="preserve">
+    <value>Se quitó 1 canción</value>
+  </data>
+  <data name="Queue_Done_Removed" xml:space="preserve">
+    <value>Se quitaron {0} canciones</value>
+  </data>
+  <data name="Settings_SearchButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar ajustes</value>
+  </data>
+  <data name="Settings_SearchButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Buscar ajustes</value>
+  </data>
+  <data name="Explore_SignedOut.Title" xml:space="preserve">
+    <value>Inicia sesión para explorar</value>
+  </data>
+  <data name="Explore_SignedOut.Message" xml:space="preserve">
+    <value>Conecta Apple Music o Spotify para ver novedades, radio y recomendaciones para ti.</value>
+  </data>
+  <data name="Queue_TabAlbum.Text" xml:space="preserve">
+    <value>Álbum</value>
+  </data>
+  <data name="Queue_AlbumEmpty" xml:space="preserve">
+    <value>No hay más canciones de este álbum en la cola</value>
+  </data>
+  <data name="Menu_ShareDeezerLink.Text" xml:space="preserve">
+    <value>Deezer</value>
+  </data>
+  <data name="Settings_PlannedService.Description" xml:space="preserve">
+    <value>Próximamente</value>
+  </data>
+  <data name="Settings_PlannedServiceButton.Content" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="Explore_YouTubeMusicSoon.Text" xml:space="preserve">
+    <value>YouTube Music (próximamente)</value>
+  </data>
+  <data name="Explore_DeezerSoon.Text" xml:space="preserve">
+    <value>Deezer (próximamente)</value>
+  </data>
+  <data name="Explore_SignInText.Text" xml:space="preserve">
+    <value>Iniciar sesión</value>
+  </data>
+  <data name="Settings_StreamingAccounts.Header" xml:space="preserve">
+    <value>Cuenta de streaming</value>
+  </data>
+  <data name="Settings_StreamingAccounts_SignedIn" xml:space="preserve">
+    <value>Sesión iniciada en {0}</value>
+  </data>
+  <data name="Settings_StreamingAccounts_SignedOut" xml:space="preserve">
+    <value>Inicia sesión en un servicio de música en streaming</value>
+  </data>
+  <data name="Menu_ShowInITunesStore.Text" xml:space="preserve">
+    <value>Mostrar en iTunes Store</value>
+  </data>
+  <data name="ITunesStore_NotFound.Text" xml:space="preserve">
+    <value>Esta canción no está en iTunes Store</value>
+  </data>
+  <data name="Hub_FeaturedArtists.Text" xml:space="preserve">
+    <value>Artistas destacados</value>
+  </data>
+  <data name="Playlists_NewNameHeader.Text" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="Playlists_NewDescriptionHeader.Text" xml:space="preserve">
+    <value>Descripción (opcional)</value>
+  </data>
+  <data name="Playlists_NewChooseCover.Text" xml:space="preserve">
+    <value>Elegir una imagen</value>
+  </data>
+  <data name="Queue_MoveTabLeft" xml:space="preserve">
+    <value>Mover a la izquierda</value>
+  </data>
+  <data name="Queue_MoveTabRight" xml:space="preserve">
+    <value>Mover a la derecha</value>
+  </data>
+  <data name="Settings_Segment_General.Content" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings_SectionStartup.Text" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="Settings_SectionNotifications.Text" xml:space="preserve">
+    <value>Notificaciones</value>
+  </data>
+  <data name="Settings_SectionSound.Text" xml:space="preserve">
+    <value>Sonido</value>
+  </data>
+  <data name="Settings_SectionVideo.Text" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="Settings_SectionSubtitles.Text" xml:space="preserve">
+    <value>Subtítulos</value>
+  </data>
+  <data name="Settings_SectionOnlinePlayback.Text" xml:space="preserve">
+    <value>Reproducción desde Internet</value>
+  </data>
+  <data name="Notice_ReadingLibrary.Text" xml:space="preserve">
+    <value>Leyendo tu biblioteca de {0}… {1} de {2} canciones</value>
+  </data>
+  <data name="Home_DropToPlay" xml:space="preserve">
+    <value>Reproducir en Rise Player</value>
   </data>
 </root>

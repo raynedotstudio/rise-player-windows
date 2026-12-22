@@ -23,6 +23,8 @@ public sealed partial class PlayerViewModel
     internal void ExtendQueueIfRunningOut()
     {
         if (disposed || queue.Count == 0 || !PlayerSettingsStore.Instance.SmartQueue) return;
+        // A station never runs out: it picks its own next song.
+        if (AppleMusicTrackUri.TryGetStationId(queue.Current, out _)) return;
         // Repeat keeps the music going by itself; a collection still joining the queue will add songs anyway.
         if (RepeatMode != RepeatMode.Off || queue.NextIndex(repeatAll: false, IsShuffling) >= 0) return;
         if (smartQueueTask is { IsCompleted: false } || collectionResolutionCts is not null || Properties is { IsVideo: true }) return;
@@ -111,28 +113,8 @@ public sealed partial class PlayerViewModel
 
     private void AppendSmartQueueSongs(IReadOnlyList<string> paths)
     {
-        var first = queue.Count;
-        queue.Append(paths);
-        if (IsShuffling)
-        {
-            // The new songs join the shuffle after the song playing.
-            ApplyQueueReplacement();
-        }
-        else
-        {
-            var pendingTags = new List<(QueueItem Item, string Path)>();
-            for (var i = 0; i < paths.Count; i++)
-            {
-                var item = CreateQueueItem(first + i, paths[i], isCurrent: false, out var needsTags);
-                QueueItems.Add(item);
-                if (needsTags) pendingTags.Add((item, paths[i]));
-            }
-            RebuildQueueAlbumItems();
-            QueueChanged?.Invoke(this, EventArgs.Empty);
-            if (pendingTags.Count > 0) _ = LoadQueueTagsAsync(pendingTags);
-        }
-        NotifyNavigation();
-        UpdateNextPath();
+        foreach (var path in paths) suggestedPaths.Add(path);
+        AddToQueue(paths, playNext: false);
         ShowStatusNotice(Strings.Format("Vm_SmartQueue_Added.Text", paths.Count), "\uE8B1");
     }
 }

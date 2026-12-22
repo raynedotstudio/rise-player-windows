@@ -62,9 +62,13 @@ internal sealed class StreamingService : IStreamingService
 {
     internal static StreamingService Instance { get; } = new();
 
-    // The song behind each Spotify track queued for Spotify's own player, so it can be played elsewhere when Spotify
+    // The song behind each track queued for a service's own player, so it can be played elsewhere when the service
     // cannot play it.
     private readonly ConcurrentDictionary<string, MusicTrack> serviceTracks = new(StringComparer.Ordinal);
+
+    private sealed record Album(MusicCollection Songs);
+
+    private readonly SessionLookupCache<Album> albums = new(capacity: 64);
 
     private StreamingService()
     {
@@ -75,7 +79,22 @@ internal sealed class StreamingService : IStreamingService
     public bool IsCollectionLink(string url) =>
         AppleMusicLinkParser.IsAppleMusicUrl(url) || SpotifyLinkParser.IsSpotifyUrl(url);
 
+    // An album's songs do not change, unlike a playlist's, so they are read once a session. What a service gives
+    // depends on who is signed in, so that is part of the key.
     public async Task<MusicCollection> ResolveCollectionAsync(string url, CancellationToken cancellationToken = default)
+    {
+        if (!IsAlbumLink(url)) return await ReadCollectionAsync(url, cancellationToken).ConfigureAwait(false);
+        var key = $"{await Task.Run(() => StreamingSessionStore.SignedInProvider, cancellationToken).ConfigureAwait(false)}\n{url}";
+        var album = await albums.GetOrAddAsync(key, async () => new Album(await ReadCollectionAsync(url, CancellationToken.None).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);
+        if (album!.Songs.Error is not null) albums.Remove(key);
+        return album.Songs;
+    }
+
+    private static bool IsAlbumLink(string url) =>
+        AppleMusicLink.TryParse(url, out var apple) ? apple.Kind == AppleMusicLinkKind.Album
+        : SpotifyLinkParser.TryParseUrl(url, out var spotify) && spotify.Kind == SpotifyLinkKind.Album;
+
+    private static async Task<MusicCollection> ReadCollectionAsync(string url, CancellationToken cancellationToken)
     {
         if (AppleMusicLinkParser.IsAppleMusicUrl(url))
         {
@@ -108,15 +127,32 @@ internal sealed class StreamingService : IStreamingService
         return ResolveOutsideSpotifyAsync(track, cancellationToken);
     }
 
-    public Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default) =>
-        serviceTracks.TryGetValue(path, out var track)
-            ? ResolveOutsideSpotifyAsync(track, cancellationToken)
-            : Task.FromResult<string?>(null);
+    public Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (!serviceTracks.TryGetValue(path, out var track))
+        {
+            // A queue put back from an earlier session knows only what its songs are called.
+            if (!TryGet(path, out var info) || string.IsNullOrWhiteSpace(info.Title)) return Task.FromResult<string?>(null);
+            track = new MusicTrack(info.Title, info.Artist, info.Album, info.ArtworkUrl, null, TimeSpan.Zero);
+        }
+        return MediaSource.IsAppleMusic(path)
+            ? ResolveOutsideServicesAsync(track, cancellationToken)
+            : ResolveOutsideSpotifyAsync(track, cancellationToken);
+    }
 
-    private static async Task<string?> ResolveOutsideSpotifyAsync(MusicTrack track, CancellationToken cancellationToken)
+    private async Task<string?> ResolveOutsideSpotifyAsync(MusicTrack track, CancellationToken cancellationToken)
     {
         if (track.AppleMusicId is { } appleMusicId && StreamingSessionStore.IsSignedIn(StreamingProvider.AppleMusic))
-            return AppleMusicTrackUri.Create(appleMusicId);
+        {
+            var path = AppleMusicTrackUri.Create(appleMusicId);
+            serviceTracks[path] = track;
+            return path;
+        }
+        return await ResolveOutsideServicesAsync(track, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> ResolveOutsideServicesAsync(MusicTrack track, CancellationToken cancellationToken)
+    {
         var watchUrl = await YtDlp.ResolveTrackAsync(track, cancellationToken).ConfigureAwait(false);
         if (watchUrl is not null) return watchUrl;
         return string.IsNullOrWhiteSpace(track.PreviewUrl) ? null : track.PreviewUrl;

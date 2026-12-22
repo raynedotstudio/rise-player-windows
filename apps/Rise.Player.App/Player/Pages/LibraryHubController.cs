@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -34,6 +35,7 @@ public sealed class LibraryHubController
 
     private LibrarySortField sortField;
     private bool isIndexing;
+    private volatile bool isOutOfDate;
     private bool descending;
     private bool grouped;
     private bool isEmpty = true;
@@ -81,7 +83,11 @@ public sealed class LibraryHubController
         this.header = header;
         this.emptyView = emptyView;
 
-        // Hub pages are cached by the sidebar, so they stay subscribed and refresh while hidden.
+        // Hub pages are cached by the sidebar, so they stay subscribed. A hidden one catches up when it is next shown.
+        zoomedIn.Loaded += (_, _) =>
+        {
+            if (isOutOfDate) Refresh();
+        };
         viewModel.LibraryIndexer.IndexChanged += OnIndexChanged;
         viewModel.LibraryIndexer.IndexingStarted += OnIndexingStarted;
         viewModel.LibraryIndexer.IndexingFinished += OnIndexingFinished;
@@ -379,9 +385,30 @@ public sealed class LibraryHubController
     // Square cards are at most 224 wide; the wider video cards ask for more.
     public static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth = 224)
     {
-        card.Cover = ToBitmap(uri, decodeWidth);
-        card.PlaceholderVisibility = Visibility.Collapsed;
+        ApplyCover(card, uri, decodeWidth, mayRetry: true);
     }
+
+    private static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth, bool mayRetry)
+    {
+        var picture = ToBitmap(uri, decodeWidth);
+        card.Cover = picture;
+        card.PlaceholderVisibility = Visibility.Collapsed;
+        if (picture.PixelWidth > 0) return;
+        // A picture that cannot be had gives its place back to the placeholder. A dropped connection is often back a
+        // moment later, so it is asked for once more.
+        picture.ImageFailed += async (_, _) =>
+        {
+            if (!ReferenceEquals(card.Cover, picture)) return;
+            card.Cover = null;
+            card.PlaceholderVisibility = card.ArtVisibility;
+            card.ArtLoaded = false;
+            if (!mayRetry || uri.IsFile) return;
+            await Task.Delay(CoverRetryDelay);
+            if (card.Cover is null) ApplyCover(card, uri, decodeWidth, mayRetry: false);
+        };
+    }
+
+    private static readonly TimeSpan CoverRetryDelay = TimeSpan.FromSeconds(3);
 
     private const int MaxCachedBitmaps = 150;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
@@ -399,6 +426,11 @@ public sealed class LibraryHubController
             DecodePixelType = DecodePixelType.Logical,
             DecodePixelWidth = decodeWidth,
             UriSource = uri,
+        };
+        // A failed picture stays failed, so keeping it would leave the cover blank until the app is next started.
+        bitmap.ImageFailed += (_, _) =>
+        {
+            if (BitmapCache.TryGetValue(key, out var kept) && ReferenceEquals(kept, bitmap) && BitmapCache.Remove(key)) BitmapOrder.Remove(key);
         };
         BitmapCache[key] = bitmap;
         BitmapOrder.AddLast(key);
@@ -454,6 +486,7 @@ public sealed class LibraryHubController
 
     private void Refresh()
     {
+        isOutOfDate = false;
         var scope = LibrarySourceFilterStore.ScopeFor(viewModel.LibraryIndexer.Items.Select(item => item.Path));
         entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, scope);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
@@ -541,7 +574,16 @@ public sealed class LibraryHubController
         zoomedIn.ScrollIntoView(group[0]);
     }
 
-    private void OnIndexChanged(object? sender, EventArgs e) => zoomedIn.DispatcherQueue.TryEnqueue(Refresh);
+    // Several changes often come together, and building a large library's page takes long enough to feel, so they are
+    // answered once, and only by the page being looked at.
+    private void OnIndexChanged(object? sender, EventArgs e)
+    {
+        isOutOfDate = true;
+        zoomedIn.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (isOutOfDate && zoomedIn.IsLoaded) Refresh();
+        });
+    }
 
     private void OnIndexingStarted(object? sender, EventArgs e) =>
         zoomedIn.DispatcherQueue.TryEnqueue(() => ShowIndexingState(true));

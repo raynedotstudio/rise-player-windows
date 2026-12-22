@@ -1,0 +1,113 @@
+<UserControl x:Class="Rise.App.Player.SettingsStreamingPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:svc="using:Rise.App.Player.Services">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel.ChildrenTransitions>
+            <TransitionCollection>
+                <RepositionThemeTransition />
+            </TransitionCollection>
+        </StackPanel.ChildrenTransitions>
+        <!-- Music streaming services -->
+        <StackPanel x:Name="MusicStreamingSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionMusicStreaming" />
+
+            <controls:SettingsExpander x:Uid="Settings_StreamingAccounts" Description="{x:Bind StreamingServices.AccountDescription, Mode=OneWay}">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE774;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <Viewbox Height="32">
+                    <playerctl:ServiceLogoStack />
+                </Viewbox>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard
+                        Header="{x:Bind StreamingServices.AppleMusic.Name}"
+                        Description="{x:Bind StreamingServices.AppleMusic.StatusDescription, Mode=OneWay}"
+                        HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.AppleMusic)}">
+                        <Button
+                            Content="{x:Bind StreamingServices.AppleMusic.ActionButtonText, Mode=OneWay}"
+                            Command="{x:Bind StreamingServices.AppleMusic.ToggleAuthCommand}"
+                            IsEnabled="{x:Bind StreamingServices.AppleMusic.CanToggleAuth, Mode=OneWay}" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard
+                        Header="{x:Bind StreamingServices.Spotify.Name}"
+                        Description="{x:Bind StreamingServices.Spotify.StatusDescription, Mode=OneWay}"
+                        HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Spotify)}">
+                        <Button
+                            Content="{x:Bind StreamingServices.Spotify.ActionButtonText, Mode=OneWay}"
+                            Command="{x:Bind StreamingServices.Spotify.ToggleAuthCommand}"
+                            IsEnabled="{x:Bind StreamingServices.Spotify.CanToggleAuth, Mode=OneWay}" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlannedService" Header="YouTube Music" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.YouTubeMusic)}">
+                        <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlannedService" Header="Deezer" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Deezer)}">
+                        <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <controls:SettingsCard x:Uid="Settings_FusedLibrary" Description="{x:Bind StreamingServices.FusedLibraryDescription, Mode=OneWay}">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8F1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
+            </controls:SettingsCard>
+
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Severity="Error"
+                Message="{x:Bind StreamingServices.ErrorMessage, Mode=OneWay}"
+                Visibility="{x:Bind StreamingServices.ErrorVisibility, Mode=OneWay}" />
+        </StackPanel>
+
+        <!-- Online playback -->
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionOnlinePlayback" />
+
+            <InfoBar
+                x:Name="StreamingYtDlpInfo"
+                x:Uid="Settings_StreamingYtDlpInfo"
+                IsOpen="False"
+                Visibility="Collapsed"
+                IsClosable="False"
+                Severity="Warning"
+                Margin="0,0,0,4">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="Settings_GetYtDlpButton" Click="OnGetYtDlpClick" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <controls:SettingsCard x:Uid="Settings_EnableStreaming">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE774;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="StreamingEnabledToggle" x:FieldModifier="internal" Toggled="OnStreamingEnabledToggled" />
+            </controls:SettingsCard>
+
+            <StackPanel x:Name="StreamingOptionsPanel" Spacing="2">
+                <controls:SettingsCard x:Uid="Settings_StreamQuality">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE774;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="StreamQualityCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnStreamQualitySelectionChanged">
+                        <ComboBoxItem x:Uid="Settings_StreamQuality_Auto" Tag="auto" />
+                        <ComboBoxItem x:Uid="Settings_StreamQuality_1080" Tag="1080" />
+                        <ComboBoxItem x:Uid="Settings_StreamQuality_720" Tag="720" />
+                        <ComboBoxItem x:Uid="Settings_StreamQuality_Audio" Tag="audio" />
+                    </ComboBox>
+                </controls:SettingsCard>
+                <controls:SettingsCard x:Uid="Settings_BrowserCookies">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE72E;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="BrowserCookiesToggle" x:FieldModifier="internal" IsOn="{x:Bind Settings.BrowserCookies, Mode=TwoWay}" />
+                </controls:SettingsCard>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

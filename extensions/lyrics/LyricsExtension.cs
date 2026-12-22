@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
@@ -10,7 +12,7 @@ using Rise.Player.Extensions;
 namespace Rise.Lyrics;
 
 // Lyrics requests the player can make. Each takes and returns JSON, so the player holds no lyrics types.
-public sealed class LyricsExtension : IRiseExtension
+public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
 {
     // Player events and slots this extension uses. They are the player's contract, not lyrics-specific names.
     private const string PlayerCurrentMedia = "player.currentMedia";
@@ -23,19 +25,20 @@ public sealed class LyricsExtension : IRiseExtension
 
     private LyricsView? view;
     private Microsoft.UI.Dispatching.DispatcherQueue? ui;
-    private LyricsStateDto? lastState;
-    private long samplePosition;
-    private readonly System.Diagnostics.Stopwatch sampleClock = System.Diagnostics.Stopwatch.StartNew();
-    private bool samplePlaying;
-    private int activeIndex = -1;
+    private IExtensionHost? player;
+    private LyricsState state = LyricsState.Empty;
+    // Read by the panel on every frame and set by whichever thread the player reports on.
+    private readonly PlaybackClock clock = new();
     private readonly LyricsLoader loader = new();
     private LyricsSettings settings = new();
     private bool isOpen;
     private JsonElement? currentMedia;
     private string loadedMediaKey = "";
+    private CancellationTokenSource? peopleLookup;
 
     public void Initialize(IExtensionHost host)
     {
+        player = host;
         settings = LyricsSettings.Load(host.DataFolder);
 
         host.Handle("lyrics.settings.get", _ => Task.FromResult<JsonElement?>(WriteSettings()));
@@ -80,52 +83,38 @@ public sealed class LyricsExtension : IRiseExtension
             {
                 // The panel is created on the UI thread, so its dispatcher is captured here for background loads.
                 ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-                view = new LyricsView(
-                    ms => host.Raise(PlayerSeek, JsonSerializer.SerializeToElement(new { positionMs = ms })),
-                    CurrentPosition,
-                    () =>
-                    {
-                        var index = loader.ActiveIndex(CurrentPosition());
-                        if (index == activeIndex) return;
-                        activeIndex = index;
-                        view?.ApplyActive(index);
-                    },
-                    settings,
-                    () => host.Raise(PlayerCloseSidebar));
+                view = new LyricsView(this);
                 host.AttachView(PlayerSidebarPanel, view.Root);
-                if (lastState is { } state) view.ApplyState(state);
-                view.ApplyActive(activeIndex);
+                view.Show(state);
             }
             isOpen = open;
-            view?.SetActive(open);
-            if (open)
-            {
-                UpdateActive(CurrentPosition());
-                _ = LoadCurrentMediaAsync();
-            }
+            view?.SetOpen(open);
+            if (open) _ = LoadCurrentMediaAsync();
         });
 
         // Lyrics are only fetched while the panel is open, so a closed panel costs no file or network work.
         host.Subscribe(PlayerCurrentMedia, payload =>
         {
+            // The next song starts at its beginning, before the player has said so.
+            if (currentMedia is { } last && ReadString(last, "path") != ReadString(payload, "path"))
+                lock (clock) clock.Reset(Now);
             currentMedia = payload;
             if (isOpen) _ = LoadCurrentMediaAsync();
         });
 
-        // The player samples position every 500 ms. Between samples, CurrentPosition extrapolates from the sample time.
+        // The player reports its position every 500 ms; the clock fills in the time between.
         host.Subscribe(PlayerPosition, payload =>
         {
             if (payload is not { } p || !p.TryGetProperty("positionMs", out var ms)) return;
-            samplePosition = ms.GetInt64();
-            sampleClock.Restart();
-            samplePlaying = p.TryGetProperty("playing", out var playing) && playing.ValueKind == JsonValueKind.True;
-            if (isOpen) UpdateActive(CurrentPosition());
+            var isPlaying = p.TryGetProperty("playing", out var playing) && playing.ValueKind == JsonValueKind.True;
+            lock (clock) clock.Sample(ms.GetInt64(), isPlaying, Now);
+            if (isOpen) OnUi(panel => panel.OnPlaybackChanged());
         });
 
         host.Handle("lyrics.load", async payload =>
         {
             await LoadAsync(payload);
-            return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = loader.DisplayLineCount }, Wire);
+            return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = loader.RowCount }, Wire);
         });
 
         host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader.PlainText }, Wire)));
@@ -198,11 +187,7 @@ public sealed class LyricsExtension : IRiseExtension
 
     private void ApplySettingsToView(bool reloadNeeded)
     {
-        ui?.TryEnqueue(() =>
-        {
-            view?.ApplySettings(settings);
-            UpdateActive(CurrentPosition());
-        });
+        OnUi(panel => panel.ApplySettings());
         if (reloadNeeded && isOpen)
         {
             loadedMediaKey = "";
@@ -210,18 +195,65 @@ public sealed class LyricsExtension : IRiseExtension
         }
     }
 
-    private long CurrentPosition()
+    private static double Now => Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency;
+
+    double ILyricsPanelHost.PositionMs
     {
-        var raw = samplePlaying ? samplePosition + sampleClock.ElapsedMilliseconds : samplePosition;
-        return Math.Max(0, raw + settings.SyncOffsetMs);
+        get
+        {
+            lock (clock) return Math.Max(0, clock.PositionAt(Now) + settings.SyncOffsetMs);
+        }
     }
 
-    private void UpdateActive(long position)
+    bool ILyricsPanelHost.IsPlaying
     {
-        var index = loader.ActiveIndex(position);
-        if (index == activeIndex) return;
-        activeIndex = index;
-        ui?.TryEnqueue(() => view?.ApplyActive(index));
+        get
+        {
+            lock (clock) return clock.IsPlaying;
+        }
+    }
+
+    LyricsSettings ILyricsPanelHost.Settings => settings;
+
+    // The clock goes there at once, so the line that was clicked lights up without waiting for the player.
+    void ILyricsPanelHost.SeekTo(long lyricMs)
+    {
+        var position = Math.Max(0, lyricMs - settings.SyncOffsetMs);
+        lock (clock) clock.Jump(position, Now);
+        player?.Raise(PlayerSeek, JsonSerializer.SerializeToElement(new { positionMs = position }));
+    }
+
+    void ILyricsPanelHost.ChangeSettings(Action<LyricsSettings> change)
+    {
+        change(settings);
+        settings.Save();
+        view?.ApplySettings();
+    }
+
+    void ILyricsPanelHost.SearchAgain()
+    {
+        loadedMediaKey = "";
+        _ = LoadCurrentMediaAsync();
+    }
+
+    // The player opens its page for an artist, or searches for the name when it has none.
+    void ILyricsPanelHost.ShowPerson(string name) =>
+        _ = player?.Request("host.showPerson", JsonSerializer.SerializeToElement(new { name }, Wire));
+
+    void ILyricsPanelHost.ShowSettings() =>
+        _ = player?.Request("player.openSettings", JsonSerializer.SerializeToElement(new { page = "lyrics" }, Wire));
+
+    void ILyricsPanelHost.Close() => player?.Raise(PlayerCloseSidebar);
+
+    private void OnUi(Action<LyricsView> action) => ui?.TryEnqueue(() =>
+    {
+        if (view is { } panel) action(panel);
+    });
+
+    private void Show(LyricsState newState)
+    {
+        state = newState;
+        OnUi(panel => panel.Show(newState));
     }
 
     private async Task LoadCurrentMediaAsync()
@@ -247,22 +279,27 @@ public sealed class LyricsExtension : IRiseExtension
             Lrclib: settings.Lrclib,
             Embed: settings.Embed,
             ShowCredits: settings.ShowCredits);
-        var state = await loader.LoadAsync(request, loadingState =>
-        {
-            lastState = loadingState;
-            ui?.TryEnqueue(() => view?.ApplyState(loadingState));
-        });
-        // A newer load took over and shows its own state. Applying this one would clear that load's progress or show the wrong song.
-        if (state is null) return;
+        // Null when a newer load took over: it shows its own state, and this one would put back the wrong song.
+        if (await loader.LoadAsync(request, Show) is not { } loaded) return;
+        Show(loaded);
+        await LoadPeopleAsync(request, loaded);
+    }
 
-        lastState = state;
-        activeIndex = loader.ActiveIndex(CurrentPosition());
-        var index = activeIndex;
-        ui?.TryEnqueue(() =>
+    // The song's credits are looked up after its lyrics, which must not wait for them. A new song ends the lookup.
+    private async Task LoadPeopleAsync(LoadRequest request, LyricsState shown)
+    {
+        var lookup = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref peopleLookup, lookup);
+        previous?.Cancel();
+        try
         {
-            view?.ApplyState(state);
-            view?.ApplyActive(index);
-        });
+            if (await loader.LoadPeopleAsync(request, shown, lookup.Token) is not { } complete) return;
+            state = complete;
+            OnUi(panel => panel.AddPeople(complete));
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private static async Task<JsonElement?> FetchOnlineAsync(JsonElement? payload)

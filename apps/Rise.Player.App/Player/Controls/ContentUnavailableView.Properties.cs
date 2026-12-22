@@ -24,6 +24,43 @@ public sealed partial class ContentUnavailableView
     }
 
     /// <summary>
+    /// Identifies the <see cref="ContentOpacity"/> dependency property.
+    /// </summary>
+    public static readonly DependencyProperty ContentOpacityProperty = DependencyProperty.Register(
+        nameof(ContentOpacity),
+        typeof(double),
+        typeof(ContentUnavailableView),
+        new PropertyMetadata(0.6));
+
+    /// <summary>
+    /// Gets or sets how strongly the picture shows. It is faded by default, which suits an icon but not a logo.
+    /// </summary>
+    public double ContentOpacity
+    {
+        get { return (double)GetValue(ContentOpacityProperty); }
+        set { SetValue(ContentOpacityProperty, value); }
+    }
+
+    /// <summary>
+    /// Identifies the <see cref="Offset"/> dependency property.
+    /// </summary>
+    public static readonly DependencyProperty OffsetProperty = DependencyProperty.Register(
+        nameof(Offset),
+        typeof(Thickness),
+        typeof(ContentUnavailableView),
+        new PropertyMetadata(new Thickness(0, -108, 0, 0)));
+
+    /// <summary>
+    /// Gets or sets the margin that places the view. The default lifts it to the middle of a whole page, over the
+    /// space its title leaves; inside a page's content that would put it over what comes before it.
+    /// </summary>
+    public Thickness Offset
+    {
+        get { return (Thickness)GetValue(OffsetProperty); }
+        set { SetValue(OffsetProperty, value); }
+    }
+
+    /// <summary>
     /// Identifies the <see cref="Title"/> dependency property.
     /// </summary>
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(

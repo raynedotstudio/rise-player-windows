@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,17 +12,28 @@ using Rise.Library;
 
 namespace Rise.App.Player;
 
-/// <summary>What the fused library is doing, for the setting to show: reading a service's library, how many songs it has, or that a read failed.</summary>
-internal sealed record StreamingLibraryStatus(StreamingProvider? Provider, int SongCount, bool IsReading, bool ReadFailed)
+/// <summary>
+/// What the fused library is doing, for the setting and the notice to show: reading a service's library, how many songs
+/// it has, or that a read failed. <see cref="Total"/> is how many a read will bring, or 0 while that is not known.
+/// </summary>
+internal sealed record StreamingLibraryStatus(StreamingProvider? Provider, int SongCount, bool IsReading, bool ReadFailed, int Total = 0)
 {
     internal static readonly StreamingLibraryStatus Off = new(null, 0, IsReading: false, ReadFailed: false);
+
+    /// <summary>How far a read has come, in words. The service only says how many songs there are once it answers.</summary>
+    internal string ReadingText => Provider is not { } provider ? ""
+        : Total > 0 ? Strings.Format("Notice_ReadingLibrary.Text", StreamingProviderNames.Of(provider), Math.Min(SongCount, Total).ToString("N0"), Total.ToString("N0"))
+        : Strings.Format("Settings_FusedLibrary_Reading.Text", StreamingProviderNames.Of(provider), SongCount.ToString("N0"));
 }
 
 /// <summary>
 /// The fused library as saved on disk: whose library it is, when it was read, its songs, and the
 /// <see cref="Format"/> it was read in, so a copy missing details a newer version reads is read again.
+/// <see cref="Coverless"/> names the albums no cover could be found for, which are not looked up again until
+/// <see cref="CoverlessUntil"/>.
 /// </summary>
-internal sealed record StreamingLibraryCache(StreamingProvider Provider, DateTimeOffset FetchedAt, StreamingLibrarySong[] Songs, int Format = 0);
+internal sealed record StreamingLibraryCache(StreamingProvider Provider, DateTimeOffset FetchedAt, StreamingLibrarySong[] Songs, int Format = 0,
+    string[]? Coverless = null, DateTimeOffset CoverlessUntil = default);
 
 /// <summary>
 /// The songs saved in the signed-in streaming service's library, which the fused library adds to the local one.
@@ -32,8 +45,12 @@ internal static class StreamingLibraryStore
     private const int AppleMusicPageSize = 100;
     private const int SpotifyPageSize = 50;
 
-    // 1: Apple Music songs carry their catalog song's release year and genre.
-    private const int CacheFormat = 1;
+    // 1: Apple Music songs carry their catalog song's release year and genre. 2: covers that expire are replaced.
+    private const int CacheFormat = 2;
+    private static readonly TimeSpan LookAgainForCovers = TimeSpan.FromDays(14);
+
+    // Covers are looked up behind everything else, with a rest between them, so the pages being used come first.
+    private static readonly TimeSpan CoverPause = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan RefreshAfter = TimeSpan.FromHours(6);
 
     // Spotify limits how fast the web player's token may ask; a short pause between pages keeps well inside it.
@@ -96,8 +113,10 @@ internal static class StreamingLibraryStore
         StreamingSessionStore.SessionChanged += OnSessionChanged;
         _ = Task.Run(() =>
         {
-            Apply(ReadCache());
-            if (IsWanted() && (cache is not { } saved || saved.Provider != StreamingSessionStore.SignedInProvider || saved.Format != CacheFormat || DateTimeOffset.UtcNow - saved.FetchedAt > RefreshAfter))
+            var stored = ReadCache();
+            var lostCovers = DropLostCovers(ref stored);
+            Apply(stored);
+            if (IsWanted() && (lostCovers || cache is not { } saved || saved.Provider != StreamingSessionStore.SignedInProvider || saved.Format != CacheFormat || DateTimeOffset.UtcNow - saved.FetchedAt > RefreshAfter))
                 StartRefresh();
         });
     }
@@ -133,7 +152,8 @@ internal static class StreamingLibraryStore
         if (IsWanted()) StartRefresh();
     }
 
-    private static bool IsWanted() =>
+    /// <summary>True while the library should have the signed-in service's songs in it.</summary>
+    internal static bool IsWanted() =>
         PlayerSettingsStore.Instance.FusedLibrary &&
         PlayerSettingsStore.Instance.StreamingEnabled &&
         StreamingSessionStore.SignedInProvider is not null;
@@ -183,15 +203,13 @@ internal static class StreamingLibraryStore
                 return;
             }
 
-            var fresh = new StreamingLibraryCache(provider.Value, DateTimeOffset.UtcNow, songs, CacheFormat);
-            lock (Gate)
-            {
-                // A sign-out in the meantime has deleted the saved copy, which must not come back.
-                if (cancellationToken.IsCancellationRequested) return;
-                WriteCache(fresh);
-            }
-            Apply(fresh);
+            var before = cache?.Provider == provider ? cache : null;
+            var known = StreamingLibraryCovers.CoversByAlbum(before?.Songs ?? []);
+            var fresh = new StreamingLibraryCache(provider.Value, DateTimeOffset.UtcNow, StreamingLibraryCovers.Fill(songs, known), CacheFormat,
+                before?.Coverless, before?.CoverlessUntil ?? default);
+            if (!Keep(fresh, cancellationToken)) return;
             AppLog.Append("streaming.log", $"Fused library: read {songs.Length} songs from {provider}.");
+            if (await FindCoversAsync(fresh, cancellationToken).ConfigureAwait(false) is { } covered) Keep(covered, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -201,6 +219,92 @@ internal static class StreamingLibraryStore
             SetStatus(new StreamingLibraryStatus(StreamingSessionStore.SignedInProvider, ActiveCache()?.Songs.Length ?? 0, IsReading: false, ReadFailed: true));
             AppLog.Append("streaming.log", $"Fused library: could not read the streaming library: {ex.Message}");
         }
+    }
+
+    // Saves a library and makes it current. False when a sign-out in the meantime has deleted the saved copy, which must
+    // not come back.
+    private static bool Keep(StreamingLibraryCache library, CancellationToken cancellationToken)
+    {
+        lock (Gate)
+        {
+            if (cancellationToken.IsCancellationRequested) return false;
+            WriteCache(library);
+        }
+        Apply(library);
+        return true;
+    }
+
+    // Finds a cover that lasts for each album the service gave none for. A picture whose link expires is kept as a file
+    // while the link works, and the rest are looked up in the service's catalog. Null when there was nothing to do.
+    private static async Task<StreamingLibraryCache?> FindCoversAsync(StreamingLibraryCache library, CancellationToken cancellationToken)
+    {
+        var lookAgain = DateTimeOffset.UtcNow > library.CoverlessUntil;
+        var coverless = new HashSet<string>(lookAgain ? [] : library.Coverless ?? [], StringComparer.Ordinal);
+        var albums = StreamingLibraryCovers.AlbumsWithoutCovers(library.Songs)
+            .Where(song => !string.IsNullOrWhiteSpace(song.ArtworkUrl) || !coverless.Contains(StreamingLibraryCovers.AlbumOf(song).Text))
+            .ToArray();
+        if (albums.Length == 0) return null;
+
+        var session = StreamingSessionStore.Load(library.Provider);
+        var catalog = library.Provider == StreamingProvider.AppleMusic && AppleMusicApi.IsUsable(session) ? new AppleMusicCatalog(session) : null;
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var song in albums)
+        {
+            var album = StreamingLibraryCovers.AlbumOf(song);
+            if (await SaveCoverAsync(song.ArtworkUrl, album).ConfigureAwait(false) is { } file)
+            {
+                found[album.Text] = file;
+            }
+            else if (catalog is not null)
+            {
+                var results = await catalog.SearchAsync($"{album.Artist} {album.Title}".Trim(), SearchCategory.Albums, offset: 0, cancellationToken).ConfigureAwait(false);
+                if (results is not null)
+                {
+                    if (StreamingLibraryCovers.CoverAmong(results.Albums, album) is { } cover) found[album.Text] = cover;
+                    else coverless.Add(album.Text);
+                }
+            }
+            await Task.Delay(CoverPause, cancellationToken).ConfigureAwait(false);
+        }
+        AppLog.Append("streaming.log", $"Fused library: found covers for {found.Count} of {albums.Length} albums without one.");
+        return library with
+        {
+            Songs = StreamingLibraryCovers.Fill(library.Songs, found),
+            Coverless = coverless.ToArray(),
+            CoverlessUntil = lookAgain ? DateTimeOffset.UtcNow + LookAgainForCovers : library.CoverlessUntil,
+        };
+    }
+
+    private static async Task<string?> SaveCoverAsync(string? url, StreamingAlbumKey album)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.IsFile) return null;
+        if (await AppleMusicPages.DownloadAsync(address, RequestPriority.List).ConfigureAwait(false) is not { Length: > 0 } picture) return null;
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("library-cover:" + album.Text)))[..32];
+        var folder = ArtworkCache.FolderFor(ArtworkCache.AlbumFolder, PlayerSettingsStore.Instance.LoadCacheAlbumArt());
+        try
+        {
+            return (await ArtworkCache.StoreImageAsync(folder, name, picture).ConfigureAwait(false)).AbsoluteUri;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Append("streaming.log", $"Fused library: could not keep a cover: {ex.Message}");
+            return null;
+        }
+    }
+
+    // Covers kept as files go when the user clears saved artwork. True when any had gone, so they are found again.
+    private static bool DropLostCovers(ref StreamingLibraryCache? library)
+    {
+        if (library is null) return false;
+        var lost = library.Songs
+            .Select(song => song.ArtworkUrl)
+            .Where(url => url is not null && url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.Ordinal)
+            .Where(url => !File.Exists(new Uri(url!).LocalPath))
+            .ToHashSet(StringComparer.Ordinal);
+        if (lost.Count == 0) return false;
+        library = library with { Songs = library.Songs.Select(song => lost.Contains(song.ArtworkUrl) ? song with { ArtworkUrl = null } : song).ToArray() };
+        return true;
     }
 
     private static async Task<StreamingLibrarySong[]?> ReadAppleMusicAsync(CancellationToken cancellationToken)
@@ -216,7 +320,7 @@ internal static class StreamingLibraryStore
             if (json is null) return null;
             var page = StreamingLibraryParser.ParseAppleMusicSongs(json);
             songs.AddRange(page.Songs);
-            ReportProgress(StreamingProvider.AppleMusic, songs.Count);
+            ReportProgress(StreamingProvider.AppleMusic, songs.Count, page.Total);
             if (!page.HasMore) break;
         }
         return Distinct(songs);
@@ -239,14 +343,14 @@ internal static class StreamingLibraryStore
             if (json is null) return null;
             var page = StreamingLibraryParser.ParseSpotifyLikedSongs(json, offset);
             songs.AddRange(page.Songs);
-            ReportProgress(StreamingProvider.Spotify, songs.Count);
+            ReportProgress(StreamingProvider.Spotify, songs.Count, page.Total);
             if (!page.HasMore) break;
         }
         return Distinct(songs);
     }
 
-    private static void ReportProgress(StreamingProvider provider, int count) =>
-        SetStatus(new StreamingLibraryStatus(provider, count, IsReading: true, ReadFailed: false));
+    private static void ReportProgress(StreamingProvider provider, int count, int total) =>
+        SetStatus(new StreamingLibraryStatus(provider, count, IsReading: true, ReadFailed: false, Math.Min(total, MaxSongs)));
 
     private static void SetStatus(StreamingLibraryStatus next)
     {

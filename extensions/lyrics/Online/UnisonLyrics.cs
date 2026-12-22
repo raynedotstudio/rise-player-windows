@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
 using System.Xml;
 using System.Xml.Linq;
 using Rise.Lyrics.Online;

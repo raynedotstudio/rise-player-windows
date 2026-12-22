@@ -62,7 +62,7 @@
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
                 </NavigationView.FooterMenuItems>
-                <Grid>
+                <Grid x:Name="HubArea">
                     <controls:PropertySizer
     x:Name="PaneSplitter"
     Binding="{x:Bind HubNav.OpenPaneLength, Mode=TwoWay}"

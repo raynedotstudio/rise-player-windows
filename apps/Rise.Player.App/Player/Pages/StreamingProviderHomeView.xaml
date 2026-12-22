@@ -16,7 +16,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <GridView
-                    ItemsSource="{x:Bind Cards}"
+                    ItemsSource="{x:Bind ShownItems}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
                     ItemClick="OnCardItemClick"
@@ -38,7 +38,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <GridView
-                    ItemsSource="{x:Bind Cards}"
+                    ItemsSource="{x:Bind ShownItems}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
                     ItemClick="OnCardItemClick"
@@ -82,7 +82,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <ListView
-                    ItemsSource="{x:Bind Tracks}"
+                    ItemsSource="{x:Bind ShownItems}"
                     Style="{StaticResource MediaListViewStyle}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
@@ -198,12 +198,22 @@
         </StackPanel>
 
         <!-- Sections -->
-        <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <ItemsControl
-                x:Name="SectionsList"
-                ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}"
-                ItemTemplateSelector="{StaticResource SectionTemplateSelector}"
-                Margin="0,4,0,32" />
+        <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ViewChanged="OnPageViewChanged" SizeChanged="OnPageSizeChanged">
+            <!-- The panel is what the hub adds room to, so the media bar never covers the last shelf. -->
+            <Grid>
+                <ItemsControl
+                    x:Name="SectionsList"
+                    ItemsSource="{x:Bind shownSections}"
+                    ItemTemplateSelector="{StaticResource SectionTemplateSelector}"
+                    Margin="0,4,0,32">
+                    <!-- Each shelf rises into place as it arrives. -->
+                    <ItemsControl.ItemContainerTransitions>
+                        <TransitionCollection>
+                            <EntranceThemeTransition FromHorizontalOffset="0" FromVerticalOffset="28" IsStaggeringEnabled="True" />
+                        </TransitionCollection>
+                    </ItemsControl.ItemContainerTransitions>
+                </ItemsControl>
+            </Grid>
         </ScrollViewer>
     </Grid>
 </UserControl>

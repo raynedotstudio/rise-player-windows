@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -47,8 +48,7 @@ internal sealed partial class ArtistCatalogViewModel(
     public partial IReadOnlyList<LibraryHubEntry> TopSongs { get; private set; } = [];
 
     /// <summary>The sections after the discography, in the order a service's own artist page has them.</summary>
-    [ObservableProperty]
-    public partial IReadOnlyList<ArtistStrip> Strips { get; private set; } = [];
+    public ObservableCollection<ArtistStrip> Strips { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadingSongsVisibility))]
@@ -59,20 +59,35 @@ internal sealed partial class ArtistCatalogViewModel(
     public Visibility HighlightsVisibility => VisibleWhen(LatestRelease.Count > 0 || TopSongs.Count > 0);
     public Visibility LoadingSongsVisibility => VisibleWhen(IsLoadingSongs);
 
-    /// <summary>True once the service has answered.</summary>
-    public bool IsLoaded => catalog is not null;
+    /// <summary>True once everything the service has for the artist is known.</summary>
+    public bool IsLoaded { get; private set; }
+
+    /// <summary>Asks for the artist ahead of <see cref="LoadAsync"/>, which then finds the answer on its way or there.</summary>
+    public void Prefetch() => _ = FindAsync();
 
     /// <summary>
-    /// Asks the service for the artist and fills the sections. Returns the albums for the discography, the library's
-    /// own (<paramref name="owned"/>) among them, or null when the service gave no answer.
+    /// Asks the service for the artist and fills the sections: first with the start of each, which comes quickly, and
+    /// again when the rest is known. <paramref name="showAlbums"/> is given the albums for the discography each time,
+    /// the library's own (<paramref name="owned"/>) among them. False when the service gave no answer.
     /// </summary>
-    public async Task<IReadOnlyList<LibraryHubEntry>?> LoadAsync(IReadOnlyList<LibraryHubEntry> owned)
+    public async Task<bool> LoadAsync(IReadOnlyList<LibraryHubEntry> owned, Action<IReadOnlyList<LibraryHubEntry>> showAlbums)
     {
-        if (await StreamingCatalog.GetArtistAsync(artistName, serviceArtist, CancellationToken.None) is not { } found) return null;
-        catalog = found;
+        if (await FindAsync() is not { } page) return false;
+        LatestRelease = page.Start.LatestRelease is { } latest ? Cards(new[] { latest }) : [];
+        TopSongs = TopSongCards(page.Start.TopSongs);
+        Show(page.Start, owned, showAlbums);
 
-        LatestRelease = found.LatestRelease is { } latest ? Cards(new[] { latest }) : [];
-        TopSongs = TopSongCards(found.TopSongs);
+        var whole = await page.Whole;
+        if (!ReferenceEquals(whole, page.Start)) Show(whole, owned, showAlbums);
+        IsLoaded = true;
+        return true;
+    }
+
+    private Task<StreamingArtistPage?> FindAsync() => StreamingCatalog.GetArtistAsync(artistName, serviceArtist, CancellationToken.None);
+
+    private void Show(StreamingArtistCatalog found, IReadOnlyList<LibraryHubEntry> owned, Action<IReadOnlyList<LibraryHubEntry>> showAlbums)
+    {
+        catalog = found;
 
         // Each of the library's albums goes in the section the service puts it in, and in Albums when it has none.
         var discography = new ArtistDiscography(owned.Select(album => new OwnedAlbum(
@@ -83,7 +98,7 @@ internal sealed partial class ArtistCatalogViewModel(
         var compilations = Albums(discography.Place(found.Compilations), owned);
         var albums = Albums(discography.PlaceWithRest(found.Albums), owned);
 
-        Strips = new[]
+        ShowStrips(new[]
         {
             new ArtistStrip(Strings.Get("Hub_MusicVideos.Title"), Cards(found.MusicVideos), IsVideos: true),
             new ArtistStrip(Strings.Get("Hub_ArtistPlaylists"), Cards(found.Playlists), IsVideos: false),
@@ -91,8 +106,20 @@ internal sealed partial class ArtistCatalogViewModel(
             new ArtistStrip(Strings.Get("Hub_LiveAlbums"), live, IsVideos: false),
             new ArtistStrip(Strings.Get("Hub_Compilations"), compilations, IsVideos: false),
             new ArtistStrip(Strings.Get("Hub_AppearsOn"), Cards(found.AppearsOn), IsVideos: false),
-        }.Where(strip => strip.Cards.Count > 0).ToArray();
-        return albums;
+        }.Where(strip => strip.Cards.Count > 0).ToArray());
+        showAlbums(albums);
+    }
+
+    // A strip that has not grown keeps its cards, and its place if it has been scrolled.
+    private void ShowStrips(IReadOnlyList<ArtistStrip> strips)
+    {
+        for (var i = 0; i < strips.Count; i++)
+        {
+            if (i >= Strips.Count) Strips.Add(strips[i]);
+            else if (Strips[i].Title != strips[i].Title) Strips.Insert(i, strips[i]);
+            else if (Strips[i].Cards.Count != strips[i].Cards.Count) Strips[i] = strips[i];
+        }
+        while (Strips.Count > strips.Count) Strips.RemoveAt(Strips.Count - 1);
     }
 
     /// <summary>

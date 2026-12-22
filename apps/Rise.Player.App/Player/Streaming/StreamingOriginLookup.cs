@@ -73,7 +73,10 @@ internal static class StreamingOriginLookup
         if (item.IsLibraryId)
         {
             // A library item is found in the catalog first. An upload has no catalog match, so no album or artist there.
-            if (await AppleMusicApi.FindCatalogIdAsync(session, resources, id).ConfigureAwait(false) is not { } catalogId) return null;
+            var match = isSong
+                ? AppleMusicLibrarySongs.FindCatalogIdAsync(session, id)
+                : AppleMusicApi.FindCatalogIdAsync(session, resources, id);
+            if (await match.ConfigureAwait(false) is not { } catalogId) return null;
             id = catalogId;
         }
 

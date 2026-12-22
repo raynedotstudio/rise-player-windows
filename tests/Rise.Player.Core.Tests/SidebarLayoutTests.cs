@@ -17,7 +17,7 @@ public sealed class SidebarLayoutTests
     }
 
     [TestMethod]
-    public void Normalise_DropsUnknownItemsAndAppendsMissingOnes()
+    public void Normalise_DropsUnknownItemsAndPutsMissingOnesWhereTheyBelong()
     {
         var stored = new List<SidebarSection>
         {
@@ -31,7 +31,7 @@ public sealed class SidebarLayoutTests
         var layout = SidebarLayout.Normalise(stored);
         var music = layout.First(s => s.Id == SidebarLayout.SectionMusic);
 
-        CollectionAssert.AreEqual(new[] { "artists", "songs", "albums" }, music.Items.Select(i => i.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "explore", "songs", "albums", "artists" }, music.Items.Select(i => i.Id).ToArray());
     }
 
     [TestMethod]

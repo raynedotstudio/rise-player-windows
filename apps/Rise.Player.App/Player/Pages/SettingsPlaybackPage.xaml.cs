@@ -1,24 +1,16 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Composition;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
-using System.Numerics;
-using System.Threading.Tasks;
-using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace Rise.App.Player;
 
 public sealed partial class SettingsPlaybackPage : UserControl
 {
-
     private bool initializing;
 
     public SettingsPlaybackPage()
@@ -31,29 +23,20 @@ public sealed partial class SettingsPlaybackPage : UserControl
     private void ApplyResponsiveWidths(double width)
     {
         if (width <= 0) return;
-        var comboBudget = Math.Clamp(width - 96, 96, 180);
-        SetResponsiveMinWidth(AudioDeviceCombo, comboBudget);
-        SetResponsiveMinWidth(SeekBackCombo, comboBudget);
-        SetResponsiveMinWidth(SeekForwardCombo, comboBudget);
-        SetResponsiveMinWidth(AutoResizeCombo, comboBudget);
-        SetResponsiveMinWidth(PreferredAudioLanguagesBox, comboBudget);
-        SetResponsiveMinWidth(PreferredSubtitleLanguagesBox, comboBudget);
-        SetResponsiveMinWidth(StreamQualityCombo, comboBudget);
-        SetResponsiveMinWidth(SoundProfileCombo, comboBudget);
+        ResponsiveWidth.SetMinimum(AudioDeviceCombo, 180, width);
+        ResponsiveWidth.SetMinimum(SeekBackCombo, 180, width);
+        ResponsiveWidth.SetMinimum(SeekForwardCombo, 180, width);
+        ResponsiveWidth.SetMinimum(AutoResizeCombo, 180, width);
+        ResponsiveWidth.SetMinimum(PreferredAudioLanguagesBox, 180, width);
+        ResponsiveWidth.SetMinimum(PreferredSubtitleLanguagesBox, 180, width);
+        ResponsiveWidth.SetMinimum(SoundProfileCombo, 180, width);
         var sliderWidth = Math.Clamp(width - 96, 96, 200);
         if (Math.Abs(VolumeBoostSlider.Width - sliderWidth) > 0.5) VolumeBoostSlider.Width = sliderWidth;
         var labelWidth = Math.Min(70, Math.Max(36, width - sliderWidth - 120));
         if (Math.Abs(VolumeBoostLabel.MinWidth - labelWidth) > 0.5) VolumeBoostLabel.MinWidth = labelWidth;
     }
 
-    private static void SetResponsiveMinWidth(FrameworkElement element, double budget)
-    {
-        if (Math.Abs(element.MinWidth - budget) > 0.5) element.MinWidth = budget;
-    }
-
     public PlayerViewModel ViewModel { get; set; } = null!;
-
-    public LyricsSettingsViewModel Lyrics { get; } = new();
 
     internal SettingsViewModel Settings { get; set; } = null!;
 
@@ -62,9 +45,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
     internal void SyncFromState()
     {
         OpenEqualiserCard.Command = ViewModel.OpenEqualiserCommand;
-        var ytDlpMissing = !YtDlp.IsInstalled();
-        StreamingYtDlpInfo.IsOpen = ytDlpMissing;
-        StreamingYtDlpInfo.Visibility = ytDlpMissing.ToVisibility();
         initializing = true;
         try
         {
@@ -75,23 +55,18 @@ public sealed partial class SettingsPlaybackPage : UserControl
             ComboBoxTagHelper.SelectByTag(SeekBackCombo, ViewModel.SeekBackSeconds.ToString(), selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(SeekForwardCombo, ViewModel.SeekForwardSeconds.ToString(), selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(SoundProfileCombo, ViewModel.SoundProfile.ToString(), selectFirstWhenMissing: true);
-            EmbedExternalSubtitlesToggle.IsOn = Settings.EmbedExternalSubtitles;
             var (audioLangs, subLangs) = Preferences.PreferredTrackLanguages;
             PreferredAudioLanguagesBox.Text = audioLangs;
             PreferredSubtitleLanguagesBox.Text = subLangs;
             VolumeBoostSlider.Value = Preferences.VolumeBoostPercent;
             UpdateVolumeBoostLabel((int)VolumeBoostSlider.Value);
             ComboBoxTagHelper.SelectByTag(AutoResizeCombo, Preferences.AutoResize, selectFirstWhenMissing: true);
-            StreamingEnabledToggle.IsOn = Preferences.StreamingEnabled;
-            UpdateStreamingPanelState();
-            ComboBoxTagHelper.SelectByTag(StreamQualityCombo, Settings.StreamQuality, selectFirstWhenMissing: true);
             SyncAudioDeviceCombo();
         }
         finally
         {
             initializing = false;
         }
-        RefreshLyricsExtensionState();
     }
 
     private void OnVolumeBoostChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -133,39 +108,10 @@ public sealed partial class SettingsPlaybackPage : UserControl
         if (!string.IsNullOrEmpty(tag)) Preferences.AutoResize = tag;
     }
 
-    // Re-reads the lyrics extension state so the section greys out or enables after an install or removal.
-    internal void RefreshLyricsExtensionState()
-    {
-        LyricsSection.Opacity = Lyrics.IsExtensionLoaded ? 1 : 0.5;
-        LyricsSection.IsHitTestVisible = Lyrics.IsExtensionLoaded;
-        _ = ErrorDialog.Guard(XamlRoot, Lyrics.LoadAsync);
-    }
-
-    internal void ResetFromDefaults() => _ = ErrorDialog.Guard(XamlRoot, Lyrics.ResetAsync);
-
-    private void OnManageLyricsProvidersClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, async () =>
-        {
-            LyricsProvidersDialog.XamlRoot = XamlRoot;
-            await LyricsProvidersDialog.ShowAsync();
-        });
-
-    // BringIntoView scrolls every enclosing ScrollViewer, including the settings page's outer one.
-    internal event Action? SubtitleOptionsRequested;
-
-    private void OnMoreSubtitleOptionsClick(object sender, RoutedEventArgs e) =>
-        SubtitleOptionsRequested?.Invoke();
-
-    internal void ScrollToSubtitles() => PlaybackSubtitlesSection.StartBringIntoView();
-
     internal void ApplyComponentStates(bool equaliserInstalled) =>
         EqualiserSection.Visibility = equaliserInstalled.ToVisibility();
 
     internal void SetInitializing(bool value) => initializing = value;
-
-
-
-
 
     private void OnCrossfadeEnabledChanged(object sender, EventArgs e)
     {
@@ -179,22 +125,11 @@ public sealed partial class SettingsPlaybackPage : UserControl
         Settings.CrossfadeSeconds = CrossfadeExpander.Seconds;
     }
 
-
-
-
-    private void OnEmbedExternalSubtitlesToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Settings.EmbedExternalSubtitles = EmbedExternalSubtitlesToggle.IsOn;
-    }
-
     private void OnPreferredLanguagesChanged(object sender, TextChangedEventArgs e)
     {
         if (initializing) return;
         Preferences.PreferredTrackLanguages = (PreferredAudioLanguagesBox.Text, PreferredSubtitleLanguagesBox.Text);
     }
-
-
 
     private void SyncAudioDeviceCombo()
     {
@@ -221,32 +156,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
         if (initializing || AudioDeviceCombo.SelectedItem is not AudioDeviceInfo device) return;
         Settings.AudioDevice = device.Name;
     }
-
-    private void OnStreamQualitySelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (initializing || StreamQualityCombo.SelectedItem is not ComboBoxItem item) return;
-        var tag = item.Tag?.ToString();
-        if (!string.IsNullOrEmpty(tag)) Settings.StreamQuality = tag;
-    }
-
-    private void OnStreamingEnabledToggled(object sender, RoutedEventArgs e)
-    {
-        UpdateStreamingPanelState();
-        if (initializing) return;
-        Preferences.StreamingEnabled = StreamingEnabledToggle.IsOn;
-        StreamingLibraryStore.SettingsChanged();
-    }
-
-    private void UpdateStreamingPanelState()
-    {
-        var enabled = StreamingEnabledToggle.IsOn;
-        foreach (var child in StreamingOptionsPanel.Children)
-            if (child is Control control) control.IsEnabled = enabled;
-        StreamingOptionsPanel.Opacity = enabled ? 1 : 0.5;
-    }
-
-    private void OnGetYtDlpClick(object sender, RoutedEventArgs e) =>
-        _ = Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/yt-dlp/yt-dlp#installation"));
 
     private void OnSoundProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -1,6 +1,10 @@
 // Connects Apple's own web player (MusicKit on music.apple.com) to Rise Media Player.
 // Injected before the page's scripts run. Apple's player streams and decrypts the audio through the browser's
 // licensed DRM module, exactly as it does in a browser tab; the app only sends commands and listens for state.
+//
+// It runs on one of two pages of music.apple.com. The light page is a small text file into which configure() loads
+// MusicKit alone, which takes far less memory than Apple's web app. The web app is used when the saved sign-in needs
+// renewing, or when the light page does not work; it starts MusicKit itself.
 (() => {
     'use strict';
     if (window.top !== window || window.__riseAppleMusic) return;
@@ -18,6 +22,8 @@
     document.addEventListener('visibilitychange', (event) => event.stopImmediatePropagation(), true);
 
     let music = null;
+
+    const lightPage = window.location.pathname === '/robots.txt';
 
     // MusicKit's own playhead can be rounded to the second. The audio element it plays through is exact, so its time is
     // used whenever it agrees with MusicKit (which also guards against picking up some other media on the page).
@@ -37,7 +43,19 @@
         durationMs: finite(music.currentPlaybackDuration) * 1000,
     });
 
-    const postReady = () => post({ type: 'ready', authorized: music.isAuthorized === true });
+    const postReady = () => {
+        const authorized = music.isAuthorized === true;
+        // The web app has just renewed the sign-in. The app keeps it, so the light page can be used next time.
+        if (authorized && !lightPage) {
+            post({
+                type: 'session',
+                developerToken: music.developerToken || '',
+                userToken: music.musicUserToken || '',
+                storefront: music.storefrontId || '',
+            });
+        }
+        post({ type: 'ready', authorized });
+    };
 
     // What is playing now, for the app's display and for spotting a preview clip.
     const describeItem = (item) => {
@@ -72,7 +90,8 @@
         postReady();
     };
 
-    const waitForMusicKit = window.setInterval(() => {
+    // On the light page MusicKit is attached by configure() instead, once it is signed in.
+    const waitForMusicKit = lightPage ? 0 : window.setInterval(() => {
         try {
             const instance = window.MusicKit && window.MusicKit.getInstance && window.MusicKit.getInstance();
             if (!instance) return;
@@ -82,6 +101,35 @@
             // MusicKit is still starting.
         }
     }, 250);
+
+    const MusicKitUrl = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
+    const LightStartMs = 15000;
+    let configuring = false;
+
+    const loadMusicKit = () => new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = MusicKitUrl;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('MusicKit could not be downloaded.'));
+        document.head.appendChild(script);
+    });
+
+    const startMusicKit = async (developerToken, userToken) => {
+        await loadMusicKit();
+        const instance = await window.MusicKit.configure({
+            developerToken,
+            app: { name: 'Rise Media Player', build: '1' },
+            // MusicKit alone may choose 64 kbps; the web app asks for 256.
+            bitrate: window.MusicKit.PlaybackBitrate.HIGH,
+            suppressErrorDialog: true,
+        });
+        // The web app renews this cookie, so it can be newer than the token the app saved.
+        const cookie = document.cookie.match(/(?:^|; )media-user-token=([^;]+)/);
+        instance.musicUserToken = cookie ? decodeURIComponent(cookie[1]) : userToken;
+        // MusicKit counts any token as signed in; only a request shows whether Apple still accepts it.
+        await instance.api.music('/v1/me/storefront');
+        return instance;
+    };
 
     // Runs a player command, reporting a failure instead of leaving a rejected promise behind.
     const run = (command) => {
@@ -154,7 +202,29 @@
     };
     try { performance.setResourceTimingBufferSize(2000); } catch { }
 
+    // MusicKit looks an id up in the catalog, where a song from the listener's own library (an upload, say) is not.
+    // Such a song is read from the library first and queued as an item.
+    const describeQueue = async (kind, id) => {
+        if (kind !== 'song' || !id.startsWith('i.')) return { [kind]: id };
+        const response = await music.api.music(`/v1/me/library/songs/${id}`);
+        const items = (response && response.data && response.data.data) || [];
+        if (items.length === 0) throw new Error('This song is no longer in the library.');
+        return { items };
+    };
+
     window.__riseAppleMusic = {
+        // Starts MusicKit on the light page. Any failure is reported as not signed in, and the app then uses the web app.
+        async configure(developerToken, userToken) {
+            if (!lightPage || configuring) return;
+            configuring = true;
+            try {
+                const timeout = new Promise((_, reject) =>
+                    setTimeout(() => reject(new Error('MusicKit took too long to start.')), LightStartMs));
+                attach(await Promise.race([startMusicKit(developerToken, userToken), timeout]));
+            } catch (error) {
+                post({ type: 'ready', authorized: false, message: describe(error) });
+            }
+        },
         // kind is 'song' or 'station'.
         async load(requestId, kind, id) {
             try {
@@ -164,9 +234,11 @@
                 performance.clearResourceTimings();
                 const requested = performance.now();
                 const finishWatching = watchStart(requested);
-                await music.setQueue({ [kind]: id, startPlaying: false });
+                await music.setQueue({ ...await describeQueue(kind, id), startPlaying: false });
                 const queued = performance.now();
                 await music.play();
+                // MusicKit accepts an item it cannot play by queueing nothing and starting nothing, without an error.
+                if (!music.nowPlayingItem) throw new Error('Apple Music queued nothing for this item.');
                 const started = performance.now();
                 const diagnostics = finishWatching();
                 const item = music.nowPlayingItem || {};

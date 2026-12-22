@@ -27,44 +27,77 @@ public sealed partial class PlayerViewModel
             RebuildQueueItems();
             return;
         }
-        for (var i = 0; i < QueueItems.Count; i++)
-            QueueItems[i].IsCurrent = i == queue.Index;
-        RebuildQueueAlbumItems();
-        QueueChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void RebuildQueueAlbumItems()
-    {
-        QueueAlbumItems.Clear();
-        var album = HasMedia && Properties != null ? Properties.Album : null;
-        if (!string.IsNullOrWhiteSpace(album))
-            foreach (var item in QueueItems)
-                if (string.Equals(item.Album, album, StringComparison.OrdinalIgnoreCase))
-                    QueueAlbumItems.Add(item);
-        OnPropertyChanged(nameof(QueueItemsSource));
-        OnPropertyChanged(nameof(QueueEmptyVisible));
-        OnPropertyChanged(nameof(QueueEmptyVisibility));
+        foreach (var item in QueueItems) item.IsCurrent = item.Index == queue.Index;
+        RefreshQueueSections();
     }
 
     private void RebuildQueueItems()
     {
         CancelQueueTagLoading();
+        // A song keeps its row, so the list can move it instead of drawing it again.
+        var rows = QueueItems.GroupBy(item => item.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => new Queue<QueueItem>(g), StringComparer.Ordinal);
         QueueItems.Clear();
         var pendingTags = new List<(QueueItem Item, string Path)>();
         foreach (var i in queue.PlaybackOrder(IsShuffling))
         {
             var path = queue.Files[i];
             var item = CreateQueueItem(i, path, i == queue.Index, out var needsTags);
+            if (rows.TryGetValue(path, out var known) && known.TryDequeue(out var row))
+            {
+                row.Take(item, keepDetails: needsTags);
+                item = row;
+            }
             QueueItems.Add(item);
             if (needsTags) pendingTags.Add((item, path));
         }
-        RebuildQueueAlbumItems();
-        QueueChanged?.Invoke(this, EventArgs.Empty);
-        if (pendingTags.Count > 0)
+        RefreshQueueSections();
+        LoadQueueDetails(pendingTags);
+    }
+
+    // Adds rows for songs that have just joined the end of a queue that is not shuffled.
+    private void AppendQueueItems(int first)
+    {
+        var pendingTags = new List<(QueueItem Item, string Path)>();
+        for (var i = first; i < queue.Count; i++)
         {
-            queueTagsCts = new CancellationTokenSource();
-            _ = LoadQueueTagsAsync(pendingTags, queueTagsCts.Token);
+            var item = CreateQueueItem(i, queue.Files[i], isCurrent: false, out var needsTags);
+            QueueItems.Add(item);
+            if (needsTags) pendingTags.Add((item, item.Path));
         }
+        RefreshQueueSections();
+        LoadQueueDetails(pendingTags);
+    }
+
+    private void LoadQueueDetails(IReadOnlyList<(QueueItem Item, string Path)> pendingTags)
+    {
+        queueTagsCts ??= new CancellationTokenSource();
+        if (pendingTags.Count > 0) _ = LoadQueueTagsAsync(pendingTags, queueTagsCts.Token);
+        _ = LoadQueueLengthsAsync(queueTagsCts.Token);
+    }
+
+    // The library knows the lengths of streamed songs, which carry no tags to read them from.
+    private async Task LoadQueueLengthsAsync(CancellationToken cancellationToken)
+    {
+        var missing = QueueItems.Where(item => item.Duration == TimeSpan.Zero).Select(item => item.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (missing.Length == 0) return;
+        var source = libraryCatalog ??= new LibraryCatalog(LibraryIndexer);
+        Dictionary<string, TimeSpan> lengths;
+        try
+        {
+            lengths = await Task.Run(() => (source.Current?.RowsForPaths(missing) ?? [])
+                .Where(row => row.DurationMs > 0 && row.Paths.Length > 0)
+                .GroupBy(row => row.Paths[0], StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => TimeSpan.FromMilliseconds(g.First().DurationMs), StringComparer.OrdinalIgnoreCase), cancellationToken);
+        }
+        catch (OperationCanceledException) { return; }
+        if (lengths.Count == 0) return;
+        dispatcher.Enqueue(() =>
+        {
+            if (disposed || cancellationToken.IsCancellationRequested) return;
+            foreach (var item in QueueItems)
+                if (lengths.TryGetValue(item.Path, out var length)) item.Duration = length;
+            RefreshQueueSummary();
+        });
     }
 
     private QueueItem CreateQueueItem(int index, string path, bool isCurrent, out bool needsTags)
@@ -73,6 +106,7 @@ public sealed partial class PlayerViewModel
         string artist;
         string album;
         byte[]? artwork = null;
+        var duration = TimeSpan.Zero;
         needsTags = false;
 
         if (streaming.TryGet(path, out var remote))
@@ -80,6 +114,7 @@ public sealed partial class PlayerViewModel
             title = remote.Title;
             artist = remote.Artist;
             album = remote.Album;
+            duration = remote.Duration;
             artwork = streaming.GetCachedArtwork(path);
             // Ask for missing artwork once per track; repeated queue rebuilds use the cached result.
             if (artwork is null && remote.ArtworkUrl is not null && remoteArtworkRequested.Add(path))
@@ -91,6 +126,7 @@ public sealed partial class PlayerViewModel
             artist = cd.Artist;
             album = cd.Album;
             artwork = cd.Artwork;
+            duration = cd.Duration;
         }
         else if (MediaSource.IsOnline(path) || MediaSource.IsDisc(path))
         {
@@ -104,6 +140,7 @@ public sealed partial class PlayerViewModel
             artist = tags.Artist;
             album = tags.Album;
             artwork = tags.Artwork;
+            duration = tags.Duration;
         }
         else
         {
@@ -113,10 +150,19 @@ public sealed partial class PlayerViewModel
             needsTags = true;
         }
 
-        if (isCurrent && HasMedia && Properties != null && !string.IsNullOrWhiteSpace(Properties.Title))
-            title = Properties.Title;
-        return new QueueItem(index, path, title, artist, album, artwork, isCurrent);
+        if (isCurrent && PlayingTitleOf(path) is { } playing) title = playing;
+        return new QueueItem(index, path, title, artist, album, artwork, isCurrent)
+        {
+            Duration = duration,
+            IsSuggested = suggestedPaths.Contains(path),
+        };
     }
+
+    // The title the player read from the song itself. While a song is opening the player still has the last one's.
+    private string? PlayingTitleOf(string path) =>
+        HasMedia && Properties is { } playing && string.Equals(playing.Path, path, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(playing.Title)
+            ? playing.Title
+            : null;
 
     // Reads missing tags in parallel off the UI thread, then fills the matching rows on the UI thread.
     private async Task LoadQueueTagsAsync(IReadOnlyList<(QueueItem Item, string Path)> pending, CancellationToken cancellationToken = default)
@@ -141,14 +187,15 @@ public sealed partial class PlayerViewModel
         dispatcher.Enqueue(() =>
         {
             if (disposed || cancellationToken.IsCancellationRequested) return;
+            var listed = QueueItems.ToHashSet();
             foreach (var (item, _, tags) in loaded)
             {
-                if (!QueueItems.Contains(item)) continue;
-                var title = item.IsCurrent && HasMedia && Properties != null && !string.IsNullOrWhiteSpace(Properties.Title)
-                    ? Properties.Title
-                    : tags.Title;
+                if (!listed.Contains(item)) continue;
+                var title = (item.IsCurrent ? PlayingTitleOf(item.Path) : null) ?? tags.Title;
                 item.UpdateMetadata(title, tags.Artist, tags.Album, tags.Artwork);
+                if (item.Duration == TimeSpan.Zero) item.Duration = tags.Duration;
             }
+            RefreshQueueAfterTags();
         });
     }
 

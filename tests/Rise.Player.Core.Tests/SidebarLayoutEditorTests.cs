@@ -19,7 +19,7 @@ public sealed class SidebarLayoutEditorTests
         var moved = SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "artists", SidebarMoveKind.Top);
 
         Assert.IsTrue(moved);
-        CollectionAssert.AreEqual(new[] { "artists", "songs", "albums" }, ItemIds(layout, SidebarLayout.SectionMusic));
+        CollectionAssert.AreEqual(new[] { "artists", "explore", "songs", "albums" }, ItemIds(layout, SidebarLayout.SectionMusic));
     }
 
     [TestMethod]
@@ -29,7 +29,7 @@ public sealed class SidebarLayoutEditorTests
 
         SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "songs", SidebarMoveKind.Bottom);
 
-        CollectionAssert.AreEqual(new[] { "albums", "artists", "songs" }, ItemIds(layout, SidebarLayout.SectionMusic));
+        CollectionAssert.AreEqual(new[] { "explore", "albums", "artists", "songs" }, ItemIds(layout, SidebarLayout.SectionMusic));
     }
 
     [TestMethod]
@@ -39,7 +39,7 @@ public sealed class SidebarLayoutEditorTests
 
         SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "artists", SidebarMoveKind.Up);
 
-        CollectionAssert.AreEqual(new[] { "songs", "artists", "albums" }, ItemIds(layout, SidebarLayout.SectionMusic));
+        CollectionAssert.AreEqual(new[] { "explore", "songs", "artists", "albums" }, ItemIds(layout, SidebarLayout.SectionMusic));
     }
 
     [TestMethod]
@@ -47,9 +47,9 @@ public sealed class SidebarLayoutEditorTests
     {
         var layout = SidebarLayout.Default();
 
-        SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "songs", SidebarMoveKind.Up);
+        SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "explore", SidebarMoveKind.Up);
 
-        CollectionAssert.AreEqual(new[] { "songs", "albums", "artists" }, ItemIds(layout, SidebarLayout.SectionMusic));
+        CollectionAssert.AreEqual(new[] { "explore", "songs", "albums", "artists" }, ItemIds(layout, SidebarLayout.SectionMusic));
     }
 
     [TestMethod]
@@ -59,7 +59,7 @@ public sealed class SidebarLayoutEditorTests
 
         SidebarLayoutEditor.Move(layout, SidebarLayout.SectionMusic, "artists", SidebarMoveKind.Down);
 
-        CollectionAssert.AreEqual(new[] { "songs", "albums", "artists" }, ItemIds(layout, SidebarLayout.SectionMusic));
+        CollectionAssert.AreEqual(new[] { "explore", "songs", "albums", "artists" }, ItemIds(layout, SidebarLayout.SectionMusic));
     }
 
     [TestMethod]

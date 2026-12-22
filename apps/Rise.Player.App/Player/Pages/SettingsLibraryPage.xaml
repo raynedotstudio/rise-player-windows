@@ -5,7 +5,6 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App.Player"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:vm="using:Rise.App.Player.ViewModels">
 
     <UserControl.Resources>
@@ -23,18 +22,6 @@
                     ToolTipService.ToolTip="Remove folder">
                     <FontIcon Glyph="&#xE711;" />
                 </Button>
-            </controls:SettingsCard>
-        </DataTemplate>
-
-        <DataTemplate x:Key="StreamingProviderCardTemplate" x:DataType="vm:StreamingProviderAccountViewModel">
-            <controls:SettingsCard
-                Header="{x:Bind Name}"
-                Description="{x:Bind StatusDescription, Mode=OneWay}"
-                HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(Logo)}">
-                <Button
-                    Content="{x:Bind ActionButtonText, Mode=OneWay}"
-                    Command="{x:Bind ToggleAuthCommand}"
-                    IsEnabled="{x:Bind CanToggleAuth, Mode=OneWay}" />
             </controls:SettingsCard>
         </DataTemplate>
     </UserControl.Resources>
@@ -89,96 +76,7 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
         </StackPanel>
-        <!-- Music streaming services -->
-        <StackPanel x:Name="MusicStreamingSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionMusicStreaming" />
-
-            <ItemsControl
-                ItemsSource="{x:Bind StreamingServices.Providers}"
-                ItemTemplate="{StaticResource StreamingProviderCardTemplate}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Spacing="2" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-            </ItemsControl>
-
-            <controls:SettingsCard x:Uid="Settings_FusedLibrary" Description="{x:Bind StreamingServices.FusedLibraryDescription, Mode=OneWay}">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8F1;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
-            </controls:SettingsCard>
-
-            <InfoBar
-                IsOpen="True"
-                IsClosable="False"
-                Severity="Error"
-                Message="{x:Bind StreamingServices.ErrorMessage, Mode=OneWay}"
-                Visibility="{x:Bind StreamingServices.ErrorVisibility, Mode=OneWay}" />
-        </StackPanel>
-        <!-- Devices -->
-        <StackPanel x:Name="DevicesSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionDevices" />
-
-            <controls:SettingsExpander x:Name="CdRippingExpander" x:FieldModifier="internal" x:Uid="Settings_CdRipping">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE958;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_CdRipFormat">
-                        <ComboBox x:Name="CdRipFormatCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnCdRipFormatSelectionChanged">
-                            <ComboBoxItem x:Uid="Settings_CdRipFormat_AAC" Tag="AAC" />
-                            <ComboBoxItem x:Uid="Settings_CdRipFormat_MP3" Tag="MP3" />
-                            <ComboBoxItem x:Uid="Settings_CdRipFormat_WMA" Tag="WMA" />
-                            <ComboBoxItem x:Uid="Settings_CdRipFormat_FLAC" Tag="FLAC" />
-                            <ComboBoxItem x:Uid="Settings_CdRipFormat_ALAC" Tag="ALAC" />
-                        </ComboBox>
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Name="CdRipBitrateCard" x:Uid="Settings_CdRipBitrate">
-                        <ComboBox x:Name="CdRipBitrateCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnCdRipBitrateSelectionChanged">
-                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_96" Tag="96" />
-                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_128" Tag="128" />
-                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_192" Tag="192" />
-                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_256" Tag="256" />
-                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_320" Tag="320" />
-                        </ComboBox>
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-        </StackPanel>
-        <!-- Privacy -->
-        <StackPanel x:Name="PrivacySection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPrivacy" />
-
-            <controls:SettingsExpander x:Name="RecentMediaExpander" x:Uid="Settings_ShowRecentMedia">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE81C;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <ToggleSwitch x:Name="ShowRecentToggle" x:FieldModifier="internal" Toggled="OnShowRecentToggled" />
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_ClearRecentMedia">
-                        <Button x:Name="ClearRecentMediaButton" x:Uid="Settings_ClearRecentMediaButton" Click="OnClearRecentMediaClick" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-
-            <controls:SettingsExpander x:Name="PositionHistoryExpander" x:Uid="Settings_PlaybackPositionHistory">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE916;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <ToggleSwitch x:Name="PositionHistoryToggle" x:FieldModifier="internal" Toggled="OnPositionHistoryToggled" />
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_AlwaysResume">
-                        <ToggleSwitch x:Name="AutoResumeToggle" x:FieldModifier="internal" Toggled="OnAutoResumeToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ClearPlaybackPositionHistory">
-                        <Button x:Name="ClearPositionHistoryButton" x:Uid="Settings_ClearPlaybackPositionHistoryButton" Click="OnClearPositionHistoryClick" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-        </StackPanel>
-        <!-- Internet features -->
+        <!-- Artist and album info -->
         <StackPanel x:Name="InternetSection" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionInternet" />
 
@@ -213,6 +111,36 @@
                     </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_SimilarArtists">
                         <ToggleSwitch x:Name="SimilarArtistsToggle" x:FieldModifier="internal" Toggled="OnSimilarArtistsToggled" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+        </StackPanel>
+        <!-- Devices -->
+        <StackPanel x:Name="DevicesSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionDevices" />
+
+            <controls:SettingsExpander x:Name="CdRippingExpander" x:FieldModifier="internal" x:Uid="Settings_CdRipping">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE958;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_CdRipFormat">
+                        <ComboBox x:Name="CdRipFormatCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnCdRipFormatSelectionChanged">
+                            <ComboBoxItem x:Uid="Settings_CdRipFormat_AAC" Tag="AAC" />
+                            <ComboBoxItem x:Uid="Settings_CdRipFormat_MP3" Tag="MP3" />
+                            <ComboBoxItem x:Uid="Settings_CdRipFormat_WMA" Tag="WMA" />
+                            <ComboBoxItem x:Uid="Settings_CdRipFormat_FLAC" Tag="FLAC" />
+                            <ComboBoxItem x:Uid="Settings_CdRipFormat_ALAC" Tag="ALAC" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="CdRipBitrateCard" x:Uid="Settings_CdRipBitrate">
+                        <ComboBox x:Name="CdRipBitrateCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnCdRipBitrateSelectionChanged">
+                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_96" Tag="96" />
+                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_128" Tag="128" />
+                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_192" Tag="192" />
+                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_256" Tag="256" />
+                            <ComboBoxItem x:Uid="Settings_CdRipBitrate_320" Tag="320" />
+                        </ComboBox>
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>

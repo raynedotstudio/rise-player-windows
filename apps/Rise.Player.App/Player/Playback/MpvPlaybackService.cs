@@ -435,12 +435,17 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }
 
-    internal void InitializeRenderer()
+    /// <summary>
+    /// mpv and its renderer exist. They take about 30 MB, so they are only made for the first thing mpv plays, which may
+    /// be never for someone who streams. Comes on any thread, and handlers must not wait for another one.
+    /// </summary>
+    internal event EventHandler? RendererCreated;
+
+    internal bool HasRenderer
     {
-        lock (gate)
+        get
         {
-            ThrowIfDisposed();
-            EnsurePlayer();
+            lock (gate) return !disposed && player != IntPtr.Zero;
         }
     }
 
@@ -946,6 +951,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             ApplyEffectiveVolume();
             eventThread = new Thread(EventLoop) { IsBackground = true, Name = "Rise libmpv events" };
             eventThread.Start();
+            RendererCreated?.Invoke(this, EventArgs.Empty);
         }
         catch
         {

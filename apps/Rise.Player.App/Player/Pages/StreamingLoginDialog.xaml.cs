@@ -115,7 +115,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             }
 
             var loginUrl = provider == StreamingProvider.AppleMusic
-                ? "https://music.apple.com/us/browse"
+                // Opens Apple's sign-in sheet straight away; any other page of the web player opens signed out.
+                ? "https://music.apple.com/login"
                 : SpotifyLoginUrl;
 
             Browser.Source = new Uri(loginUrl);
@@ -311,7 +312,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                 planWaitStarted = null;
                 capturedSpotifyBearer = null;
                 capturedSpotifyClientToken = null;
-                signInNotice = "This Spotify account doesn't have Premium. Rise Media Player needs Spotify Premium to play Spotify songs. Sign in with a Premium account, or close this window.";
+                signInNotice = "This Spotify account doesn't have Premium. Rise Player needs Spotify Premium to play Spotify songs. Sign in with a Premium account, or close this window.";
                 ViewModel.ErrorMessage = signInNotice;
                 await SignOutOfSpotifyPageAsync();
                 return false;

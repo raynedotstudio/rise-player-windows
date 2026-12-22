@@ -79,6 +79,12 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveBrowserCookies(value);
     }
 
+    public IReadOnlyList<QueueTab> QueueTabs
+    {
+        get => PlayerSettings.LoadQueueTabs();
+        set => PlayerSettings.SaveQueueTabs(value);
+    }
+
     public bool SmartQueue
     {
         get => PlayerSettings.LoadSmartQueue();

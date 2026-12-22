@@ -131,8 +131,14 @@ public sealed partial class SongRowControl : UserControl
                 ? null
                 : await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.LoadCacheAlbumArt());
         if (uri is null || !ReferenceEquals(entry, source)) return;
-        ArtImage.Source = LibraryHubController.ToBitmap(uri, ArtDecodeSize);
+        var picture = LibraryHubController.ToBitmap(uri, ArtDecodeSize);
+        ArtImage.Source = picture;
         ArtPlaceholderIcon.Visibility = Visibility.Collapsed;
+        if (picture.PixelWidth > 0) return;
+        picture.ImageFailed += (_, _) =>
+        {
+            if (ReferenceEquals(ArtImage.Source, picture)) ArtPlaceholderIcon.Visibility = Visibility.Visible;
+        };
     }
 
     // Screenbox nudges the row on press through RootGridTranslateTransform.

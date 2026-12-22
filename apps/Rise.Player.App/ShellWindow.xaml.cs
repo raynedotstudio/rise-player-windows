@@ -22,7 +22,7 @@ public sealed partial class ShellWindow : Window
 {
     private readonly PlayerPage playerPage;
     private ContentHubView? contentHub;
-    private HomePage? homePage;
+    private StandaloneHomePage? homePage;
     private WelcomePage? welcomePage;
     private bool contentHubOpen;
     private bool nowPlayingOpen;
@@ -59,6 +59,7 @@ public sealed partial class ShellWindow : Window
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
         StreamingSessionStore.EnforceSingleProvider();
+        StreamingLibraryStore.StatusChanged += OnStreamingLibraryStatusChanged;
         StreamingLibraryStore.Start(new UiDispatcher(DispatcherQueue));
         updates = new UpdateViewModel(ViewModel);
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
@@ -67,10 +68,21 @@ public sealed partial class ShellWindow : Window
         SetNoticeAtBottom(PlayerSettingsStore.Instance.LoadNoticeAtBottom());
         PlayerSettingsStore.Instance.NoticePositionChanged += atBottom => DispatcherQueue.TryEnqueue(() => SetNoticeAtBottom(atBottom));
         playerPage = new PlayerPage(ViewModel, handle);
+        playerPage.HubPanelRequested += page => contentHub?.ToggleSidebar(page);
         playerPage.Menus.SetHubNavigation(
             () => contentHubOpen && !inShellSettingsOpen,
             item => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().ShowAlbumOf(item); },
             item => { if (nowPlayingOpen) HideNowPlaying(); EnsureContentHub().ShowArtistOf(item); });
+        ViewModel.PersonRequested += (_, name) =>
+        {
+            if (nowPlayingOpen) HideNowPlaying();
+            if (!contentHubOpen || inShellSettingsOpen)
+            {
+                inShellSettingsOpen = false;
+                OpenContentHub();
+            }
+            EnsureContentHub().ShowPerson(name);
+        };
         PlayerSettingsStore.Instance.HubMaterialChanged += OnHubMaterialChanged;
         OpenMenuButton.Flyout = playerPage.OpenFlyout;
         playerPage.AttachRenderer(playback);
@@ -80,6 +92,7 @@ public sealed partial class ShellWindow : Window
         ViewModel.WaitForDiscRequested += async (_, dvd) => await playerPage.ShowWaitForDiscDialogAsync(dvd, WindowLayout.XamlRoot);
         ViewModel.AudioCdOpened += OnAudioCdOpened;
         ViewModel.SettingsRequested += OnSettingsRequested;
+        ViewModel.LyricsSettingsRequested += OnLyricsSettingsRequested;
         ViewModel.VideoSizeReady += OnVideoSizeReady;
         mediaControls = TryCreateMediaControls(handle);
         if (mediaControls != null)
@@ -249,7 +262,7 @@ public sealed partial class ShellWindow : Window
         var anyRunning = false;
         foreach (var item in items.ToList())
         {
-            if (item.ShowProgress != Visibility.Visible || item.IsPaused || item.IsDismissing) continue;
+            if (item.IsWorking || item.ShowProgress != Visibility.Visible || item.IsPaused || item.IsDismissing) continue;
             anyRunning = true;
             item.Progress = Math.Min(100, item.Progress + elapsed.TotalMilliseconds / timeoutMs * 100);
             if (item.Progress >= 100) DismissNoticeCard(item);
@@ -292,6 +305,13 @@ public sealed partial class ShellWindow : Window
         }
         if (ReferenceEquals(notice, noticeRestart)) ViewModel.RestartPending = false;
         if (ReferenceEquals(notice, noticeResume)) ViewModel.DismissResumeOffer();
+        if (ReferenceEquals(notice, noticeReading))
+        {
+            // Closing it while the library is still being read keeps it closed until the next read.
+            readingDismissed = StreamingLibraryStore.Status.IsReading;
+            noticeReading = null;
+            UpdateNotificationBanner();
+        }
     }
 
     private FrameworkElement? FindNoticeCardFor(NoticeItem notice)
@@ -334,7 +354,29 @@ public sealed partial class ShellWindow : Window
     private NoticeItem? noticeStatus;
     private NoticeItem? noticeRestart;
     private NoticeItem? noticeResume;
+    private NoticeItem? noticeReading;
+    private bool readingDismissed;
 
+    // Reading a streaming library takes a while, and its songs only show up at the end.
+    private void OnStreamingLibraryStatusChanged(object? sender, EventArgs args)
+    {
+        var status = StreamingLibraryStore.Status;
+        if (!status.IsReading || status.Provider is null)
+        {
+            readingDismissed = false;
+            if (noticeReading is not null) DismissNoticeCard(noticeReading);
+            return;
+        }
+        if (readingDismissed) return;
+
+        // A notice still sliding out belongs to the read before this one.
+        var isNew = noticeReading is null || noticeReading.IsDismissing;
+        if (isNew) noticeReading = new NoticeItem(Strings.Get("Ui_Notice.Text"), status.ReadingText, "", null, showTitle: false, isWorking: true);
+        noticeReading!.Body = status.ReadingText;
+        noticeReading.IsIndeterminate = status.Total <= 0;
+        noticeReading.Progress = status.Total > 0 ? Math.Min(100, status.SongCount * 100.0 / status.Total) : 0;
+        if (isNew) UpdateNotificationBanner();
+    }
 
     private static string FormatResumeTime(long milliseconds) => PlaybackTiming.FormatTime(milliseconds);
 
@@ -379,6 +421,7 @@ public sealed partial class ShellWindow : Window
         if (noticeStatus != null) items.Add(noticeStatus);
         if (noticeRestart != null) items.Add(noticeRestart);
         if (noticeResume != null) items.Add(noticeResume);
+        if (noticeReading != null) items.Add(noticeReading);
 
         if (items.Count == 0)
         {
@@ -393,12 +436,17 @@ public sealed partial class ShellWindow : Window
         var timeoutSeconds = PlayerSettingsStore.Instance.LoadNoticeTimeoutSeconds();
         foreach (var item in items)
         {
+            if (item.IsWorking)
+            {
+                item.ShowProgress = Visibility.Visible;
+                continue;
+            }
             item.ShowProgress = timeoutSeconds > 0 && !item.IsError && !ReferenceEquals(item, noticeRestart) ? Visibility.Visible : Visibility.Collapsed;
             item.Progress = 0;
         }
 
         NotificationList.ItemsSource = items;
-        if (items.Any(i => i.ShowProgress == Visibility.Visible)) StartNoticeTimer();
+        if (items.Any(i => !i.IsWorking && i.ShowProgress == Visibility.Visible)) StartNoticeTimer();
         var wasCollapsed = NotificationList.Visibility != Visibility.Visible;
         NotificationList.Visibility = Visibility.Visible;
         if (wasCollapsed)
@@ -513,18 +561,19 @@ public sealed partial class ShellWindow : Window
         if (contentHub is not null) return contentHub;
         contentHub = new ContentHubView(ViewModel, PlayerSettingsStore.Instance, playerPage.Menus, theme => WindowLayout.RequestedTheme = theme);
         contentHub.NowPlayingRequested += (_, _) => ShowNowPlaying();
-        contentHub.PlayerActionRequested += OnHubPlayerActionRequested;
         contentHub.TitleBarWindow = this;
         ContentHubHost.Content = contentHub;
         return contentHub;
     }
 
-    private HomePage EnsureHomePage()
+    private StandaloneHomePage EnsureHomePage()
     {
         if (homePage is not null) return homePage;
-        homePage = new HomePage(ViewModel);
+        homePage = new StandaloneHomePage(ViewModel, PlayerSettingsStore.Instance);
         homePage.SettingsRequested += (_, _) => OpenShellSettings();
         homePage.ContentHubRequested += (_, _) => OpenContentHub();
+        homePage.ShowAlbumRequested += (_, item) => { OpenContentHub(); EnsureContentHub().ShowAlbumOf(item); };
+        homePage.ShowArtistRequested += (_, item) => { OpenContentHub(); EnsureContentHub().ShowArtistOf(item); };
         return homePage;
     }
 
@@ -555,11 +604,8 @@ public sealed partial class ShellWindow : Window
         contentHub?.Suspend();
         if (nowPlayingFromHub && contentHub is not null)
         {
-            contentHub.SlideMediaBarOut(() =>
-            {
-                if (nowPlayingOpen) BeginNowPlayingOpen();
-            });
-            return;
+            // The player comes up over the bar as it goes, rather than waiting for it.
+            contentHub.SlideMediaBarOut();
         }
         BeginNowPlayingOpen();
     }
@@ -569,25 +615,14 @@ public sealed partial class ShellWindow : Window
         // The player has a single parent, so it is detached from PageHost before it moves into the overlay.
         if (ReferenceEquals(PageHost.Content, playerPage)) PageHost.Content = null;
         NowPlayingHost.Content = playerPage;
-        NowPlayingBackdrop.SystemBackdrop = CreateOverlayBackdrop();
+        HandOverSidebar();
+        NowPlayingBackdrop.SystemBackdrop ??= CreateOverlayBackdrop();
         NowPlayingOverlay.Visibility = Visibility.Visible;
         UpdatePlayerTitleBarVisibility();
         AnimateNowPlayingOpen();
         playerPage.AnimateCenterEntrance();
     }
 
-
-    // Settings from the hub opens the shell settings page. Sidebar and options actions open now playing and run there.
-    private void OnHubPlayerActionRequested(object? sender, HubPlayerAction action)
-    {
-        if (action == HubPlayerAction.Settings)
-        {
-            OpenShellSettings();
-            return;
-        }
-        ShowNowPlaying();
-        playerPage.OpenFromHub(action);
-    }
 
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? nowPlayingStoryboard;
 
@@ -693,8 +728,7 @@ public sealed partial class ShellWindow : Window
     private void OnHubMaterialChanged(string _) => DispatcherQueue.TryEnqueue(() =>
     {
         ShowPage();
-        if (nowPlayingOpen)
-            NowPlayingBackdrop.SystemBackdrop = CreateOverlayBackdrop();
+        NowPlayingBackdrop.SystemBackdrop = nowPlayingOpen ? CreateOverlayBackdrop() : null;
     });
 
     private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation CreateOverlayAnimation(
@@ -754,6 +788,7 @@ public sealed partial class ShellWindow : Window
         var hubShown = contentHubOpen && !inShellSettingsOpen;
         ContentHubHost.Visibility = hubShown ? Visibility.Visible : Visibility.Collapsed;
         PageHost.Visibility = hubShown ? Visibility.Collapsed : Visibility.Visible;
+        HandOverSidebar();
         UpdatePlayerTitleBarVisibility();
         if (homeExiting || pageAnimating)
         {
@@ -790,7 +825,7 @@ public sealed partial class ShellWindow : Window
         windowVisible = visible;
         var active = IsWindowActiveForTimers();
         playerPage.SetHostVisible(active);
-        if (!active) MemoryTrimmer.TrimSoon();
+        MemoryTrimmer.SetWindowHidden(!active);
         if (!active) captionTimer?.Stop();
         else if (ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true) captionTimer?.Start();
     }
@@ -1073,7 +1108,32 @@ public sealed partial class ShellWindow : Window
     private void OnSettingsRequested(object? sender, System.EventArgs args)
     {
         playerPage.HideMenus();
-        playerPage.OpenSettingsSidebar();
+        if (HubOwnsSidebar) contentHub?.ToggleSidebar(HubPlayerAction.Settings);
+        else playerPage.OpenSettingsSidebar();
+    }
+
+    private void OnLyricsSettingsRequested(object? sender, System.EventArgs args)
+    {
+        if (HubOwnsSidebar) contentHub?.ShowLyricsSettings();
+        else playerPage.OpenLyricsSettings();
+    }
+
+    // The queue, lyrics and settings slide in over whichever of the two is on screen.
+    private bool HubOwnsSidebar => contentHub is not null && contentHubOpen && !inShellSettingsOpen && !nowPlayingOpen;
+
+    // The one giving the sidebar up goes first, because there is a single lyrics view to pass between them.
+    private void HandOverSidebar()
+    {
+        if (HubOwnsSidebar)
+        {
+            playerPage.SetOnScreen(false);
+            contentHub?.SetOwnsSidebar(true);
+        }
+        else
+        {
+            contentHub?.SetOwnsSidebar(false);
+            playerPage.SetOnScreen(true);
+        }
     }
 
     private void OnStreamRequested(object? sender, System.EventArgs args) => _ = ErrorDialog.Guard(WindowLayout.XamlRoot, OpenStreamDialogAsync);
@@ -1200,6 +1260,8 @@ public sealed partial class ShellWindow : Window
         ViewModel.StreamRequested -= OnStreamRequested;
         ViewModel.AudioCdOpened -= OnAudioCdOpened;
         ViewModel.SettingsRequested -= OnSettingsRequested;
+        ViewModel.LyricsSettingsRequested -= OnLyricsSettingsRequested;
+        StreamingLibraryStore.StatusChanged -= OnStreamingLibraryStatusChanged;
         ViewModel.VideoSizeReady -= OnVideoSizeReady;
         StreamDialog?.Hide();
         AppWindow.Changed -= OnAppWindowChanged;

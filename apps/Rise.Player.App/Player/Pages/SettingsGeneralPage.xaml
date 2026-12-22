@@ -1,0 +1,75 @@
+<UserControl x:Class="Rise.App.Player.SettingsGeneralPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel.ChildrenTransitions>
+            <TransitionCollection>
+                <RepositionThemeTransition />
+            </TransitionCollection>
+        </StackPanel.ChildrenTransitions>
+        <!-- Startup -->
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionStartup" />
+            <controls:SettingsCard x:Uid="Settings_StartInContentHub">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE80F;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="StartInContentHubToggle" x:FieldModifier="internal" Toggled="OnStartInContentHubToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_DefaultPlayer">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE713;" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button x:Uid="Settings_OpenDefaultApps" Click="OnOpenDefaultAppsClick" />
+            </controls:SettingsCard>
+        </StackPanel>
+
+        <!-- Notifications -->
+        <StackPanel x:Name="NotificationsSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionNotifications" />
+            <player:NoticePositionSettingCard x:Name="NoticePositionCard" x:FieldModifier="internal" Changed="OnNoticePositionChanged" />
+
+            <controls:SettingsCard x:Uid="Settings_NoticeTimeout">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE916;" />
+                </controls:SettingsCard.HeaderIcon>
+                <NumberBox x:Name="NoticeTimeoutBox" x:FieldModifier="internal" Minimum="0" Maximum="60" SpinButtonPlacementMode="Compact" MinWidth="180" ValueChanged="OnNoticeTimeoutChanged" />
+            </controls:SettingsCard>
+        </StackPanel>
+
+        <!-- Privacy -->
+        <StackPanel x:Name="PrivacySection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPrivacy" />
+
+            <controls:SettingsExpander x:Name="RecentMediaExpander" x:Uid="Settings_ShowRecentMedia">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE81C;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="ShowRecentToggle" x:FieldModifier="internal" Toggled="OnShowRecentToggled" />
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_ClearRecentMedia">
+                        <Button x:Name="ClearRecentMediaButton" x:Uid="Settings_ClearRecentMediaButton" Click="OnClearRecentMediaClick" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <controls:SettingsExpander x:Name="PositionHistoryExpander" x:Uid="Settings_PlaybackPositionHistory">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE916;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="PositionHistoryToggle" x:FieldModifier="internal" Toggled="OnPositionHistoryToggled" />
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_AlwaysResume">
+                        <ToggleSwitch x:Name="AutoResumeToggle" x:FieldModifier="internal" Toggled="OnAutoResumeToggled" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ClearPlaybackPositionHistory">
+                        <Button x:Name="ClearPositionHistoryButton" x:Uid="Settings_ClearPlaybackPositionHistoryButton" Click="OnClearPositionHistoryClick" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

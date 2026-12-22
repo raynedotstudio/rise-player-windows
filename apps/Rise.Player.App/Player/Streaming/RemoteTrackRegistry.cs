@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,7 +45,10 @@ internal static class RemoteTrackRegistry
     {
         try
         {
-            var data = await StreamingHttp.GetBytesAsync(url, MaxArtworkBytes).ConfigureAwait(false);
+            // Covers whose links expire are saved with the library and read from there.
+            var data = Uri.TryCreate(url, UriKind.Absolute, out var address) && address.IsFile
+                ? await File.ReadAllBytesAsync(address.LocalPath).ConfigureAwait(false)
+                : await StreamingHttp.GetBytesAsync(url, MaxArtworkBytes).ConfigureAwait(false);
             if (data is { Length: > 0 })
             {
                 if (Artwork.TryAdd(url, data))
@@ -56,7 +60,7 @@ internal static class RemoteTrackRegistry
                 return data;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
         {
         }
         finally

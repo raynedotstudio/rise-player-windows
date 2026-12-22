@@ -72,7 +72,7 @@
         </Grid>
 
         <ScrollViewer x:Name="PageScroll" ViewChanged="OnPageScrollChanged">
-            <StackPanel Spacing="16">
+            <StackPanel x:Name="Sections" Spacing="16">
                 <Grid x:Name="Hero" MinHeight="240">
                     <StackPanel VerticalAlignment="Bottom" Margin="56,0" Spacing="12">
                     <Image x:Name="ArtistLogo" MaxHeight="84" MaxWidth="480" HorizontalAlignment="Left" Stretch="Uniform" Visibility="Collapsed" />

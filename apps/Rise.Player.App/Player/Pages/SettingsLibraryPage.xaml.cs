@@ -19,13 +19,8 @@ public sealed partial class SettingsLibraryPage : UserControl
 
     public SettingsLibraryPage()
     {
-        StreamingServices = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
         InitializeComponent();
-        Loaded += (_, _) => StreamingServices.Subscribe();
-        Unloaded += (_, _) => StreamingServices.Unsubscribe();
     }
-
-    public StreamingServicesSettingsViewModel StreamingServices { get; }
 
     private void OnRemoveFolderClick(object sender, RoutedEventArgs e)
     {
@@ -96,12 +91,7 @@ public sealed partial class SettingsLibraryPage : UserControl
         {
             UpdateSummary();
             UpdateUnhideAll();
-            StreamingServices.Refresh();
             AmmSection.Visibility = ShellContextMenuRegistrar.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
-            ShowRecentToggle.IsOn = Preferences.ShowRecentMedia;
-            PositionHistoryToggle.IsOn = Preferences.PlaybackPositionHistory;
-            AutoResumeToggle.IsOn = ResumeStore.AutoResume;
-            AutoResumeToggle.IsEnabled = PositionHistoryToggle.IsOn;
             InternetArtistArtToggle.IsOn = Preferences.InternetArtistArt;
             CacheArtistArtToggle.IsOn = Preferences.CacheArtistArt;
             AnimatedArtToggle.IsOn = Preferences.AnimatedArt;
@@ -141,36 +131,6 @@ public sealed partial class SettingsLibraryPage : UserControl
         var lossless = CdRipper.ParseFormat(Preferences.CdRipFormat) is CdRipFormat.Flac or CdRipFormat.Alac;
         CdRipBitrateCombo.IsEnabled = !lossless;
         CdRipBitrateCard.Opacity = lossless ? 0.5 : 1;
-    }
-
-    private void OnShowRecentToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.ShowRecentMedia = ShowRecentToggle.IsOn;
-        ViewModel.RefreshRecentlyPlayed();
-    }
-
-    private void OnClearRecentMediaClick(object sender, RoutedEventArgs e)
-    {
-        ViewModel.ClearRecentlyPlayed();
-    }
-
-    private void OnPositionHistoryToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.PlaybackPositionHistory = PositionHistoryToggle.IsOn;
-        AutoResumeToggle.IsEnabled = PositionHistoryToggle.IsOn;
-    }
-
-    private void OnAutoResumeToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        ResumeStore.SetAutoResume(AutoResumeToggle.IsOn);
-    }
-
-    private void OnClearPositionHistoryClick(object sender, RoutedEventArgs e)
-    {
-        ResumeStore.ClearAll();
     }
 
     private void OnInternetArtistArtToggled(object sender, RoutedEventArgs e)

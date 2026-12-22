@@ -1,0 +1,413 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Numerics;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
+using Windows.UI.ViewManagement;
+using Rise.App.Player.Services;
+
+namespace Rise.Lyrics;
+
+/// <summary>What the panel needs from the player and from the extension around it.</summary>
+internal interface ILyricsPanelHost
+{
+    /// <summary>Where the lyrics are in the song now, with the user's timing offset counted in.</summary>
+    double PositionMs { get; }
+
+    bool IsPlaying { get; }
+
+    LyricsSettings Settings { get; }
+
+    /// <summary>Plays from a lyric time, undoing the timing offset so that line is the one that shows.</summary>
+    void SeekTo(long lyricMs);
+
+    void ChangeSettings(Action<LyricsSettings> change);
+
+    void SearchAgain();
+
+    /// <summary>Opens the player's page for someone a song credits.</summary>
+    void ShowPerson(string name);
+
+    /// <summary>Opens the player's settings at the lyrics options, which has more than the Customise menu.</summary>
+    void ShowSettings();
+
+    void Close();
+}
+
+/// <summary>
+/// The synced lyrics panel, built in code so the extension needs no XAML compilation. The current line sits at the
+/// top, with the ones to come below it, fainter the further off they are. Everything that moves is drawn by Windows' compositor: the panel only
+/// wakes when a word or line starts, and paused, hidden or closed, nothing runs.
+/// </summary>
+internal sealed partial class LyricsView
+{
+    // How far down the current line sits. The player already keeps the panel clear of the window's own buttons.
+    private const double TopRoom = 8;
+    private static readonly TimeSpan ScrollTime = TimeSpan.FromMilliseconds(620);
+    // The panel looks again at least this often, and never sooner than the screen could show.
+    private const double LongestWaitMs = 1000;
+    private const double ShortestWaitMs = 8;
+    private const int TrailingRows = 9;
+    private static readonly TimeSpan BrowsingLasts = TimeSpan.FromSeconds(4);
+
+    private readonly ILyricsPanelHost host;
+    private readonly AudioLevelMeter meter = new();
+    private readonly MusicPulse pulse = new();
+    private readonly UISettings system = new();
+    private readonly DispatcherQueueTimer browsingTimer;
+    private readonly DispatcherQueueTimer wake;
+
+    private LyricsState state = LyricsState.Empty;
+    private readonly List<LyricRowView> rows = [];
+    private LyricStyle? style;
+    private int current = -1;
+    private bool isOpen;
+    private bool isBrowsing;
+    private bool isDrawing;
+    private XamlRoot? watchedRoot;
+    private long lastDraw;
+
+    // The scroll the panel is making itself. Null while it rests.
+    private int? scrollId;
+
+    internal LyricsView(ILyricsPanelHost host)
+    {
+        this.host = host;
+        browsingTimer = Root.DispatcherQueue.CreateTimer();
+        browsingTimer.Interval = BrowsingLasts;
+        browsingTimer.IsRepeating = false;
+        browsingTimer.Tick += (_, _) => SetBrowsing(false);
+
+        wake = Root.DispatcherQueue.CreateTimer();
+        wake.IsRepeating = false;
+        wake.Tick += (_, _) => Draw();
+
+        BuildLayout();
+        // A mouse wheel goes straight to the compositor, and shows here as the state of the scroll.
+        scroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => Browse()), handledEventsToo: true);
+        scroll.StateChanged += (_, _) =>
+        {
+            if (scroll.State is ScrollingInteractionState.Interaction or ScrollingInteractionState.Inertia) Browse();
+        };
+        scroll.ScrollAnimationStarting += OnScrollStarting;
+        scroll.ScrollCompleted += (_, e) =>
+        {
+            if (e.CorrelationId == scrollId) scrollId = null;
+        };
+        scroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse) Browse();
+        }), handledEventsToo: true);
+        scroll.ViewChanged += (_, _) => PointJumpButton();
+        scroll.SizeChanged += (_, _) => FitToHeight();
+        stack.SizeChanged += (_, _) => KeepCurrentInPlace();
+
+        Root.Loaded += (_, _) =>
+        {
+            WatchVisibility(Root.XamlRoot);
+            // The theme is only known here.
+            if (isOpen) Rebuild(isEntrance: false);
+        };
+        Root.Unloaded += (_, _) =>
+        {
+            // Moved between the player and the hub, the panel can leave its old place after it has loaded in the new one.
+            if (Root.IsLoaded) return;
+            WatchVisibility(null);
+            UpdateDrawing();
+        };
+        Root.ActualThemeChanged += (_, _) => Rebuild(isEntrance: false);
+    }
+
+    /// <summary>A plain Grid, not a class of the extension's own, so WinUI can find its XAML metadata.</summary>
+    internal Grid Root { get; } = new() { Background = new SolidColorBrush(Colors.Transparent) };
+
+    internal void Show(LyricsState newState)
+    {
+        state = newState;
+        if (isOpen) Rebuild(isEntrance: true);
+    }
+
+    /// <summary>Adds the song's credits under the lyrics already showing, without moving them.</summary>
+    internal void AddPeople(LyricsState newState)
+    {
+        state = newState;
+        if (isOpen && style is { } look) FillCredits(look);
+    }
+
+    internal void ApplySettings()
+    {
+        if (isOpen) Rebuild(isEntrance: false);
+    }
+
+    internal void SetOpen(bool open)
+    {
+        isOpen = open;
+        if (open) Rebuild(isEntrance: true);
+        else UpdateDrawing();
+    }
+
+    /// <summary>The player reported where it is, or that it started or stopped.</summary>
+    internal void OnPlaybackChanged()
+    {
+        if (!isOpen) return;
+        Draw();
+        UpdateDrawing();
+    }
+
+    private bool IsTimed => rows.Count > 0 && rows[0].Row.IsTimed;
+
+    private bool CanAnimate => system.AnimationsEnabled;
+
+    private void Rebuild(bool isEntrance)
+    {
+        style = CreateStyle(host.Settings);
+        ApplyColours(style);
+        foreach (var row in rows) row.Leave();
+        rows.Clear();
+        stack.Children.Clear();
+        stack.Spacing = host.Settings.LineSpacing;
+        current = -1;
+        SetBrowsing(false);
+        ShowState();
+
+        foreach (var row in state.Rows)
+        {
+            LyricRowView view = row.Kind == LyricRowKind.Interlude ? new LyricInterludeView(row, style)
+                : row.Words.Count > 0 && style.WordSync ? new LyricWordsView(row, style)
+                : new LyricLineView(row, style);
+            if (view.Element is Button button)
+            {
+                button.Click += (_, _) => PlayFrom(row);
+                button.GotFocus += (_, _) =>
+                {
+                    if (button.FocusState == FocusState.Keyboard) Browse();
+                };
+            }
+            view.Place(distance: null, isBrowsing: false);
+            rows.Add(view);
+            stack.Children.Add(view.Element);
+        }
+        stack.Children.Add(credits);
+        FillCredits(style);
+        FitToHeight();
+        Draw();
+        if (isEntrance) Enter();
+        UpdateDrawing();
+    }
+
+    private LyricStyle CreateStyle(LyricsSettings settings)
+    {
+        var text = Brush("TextFillColorPrimaryBrush") ?? new SolidColorBrush(Colors.White);
+        var textColour = (text as SolidColorBrush)?.Color ?? Colors.White;
+        var waiting = new SolidColorBrush(Windows.UI.Color.FromArgb((byte)(textColour.A * 0.4), textColour.R, textColour.G, textColour.B));
+        return new LyricStyle(
+            FontNamed(settings.FontFamily),
+            settings.FontSize,
+            SystemFonts.ParseFontWeight(settings.FontWeight),
+            settings.TextAlignment switch
+            {
+                "Center" => HorizontalAlignment.Center,
+                "Right" => HorizontalAlignment.Right,
+                _ => HorizontalAlignment.Left,
+            },
+            settings.WordSync,
+            settings.FadeInactiveLines,
+            CanAnimate,
+            text,
+            waiting,
+            new SolidColorBrush(AccentColour()));
+    }
+
+    private static FontFamily? FontNamed(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        try
+        {
+            return new FontFamily(name);
+        }
+        catch (Exception ex)
+        {
+            // WinUI turns down a malformed name with several kinds of exception. The default font stands in.
+            Debug.WriteLine($"Lyrics font '{name}' rejected: {ex.Message}");
+            return null;
+        }
+    }
+
+    private Brush? Brush(string key) => LyricsThemeBrushes.Find(Root, key);
+
+    private Windows.UI.Color AccentColour() => (Brush("AccentTextFillColorPrimaryBrush") as SolidColorBrush)?.Color ?? Colors.DodgerBlue;
+
+    // Drawing runs only while there is something to see moving.
+    private void UpdateDrawing()
+    {
+        var isVisible = isOpen && Root.IsLoaded && watchedRoot is { IsHostVisible: true };
+        // Only the dots of an interlude move with the beat.
+        var hasDots = current >= 0 && current < rows.Count && rows[current] is LyricInterludeView;
+        var shouldDraw = isVisible && IsTimed && (host.IsPlaying || (hasDots && pulse.Value > 0.01));
+        meter.SetRunning(isVisible && hasDots && host.IsPlaying && CanAnimate);
+        if (shouldDraw == isDrawing) return;
+        isDrawing = shouldDraw;
+        if (shouldDraw) Draw();
+        else wake.Stop();
+    }
+
+    private void WatchVisibility(XamlRoot? xamlRoot)
+    {
+        if (watchedRoot is not null) watchedRoot.Changed -= OnXamlRootChanged;
+        watchedRoot = xamlRoot;
+        if (watchedRoot is not null) watchedRoot.Changed += OnXamlRootChanged;
+    }
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateDrawing();
+
+    // Draws the song's present moment, and sets the panel to wake when the next word or line starts.
+    private void Draw()
+    {
+        if (!IsTimed) return;
+        var now = Stopwatch.GetTimestamp();
+        // A step after a stall moves things on as far as a slow one would, not all at once.
+        var elapsedMs = Math.Min(100, Stopwatch.GetElapsedTime(lastDraw, now).TotalMilliseconds);
+        lastDraw = now;
+        var position = host.PositionMs;
+        var beat = pulse.Next(meter.Peak, elapsedMs);
+        var active = LyricTimeline.ActiveIndex(state.Rows, position);
+        if (active != current)
+        {
+            MoveTo(active);
+            // New colours made the rows afresh, and drew them.
+            if (active != current) return;
+            UpdateDrawing();
+        }
+        var next = current >= 0 ? rows[current].Update(position, beat, host.IsPlaying) : double.PositiveInfinity;
+        if (current + 1 < rows.Count) next = Math.Min(next, rows[current + 1].Row.StartMs);
+        if (!isDrawing) return;
+        if (!host.IsPlaying) UpdateDrawing();
+        if (!isDrawing) return;
+        wake.Stop();
+        wake.Interval = TimeSpan.FromMilliseconds(Math.Clamp(next - position, ShortestWaitMs, LongestWaitMs));
+        wake.Start();
+    }
+
+    private void MoveTo(int active)
+    {
+        // The player's accent follows the album art, which can arrive after the lyrics do.
+        if (style is not null && style.Sung.Color != AccentColour())
+        {
+            Rebuild(isEntrance: false);
+            return;
+        }
+        var isNextLine = current >= 0 && active == current + 1;
+        if (current >= 0) rows[current].Leave();
+        current = active;
+        // A line that was just sung keeps its colour as it fades out past the top.
+        if (!isNextLine || isBrowsing || !host.Settings.FadeInactiveLines) RestRows();
+        PlaceRows();
+        if (isBrowsing) return;
+        StartScroll();
+        if (!isNextLine) return;
+        for (var i = 1; i <= TrailingRows && current + i < rows.Count; i++) rows[current + i].Trail(i);
+    }
+
+    private void RestRows()
+    {
+        for (var i = 0; i < rows.Count; i++)
+            if (i != current) rows[i].Rest();
+    }
+
+    private void PlaceRows()
+    {
+        for (var i = 0; i < rows.Count; i++) rows[i].Place(current < 0 ? null : i - current, isBrowsing);
+    }
+
+    private void Enter()
+    {
+        var first = Math.Max(0, current - 2);
+        for (var i = first; i < rows.Count && i < first + 12; i++) rows[i].Enter(i - first);
+    }
+
+    private void PlayFrom(LyricRow row)
+    {
+        host.SeekTo(row.StartMs);
+        SetBrowsing(false);
+        OnPlaybackChanged();
+    }
+
+    // Room above and below, so the first and last lines can reach the current line's place too.
+    private void FitToHeight()
+    {
+        var height = scroll.ActualHeight;
+        stack.Padding = IsTimed ? new Thickness(0, TopRoom, 0, height * 0.8) : new Thickness(0, 44, 0, 24);
+        KeepCurrentInPlace();
+    }
+
+    private double ScrollTarget() =>
+        current < 0 || current >= rows.Count ? 0 : Math.Max(0, rows[current].Element.ActualOffset.Y - TopRoom);
+
+    // A change of size moves the lines, and the current one goes straight back to its place.
+    private void KeepCurrentInPlace()
+    {
+        if (!IsTimed || isBrowsing) return;
+        ScrollToCurrent(isAnimated: scrollId is not null);
+    }
+
+    private void StartScroll() => ScrollToCurrent(isAnimated: CanAnimate && Root.IsLoaded);
+
+    private void ScrollToCurrent(bool isAnimated)
+    {
+        var target = ScrollTarget();
+        if (scrollId is null && Math.Abs(scroll.VerticalOffset - target) < 0.5) return;
+        var id = scroll.ScrollTo(0, target, new ScrollingScrollOptions(
+            isAnimated ? ScrollingAnimationMode.Enabled : ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+        scrollId = isAnimated ? id : null;
+    }
+
+    // Sets off at once and settles gently, without passing the line.
+    private static void OnScrollStarting(ScrollView sender, ScrollingScrollAnimationStartingEventArgs args)
+    {
+        var compositor = CompositionTarget.GetCompositorForCurrentThread();
+        var glide = compositor.CreateVector3KeyFrameAnimation();
+        glide.InsertKeyFrame(1, new Vector3(args.EndPosition, 0), compositor.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.5f), new Vector2(0.2f, 1)));
+        glide.Duration = ScrollTime;
+        args.Animation = glide;
+    }
+
+    // Reading ahead or back: the panel stops following the song until it is left alone or asked to go back.
+    private void Browse()
+    {
+        if (!IsTimed) return;
+        SetBrowsing(true);
+        browsingTimer.Stop();
+        browsingTimer.Start();
+    }
+
+    private void SetBrowsing(bool browsing)
+    {
+        browsingTimer.Stop();
+        if (isBrowsing == browsing) return;
+        isBrowsing = browsing;
+        if (browsing) RestRows();
+        PlaceRows();
+        ShowJumpButton(browsing && current >= 0);
+        if (browsing) scrollId = null;
+        else StartScroll();
+    }
+
+    private static void Copy(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var package = new DataPackage();
+        package.SetText(text);
+        Clipboard.SetContent(package);
+    }
+
+    private string AllText() => string.Join(Environment.NewLine, state.Rows.Where(row => row.Kind == LyricRowKind.Line).Select(row => row.Text));
+}

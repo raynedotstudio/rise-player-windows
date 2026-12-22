@@ -100,6 +100,7 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_remove_at(QueueHandle queue, nuint position, [MarshalAs(UnmanagedType.U1)] out bool wasCurrent);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_swap(QueueHandle queue, nuint a, nuint b);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_move(QueueHandle queue, nuint from, nuint to);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial RiseStatus rise_queue_arrange(QueueHandle queue, string orderJson, [MarshalAs(UnmanagedType.U1)] bool shuffling);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_clear(QueueHandle queue);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_index(QueueHandle queue, nuint index);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_shuffle_position(QueueHandle queue, nuint position);
@@ -153,6 +154,9 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_hub_catalog_rows_for_paths(HubCatalogHandle catalog, string pathsJson, out RiseBuffer entriesJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_hub_catalog_artists_in(HubCatalogHandle catalog, string creditsJson, out RiseBuffer namesJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_hub_catalog_search(HubCatalogHandle catalog, string requestJson, out RiseBuffer sectionsJson);

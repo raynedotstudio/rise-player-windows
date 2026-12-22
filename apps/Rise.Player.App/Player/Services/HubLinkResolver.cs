@@ -65,13 +65,24 @@ internal sealed class HubLinkResolver(IContentHubHost host)
         if (reference is { Kind: StreamingRefKind.Artist })
             return new(new ArtistLink(item.Title, new StreamingArtistRef(reference.Provider, reference.Id, item.Title)));
 
-        var byName = string.IsNullOrWhiteSpace(item.Artist) ? null : new ArtistLink(item.Artist, Service: null);
+        var name = LeadArtist(item);
+        var byName = string.IsNullOrWhiteSpace(name) ? null : new ArtistLink(name, Service: null);
         if (reference is null || (byName is not null && IsLibraryArtist(byName.Name))) return new(byName, HubLinkMiss.NotInLibrary);
 
         // A streaming item can list several artists as one name; its service knows the main one, by id.
         return await FindOriginAsync(reference, cancellationToken) is { Artist: { } artist }
             ? new(new ArtistLink(artist.Name, artist))
             : new(byName, HubLinkMiss.NoServiceAnswer);
+    }
+
+    // Artist pages are for one artist, so a song by several opens the first one credited.
+    private string LeadArtist(LibraryHubEntry item)
+    {
+        if (item.Paths.Count == 0) return item.Artist;
+        var artists = LibraryHubEntries.Build(host.HubCatalog, LibraryHubKind.Artists, scope: new HubScope(Paths: item.Paths.ToArray()));
+        return artists.FirstOrDefault(a => string.Equals(a.Title, item.Artist, StringComparison.OrdinalIgnoreCase))?.Title
+            ?? artists.FirstOrDefault()?.Title
+            ?? item.Artist;
     }
 
     private bool IsLibraryArtist(string name) =>

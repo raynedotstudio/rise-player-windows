@@ -5,9 +5,6 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:player="using:Rise.App.Player">
 
-    <UserControl.Resources>
-        </UserControl.Resources>
-
     <StackPanel Spacing="2" HorizontalAlignment="Stretch">
         <StackPanel.ChildrenTransitions>
             <TransitionCollection>
@@ -16,30 +13,8 @@
         </StackPanel.ChildrenTransitions>
         <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPlayback" />
 
-        <!-- General -->
+        <!-- Playback -->
         <StackPanel Spacing="2">
-            <controls:SettingsCard x:Uid="Settings_AudioDevice">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE7F5;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="AudioDeviceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnAudioDeviceSelectionChanged">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="player:AudioDeviceInfo">
-                            <TextBlock Text="{x:Bind Description}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_VolumeBoost">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE995;" />
-                </controls:SettingsCard.HeaderIcon>
-                <playerctl:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
-                    <Slider x:Name="VolumeBoostSlider" x:FieldModifier="internal" Width="200" Minimum="0" Maximum="100" StepFrequency="25" TickFrequency="25" TickPlacement="Outside" SnapsTo="Ticks" ValueChanged="OnVolumeBoostChanged" />
-                    <TextBlock x:Name="VolumeBoostLabel" x:FieldModifier="internal" MinWidth="70" VerticalAlignment="Center" TextAlignment="Right" />
-                </playerctl:WrapPanel>
-            </controls:SettingsCard>
-            <player:CrossfadeSettingExpander x:Name="CrossfadeExpander" x:FieldModifier="internal" EnabledChanged="OnCrossfadeEnabledChanged" SecondsChanged="OnCrossfadeSecondsChanged" />
             <controls:SettingsCard x:Uid="Settings_SeekBack">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xED3C;" />
@@ -64,11 +39,67 @@
                     <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
                 </ComboBox>
             </controls:SettingsCard>
+            <player:CrossfadeSettingExpander x:Name="CrossfadeExpander" x:FieldModifier="internal" EnabledChanged="OnCrossfadeEnabledChanged" SecondsChanged="OnCrossfadeSecondsChanged" />
+            <!-- Picks from the library too, so it does not depend on streaming. -->
+            <controls:SettingsCard x:Uid="Settings_SmartQueue">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.SmartQueue, Mode=TwoWay}" />
+            </controls:SettingsCard>
         </StackPanel>
 
-        <!-- Subtitles -->
-        <StackPanel x:Name="PlaybackSubtitlesSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Subtitles" />
+        <!-- Sound -->
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionSound" />
+            <controls:SettingsCard x:Uid="Settings_AudioDevice">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE7F5;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="AudioDeviceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnAudioDeviceSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="player:AudioDeviceInfo">
+                            <TextBlock Text="{x:Bind Description}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VolumeBoost">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE995;" />
+                </controls:SettingsCard.HeaderIcon>
+                <playerctl:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                    <Slider x:Name="VolumeBoostSlider" x:FieldModifier="internal" Width="200" Minimum="0" Maximum="100" StepFrequency="25" TickFrequency="25" TickPlacement="Outside" SnapsTo="Ticks" ValueChanged="OnVolumeBoostChanged" />
+                    <TextBlock x:Name="VolumeBoostLabel" x:FieldModifier="internal" MinWidth="70" VerticalAlignment="Center" TextAlignment="Right" />
+                </playerctl:WrapPanel>
+            </controls:SettingsCard>
+            <!-- Only there with the equaliser extension. -->
+            <StackPanel x:Name="EqualiserSection" Spacing="2">
+                <controls:SettingsCard x:Uid="Settings_SoundProfile">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE9E9;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="SoundProfileCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSoundProfileSelectionChanged">
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Off" Tag="Off" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Flat" Tag="Flat" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_BassBoost" Tag="BassBoost" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Vocal" Tag="Vocal" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_TrebleBoost" Tag="TrebleBoost" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_NightMode" Tag="NightMode" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Cinema" Tag="Cinema" />
+                    </ComboBox>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    x:Name="OpenEqualiserCard"
+                    x:Uid="Settings_OpenEqualiser"
+                    IsClickEnabled="True" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Video -->
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionVideo" />
             <controls:SettingsCard x:Uid="Settings_AutoResize">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE740;" />
@@ -79,14 +110,6 @@
                     <ComboBoxItem x:Uid="Settings_AutoResize_OnLaunch" Tag="launch" />
                 </ComboBox>
             </controls:SettingsCard>
-
-            <controls:SettingsCard x:Uid="Settings_EmbedExternalSubtitles">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8B7;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="EmbedExternalSubtitlesToggle" x:FieldModifier="internal" Toggled="OnEmbedExternalSubtitlesToggled" />
-            </controls:SettingsCard>
-
             <controls:SettingsExpander x:Uid="Settings_TrackLanguages">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xE8C1;" />
@@ -100,124 +123,6 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
-            <HyperlinkButton x:Name="MoreSubtitleOptionsLink" x:Uid="Settings_MoreSubtitleOptionsPersonalise" Margin="0,8,0,0" Click="OnMoreSubtitleOptionsClick" />
-        </StackPanel>
-
-        <!-- Lyrics -->
-        <StackPanel x:Name="LyricsSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionLyrics" />
-
-            <controls:SettingsExpander x:Uid="Settings_LyricsInternet">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xEE56;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <ToggleSwitch x:Name="LyricsInternetToggle" x:FieldModifier="internal" IsOn="{x:Bind Lyrics.IsInternetFallbackEnabled, Mode=TwoWay}" />
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_LyricsProviders">
-                        <Button x:Name="ManageLyricsProvidersButton" x:Uid="Settings_ManageLyricsProvidersButton" Click="OnManageLyricsProvidersClick" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsInternetUntimed">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsInternetUntimedEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsEmbed">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsEmbedEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-
-            <ContentDialog x:Name="LyricsProvidersDialog" x:Uid="Settings_LyricsProvidersDialog" CloseButtonText="">
-                <StackPanel Spacing="2">
-                    <controls:SettingsCard x:Uid="Settings_LyricsUnison">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsUnisonEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsLrcmux">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsLrcmuxEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_LyricsLrclib">
-                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsLrclibEnabled, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                </StackPanel>
-            </ContentDialog>
-        </StackPanel>
-
-        <!-- Streaming -->
-        <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionStreaming" />
-
-            <InfoBar
-                x:Name="StreamingYtDlpInfo"
-                x:Uid="Settings_StreamingYtDlpInfo"
-                IsOpen="False"
-                Visibility="Collapsed"
-                IsClosable="False"
-                Severity="Warning"
-                Margin="0,0,0,4">
-                <InfoBar.ActionButton>
-                    <Button x:Uid="Settings_GetYtDlpButton" Click="OnGetYtDlpClick" />
-                </InfoBar.ActionButton>
-            </InfoBar>
-
-            <controls:SettingsCard x:Uid="Settings_EnableStreaming">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE774;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="StreamingEnabledToggle" x:FieldModifier="internal" Toggled="OnStreamingEnabledToggled" />
-            </controls:SettingsCard>
-
-            <!-- Works offline too (from the library), so it stays available when streaming is off. -->
-            <controls:SettingsCard x:Uid="Settings_SmartQueue">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8B1;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind Settings.SmartQueue, Mode=TwoWay}" />
-            </controls:SettingsCard>
-
-            <StackPanel x:Name="StreamingOptionsPanel" Spacing="2">
-                <controls:SettingsCard x:Uid="Settings_StreamQuality">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE774;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <ComboBox x:Name="StreamQualityCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnStreamQualitySelectionChanged">
-                        <ComboBoxItem x:Uid="Settings_StreamQuality_Auto" Tag="auto" />
-                        <ComboBoxItem x:Uid="Settings_StreamQuality_1080" Tag="1080" />
-                        <ComboBoxItem x:Uid="Settings_StreamQuality_720" Tag="720" />
-                        <ComboBoxItem x:Uid="Settings_StreamQuality_Audio" Tag="audio" />
-                    </ComboBox>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_BrowserCookies">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE72E;" />
-                    </controls:SettingsCard.HeaderIcon>
-                    <ToggleSwitch x:Name="BrowserCookiesToggle" x:FieldModifier="internal" IsOn="{x:Bind Settings.BrowserCookies, Mode=TwoWay}" />
-                </controls:SettingsCard>
-            </StackPanel>
-        </StackPanel>
-
-        <!-- Equaliser -->
-        <StackPanel x:Name="EqualiserSection" Spacing="4">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionAudio" />
-
-            <controls:SettingsCard x:Uid="Settings_SoundProfile">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE9E9;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="SoundProfileCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSoundProfileSelectionChanged">
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_Off" Tag="Off" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_Flat" Tag="Flat" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_BassBoost" Tag="BassBoost" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_Vocal" Tag="Vocal" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_TrebleBoost" Tag="TrebleBoost" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_NightMode" Tag="NightMode" />
-                    <ComboBoxItem x:Uid="Settings_SoundProfile_Cinema" Tag="Cinema" />
-                </ComboBox>
-            </controls:SettingsCard>
-
-            <controls:SettingsCard
-                x:Name="OpenEqualiserCard"
-                x:Uid="Settings_OpenEqualiser"
-                IsClickEnabled="True"
-               >
-            </controls:SettingsCard>
         </StackPanel>
     </StackPanel>
 </UserControl>

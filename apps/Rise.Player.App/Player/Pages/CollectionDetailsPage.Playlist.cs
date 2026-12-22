@@ -22,6 +22,7 @@ public sealed partial class CollectionDetailsPage
     private const int MaxHeroGridSide = 9;
     // Saved playlists borrow animated art from their first albums; a few lookups find it without slowing the page.
     private const int MaxAnimatedArtLookups = 3;
+    private const int MaxFeaturedArtists = 24;
 
     private SavedPlaylist? savedPlaylist;
     // The covers behind the hero, and the grid they are laid out in, kept so a resize only resizes the cells.
@@ -80,31 +81,25 @@ public sealed partial class CollectionDetailsPage
         ShowTracks(LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray());
         ShowDescription(playlist.Description);
         ShowPlaylistCover(playlist);
+        ShowFeaturedArtists(ct);
         // The user's own cover is never replaced by animated art borrowed from an album.
         var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
         await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
     }
 
-    // The songs come from the service; its details (full description, larger artwork) arrive alongside them.
+    // The songs, the playlist's details (full description, larger artwork) and its animated art load together, and each
+    // shows as soon as it arrives.
     private async Task LoadStreamingPlaylistAsync(CancellationToken ct)
     {
         if (streamingPlaylist?.ExternalUrl is not { } url) return;
-        var detailsTask = StreamingService.Instance.GetPlaylistDetailsAsync(url, ct);
+        var cover = LoadStreamingPlaylistDetailsAsync(streamingPlaylist, url, ct);
+        // Apple Music gives some playlists their own animated art, on the playlist's page.
+        var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
+            ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, ct)
+            : NoAnimatedArt();
+
         var collection = await StreamingService.Instance.ResolveCollectionAsync(url, ct);
-        var details = await detailsTask;
         if (ct.IsCancellationRequested) return;
-
-        Uri.TryCreate(streamingPlaylist.ArtworkUrl, UriKind.Absolute, out var playlistCover);
-        if (details is not null)
-        {
-            ShowDescription(string.IsNullOrWhiteSpace(details.Description) ? details.Curator : details.Description);
-            if (Uri.TryCreate(details.ArtworkUrl, UriKind.Absolute, out var cover))
-            {
-                ShowCoverImage(cover);
-                playlistCover = cover;
-            }
-        }
-
         remoteTracks = collection.Tracks;
         ShowTracks(collection.Tracks.Select((track, index) => new LibraryHubEntry
         {
@@ -116,15 +111,83 @@ public sealed partial class CollectionDetailsPage
             ArtworkUrl = track.ArtworkUrl,
             Paths = SongPaths(track, url),
         }).ToArray());
-        EmptyView.IsOpen = tracks.Length == 0 && collection.Error is null;
-        if (collection.Error is not null) StatsText.Text = collection.Error;
+        if (collection.Error is not null)
+        {
+            // Not known to be empty: the error says why there is nothing, and Play can still open the playlist's link.
+            ShowPlaylistEmpty(tracks.Length == 0 && playPaths.Count == 0);
+            EmptyView.IsOpen = false;
+            StatsText.Text = collection.Error;
+        }
+        ShowFeaturedArtists(ct);
 
-        // Apple Music gives some playlists their own animated art, on the playlist's page.
-        var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
-            ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, ct)
-            : NoAnimatedArt();
-        await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, playlistCover, ct);
+        await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, await cover, ct);
     }
+
+    // Shows the playlist's details and returns its cover: the larger one they bring, or the one its card had.
+    private async Task<Uri?> LoadStreamingPlaylistDetailsAsync(StreamingHomeItem playlist, string url, CancellationToken ct)
+    {
+        Uri.TryCreate(playlist.ArtworkUrl, UriKind.Absolute, out var cover);
+        if (await StreamingService.Instance.GetPlaylistDetailsAsync(url, ct) is not { } details || ct.IsCancellationRequested) return cover;
+
+        ShowDescription(string.IsNullOrWhiteSpace(details.Description) ? details.Curator : details.Description);
+        if (Uri.TryCreate(details.ArtworkUrl, UriKind.Absolute, out var larger))
+        {
+            ShowCoverImage(larger);
+            cover = larger;
+        }
+        return cover;
+    }
+
+    // There is nothing to play, shuffle, add or share in an empty playlist, so all of that goes. Its picture, name and
+    // description can still be changed from its card on the Playlists page.
+    private void ShowPlaylistEmpty(bool isEmpty)
+    {
+        if (!isPlaylist) return;
+        EmptyView.IsOpen = isEmpty;
+        TracksHeading.Visibility = (!isEmpty).ToVisibility();
+        CommandBar.Visibility = (!isEmpty).ToVisibility();
+    }
+
+    // A credit such as "Anne-Marie & Little Mix" counts for each of its artists. The library helps tell those apart
+    // from bands with an "&" in their name.
+    private void ShowFeaturedArtists(CancellationToken ct)
+    {
+        var catalog = viewModel.HubCatalog;
+        var names = catalog?.ArtistsIn(tracks.Where(t => !string.IsNullOrWhiteSpace(t.Artist)).Select(t => t.Artist)) ?? [];
+        var inLibrary = LibraryHubEntries.Build(catalog, LibraryHubKind.Artists)
+            .GroupBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Paths, StringComparer.OrdinalIgnoreCase);
+        var artists = names.Take(MaxFeaturedArtists).Select(name =>
+        {
+            var paths = inLibrary.GetValueOrDefault(name) ?? [];
+            var entry = new LibraryHubEntry { Title = name, Artist = name, Paths = paths };
+            entry.Card.SetSize(LibraryCardSize.Small);
+            entry.Card.TrackCountVisibility = Visibility.Collapsed;
+            // An artist with nothing in the library has nothing to play from here.
+            if (paths.Count == 0) entry.Card.PlayButtonVisibility = Visibility.Collapsed;
+            LibraryHubController.AttachCommands(entry, _ => PlayPaths(paths), _ => ArtistOpened?.Invoke(this, name));
+            return entry;
+        }).ToArray();
+        FeaturedArtistsList.ItemsSource = artists;
+        FeaturedArtistsSection.Visibility = (artists.Length > 0).ToVisibility();
+        foreach (var artist in artists) viewModel.Run(() => LoadFeaturedArtistPhotoAsync(artist, ct));
+    }
+
+    private async Task LoadFeaturedArtistPhotoAsync(LibraryHubEntry artist, CancellationToken ct)
+    {
+        var photo = await ArtistCardArtwork.LoadAsync(artist.Title, ArtistArtKind.Photo, settings);
+        if (photo is not null && !ct.IsCancellationRequested) LibraryHubController.ApplyCover(artist.Card, photo);
+    }
+
+    private void OnFeaturedArtistClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is LibraryHubEntry artist) ArtistOpened?.Invoke(this, artist.Title);
+    }
+
+    private void OnFeaturedArtistRightTapped(object sender, RightTappedRoutedEventArgs e) =>
+        LibraryContextMenu.Show(e, FeaturedArtistsList, LibraryHubKind.Artists, viewModel,
+            showAlbum: null,
+            showArtist: artist => ArtistOpened?.Invoke(this, artist.Title));
 
     private static Task<ArtistHeroMedia?> NoAnimatedArt() => Task.FromResult<ArtistHeroMedia?>(null);
 
@@ -142,7 +205,7 @@ public sealed partial class CollectionDetailsPage
         {
             foreach (var (album, artist) in albums)
             {
-                var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings, ct).ConfigureAwait(false);
+                var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings, cancellationToken: ct).ConfigureAwait(false);
                 if (media?.Video is not null) return media;
             }
             return null;
@@ -156,15 +219,19 @@ public sealed partial class CollectionDetailsPage
         var sources = tracks.Select(CoverSource.From).ToArray();
         var maxCovers = MaxHeroGridSide * MaxHeroGridSide;
         var covers = await Task.Run(() => CoverCollage.FindCoversAsync(sources, maxCovers, settings.CacheAlbumArt, ct), ct);
-        var media = await animatedArt;
-        var colour = media?.BackgroundColor;
-        if (colour is null && colourSource is not null) colour = await ArtistArtColor.DominantAsync(colourSource);
-        if (colour is null && covers.Count > 0) colour = await ArtistArtColor.DominantAsync(covers[0]);
+        // A streaming playlist's cover may have coloured the page already, as it was shown.
+        var coloursFrom = colourSource ?? covers.FirstOrDefault();
+        if (coloursFrom is not null && (savedPlaylist is not null || sourceColor is null))
+        {
+            var colour = await ArtistArtColor.DominantAsync(coloursFrom);
+            if (ct.IsCancellationRequested || !IsLoaded) return;
+            SetPageBackground(colour);
+        }
         if (ct.IsCancellationRequested || !IsLoaded) return;
-
-        if (colour is { } source) SetPageBackground(source);
         ShowHeroCollage(covers);
-        if (media?.Video is { } video) StartAnimatedArt(video, AlbumArtVideo, still);
+
+        var media = await animatedArt;
+        if (!ct.IsCancellationRequested && IsLoaded && media?.Video is { } video) StartAnimatedArt(video, AlbumArtVideo, still);
     }
 
     // One cover fills the hero alone; more make a grid of square covers, up to 9 across, repeating covers to fill the

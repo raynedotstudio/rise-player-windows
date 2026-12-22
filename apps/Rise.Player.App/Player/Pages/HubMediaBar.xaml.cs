@@ -20,6 +20,7 @@ internal enum HubPlayerAction
     Settings,
     Lyrics,
     Queue,
+    Video,
 }
 
 internal sealed partial class HubMediaBar : UserControl
@@ -36,6 +37,7 @@ internal sealed partial class HubMediaBar : UserControl
         InitializeComponent();
         Transport.Menus = menus;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        CoverView.AspectChanged += (_, _) => UpdateCardShape();
         ActualThemeChanged += (_, _) => RefreshArtworkTint();
         Transport.SettingsRequested += OnTransportSettingsRequested;
         Transport.LyricsRequested += OnTransportLyricsRequested;
@@ -59,6 +61,7 @@ internal sealed partial class HubMediaBar : UserControl
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         RefreshArtworkTint();
+        UpdateCardShape();
     }
 
     private void OnNowPlayingClick(object sender, RoutedEventArgs e) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
@@ -83,7 +86,9 @@ internal sealed partial class HubMediaBar : UserControl
         e.Handled = true;
     }
 
-    // Sidebar and options actions live in the full player, so the hub opens now playing with the matching panel.
+    internal void SetSettingsChecked(bool isChecked) => Transport.SetSettingsChecked(isChecked);
+
+    // The hub opens these in its sidebar.
     private void OnTransportSettingsRequested(object? sender, EventArgs e) => PlayerActionRequested?.Invoke(this, HubPlayerAction.Settings);
 
     private void OnTransportLyricsRequested(object? sender, EventArgs e) => PlayerActionRequested?.Invoke(this, HubPlayerAction.Lyrics);
@@ -136,8 +141,54 @@ internal sealed partial class HubMediaBar : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PlayerViewModel.VideoAspect)) UpdateCardShape();
         if (e.PropertyName != nameof(PlayerViewModel.Properties)) return;
         RefreshArtworkTint();
+        UpdateCardShape();
+    }
+
+    private void OnBarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width != e.PreviousSize.Width) UpdateCardShape();
+    }
+
+    private void OnVideoThumbnailOpened(object sender, RoutedEventArgs e) => UpdateCardShape();
+
+    private double cardWidth;
+    private Storyboard? cardStoryboard;
+
+    // The picture's card takes the shape of the video or cover it shows. The size the decoder reports is the shape on
+    // screen, rotation included; the thumbnail stands in until it is known.
+    private void UpdateCardShape()
+    {
+        var aspect = ViewModel.Properties?.IsVideo != true ? CoverView.Aspect
+            : ViewModel.VideoAspect > 0 ? ViewModel.VideoAspect
+            : VideoThumbnailImage.Source is BitmapImage { PixelHeight: > 0 } thumbnail ? (double)thumbnail.PixelWidth / thumbnail.PixelHeight
+            : 0;
+        var width = MediaCardShape.Width(ArtworkCard.Height, aspect, BarSurface.ActualWidth);
+        if (Math.Abs(width - cardWidth) < 0.5) return;
+        var from = ArtworkCard.ActualWidth;
+        cardWidth = width;
+        cardStoryboard?.Stop();
+        ArtworkCard.Width = width;
+        // Nothing to grow from before the bar is first laid out.
+        if (from <= 0) return;
+
+        var animation = new DoubleAnimation
+        {
+            From = from,
+            To = width,
+            Duration = new Duration(TimeSpan.FromMilliseconds(260)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            // The title and controls beside the card move with it, so its layout has to change on each frame.
+            EnableDependentAnimation = true,
+            FillBehavior = FillBehavior.Stop,
+        };
+        Storyboard.SetTarget(animation, ArtworkCard);
+        Storyboard.SetTargetProperty(animation, "Width");
+        cardStoryboard = new Storyboard();
+        cardStoryboard.Children.Add(animation);
+        cardStoryboard.Begin();
     }
 
     private void RefreshArtworkTint()
@@ -159,7 +210,7 @@ internal sealed partial class HubMediaBar : UserControl
         {
             if (version != trackVersion) return;
             var tint = ArtistArtColor.BackgroundTint(rawColor, ActualTheme == ElementTheme.Light);
-            VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri) { DecodePixelWidth = 240, DecodePixelType = DecodePixelType.Logical };
+            VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri) { DecodePixelWidth = 264, DecodePixelType = DecodePixelType.Logical };
             FadeTint(tint);
         });
     }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Rise.App.Player;
 using Rise.App.Player.Services;
 
 namespace Rise.App;
@@ -17,10 +18,11 @@ public sealed class NoticeItem : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public NoticeItem(string title, string body, string glyph, Brush? titleBrush, NoticeAction action = NoticeAction.None, bool isError = false, bool showTitle = true, ImageSource? image = null)
+    public NoticeItem(string title, string body, string glyph, Brush? titleBrush, NoticeAction action = NoticeAction.None, bool isError = false, bool showTitle = true, ImageSource? image = null, bool isWorking = false)
     {
         Title = title;
-        Body = body;
+        this.body = body;
+        IsWorking = isWorking;
         Glyph = glyph;
         Image = image;
         TitleBrush = titleBrush;
@@ -30,11 +32,43 @@ public sealed class NoticeItem : INotifyPropertyChanged
     }
 
     public string Title { get; }
-    public string Body { get; }
+
+    private string body;
+    public string Body
+    {
+        get => body;
+        set
+        {
+            if (body == value) return;
+            body = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Body)));
+        }
+    }
+
+    /// <summary>
+    /// The notice is about something still going on: it has a spinner for an icon, its bar shows how far that has come,
+    /// and it stays until it is done.
+    /// </summary>
+    public bool IsWorking { get; }
+    public Visibility ShowSpinner => IsWorking.ToVisibility();
+
+    // How much there is to do is not known at first.
+    private bool isIndeterminate;
+    public bool IsIndeterminate
+    {
+        get => isIndeterminate;
+        set
+        {
+            if (isIndeterminate == value) return;
+            isIndeterminate = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsIndeterminate)));
+        }
+    }
+
     public string Glyph { get; }
     public ImageSource? Image { get; }
     public Visibility ShowImage => Image is null ? Visibility.Collapsed : Visibility.Visible;
-    public Visibility ShowGlyph => Image is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ShowGlyph => (Image is null && !IsWorking).ToVisibility();
     private Brush? titleBrush;
     public Brush? TitleBrush
     {
@@ -66,7 +100,7 @@ public sealed class NoticeItem : INotifyPropertyChanged
     // Copied text for the copy button: the title followed by the body.
     public string CopyText => $"{Title}{System.Environment.NewLine}{Body}";
 
-    // Fill of the auto-dismiss bar, 0 to 100. The bar is full when the notice closes.
+    // Fill of the bar, 0 to 100: the time until the notice closes by itself, or how far the work it is about has come.
     private double progress;
     public double Progress
     {

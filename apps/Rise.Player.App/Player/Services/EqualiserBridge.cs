@@ -138,7 +138,7 @@ internal static class EqualiserBridge
         }
 
         var exe = FindSiblingExecutable()
-            ?? throw new InvalidOperationException("The Rise Equaliser could not be started. Install it from the releases page.");
+            ?? throw new InvalidOperationException("The Rise Player equaliser could not be started. Install it from the releases page.");
         Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
     }
 

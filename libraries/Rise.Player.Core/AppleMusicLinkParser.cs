@@ -110,6 +110,46 @@ public static class AppleMusicLinkParser
         }
     }
 
+    /// <summary>
+    /// The albums by exactly <paramref name="artistName"/> in an iTunes search's answer, every edition included and
+    /// singles and EPs left out.
+    /// </summary>
+    public static IReadOnlyList<CatalogAlbum> ParseAlbumSearch(JsonElement search, string artistName)
+    {
+        var albums = new List<CatalogAlbum>();
+        foreach (var item in search.ReadArray("results"))
+        {
+            var type = item.ReadString("collectionType");
+            var artist = item.ReadString("artistName").Trim();
+            var title = item.ReadString("collectionName").Trim();
+            var url = item.ReadString("collectionViewUrl");
+            var trackCount = item.ReadInt("trackCount");
+            if (type.Length > 0 && !type.Equals("Album", StringComparison.OrdinalIgnoreCase)) continue;
+            if (title.Length == 0 || url.Length == 0 || !artist.Equals(artistName.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+            if (IsSingleOrEp(title, trackCount)) continue;
+
+            var id = ReadNumericId(item, "collectionId");
+            albums.Add(new CatalogAlbum(
+                id.Length > 0 ? id : url,
+                title,
+                artist,
+                url,
+                AppleMusicHomeParser.ScaleArtworkUrl(item.ReadString("artworkUrl100"), 600),
+                StreamingJsonHelpers.ParseReleaseYear(item.ReadString("releaseDate")),
+                trackCount)
+            {
+                IsClean = item.ReadString("collectionExplicitness") == "cleaned",
+            });
+        }
+        return albums;
+    }
+
+    // iTunes marks most of them in the title; the rest are told by how short they are.
+    private static bool IsSingleOrEp(string title, int trackCount) =>
+        SingleOrEpEndings.Any(ending => title.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) || trackCount is > 0 and < 5;
+
+    private static readonly string[] SingleOrEpEndings = [" - Single", " - EP", " (Single)", " (EP)"];
+
     // iTunes writes ids as numbers, and they are close to outgrowing 32 bits.
     private static string ReadNumericId(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) &&

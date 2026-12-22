@@ -69,7 +69,7 @@
         </Grid>
 
         <ScrollViewer x:Name="PageScroll" ViewChanged="OnPageScrollChanged">
-            <StackPanel Spacing="16">
+            <StackPanel x:Name="Sections" Spacing="16">
                 <Grid x:Name="Hero" MinHeight="240">
                     <Grid VerticalAlignment="Bottom" Margin="56,0" ColumnSpacing="24">
                         <Grid.ColumnDefinitions>
@@ -167,7 +167,7 @@
                 <!-- An album's tracks in track-number order, or a playlist's items in playlist order. -->
                 <StackPanel x:Name="TracksSection" Margin="56,32,56,0" Spacing="12">
                     <TextBlock x:Name="TracksHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
-                    <local:ContentUnavailableView x:Name="EmptyView" x:Uid="PlaylistDetails_Empty" IsOpen="False">
+                    <local:ContentUnavailableView x:Name="EmptyView" x:Uid="PlaylistDetails_Empty" Offset="0,32,0,48" IsOpen="False">
                         <local:ContentUnavailableView.Content>
                             <FontIcon Glyph="&#xE93F;" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="72" />
                         </local:ContentUnavailableView.Content>
@@ -212,6 +212,19 @@
                         RightTapped="OnMoreAlbumRightTapped"
                         ContainerContentChanging="OnCardContainerContentChanging"
                         ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
+                </StackPanel>
+
+                <!-- The artists of a playlist's songs, those with the most songs first. -->
+                <StackPanel x:Name="FeaturedArtistsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
+                    <TextBlock x:Uid="Hub_FeaturedArtists" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                    <GridView
+                        x:Name="FeaturedArtistsList"
+                        SelectionMode="None"
+                        IsItemClickEnabled="True"
+                        ItemClick="OnFeaturedArtistClick"
+                        RightTapped="OnFeaturedArtistRightTapped"
+                        ContainerContentChanging="OnCardContainerContentChanging"
+                        ItemTemplate="{StaticResource SharedArtistCardTemplate}" />
                 </StackPanel>
 
             </StackPanel>

@@ -21,6 +21,8 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(30);
 
+    private static readonly TimeSpan CatalogLookupTimeout = TimeSpan.FromSeconds(10);
+
     // Warm-up waits for the app to finish starting, so the hidden player never slows the first window.
     private static readonly TimeSpan WarmUpDelay = TimeSpan.FromSeconds(3);
 
@@ -48,6 +50,8 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     private bool hasMedia;
     // The open station's queue path, or null when a song is open.
     private string? stationPath;
+    // The song that station is on.
+    private NowPlayingChange? stationSong;
     private bool completionArmed;
     private bool previewChecked;
     private bool disposed;
@@ -59,6 +63,11 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     public bool CanSkip
     {
         get { lock (gate) return hasMedia && stationPath is not null; }
+    }
+
+    public NowPlayingChange? NowPlaying
+    {
+        get { lock (gate) return hasMedia && stationPath is not null ? stationSong : null; }
     }
 
     internal AppleMusicPlaybackService(IAppleMusicWebPlayer player)
@@ -87,7 +96,7 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             if (disposed) return;
             using var use = idle.Use();
             await player.StartAsync(reload);
-            if (!await WaitForReadyAsync()) return;
+            await EnsureAuthorizedAsync();
             await player.WarmUpAsync();
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
@@ -153,7 +162,10 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         var what = kind == AppleMusicItemKind.Station ? "station" : "song";
         SetMediaUse(idle.Use());
         Log($"Opening Apple Music {what} {id}.");
+        // The catalog song is looked up while the player starts. A library song without one is tried as it is.
+        var catalogId = FindCatalogSongAsync(kind, id);
         await EnsureAuthorizedAsync();
+        id = await catalogId ?? id;
 
         var requestId = Guid.NewGuid().ToString("N");
         var load = new TaskCompletionSource<AppleMusicBridgeMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -176,7 +188,10 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             if (loaded.Kind == AppleMusicBridgeMessageKind.LoadFailed)
             {
                 Log($"Apple Music could not queue {what} {id}: {loaded.Message}");
-                throw new InvalidOperationException($"Apple Music could not play this {what}: {loaded.Message}");
+                // Another source can still play a song; nothing else plays Apple's stations.
+                throw kind == AppleMusicItemKind.Station
+                    ? new InvalidOperationException($"Apple Music could not play this station: {loaded.Message}")
+                    : new StreamingPlaybackUnavailableException("Apple Music couldn't play this song.");
             }
             Log($"Apple Music started {what} {id} ({loaded.CatalogDurationMs / 1000} s): queued in {loaded.QueueMs} ms, started in {loaded.StartMs} ms.");
             if (loaded.Diagnostics.Length > 0) Log($"Slow start: {loaded.Diagnostics}");
@@ -185,6 +200,8 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             {
                 hasMedia = true;
                 stationPath = kind == AppleMusicItemKind.Station ? path : null;
+                // The player names a station's first song before the station counts as open, so it is taken from here.
+                stationSong = stationPath is null ? null : SongOf(stationPath, loaded);
                 // A station never finishes: it moves on to its next song by itself.
                 completionArmed = stationPath is null;
                 catalogDurationMs = loaded.CatalogDurationMs;
@@ -202,6 +219,25 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
         finally
         {
             pendingLoads.TryRemove(requestId, out _);
+        }
+    }
+
+    // Null for a song that already has a catalog id, for one with no catalog match, and when the lookup fails or takes
+    // too long: the song is then tried with the id it has.
+    private static async Task<string?> FindCatalogSongAsync(AppleMusicItemKind kind, string id)
+    {
+        if (kind != AppleMusicItemKind.Song || !AppleMusicLink.IsLibraryId(id)) return null;
+        try
+        {
+            var session = await Task.Run(() => StreamingSessionStore.Load(StreamingProvider.AppleMusic));
+            if (!AppleMusicApi.IsUsable(session)) return null;
+            return await AppleMusicLibrarySongs.FindCatalogIdAsync(session, id).WaitAsync(CatalogLookupTimeout);
+        }
+        catch (Exception ex) when (ex is TimeoutException or UnauthorizedAccessException or OperationCanceledException
+            or System.Net.Http.HttpRequestException or System.IO.IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            Log($"Finding the catalog song for {id} failed: {ex.Message}");
+            return null;
         }
     }
 
@@ -256,8 +292,8 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
             return new PlaybackState(isPlaying, hasMedia && durationMs > 0, CurrentPositionUnsafe(), durationMs);
     }
 
-    // The first open starts the hidden player; a page that is not signed in is reloaded once, because the user may
-    // have signed in through the sign-in dialog after the page loaded.
+    // The first open starts the hidden player. A page that is not signed in is started again once: the user may have
+    // signed in since it loaded, and Apple's web app takes over from a light page that did not work.
     private async Task EnsureAuthorizedAsync()
     {
         await player.StartAsync(reload: false);
@@ -295,7 +331,10 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
                     if (ready.Task.IsCompleted) ready = NewReadySource();
                     ready.TrySetResult(message.IsAuthorized);
                 }
-                Log($"Apple Music player ready, signed in: {message.IsAuthorized}.");
+                Log($"Apple Music player ready, signed in: {message.IsAuthorized}.{(message.Message.Length > 0 ? $" {message.Message}" : "")}");
+                break;
+            case AppleMusicBridgeMessageKind.Session:
+                OnSession(message);
                 break;
             case AppleMusicBridgeMessageKind.Loaded:
             case AppleMusicBridgeMessageKind.LoadFailed:
@@ -319,6 +358,18 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
                 if (pendingLoads.IsEmpty) Failed?.Invoke(this, $"Apple Music stopped playing: {message.Message}");
                 break;
         }
+    }
+
+    // Apple's web app renews the sign-in; saving it keeps the light player and the app's other requests signed in.
+    private static void OnSession(AppleMusicBridgeMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(message.DeveloperToken) || string.IsNullOrWhiteSpace(message.UserToken)) return;
+        var saved = StreamingSessionStore.Load(StreamingProvider.AppleMusic);
+        var renewed = new StreamingSession(StreamingProvider.AppleMusic, message.DeveloperToken, message.UserToken,
+            string.IsNullOrWhiteSpace(message.Storefront) ? saved?.Storefront : message.Storefront);
+        if (renewed == saved) return;
+        StreamingSessionStore.Refresh(renewed);
+        Log("Apple Music sign-in renewed.");
     }
 
     private void OnState(AppleMusicBridgeMessage message)
@@ -351,19 +402,21 @@ internal sealed class AppleMusicPlaybackService : IStreamingPlayback, IPlaybackW
     // Each song a station moves on to starts its own clock and its own preview check.
     private void OnNowPlaying(AppleMusicBridgeMessage message)
     {
-        string? path;
+        NowPlayingChange song;
         lock (gate)
         {
-            path = stationPath;
-            if (path is null || !hasMedia) return;
+            if (stationPath is null || !hasMedia) return;
+            stationSong = song = SongOf(stationPath, message);
             catalogDurationMs = message.CatalogDurationMs;
             durationMs = message.CatalogDurationMs;
             previewChecked = false;
             SetClock(0, running: false);
         }
-        NowPlayingChanged?.Invoke(this, new NowPlayingChange(path, message.Title, message.Artist, message.Album,
-            string.IsNullOrWhiteSpace(message.ArtworkUrl) ? null : message.ArtworkUrl));
+        NowPlayingChanged?.Invoke(this, song);
     }
+
+    private static NowPlayingChange SongOf(string station, AppleMusicBridgeMessage message) => new(station, message.Title, message.Artist, message.Album,
+        string.IsNullOrWhiteSpace(message.ArtworkUrl) ? null : message.ArtworkUrl);
 
     // Apple's player can report a finished song more than once (the song ends, then the queue completes).
     private void OnEnded()

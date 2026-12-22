@@ -9,7 +9,6 @@ namespace Rise.App.Player;
 /// <summary>Spotify's catalogue, as its web player reads it for the signed-in account.</summary>
 internal sealed class SpotifyCatalog(StreamingSession session) : IStreamingCatalog
 {
-    private const int SearchLimit = 25;
     // The page sizes the web player itself asks for.
     private const int ReleasesPerPage = 20;
     private const int VideosPerPage = 20;
@@ -20,19 +19,19 @@ internal sealed class SpotifyCatalog(StreamingSession session) : IStreamingCatal
 
     public string CacheKey => nameof(StreamingProvider.Spotify);
 
-    public async Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken) =>
-        await SpotifyPathfinder.SearchAsync(session, term, SearchLimit, cancellationToken).ConfigureAwait(false) is { } json
+    public async Task<StreamingSearchResults?> SearchAsync(string term, SearchCategory category, int offset, CancellationToken cancellationToken) =>
+        await SpotifyPathfinder.SearchAsync(session, term, StreamingCatalog.SearchPageSize, cancellationToken, offset).ConfigureAwait(false) is { } json
             ? SpotifySearchParser.ParseSearch(json)
             : null;
 
     public async Task<StreamingArtistRef?> FindArtistAsync(string name, CancellationToken cancellationToken)
     {
-        var results = await SearchAsync(name, cancellationToken).ConfigureAwait(false);
+        var results = await SearchAsync(name, SearchCategory.All, offset: 0, cancellationToken).ConfigureAwait(false);
         var artist = results?.Artists.FirstOrDefault(found => string.Equals(found.Title.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
         return artist is null ? null : new StreamingArtistRef(StreamingProvider.Spotify, artist.Id, artist.Title);
     }
 
-    public async Task<StreamingArtistCatalog?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken)
+    public async Task<StreamingArtistPage?> GetArtistAsync(StreamingArtistRef artist, CancellationToken cancellationToken)
     {
         var uri = $"spotify:artist:{artist.Id}";
         var overview = SpotifyPathfinder.QueryAsync(session, "queryArtistOverview", new Dictionary<string, object?>
@@ -53,24 +52,31 @@ internal sealed class SpotifyCatalog(StreamingSession session) : IStreamingCatal
             ["limit"] = VideosPerPage,
             ["offset"] = 0
         }, cancellationToken);
-        await Task.WhenAll(overview, releases, playlists, appearsOn, videos).ConfigureAwait(false);
 
-        if (overview.Result is null || SpotifyArtistParser.ParseOverview(overview.Result, artist) is not { } page) return null;
+        var json = await overview.ConfigureAwait(false);
+        if (json is null || SpotifyArtistParser.ParseOverview(json, artist) is not { } start) return null;
+        return new StreamingArtistPage(start, JoinAsync(start, releases, playlists, appearsOn, videos));
+    }
+
+    private static async Task<StreamingArtistCatalog> JoinAsync(StreamingArtistCatalog start, Task<IReadOnlyList<SpotifyRelease>> releases,
+        Task<string?> playlists, Task<string?> appearsOn, Task<string?> videos)
+    {
+        await Task.WhenAll(releases, playlists, appearsOn, videos).ConfigureAwait(false);
 
         // The overview has the start of each section, which stands when the section's own query gives nothing.
-        static IReadOnlyList<StreamingHomeItem> Fuller(string? json, Func<string, IReadOnlyList<StreamingHomeItem>> parse, IReadOnlyList<StreamingHomeItem> start) =>
-            json is not null && parse(json) is { Count: > 0 } whole ? whole : start;
+        static IReadOnlyList<StreamingHomeItem> Fuller(string? json, Func<string, IReadOnlyList<StreamingHomeItem>> parse, IReadOnlyList<StreamingHomeItem> first) =>
+            json is not null && parse(json) is { Count: > 0 } whole ? whole : first;
         IReadOnlyList<StreamingHomeItem> OfType(SpotifyReleaseType type) =>
             releases.Result.Where(release => release.Type == type).Select(release => release.Item).ToArray();
 
-        return page with
+        return start with
         {
             Albums = OfType(SpotifyReleaseType.Album),
             Singles = OfType(SpotifyReleaseType.Single),
             Compilations = OfType(SpotifyReleaseType.Compilation),
-            Playlists = Fuller(playlists.Result, SpotifyArtistParser.ParsePlaylists, page.Playlists),
-            AppearsOn = Fuller(appearsOn.Result, SpotifyArtistParser.ParseAppearsOn, page.AppearsOn),
-            MusicVideos = Fuller(videos.Result, SpotifyArtistParser.ParseMusicVideos, page.MusicVideos),
+            Playlists = Fuller(playlists.Result, SpotifyArtistParser.ParsePlaylists, start.Playlists),
+            AppearsOn = Fuller(appearsOn.Result, SpotifyArtistParser.ParseAppearsOn, start.AppearsOn),
+            MusicVideos = Fuller(videos.Result, SpotifyArtistParser.ParseMusicVideos, start.MusicVideos),
         };
     }
 

@@ -1,6 +1,7 @@
 //! The user's media library: the persistent index of files under the library folders, the
 //! browsable sections built from it, and search.
 
+mod artists;
 pub mod hub;
 mod index;
 pub mod search;

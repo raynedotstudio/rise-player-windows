@@ -10,19 +10,63 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <Grid x:Name="HeaderRow" ColumnSpacing="12" SizeChanged="OnHeaderSizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <controls:TokenView
-                    x:Name="SettingsTokenView"
-                    SelectionMode="Single"
-                    SelectionChanged="OnSettingsTokenViewSelectionChanged">
+                x:Name="SettingsTokenView"
+                SelectionMode="Single"
+                SizeChanged="OnHeaderSizeChanged"
+                SelectionChanged="OnSettingsTokenViewSelectionChanged">
                 <controls:TokenView.ItemTemplate>
                     <DataTemplate x:DataType="local:SettingsSegment">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" Visibility="{x:Bind IconVisibility}" />
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" />
                             <TextBlock Text="{x:Bind Label}" />
                         </StackPanel>
                     </DataTemplate>
                 </controls:TokenView.ItemTemplate>
             </controls:TokenView>
+            <Button
+                x:Name="SettingsSearchButton"
+                x:Uid="Settings_SearchButton"
+                Grid.Column="1"
+                Width="32"
+                Height="32"
+                Padding="0"
+                CornerRadius="16"
+                Style="{ThemeResource SubtleButtonStyle}"
+                VerticalAlignment="Center"
+                Visibility="Collapsed"
+                Click="OnSettingsSearchButtonClick">
+                <FontIcon Glyph="&#xE721;" FontSize="14" />
+            </Button>
+            <AutoSuggestBox
+                x:Name="SettingsSearchBox"
+                x:Uid="Settings_SearchBox"
+                Grid.Column="1"
+                Width="260"
+                VerticalAlignment="Center"
+                QueryIcon="Find"
+                MaxSuggestionListHeight="420"
+                UpdateTextOnSelect="False"
+                GotFocus="OnSettingsSearchGotFocus"
+                LostFocus="OnSettingsSearchLostFocus"
+                KeyDown="OnSettingsSearchKeyDown"
+                TextChanged="OnSettingsSearchTextChanged"
+                QuerySubmitted="OnSettingsSearchQuerySubmitted">
+                <AutoSuggestBox.ItemTemplate>
+                    <DataTemplate x:DataType="local:SettingsSearchResult">
+                        <StackPanel Padding="0,6" Spacing="1">
+                            <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Path}" Visibility="{x:Bind PathVisibility}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DataTemplate>
+                </AutoSuggestBox.ItemTemplate>
+            </AutoSuggestBox>
+        </Grid>
 
             <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Padding="0" Margin="0,12,-56,0" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
             <Grid HorizontalAlignment="Stretch" VerticalAlignment="Top">
@@ -34,16 +78,7 @@
                 </StackPanel.ChildrenTransitions>
 
 
-
-
-
-                <Grid Margin="0,4,0,0">
-                    <!-- Settings search is disabled for now.
-                    <AutoSuggestBox x:Name="SettingsSearchBox" x:Uid="Settings_SearchBox" DisplayMemberPath="Label" QueryIcon="Find" VerticalAlignment="Center" TextChanged="OnSettingsSearchTextChanged" SuggestionChosen="OnSettingsSearchSuggestionChosen" QuerySubmitted="OnSettingsSearchQuerySubmitted" />
-                    -->
-                </Grid>
-
-                <Frame x:Name="SettingsFrame" Margin="0,-16,56,56" />
+                <Frame x:Name="SettingsFrame" Margin="0,-12,56,56" />
             </StackPanel>
             </Grid>
         </ScrollViewer>

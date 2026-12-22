@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
@@ -54,6 +55,9 @@ public sealed class StreamingTrackRowViewModel
 
 public sealed class StreamingSectionViewModel
 {
+    // How many cards or rows a grid or list is given at a time.
+    private const int ItemsPerStep = 12;
+
     internal StreamingSectionViewModel(
         StreamingHomeSection section,
         Action<StreamingHomeItem> onPlayItem,
@@ -102,6 +106,32 @@ public sealed class StreamingSectionViewModel
 
     public IReadOnlyList<LibraryHubEntry> Cards { get; }
     public IReadOnlyList<StreamingTrackRowViewModel> Tracks { get; }
+
+    /// <summary>
+    /// The cards or rows shown so far of a grid or list, which cannot leave out those off screen itself. A strip does,
+    /// so it takes all of <see cref="Cards"/>.
+    /// </summary>
+    public ObservableCollection<object> ShownItems { get; } = new();
+
+    private IReadOnlyList<object> Items => IsTrackListLayout ? Tracks : Cards;
+
+    /// <summary>Whether a grid or list still has cards or rows to be given.</summary>
+    public bool HasMoreItems => !IsHorizontalLayout && ShownItems.Count < Items.Count;
+
+    /// <summary>Starts a grid or list again from its first cards or rows.</summary>
+    public void StartItems()
+    {
+        ShownItems.Clear();
+        ShowMoreItems();
+    }
+
+    /// <summary>Gives a grid or list its next few cards or rows.</summary>
+    public void ShowMoreItems()
+    {
+        if (IsHorizontalLayout) return;
+        var end = Math.Min(ShownItems.Count + ItemsPerStep, Items.Count);
+        for (var i = ShownItems.Count; i < end; i++) ShownItems.Add(Items[i]);
+    }
 
     private static LibraryCardSize MapCardSize(StreamingCardSize size) => size switch
     {

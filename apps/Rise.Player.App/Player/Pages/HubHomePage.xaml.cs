@@ -33,44 +33,29 @@ public sealed partial class HubHomePage : UserControl
     private RecentSort sortField = RecentSort.Recent;
     private LibraryCardSize cardSize = LibraryCardSize.Medium;
     private readonly List<(RecentSort Field, RadioMenuFlyoutItem Item)> sortItems = new();
-    private bool syncingTokenSelection;
 
-    public event EventHandler<LibraryHubEntry>? AlbumOpened;
-    public event EventHandler<StreamingHomeItem>? StreamingPlaylistOpened;
-
-    // Raised by the menus' Show album and Show artist items (recent items and both streaming homes), with the item
-    // the menu was opened on.
+    // Raised by the menus' Show album and Show artist items, with the item the menu was opened on.
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
     public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
-
-    public HomeStreamingViewModel Streaming { get; }
 
     internal HubHomePage(IContentHubHost viewModel, IPlayerSettings settings)
     {
         this.viewModel = viewModel;
         this.settings = settings;
-        Streaming = new HomeStreamingViewModel(viewModel, new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
-        Streaming.AlbumOpened += (_, album) => AlbumOpened?.Invoke(this, album);
-        Streaming.PlaylistOpened += (_, playlist) => StreamingPlaylistOpened?.Invoke(this, playlist);
-        Streaming.PropertyChanged += OnStreamingPropertyChanged;
         InitializeComponent();
-        foreach (var streamingHome in new[] { SpotifyHomeView, AppleMusicHomeView })
-        {
-            streamingHome.Host = viewModel;
-            streamingHome.ShowAlbumRequested += (_, item) => ShowAlbumRequested?.Invoke(this, item);
-            streamingHome.ShowArtistRequested += (_, item) => ShowArtistRequested?.Invoke(this, item);
-        }
-
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
         ViewButton.Flyout = BuildViewMenu();
-        SyncSelectedToken();
-        Loaded += (_, _) => Streaming.Subscribe();
-        viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        LibraryHiddenStore.Changed += OnHiddenItemsChanged;
+        // The page is kept and shown again, so it listens each time it comes back.
+        Loaded += (_, _) =>
+        {
+            viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            LibraryHiddenStore.Changed -= OnHiddenItemsChanged;
+            viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            LibraryHiddenStore.Changed += OnHiddenItemsChanged;
+        };
         Unloaded += (_, _) =>
         {
-            Streaming.Unsubscribe();
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             LibraryHiddenStore.Changed -= OnHiddenItemsChanged;
         };
@@ -79,38 +64,8 @@ public sealed partial class HubHomePage : UserControl
     // Reloads the recent list each time the page is shown, so it always matches the store.
     public void Refresh()
     {
-        Streaming.RefreshTokens();
-        SyncSelectedToken();
         viewModel.RefreshRecentlyPlayed();
         RebuildCards();
-    }
-
-    private void OnStreamingPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(HomeStreamingViewModel.SelectedSource) or nameof(HomeStreamingViewModel.HasStreamingSources))
-            SyncSelectedToken();
-    }
-
-    private void SyncSelectedToken()
-    {
-        var token = Streaming.CurrentToken;
-        if (token is null || ReferenceEquals(SourceTokenView.SelectedItem, token)) return;
-        syncingTokenSelection = true;
-        try
-        {
-            SourceTokenView.SelectedItem = token;
-        }
-        finally
-        {
-            syncingTokenSelection = false;
-        }
-    }
-
-    private void OnSourceTokenSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (syncingTokenSelection) return;
-        if (SourceTokenView.SelectedItem is HomeSourceToken token)
-            Streaming.SelectedSource = token.Kind;
     }
 
     private void OnHiddenItemsChanged(object? sender, EventArgs e) => Refresh();

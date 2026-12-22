@@ -16,7 +16,7 @@
 	<Identity
 	  Name="rayne.studio.RisePlayer"
 	  Publisher="CN=DCE90DD1-48AA-41EA-87D4-2F8B0622F1E2"
-	  Version="0.2.4.0" />
+	  Version="0.3.0.0" />
 
 	<mp:PhoneIdentity PhoneProductId="ec93d713-24a1-4e24-8f83-262c79bfe339" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -151,7 +151,7 @@
           </uap:Extension>
           <com:Extension Category="windows.comServer">
             <com:ComServer>
-              <com:ExeServer Executable="Rise Media Player.exe" Arguments="--com-server" DisplayName="Rise Media Suite Context Menu">
+              <com:ExeServer Executable="Rise Media Player.exe" Arguments="--com-server" DisplayName="Rise Player Context Menu">
                 <com:Class Id="7E6A4C2B-9D31-4F8B-A1E2-8C4D5F6A7B80" />
               </com:ExeServer>
             </com:ComServer>
@@ -165,7 +165,7 @@
           </desktop4:Extension>
           <uap:Extension Category="windows.protocol">
             <uap:Protocol Name="risems-settings">
-              <uap:DisplayName>Rise Media Suite Settings</uap:DisplayName>
+              <uap:DisplayName>Rise Player Settings</uap:DisplayName>
             </uap:Protocol>
           </uap:Extension>
         </Extensions>

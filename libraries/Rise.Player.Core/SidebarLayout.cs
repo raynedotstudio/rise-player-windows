@@ -32,7 +32,7 @@ public static class SidebarLayout
     private static readonly Dictionary<string, string[]> DefaultItems = new()
     {
         [SectionGeneral] = new[] { "home", "playlists", "devices", "network", "cd", "search" },
-        [SectionMusic] = new[] { "songs", "albums", "artists" },
+        [SectionMusic] = new[] { "explore", "songs", "albums", "artists" },
         [SectionVideos] = new[] { "videos" },
     };
 
@@ -53,7 +53,7 @@ public static class SidebarLayout
         return sections;
     }
 
-    // Reconciles a stored layout with the known items: drops unknown entries, appends missing ones.
+    // Reconciles a stored layout with the known items: drops unknown entries, and adds missing ones where they belong.
     public static List<SidebarSection> Normalise(List<SidebarSection>? stored)
     {
         var result = Default();
@@ -73,8 +73,13 @@ public static class SidebarLayout
                 if (!known.Contains(it.Id) || items.Any(x => x.Id == it.Id)) continue;
                 items.Add(new SidebarItem { Id = it.Id, Visible = it.Visible });
             }
-            foreach (var id in known)
-                if (!items.Any(x => x.Id == id)) items.Add(new SidebarItem { Id = id });
+            // An item newer than the stored layout goes after the item it follows by default, or first when it leads.
+            for (var i = 0; i < known.Length; i++)
+            {
+                if (items.Any(x => x.Id == known[i])) continue;
+                var before = i == 0 ? -1 : items.FindIndex(x => x.Id == known[i - 1]);
+                items.Insert(before + 1, new SidebarItem { Id = known[i], Visible = !DefaultHiddenItems.Contains(known[i]) });
+            }
             match.Items = items;
             ordered.Add(match);
         }

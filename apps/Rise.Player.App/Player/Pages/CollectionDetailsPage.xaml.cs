@@ -52,6 +52,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         // Made before the page's XAML is, which binds to it.
         MusicVideos = new MusicVideosViewModel(viewModel);
         InitializeComponent();
+        SectionReveal.Attach(Sections);
         this.viewModel = viewModel;
         this.settings = settings;
         this.isPlaylist = isPlaylist;
@@ -92,6 +93,9 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
 
+    /// <summary>Raised with the name of a featured artist to open.</summary>
+    public event EventHandler<string>? ArtistOpened;
+
     // Raised by the artist link and the menus' Show album and Show artist items, with the item whose album or artist
     // is wanted: a song row, or the album shown.
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
@@ -102,26 +106,11 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     internal void PlayContentSlideIn(double offset)
     {
-        var duration = new Duration(TimeSpan.FromMilliseconds(260));
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var sb = new Storyboard();
-        foreach (var element in new FrameworkElement[] { HeroInfoPanel, TracksSection, MusicVideosSection, MoreAlbumsSection })
+        foreach (var element in new FrameworkElement[] { HeroInfoPanel, TracksSection, MusicVideosSection, MoreAlbumsSection, FeaturedArtistsSection })
         {
-            element.Opacity = 0;
-            var transform = new TranslateTransform { X = offset };
-            element.RenderTransform = transform;
-
-            var fade = new DoubleAnimation { From = 0, To = 1, Duration = duration, EasingFunction = ease };
-            Storyboard.SetTarget(fade, element);
-            Storyboard.SetTargetProperty(fade, "Opacity");
-            sb.Children.Add(fade);
-
-            var slide = new DoubleAnimation { From = offset, To = 0, Duration = duration, EasingFunction = ease };
-            Storyboard.SetTarget(slide, transform);
-            Storyboard.SetTargetProperty(slide, "X");
-            sb.Children.Add(slide);
+            var motion = new SettleAnimation();
+            motion.Start(new[] { motion.ShiftX(element, offset), new(element, nameof(UIElement.Opacity), 0, 1) }, animate: true);
         }
-        sb.Begin();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -165,7 +154,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         // The play button on each row starts the song the same way a click on the row does.
         foreach (var track in tracks) track.PlayCommand = new RelayCommand(() => PlaySong(track));
         ItemList.ItemsSource = tracks;
-        EmptyView.IsOpen = isPlaylist && tracks.Length == 0;
+        ShowPlaylistEmpty(isPlaylist && tracks.Length == 0);
         StatsText.Text = Stats();
     }
 

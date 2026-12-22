@@ -68,6 +68,10 @@ public sealed class RiseQueue : IDisposable
 
     public void Move(int from, int to) => Check(RiseNative.rise_queue_move(_handle, Index(from), Index(to)));
 
+    /// <summary>Makes <paramref name="order"/> the order tracks play in, and removes every track it leaves out.</summary>
+    public void Arrange(IReadOnlyList<int> order, bool shuffling) =>
+        Check(RiseNative.rise_queue_arrange(_handle, Json(order as int[] ?? [.. order], RiseJsonContext.Default.Int32Array), shuffling));
+
     public void Clear() => Check(RiseNative.rise_queue_clear(_handle));
 
     public void SetIndex(int index) => Check(RiseNative.rise_queue_set_index(_handle, Index(index)));

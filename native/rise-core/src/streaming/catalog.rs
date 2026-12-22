@@ -167,8 +167,9 @@ fn parse_spotify_entity(entity: &Value) -> Vec<MusicTrack> {
             });
         }
     } else if kind.eq_ignore_ascii_case("track")
-        || entity.get("id").and_then(Value::as_str).is_some()
+        || (kind.is_empty() && entity.get("id").and_then(Value::as_str).is_some())
     {
+        // Only a track is a song itself: a playlist or station that lists none is not one called by its name.
         if let Some(title) = entity
             .get("title")
             .and_then(Value::as_str)
@@ -332,6 +333,12 @@ mod tests {
             Some("https://i.scdn.co/image/large.jpg")
         );
         assert_eq!(tracks[0].duration_ms, 274000);
+    }
+
+    #[test]
+    fn a_spotify_station_without_tracks_is_not_a_song() {
+        let json = r#"{"props":{"pageProps":{"state":{"data":{"entity":{"type":"playlist","id":"37i9dQZF1E8","name":"Coldplay Radio","subtitle":"Spotify"}}}}}}"#;
+        assert!(parse_spotify_entity_json(json).is_empty());
     }
 
     #[test]

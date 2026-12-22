@@ -3,15 +3,16 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
+using System.Collections.Generic;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-// Animates the docked sidebar column width and its top offset under the title bar.
+// Opens and closes the docked sidebar. Its column takes or gives back its room in a single layout, and the sidebar and
+// the content beside it then glide into place, so nothing is laid out again on every frame.
 internal sealed class SidebarColumnController
 {
     private const double DefaultWidth = 360;
-    private const double DurationMs = 160;
 
     private readonly ColumnDefinition column;
     private readonly FrameworkElement host;
@@ -19,14 +20,13 @@ internal sealed class SidebarColumnController
     private readonly FrameworkElement splitter;
     private readonly FrameworkElement windowLayout;
     private readonly FrameworkElement widthFallback;
-    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer widthTimer;
+    private readonly Func<double, IEnumerable<SettleAnimation.Track>> contentMoves;
     private double width;
+    private bool isOpen;
+    private bool isSettingColumn;
     private Storyboard? chromeStoryboard;
-    private double animateFrom;
-    private double animateTarget;
-    private bool animateOpen;
-    private DateTime animateStarted;
 
+    /// <param name="contentMoves">Told how much width the content has just lost, and answers with what should move.</param>
     public SidebarColumnController(
         ColumnDefinition column,
         FrameworkElement host,
@@ -34,7 +34,7 @@ internal sealed class SidebarColumnController
         FrameworkElement splitter,
         FrameworkElement windowLayout,
         FrameworkElement widthFallback,
-        Microsoft.UI.Dispatching.DispatcherQueueTimer timer)
+        Func<double, IEnumerable<SettleAnimation.Track>> contentMoves)
     {
         this.column = column;
         this.host = host;
@@ -42,11 +42,19 @@ internal sealed class SidebarColumnController
         this.splitter = splitter;
         this.windowLayout = windowLayout;
         this.widthFallback = widthFallback;
-        widthTimer = timer;
-        width = PlayerSettingsStore.Instance.LoadSidebarWidth(DefaultWidth);
-        widthTimer.Interval = TimeSpan.FromMilliseconds(16);
-        widthTimer.Tick += OnWidthTick;
+        this.contentMoves = contentMoves;
+        // The sidebar lies over its column, not in it, so that it can keep its width while it slides away. When the
+        // splitter resizes the column the sidebar has to follow.
+        column.RegisterPropertyChangedCallback(ColumnDefinition.WidthProperty, (_, _) =>
+        {
+            if (isOpen && !isSettingColumn && column.Width.IsAbsolute) host.Width = column.Width.Value;
+        });
     }
+
+    internal SettleAnimation Motion { get; } = new();
+
+    // The room the sidebar takes from the content once it has settled.
+    internal double ReservedWidth => isOpen && column.Width.IsAbsolute ? column.Width.Value : 0;
 
     // The window bounds the sidebar so the content always keeps a usable width.
     public double Clamp(double requested)
@@ -55,53 +63,63 @@ internal sealed class SidebarColumnController
         return ResponsiveLayout.ClampSidebarWidth(requested, windowWidth);
     }
 
-    public void Open() => Animate(open: true);
-
-    public void Close() => Animate(open: false);
-
     public void RememberWidth()
     {
-        if (column.ActualWidth <= 0 || column.Width.IsAuto) return;
-        width = Clamp(column.ActualWidth);
+        if (!isOpen || column.ActualWidth <= 0 || !column.Width.IsAbsolute) return;
+        width = Clamp(column.Width.Value);
         PlayerSettingsStore.Instance.SaveSidebarWidth(width);
     }
 
-    // GridLength is not storyboard-animatable, so the column width is stepped per tick on the UI thread.
-    private void Animate(bool open)
+    public void Open()
     {
-        if (!open) RememberWidth();
-        var target = open ? Clamp(width) : 0;
-        if (open) width = target;
-        splitter.Visibility = (open && IsTouchPresent()).ToVisibility();
+        if (isOpen) return;
+        // The content hub's sidebar shares the saved width and may have changed it.
+        var target = Clamp(PlayerSettingsStore.Instance.LoadSidebarWidth(DefaultWidth));
+        width = target;
+        // Still sliding out: come back from there. Otherwise start just outside the window.
+        var from = host.Visibility == Visibility.Visible ? Motion.Current(transform, nameof(TranslateTransform.X), target) : target;
+        var opacity = host.Visibility == Visibility.Visible ? Motion.Current(host, nameof(UIElement.Opacity), 0) : 0;
+        host.Width = target;
+        host.Visibility = Visibility.Visible;
+        host.IsHitTestVisible = true;
+        Settle(open: true, target, from, 0, opacity, 1);
+    }
 
-        // Auto/Star columns report a negative Width.Value, so the starting width is clamped to zero.
-        var from = Math.Max(0, column.ActualWidth > 0 ? column.ActualWidth : column.Width.Value);
-        widthTimer.Stop();
-        if (Math.Abs(from - target) < 0.5)
+    public void Close()
+    {
+        if (!isOpen) return;
+        RememberWidth();
+        var from = Motion.Current(transform, nameof(TranslateTransform.X), 0);
+        var opacity = Motion.Current(host, nameof(UIElement.Opacity), 1);
+        host.IsHitTestVisible = false;
+        Settle(open: false, 0, from, host.Width, opacity, 0);
+    }
+
+    private void Settle(bool open, double columnWidth, double fromX, double toX, double fromOpacity, double toOpacity)
+    {
+        var lost = columnWidth - ReservedWidth;
+        isOpen = open;
+        splitter.Visibility = open.ToVisibility();
+        isSettingColumn = true;
+        column.Width = new GridLength(columnWidth);
+        isSettingColumn = false;
+        transform.X = toX;
+        host.Opacity = toOpacity;
+        var tracks = new List<SettleAnimation.Track>
         {
-            column.Width = new GridLength(target);
-            if (!open) Finished?.Invoke();
-            return;
-        }
-
-        animateFrom = from;
-        animateTarget = target;
-        animateOpen = open;
-        animateStarted = DateTime.UtcNow;
-        widthTimer.Start();
+            new(transform, nameof(TranslateTransform.X), fromX, toX),
+            new(host, nameof(UIElement.Opacity), fromOpacity, toOpacity),
+        };
+        tracks.AddRange(contentMoves(lost));
+        Motion.Start(tracks, animate: host.IsLoaded, () =>
+        {
+            if (isOpen) return;
+            host.Visibility = Visibility.Collapsed;
+            Finished?.Invoke();
+        });
     }
 
-    private void OnWidthTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
-    {
-        var t = Math.Clamp((DateTime.UtcNow - animateStarted).TotalMilliseconds / DurationMs, 0, 1);
-        var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
-        column.Width = new GridLength(Math.Max(0, animateFrom + (animateTarget - animateFrom) * eased));
-        if (t < 1) return;
-        widthTimer.Stop();
-        if (!animateOpen) Finished?.Invoke();
-    }
-
-    // Raised when a close animation completes, so the page can collapse the panels it no longer shows.
+    // Raised when the sidebar has slid out, so the page can collapse the panels it no longer shows.
     public event Action? Finished;
 
     // The title bar hides on idle, so the docked panel only follows its top offset.
@@ -128,12 +146,5 @@ internal sealed class SidebarColumnController
 
         chromeStoryboard = storyboard;
         storyboard.Begin();
-    }
-
-    // Touch decides whether the grabber is shown, so mouse-only users never see it.
-    private static bool IsTouchPresent()
-    {
-        try { return new Windows.Devices.Input.TouchCapabilities().TouchPresent > 0; }
-        catch { return false; }
     }
 }

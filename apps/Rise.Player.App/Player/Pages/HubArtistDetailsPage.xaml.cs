@@ -43,6 +43,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private CancellationTokenSource? loadCts;
     private CancellationTokenSource? songsCts;
     private bool catalogRequested;
+    private readonly Task<ArtistHeroMedia?> heroMedia;
     private bool allSongsShown;
 
     // Raised when a related artist is clicked, so the hub can open that artist's page.
@@ -68,6 +69,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // items: its id tells apart artists who share a name. Null when the page was opened by name alone.
     internal StreamingArtistRef? ServiceArtist { get; }
 
+    private string? AppleMusicId => ServiceArtist is { Provider: StreamingProvider.AppleMusic } artist ? artist.Id : null;
+
     // What the streaming service has for the artist. Stays empty while the libraries are not fused.
     internal ArtistCatalogViewModel Catalog { get; }
 
@@ -82,12 +85,20 @@ public sealed partial class HubArtistDetailsPage : UserControl
         this.settings = settings;
         this.artistName = artistName;
         ServiceArtist = serviceArtist;
+        Catalog.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ArtistCatalogViewModel.LatestRelease)) LayOutHighlights();
+        };
+        // Asked for before the page is built and shown, so the answers are here, or nearly, by the time it is.
+        if (settings.FusedLibrary) Catalog.Prefetch();
+        heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
         libraryMusic = libraryItems.Where(i => !LibraryHubRules.IsVideo(i)).ToList();
 
-        var tracks = libraryMusic
-            .Where(i => string.Equals(i.Artist, artistName, StringComparison.OrdinalIgnoreCase))
+        // The catalogue knows which songs credit this artist, including those they share with others.
+        songs = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Songs, scope: new HubScope(Artist: artistName))
+            .OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-        artistPaths = tracks.Select(t => t.Path).ToList();
+        artistPaths = songs.SelectMany(s => s.Paths).ToList();
         ShareButton.Flyout = BuildShareMenu();
         // Sharing goes by the artist's songs in the library, so without any there is nothing on the menu.
         ShareButton.Visibility = artistPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -99,9 +110,6 @@ public sealed partial class HubArtistDetailsPage : UserControl
         // Commands are set before the cards bind, because the bindings do not refresh when a command is assigned later.
         foreach (var album in albums)
             LibraryHubController.AttachCommands(album, a => PlayPaths(a.Paths), a => AlbumOpened?.Invoke(this, a));
-        songs = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Songs, scope: new HubScope(Artist: artistName))
-            .OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
 
         ArtistName.Text = artistName;
         AlbumsList.ItemsSource = albums;
@@ -122,6 +130,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         StatsText.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         CommandBar.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         ContentSwitch.SelectionChanged += OnContentSwitchChanged;
+        SectionReveal.Attach(Sections);
         Loaded += OnLoaded;
         Loaded += (_, _) => ResumeCatalog();
         Unloaded += OnUnloaded;
@@ -149,11 +158,9 @@ public sealed partial class HubArtistDetailsPage : UserControl
         loadCts?.Dispose();
         loadCts = new CancellationTokenSource();
         var token = loadCts.Token;
-        viewModel.Run(async () =>
-        {
-            await LoadHeroAsync(token);
-            await LoadAlbumCoversAsync();
-        });
+        viewModel.Run(LoadHeroAsync);
+        viewModel.Run(LoadHeroLogoAsync);
+        viewModel.Run(LoadAlbumCoversAsync);
         viewModel.Run(() => LoadRelatedArtistsAsync(token));
         viewModel.Run(() => LoadArtistInfoAsync(token));
         if (scrollToInfoOnLoad) ScrollToArtistInfo();
@@ -175,17 +182,20 @@ public sealed partial class HubArtistDetailsPage : UserControl
         catalogRequested = true;
         try
         {
-            if (await Catalog.LoadAsync(albums) is not { } allAlbums) return;
-            AlbumsList.ItemsSource = allAlbums;
-            if (allAlbums.Count > 0) DiscographySection.Visibility = Visibility.Visible;
-            // An artist with nothing in the library plays from the service's top songs.
-            if (Catalog.TopSongs.Count > 0) CommandBar.Visibility = Visibility.Visible;
-            if (ContentSwitch.SelectedIndex == 1) await LoadAllSongsAsync();
+            if (await Catalog.LoadAsync(albums, ShowDiscography) && ContentSwitch.SelectedIndex == 1) await LoadAllSongsAsync();
         }
         finally
         {
             catalogRequested = false;
         }
+    }
+
+    private void ShowDiscography(IReadOnlyList<LibraryHubEntry> allAlbums)
+    {
+        if ((AlbumsList.ItemsSource as IReadOnlyList<LibraryHubEntry>)?.Count != allAlbums.Count) AlbumsList.ItemsSource = allAlbums;
+        if (allAlbums.Count > 0) DiscographySection.Visibility = Visibility.Visible;
+        // An artist with nothing in the library plays from the service's top songs.
+        if (Catalog.TopSongs.Count > 0) CommandBar.Visibility = Visibility.Visible;
     }
 
     // Replaces the library's songs with every song the artist has released, the first time the song list is shown.
@@ -231,7 +241,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         HeroInfoButton.Visibility = Visibility.Visible;
         CommandBar.InvalidateMeasure();
         CommandBar.UpdateLayout();
-        var bio = await ArtistCardArtwork.LoadBioAsync(artistName, ct);
+        var bio = await ArtistCardArtwork.LoadBioAsync(artistName, AppleMusicId, ct);
         ArtistInfoText.Blocks.Clear();
         ArtistInfoText.Blocks.Add(BioParser.ToParagraph(bio ?? Strings.Get("Hub_Artist_NoBio.Text")));
     }
@@ -247,9 +257,9 @@ public sealed partial class HubArtistDetailsPage : UserControl
     }
 
     // The genre this artist's files are most often tagged with, or null when none are tagged.
-    private string? MainGenre() => libraryMusic
-        .Where(i => string.Equals(i.Artist, artistName, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(i.Genre))
-        .GroupBy(i => i.Genre!, StringComparer.OrdinalIgnoreCase)
+    private string? MainGenre() => songs
+        .Where(s => !string.IsNullOrWhiteSpace(s.Genre))
+        .GroupBy(s => s.Genre, StringComparer.OrdinalIgnoreCase)
         .OrderByDescending(g => g.Count())
         .Select(g => g.Key)
         .FirstOrDefault();
@@ -259,23 +269,24 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         var names = new List<string>();
         var mainGenre = MainGenre();
+        var libraryArtists = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Artists);
         if (mainGenre is not null)
         {
-            names.AddRange(libraryMusic
-                .Where(i => string.Equals(i.Genre, mainGenre, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(i.Artist))
-                .Select(i => i.Artist!)
-                .Distinct(StringComparer.OrdinalIgnoreCase));
+            var sameGenre = libraryMusic
+                .Where(i => string.Equals(i.Genre, mainGenre, StringComparison.OrdinalIgnoreCase))
+                .Select(i => i.Path)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            names.AddRange(libraryArtists.Where(a => a.Paths.Any(sameGenre.Contains)).Select(a => a.Title));
         }
 
         // With similar artists off, only artists already in the library are shown and the switch is hidden.
         var similarEnabled = settings.SimilarArtists;
         RelatedSwitch.Visibility = similarEnabled ? Visibility.Visible : Visibility.Collapsed;
-        if (similarEnabled) names.AddRange(await ArtistCardArtwork.LoadSimilarArtistsAsync(artistName, ct));
+        if (similarEnabled) names.AddRange(await ArtistCardArtwork.LoadSimilarArtistsAsync(artistName, AppleMusicId, ct));
 
-        var libraryPaths = libraryMusic
-            .Where(i => !string.IsNullOrWhiteSpace(i.Artist))
-            .GroupBy(i => i.Artist!, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(i => i.Path).ToList(), StringComparer.OrdinalIgnoreCase);
+        var libraryPaths = libraryArtists
+            .GroupBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.First().Paths.ToList(), StringComparer.OrdinalIgnoreCase);
         var related = names
             .Where(n => !string.Equals(n, artistName, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -387,30 +398,24 @@ public sealed partial class HubArtistDetailsPage : UserControl
         storyboard.Begin();
     }
 
-    private async Task LoadHeroAsync(CancellationToken ct)
+    // The photo is often on disk already, so it shows as soon as it is read and Apple's colour and video follow.
+    // A page left while loading must not start video or colour changes on a detached view.
+    private async Task LoadHeroAsync()
     {
-        // The photo and the Apple page are fetched together, so the photo shows without waiting for the video lookup.
-        var photoTask = ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Photo, settings);
-        var media = await ArtistCardArtwork.LoadHeroMediaAsync(artistName, settings, ct);
-        // A page left while loading must not start video or colour changes on a detached view.
-        if (!IsLoaded) return;
-        if (media?.BackgroundColor is { } background) SetPageBackground(background);
-        viewModel.Run(LoadHeroLogoAsync);
-
-        var photo = await photoTask;
+        var photo = await ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Photo, settings, RequestPriority.Page, AppleMusicId);
         if (photo is not null && IsLoaded)
         {
             HeroImage.Source = LibraryHubController.ToBitmap(photo);
             HeroImage.Visibility = Visibility.Visible;
             FadeInHero();
-            if (media?.BackgroundColor is null)
-            {
-                var dominant = await ArtistArtColor.DominantAsync(photo);
-                if (IsLoaded) SetPageBackground(dominant);
-            }
         }
 
-        if (media?.Video is { } video && IsLoaded) StartHeroVideo(video);
+        var media = await heroMedia;
+        var colour = media?.BackgroundColor;
+        if (colour is null && photo is not null) colour = await ArtistArtColor.DominantAsync(photo);
+        if (!IsLoaded) return;
+        if (colour is { } background) SetPageBackground(background);
+        if (media?.Video is { } video) StartHeroVideo(video);
     }
 
     // Streams the header video straight from Apple Music (never cached). Muted and looping, with the photo
@@ -488,7 +493,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // The logo stands in for the name text, so the name is only hidden once a logo has loaded.
     private async Task LoadHeroLogoAsync()
     {
-        var logo = await ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Logo, settings);
+        var logo = await ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Logo, settings, RequestPriority.Page, AppleMusicId);
         if (logo is null) return;
 
         var tinted = await ArtistLogoTint.ForThemeAsync(logo, ActualTheme == ElementTheme.Light);
@@ -526,11 +531,20 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         HeroMedia.Height = Math.Max(HeroHeight, Hero.ActualHeight) * 2.5;
         HeroMedia.Width = e.NewSize.Width;
-        var isWide = e.NewSize.Width >= WideHighlightsWidth;
-        Grid.SetRow(TopSongsSection, isWide ? 0 : 1);
-        Grid.SetColumn(TopSongsSection, isWide ? 1 : 0);
-        Grid.SetColumnSpan(TopSongsSection, isWide ? 1 : 2);
+        LayOutHighlights();
         UpdateSongsHeight();
+    }
+
+    // Without a latest release the top songs take its place, and the gaps between the two go with it.
+    private void LayOutHighlights()
+    {
+        var hasRelease = Catalog.LatestRelease.Count > 0;
+        var isWide = Root.ActualWidth >= WideHighlightsWidth;
+        Highlights.ColumnSpacing = hasRelease ? 32 : 0;
+        Highlights.RowSpacing = hasRelease && !isWide ? 16 : 0;
+        Grid.SetRow(TopSongsSection, hasRelease && !isWide ? 1 : 0);
+        Grid.SetColumn(TopSongsSection, hasRelease && isWide ? 1 : 0);
+        Grid.SetColumnSpan(TopSongsSection, hasRelease && isWide ? 1 : 2);
     }
 
     private void OnInfoClick(object sender, RoutedEventArgs e) => ScrollToArtistInfo();

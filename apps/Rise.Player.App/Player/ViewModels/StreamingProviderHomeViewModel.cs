@@ -12,22 +12,22 @@ namespace Rise.App.Player.ViewModels;
 public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 {
     private readonly IStreamingHomeProvider provider;
-    private readonly IStreamingAuthService authService;
+    private readonly ExploreTab tab;
     private readonly Action<StreamingHomeItem> onPlayItem;
     private readonly Action<LibraryHubEntry> onOpenAlbum;
     private readonly Action<StreamingHomeItem> onOpenPlaylist;
     private CancellationTokenSource? loadCts;
-    private bool hasLoadedOnce;
+    private DateTime loadedAt;
 
     internal StreamingProviderHomeViewModel(
         IStreamingHomeProvider provider,
-        IStreamingAuthService authService,
+        ExploreTab tab,
         Action<StreamingHomeItem> onPlayItem,
         Action<LibraryHubEntry> onOpenAlbum,
         Action<StreamingHomeItem> onOpenPlaylist)
     {
         this.provider = provider;
-        this.authService = authService;
+        this.tab = tab;
         this.onPlayItem = onPlayItem;
         this.onOpenAlbum = onOpenAlbum;
         this.onOpenPlaylist = onOpenPlaylist;
@@ -59,14 +59,18 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         loadCts?.Cancel();
         loadCts?.Dispose();
         loadCts = null;
-        hasLoadedOnce = false;
+        loadedAt = default;
         IsLoading = false;
         StatusNotice = null;
         ErrorMessage = null;
         Sections.Clear();
     }
 
-    public Task EnsureLoadedAsync() => hasLoadedOnce ? Task.CompletedTask : RefreshAsync();
+    // Services change their shelves through the day; coming back sooner than this shows what is already here.
+    private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
+
+    public Task EnsureLoadedAsync() =>
+        IsLoading || DateTime.UtcNow - loadedAt < FreshFor ? Task.CompletedTask : RefreshAsync();
 
     [RelayCommand]
     public async Task RefreshAsync()
@@ -81,15 +85,15 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
         try
         {
-            var session = authService.GetSession(Provider);
-            var feed = await provider.LoadHomeAsync(session, cts.Token);
+            var feed = await Task.Run(() => provider.LoadAsync(tab, StreamingSessionStore.Load(Provider), cts.Token), cts.Token);
             if (cts.IsCancellationRequested) return;
 
             // Build section view models off the UI thread so switching or refreshing stays smooth.
             var builtSections = await Task.Run(() => BuildSections(feed.Sections), cts.Token);
             if (cts.IsCancellationRequested) return;
 
-            hasLoadedOnce = true;
+            // A page that came back empty is tried again on the next visit.
+            loadedAt = builtSections.Count > 0 ? DateTime.UtcNow : default;
             ApplyFeed(feed, builtSections);
         }
         catch (OperationCanceledException)

@@ -34,16 +34,14 @@ public sealed partial class ContentHubView : UserControl
     private HubSearchPage? hubSearchPage;
     private HubAlbumsPage? hubAlbumsPage;
     private HubHomePage? hubHomePage;
+    private HubExplorePage? hubExplorePage;
     private HubArtistsPage? hubArtistsPage;
     private ElementTheme userTheme = ElementTheme.Default;
     private ElementTheme requestedArtworkTheme = ElementTheme.Default;
     private bool adaptiveThemeRequested;
     private readonly Stack<UserControl> hubBackStack = new();
-    private const double PaddingAnimationMilliseconds = 200;
-    private Thickness paddingFrom;
-    private Thickness paddingTo;
-    private DateTime paddingStarted;
     private readonly HubMediaBar hubMediaBar;
+    private readonly HubSidebar sidebar;
     private readonly HubLinkResolver links;
     private CancellationTokenSource? linkCts;
     private HubVideosPage? hubVideosPage;
@@ -71,15 +69,13 @@ public sealed partial class ContentHubView : UserControl
         hubMediaBar.NowPlayingRequested += (_, _) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
         hubMediaBar.ShowAlbumRequested += OnShowAlbumRequested;
         hubMediaBar.ShowArtistRequested += OnShowArtistRequested;
-        hubMediaBar.PlayerActionRequested += (_, action) =>
-        {
-            if (action == HubPlayerAction.Settings)
-            {
-                NavigateToSidebarSettings();
-                return;
-            }
-            PlayerActionRequested?.Invoke(this, action);
-        };
+        sidebar = new HubSidebar(playerViewModel, playerMenus, onThemeChanged);
+        sidebar.SettingsShownChanged += hubMediaBar.SetSettingsChecked;
+        sidebar.SizeChanged += (_, _) => PlaceSidebar();
+        Canvas.SetZIndex(sidebar, 98);
+        HubArea.Children.Add(sidebar);
+        HubArea.SizeChanged += (_, _) => PlaceSidebar();
+        hubMediaBar.PlayerActionRequested += (_, action) => sidebar.Toggle(action);
         HubMediaBarHost.Content = hubMediaBar;
         playerViewModel.PropertyChanged += OnPlayerViewModelChanged;
 
@@ -106,13 +102,43 @@ public sealed partial class ContentHubView : UserControl
         HubTitle.Text = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault()?.Content?.ToString() ?? string.Empty;
         ShowHome();
         playerViewModel.Run(playerViewModel.EnsureLibraryIndexAsync);
+        // Something may already be playing when the hub is first opened.
+        Loaded += OnFirstLoaded;
+    }
+
+    private void OnFirstLoaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnFirstLoaded;
+        SetMediaBarVisible(ShouldShowMediaBar());
     }
 
     // Raised when the user asks for now playing. The shell shows its player in place of the hub.
     internal event EventHandler? NowPlayingRequested;
 
-    // Raised when a transport action needs the full player's sidebar or options. The shell opens now playing to show it.
-    internal event EventHandler<HubPlayerAction>? PlayerActionRequested;
+    /// <summary>True while the hub is the page on screen, so its sidebar shows the queue and lyrics.</summary>
+    internal void SetOwnsSidebar(bool owns) => sidebar.SetActive(owns);
+
+    internal void ToggleSidebar(HubPlayerAction page) => sidebar.Toggle(page);
+
+    // The lyrics can stay open beside these, so changes to them are seen as they are made.
+    internal void ShowLyricsSettings()
+    {
+        NavigateToSidebarSettings();
+        settingsView?.ShowLyricsSettings();
+    }
+
+    // The sidebar goes from the title bar to the bottom of the window, or to the media bar where the two would meet.
+    private void PlaceSidebar()
+    {
+        const double gap = 8;
+        var room = HubArea.ActualWidth;
+        if (room <= 0) return;
+        sidebar.MaxWidth = Math.Clamp(room - (gap * 2), sidebar.MinWidth, 560);
+        var barHeight = CurrentMediaBarInset();
+        var besideBar = (room - Math.Min(HubMediaBarHost.MaxWidth, room - 32)) / 2;
+        var clearsBar = besideBar >= sidebar.ActualWidth + (gap * 2);
+        sidebar.Margin = new Thickness(gap, 48, gap, barHeight == 0 || clearsBar ? gap : barHeight + gap);
+    }
 
     // Unhooks the hub from the shared view model while the shell shows now playing, so it stops reacting to playback.
     internal void Suspend()
@@ -174,6 +200,7 @@ public sealed partial class ContentHubView : UserControl
         "network" => "\uE8CE",
         "cd" => "\uF414",
         "devices" => "\uE88E",
+        "explore" => "\uF6FA",
         "songs" => "\uEC4F",
         "albums" => "\uED3B",
         "artists" => "\uE716",
@@ -556,37 +583,8 @@ public sealed partial class ContentHubView : UserControl
         PaneSplitter.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         // Minimal padding applies only when neither the expanded nor the compact pane is shown.
         var minimal = mode == NavigationViewDisplayMode.Minimal;
-        AnimatePadding((Thickness)RootGrid.Resources[minimal ? "HubContentMinimalPadding" : "HubContentPadding"]);
+        HubContentHost.Padding = (Thickness)RootGrid.Resources[minimal ? "HubContentMinimalPadding" : "HubContentPadding"];
     }
-
-    // WinUI has no thickness animation, so padding is interpolated on each rendered frame.
-    private void AnimatePadding(Thickness target)
-    {
-        paddingFrom = HubContentHost.Padding;
-        paddingTo = target;
-        paddingStarted = DateTime.UtcNow;
-        CompositionTarget.Rendering -= OnPaddingFrame;
-        if (paddingFrom == paddingTo)
-        {
-            HubContentHost.Padding = paddingTo;
-            return;
-        }
-        CompositionTarget.Rendering += OnPaddingFrame;
-    }
-
-    private void OnPaddingFrame(object? sender, object e)
-    {
-        var progress = Math.Min((DateTime.UtcNow - paddingStarted).TotalMilliseconds / PaddingAnimationMilliseconds, 1);
-        var eased = 1 - Math.Pow(1 - progress, 3);
-        HubContentHost.Padding = new Thickness(
-            Lerp(paddingFrom.Left, paddingTo.Left, eased),
-            Lerp(paddingFrom.Top, paddingTo.Top, eased),
-            Lerp(paddingFrom.Right, paddingTo.Right, eased),
-            Lerp(paddingFrom.Bottom, paddingTo.Bottom, eased));
-        if (progress >= 1) CompositionTarget.Rendering -= OnPaddingFrame;
-    }
-
-    private static double Lerp(double from, double to, double t) => from + (to - from) * t;
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
@@ -629,6 +627,9 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "search":
                 ShowHubPage(ref hubSearchPage, CreateSearchPage);
+                break;
+            case "explore":
+                ShowHubPage(ref hubExplorePage, CreateExplorePage);
                 break;
             case "songs":
                 ShowHubPage(ref hubSongsPage, CreateSongsPage);
@@ -707,11 +708,7 @@ public sealed partial class ContentHubView : UserControl
         shownSidebarTag = tag;
     }
 
-    private void CreateNewPlaylist() => viewModel.Run(async () =>
-    {
-        var name = await PlaylistNameDialog.ShowAsync(XamlRoot, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"));
-        if (name is not null) await viewModel.CreatePlaylistAsync(name, []);
-    });
+    private void CreateNewPlaylist() => viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel, []));
 
     private MenuFlyout? openMediaMenu;
 
@@ -780,8 +777,6 @@ public sealed partial class ContentHubView : UserControl
         if (hubHomePage is null)
         {
             hubHomePage = new HubHomePage(viewModel, hubSettings);
-            hubHomePage.AlbumOpened += (_, album) => OpenAlbumPage(album);
-            hubHomePage.StreamingPlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
             hubHomePage.ShowAlbumRequested += OnShowAlbumRequested;
             hubHomePage.ShowArtistRequested += OnShowArtistRequested;
         }
@@ -871,7 +866,11 @@ public sealed partial class ContentHubView : UserControl
         return height > 0 ? height + 16 : 0;
     }
 
-    private void UpdateHubPagesBottomMargin() => ApplyCurrentPageBottomInset(CurrentMediaBarInset());
+    private void UpdateHubPagesBottomMargin()
+    {
+        ApplyCurrentPageBottomInset(CurrentMediaBarInset());
+        PlaceSidebar();
+    }
 
     private void ApplyCurrentPageBottomInset(double inset) =>
         Rise.App.Player.Controls.HubScrollInset.Apply(CurrentPage(), inset);
@@ -918,6 +917,26 @@ public sealed partial class ContentHubView : UserControl
         return page;
     }
 
+    /// <summary>
+    /// Opens the page of someone a song credits when the library has music by them. Most writers and producers have
+    /// none, so for the rest a search for the name shows what there is.
+    /// </summary>
+    internal void ShowPerson(string name)
+    {
+        var artist = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Artists)
+            .FirstOrDefault(entry => string.Compare(entry.Title, name, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace | System.Globalization.CompareOptions.IgnoreSymbols) == 0);
+        if (artist is not null)
+        {
+            OpenArtistPage(artist.Title);
+            return;
+        }
+        // A page of its own, so Back returns here and the sidebar's search keeps what was typed in it.
+        var search = CreateSearchPage();
+        search.SearchFor(name);
+        ShowHubContent(search, pushCurrent: true);
+    }
+
     // serviceArtist is the artist on the streaming service the request came from, when it came from one.
     private void OpenArtistPage(string artistName, bool scrollToInfo = false, StreamingArtistRef? serviceArtist = null)
     {
@@ -930,6 +949,16 @@ public sealed partial class ContentHubView : UserControl
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         if (scrollToInfo) details.ScrollToArtistInfoOnLoad();
         ShowHubContent(details, pushCurrent: true);
+    }
+
+    private HubExplorePage CreateExplorePage()
+    {
+        var page = new HubExplorePage(viewModel);
+        page.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        page.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
+        page.ShowAlbumRequested += OnShowAlbumRequested;
+        page.ShowArtistRequested += OnShowArtistRequested;
+        return page;
     }
 
     private HubSongsPage CreateSongsPage()
@@ -964,6 +993,7 @@ public sealed partial class ContentHubView : UserControl
     {
         var page = new HubPlaylistsPage(viewModel);
         page.PlaylistOpened += (_, playlist) => OpenPlaylistPage(playlist);
+        page.StreamingPlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         return page;
     }
 
@@ -979,6 +1009,7 @@ public sealed partial class ContentHubView : UserControl
     private CollectionDetailsPage WireCollectionPage(CollectionDetailsPage details)
     {
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
+        details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.ShowAlbumRequested += OnShowAlbumRequested;
         details.ShowArtistRequested += OnShowArtistRequested;
         details.TintRequested += (_, color) => SetArtistTint(color);

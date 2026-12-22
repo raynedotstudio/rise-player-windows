@@ -14,6 +14,29 @@ public sealed record StreamingSearchResults
     public IReadOnlyList<StreamingHomeItem> Artists { get; init; } = [];
     public IReadOnlyList<StreamingHomeItem> Videos { get; init; } = [];
     public IReadOnlyList<StreamingHomeItem> Playlists { get; init; } = [];
+
+    /// <summary>The results of one kind; none for <see cref="SearchCategory.All"/>, which is not a kind.</summary>
+    public IReadOnlyList<StreamingHomeItem> Of(SearchCategory category) => category switch
+    {
+        SearchCategory.Songs => Songs,
+        SearchCategory.Albums => Albums,
+        SearchCategory.Artists => Artists,
+        SearchCategory.Videos => Videos,
+        SearchCategory.Playlists => Playlists,
+        _ => [],
+    };
+
+    /// <summary>
+    /// What <paramref name="pages"/> of a longer search add to the <paramref name="first"/>, in order. A service's
+    /// ranking can move between two requests, so the same item may be on two pages; it is listed once.
+    /// </summary>
+    public static IReadOnlyList<StreamingHomeItem> Further(
+        IReadOnlyList<StreamingHomeItem> first, IEnumerable<StreamingSearchResults?> pages, SearchCategory category)
+    {
+        var known = first.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        // A page that could not be read leaves a gap; the ones after it are still worth showing.
+        return pages.Where(page => page is not null).SelectMany(page => page!.Of(category)).Where(item => known.Add(item.Id)).ToArray();
+    }
 }
 
 /// <summary>One page of a service's list, and the address of the next page when there is one.</summary>
@@ -45,6 +68,13 @@ public sealed record StreamingArtistCatalog(StreamingArtistRef Artist)
             .OrderByDescending(release => release.Year)
             .ToArray();
 }
+
+/// <summary>
+/// An artist as a service answers: <paramref name="Start"/> is the first of every section, which one request brings,
+/// and <paramref name="Whole"/> is all of it, which can take many more. The two are the same object when there was
+/// nothing left to read.
+/// </summary>
+public sealed record StreamingArtistPage(StreamingArtistCatalog Start, Task<StreamingArtistCatalog> Whole);
 
 /// <summary>A release and its songs, in track order.</summary>
 public sealed record StreamingAlbumSongs(StreamingHomeItem Album, IReadOnlyList<StreamingHomeItem> Songs);

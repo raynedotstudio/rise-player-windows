@@ -22,8 +22,11 @@ public sealed record StreamingLibrarySong(
     long AddedMs,
     string? ArtworkUrl);
 
-/// <summary>One page of a streaming library: its songs, and whether another page follows.</summary>
-public sealed record StreamingLibraryPage(IReadOnlyList<StreamingLibrarySong> Songs, bool HasMore);
+/// <summary>
+/// One page of a streaming library: its songs, whether another page follows, and how many songs the whole library has
+/// (0 when the service did not say).
+/// </summary>
+public sealed record StreamingLibraryPage(IReadOnlyList<StreamingLibrarySong> Songs, bool HasMore, int Total = 0);
 
 /// <summary>Reads the pages of the songs saved in an Apple Music or Spotify library.</summary>
 public static class StreamingLibraryParser
@@ -66,11 +69,15 @@ public static class StreamingLibraryParser
                 Math.Max(0, attributes.ReadInt("durationInMillis")),
                 ParseTimeMs(attributes.ReadString("dateAdded")),
                 AppleMusicHomeParser.ScaleArtworkUrl(
-                    attributes.ReadObject("artwork")?.ReadString("url") ?? catalogAttributes?.ReadObject("artwork")?.ReadString("url"),
+                    LastingCover(attributes.ReadObject("artwork")?.ReadString("url"), catalogAttributes?.ReadObject("artwork")?.ReadString("url")),
                     ArtworkSize)));
         }
-        return new StreamingLibraryPage(songs, !string.IsNullOrWhiteSpace(root.ReadString("next")));
+        return new StreamingLibraryPage(songs, !string.IsNullOrWhiteSpace(root.ReadString("next")), Math.Max(0, root.ReadObject("meta")?.ReadInt("total") ?? 0));
     }
+
+    // A library song can carry a link that stops working after a day, so the catalog's is better even when both are there.
+    private static string? LastingCover(string? library, string? catalog) =>
+        StreamingLibraryCovers.Lasts(library) || string.IsNullOrWhiteSpace(catalog) ? library : catalog;
 
     /// <summary>
     /// A page of Spotify's Liked Songs (the web player's <c>fetchLibraryTracks</c> query) that began at
@@ -110,7 +117,7 @@ public static class StreamingLibraryParser
         }
         var total = library.ReadInt("totalCount", -1);
         var hasMore = count > 0 && (total < 0 || offset + count < total);
-        return new StreamingLibraryPage(songs, hasMore);
+        return new StreamingLibraryPage(songs, hasMore, Math.Max(0, total));
     }
 
     // Apple lists "Music" after a song's real genres, so the first named genre is the useful one.

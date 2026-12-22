@@ -74,8 +74,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private long lastEqualiserPoll;
     private bool slowMetadataInitialized;
     private readonly SnapshotService snapshots;
-    public ObservableCollection<QueueItem> QueueItems { get; } = new();
-    public ObservableCollection<QueueItem> QueueAlbumItems { get; } = new();
+    /// <summary>A row for every song in the queue, in the order they play.</summary>
+    internal List<QueueItem> QueueItems { get; } = new();
     private int folderScanVersion;
     public int LastNavigationDirection { get; private set; } = 1;
     private bool disposed;
@@ -91,7 +91,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool HasChapters => Chapters.Count > 0;
 
     public event EventHandler? StreamRequested;
+
+    /// <summary>Raised with the name of someone to show in the hub.</summary>
+    public event EventHandler<string>? PersonRequested;
     public event EventHandler? SettingsRequested;
+    public event EventHandler? LyricsSettingsRequested;
     public event EventHandler? ControlsVisibilityChanged;
     public void NotifyControlsVisibilityChanged() => ControlsVisibilityChanged?.Invoke(this, EventArgs.Empty);
 
@@ -109,11 +113,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             mpvService.CrossfadeSeconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
     }
 
-    // Starts libmpv (and the streaming services' players, when signed in) in the background so the first open does not wait for them.
+    // Starts the player most likely to be used in the background, so the first open does not wait for it: the signed-in
+    // streaming service's, or else libmpv. With a service signed in, libmpv and its 30 MB wait for the first local file.
     public void WarmPlayback()
     {
+        var isStreaming = StreamingSessionStore.SignedInProvider is not null;
         foreach (var engine in Engines)
-            if (engine is IPlaybackWarmUp warmUp) warmUp.WarmUp();
+            if (engine is IPlaybackWarmUp warmUp && !(isStreaming && ReferenceEquals(engine, mediaPlayback))) warmUp.WarmUp();
     }
 
     // Loads every installed extension off the UI thread, then refreshes bindings on the UI thread.
@@ -228,7 +234,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             WriteWithPlaybackPausedAsync(PathOf(payload), () => ExtensionRegistry.InvokeFirst(ExtensionRegistry.SaveRequest, payload));
         ExtensionHost.Services[PlayerEvents.OpenMediaService] = _ => InvokeOnUiAsync(() => OpenFilesCommand.Execute(null));
         ExtensionHost.Services[PlayerEvents.AddMediaFoldersService] = _ => InvokeOnUiAsync(() => OpenFolderCommand.Execute(null));
-        ExtensionHost.Services[PlayerEvents.OpenSettingsService] = _ => InvokeOnUiAsync(OpenSettings);
+        ExtensionHost.Services[PlayerEvents.OpenSettingsService] = payload => InvokeOnUiAsync(() =>
+        {
+            if (payload is { ValueKind: System.Text.Json.JsonValueKind.Object } request && request.TryGetProperty("page", out var page) && page.GetString() == "lyrics")
+                LyricsSettingsRequested?.Invoke(this, EventArgs.Empty);
+            else OpenSettings();
+        });
         ExtensionHost.Services["host.openPaths"] = payload => InvokeOnUiAsync(async () =>
         {
             if (PathsOf(payload) is { Length: > 0 } paths) await OpenAsync(paths, scanFolder: false);
@@ -265,6 +276,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             });
             return tcs.Task;
         };
+        // Someone a song credits, such as its writer: the shell opens their page, or searches for them.
+        ExtensionHost.Services["host.showPerson"] = payload => InvokeOnUiAsync(() =>
+        {
+            if (payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("name", out var name) && name.GetString() is { Length: > 0 } person)
+                PersonRequested?.Invoke(this, person);
+        });
         ExtensionHost.Services["host.showNotice"] = payload => InvokeOnUiAsync(() =>
         {
             if (payload is { ValueKind: System.Text.Json.JsonValueKind.Object } obj &&
@@ -319,7 +336,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
     [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
-    [NotifyPropertyChangedFor(nameof(ShowQueueTabs))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(HasPrevious))]
     [NotifyPropertyChangedFor(nameof(HasNext))]
@@ -472,7 +488,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanRepeat))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
     [NotifyPropertyChangedFor(nameof(CanSelectSubtitleTracks))]
-    [NotifyPropertyChangedFor(nameof(ShowQueueTabs))]
     public partial MediaProperties? Properties { get; set; }
 
     /// <summary>The current album's animated cover, shown over the still art while it plays; null when it has none.</summary>
@@ -1114,30 +1129,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool CanControl => HasMedia && !IsBusy;
     public bool HasMultipleFiles => HasMedia && queue.HasMultiple;
 
-    // Up Next / Album tabs only apply to music; video queues show a single list.
-    public bool ShowQueueTabs => IsMusic;
-
-    private bool queueAlbumTabSelected;
-    public bool QueueAlbumTabSelected
-    {
-        get => queueAlbumTabSelected && ShowQueueTabs;
-        set
-        {
-            if (queueAlbumTabSelected == value) return;
-            queueAlbumTabSelected = value;
-            OnPropertyChanged(nameof(QueueAlbumTabSelected));
-            OnPropertyChanged(nameof(CanReorderQueue));
-            OnPropertyChanged(nameof(QueueItemsSource));
-            OnPropertyChanged(nameof(QueueEmptyVisible));
-            OnPropertyChanged(nameof(QueueEmptyVisibility));
-        }
-    }
-
-    public bool CanReorderQueue => !QueueAlbumTabSelected;
-    public System.Collections.IEnumerable QueueItemsSource => QueueAlbumTabSelected ? QueueAlbumItems : QueueItems;
-    public bool QueueEmptyVisible => QueueAlbumTabSelected && QueueAlbumItems.Count == 0;
-    public Visibility QueueEmptyVisibility => QueueEmptyVisible.ToVisibility();
-
     public bool CanShuffle => CanControl && queue.HasMultiple;
     public bool HasPrevious => CanControl && queue.CanStepPrevious(RepeatsAll, IsShuffling);
     // A radio station is endless: Next moves it on to its next song rather than leaving it.
@@ -1757,10 +1748,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             _ = SetQueuePathsAsync(paths, 0);
             return;
         }
-        queue.Insert(playNext ? Math.Min(queue.Index + 1, queue.Count) : queue.Count, paths);
-        queue.RefreshShuffleAfterChange(IsShuffling);
-        RebuildQueueItems();
-        NotifyNavigation();
+        AddToQueue(paths, playNext);
     }
 
     // A queue row's play button starts that row when it is not the current track; otherwise it toggles pause.
@@ -1873,56 +1861,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             await TogglePauseAsync();
             return;
         }
-        queue.Index = item.Index;
-        queue.RefreshShuffleAfterChange(IsShuffling);
+        // A shuffle carries on from that song rather than mixing again, so what was up next still is.
+        queue.JumpTo(item.Index, IsShuffling);
         await OpenCurrentAsync();
     }
-
-    [RelayCommand]
-    private async Task RemoveQueueItemAsync(QueueItem? item)
-    {
-        if (item == null || IsBusy || item.Index < 0 || item.Index >= queue.Count) return;
-        if (queue.Count == 1)
-        {
-            await CloseMediaAsync();
-            return;
-        }
-        var removedCurrent = queue.RemoveAt(item.Index);
-        IsShuffling = queue.RefreshShuffleAfterChange(IsShuffling);
-        if (removedCurrent)
-        {
-            await OpenCurrentAsync();
-            return;
-        }
-        RebuildQueueItems();
-        NotifyNavigation();
-    }
-
-    private void MoveQueueItem(QueueItem? item, int offset)
-    {
-        if (item == null || IsBusy || item.Index < 0 || item.Index >= queue.Count) return;
-        var to = item.Index + offset;
-        if (to < 0 || to >= queue.Count) return;
-        queue.Swap(item.Index, to);
-        queue.RefreshShuffleAfterChange(IsShuffling);
-        RebuildQueueItems();
-        NotifyNavigation();
-    }
-
-    public void MoveQueueItemTo(int fromIndex, int toIndex)
-    {
-        if (IsBusy || fromIndex == toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= queue.Count || toIndex >= queue.Count) return;
-        queue.Move(fromIndex, toIndex);
-        queue.RefreshShuffleAfterChange(IsShuffling);
-        RebuildQueueItems();
-        NotifyNavigation();
-    }
-
-    [RelayCommand]
-    private void MoveQueueItemUp(QueueItem? item) => MoveQueueItem(item, -1);
-
-    [RelayCommand]
-    private void MoveQueueItemDown(QueueItem? item) => MoveQueueItem(item, 1);
 
     [RelayCommand]
     private void OpenQueueItemFileLocation(QueueItem? item)
@@ -1941,18 +1883,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             var selected = await picker.PickAsync();
             if (selected.Count == 0) return;
-            var valid = selected.Where(MediaSource.IsSupported).ToArray();
-            if (valid.Length == 0) return;
-            if (!HasMedia)
-            {
-                await OpenAsync(valid);
-                return;
-            }
-            queue.Append(valid);
-            queue.RefreshShuffleAfterChange(IsShuffling);
-            RebuildQueueItems();
-            NotifyNavigation();
-            StatusMessage = Strings.Format("Vm_Added_To_Queue.Text", valid.Length);
+            AddFilesToQueue(selected);
         }
         catch (Exception ex) { Report(ex); }
     }
@@ -2250,7 +2181,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void UpdateNextPath()
     {
         if (playback is not MpvPlaybackService mpv) return;
-        var next = queue.PreloadIndex(RepeatMode, IsShuffling);
+        var next = StopAfterCurrent ? -1 : queue.PreloadIndex(RepeatMode, IsShuffling);
         var nextPath = next >= 0 ? queue.Files[next] : null;
         mpv.SetNextPath(nextPath);
 
@@ -2277,7 +2208,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         dispatcher.Enqueue(() =>
         {
             if (disposed || streaming.CachedDirectAudio(path) is null) return;
-            var next = queue.PreloadIndex(RepeatMode, IsShuffling);
+            var next = StopAfterCurrent ? -1 : queue.PreloadIndex(RepeatMode, IsShuffling);
             if (next >= 0 && string.Equals(queue.Files[next], path, StringComparison.Ordinal)) mpv.SetNextPath(path);
         });
     }
@@ -2300,7 +2231,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             Refresh();
-            switch (queue.TrackEndAction(RepeatMode, IsShuffling))
+            var action = queue.TrackEndAction(RepeatMode, IsShuffling);
+            if (StopAfterCurrent)
+            {
+                StopAfterCurrent = false;
+                action = TrackEndAction.Stop;
+            }
+            switch (action)
             {
                 case TrackEndAction.ReplayCurrent:
                     await OpenCurrentAsync();
@@ -2668,7 +2605,17 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (playback is MpvPlaybackService mpv) mpv.SetSphericalView(IsSphericalVideo, SphericalViewState);
         VisualiserPalette.Apply(value?.AlbumArt);
         OnPropertyChanged(nameof(AlbumArtVisibility));
+        OnPropertyChanged(nameof(NowPlayingService));
     }
+
+    /// <summary>
+    /// The streaming service whose logo goes on the artwork. A song found somewhere else on the web (a YouTube upload,
+    /// a radio stream) has no logo to show, so it counts as local, which shows none.
+    /// </summary>
+    internal LibraryItemSource NowPlayingService =>
+        Properties?.Path is { Length: > 0 } path && LibraryHubEntries.SourceOfPath(path) is var source and not LibraryItemSource.Online
+            ? source
+            : LibraryItemSource.Local;
 
     public Visibility AlbumArtVisibility => Properties?.AlbumArt is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
 
@@ -2710,9 +2657,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         return ShareTextAsync(link is null ? info : $"{info}\n{link}", title);
     }
 
-    public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => ArtistCardArtwork.FindAppleMusicArtistUrlAsync(artistName);
+    public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => AppleMusicPages.FindArtistUrlAsync(artistName);
 
-    public Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName) => ArtistCardArtwork.FindAppleMusicAlbumUrlAsync(albumTitle, artistName);
+    public Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName) => AppleMusicPages.FindAlbumUrlAsync(albumTitle, artistName);
 
     public void RevealInExplorer(string path) => ShellLauncher.RevealInExplorer(path);
 
@@ -2833,7 +2780,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     };
 
     // Creates a playlist file in the library's playlist folder and saves a reference to it.
-    public async Task<SavedPlaylist?> CreatePlaylistAsync(string name, IEnumerable<string> paths)
+    public async Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IEnumerable<string> paths)
     {
         SavedPlaylist? created = null;
         var snapshot = paths.ToArray();
@@ -2842,12 +2789,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             var file = await Task.Run(() =>
             {
                 Directory.CreateDirectory(PlaylistStore.FolderPath);
-                var path = PlaylistStore.FreePath(name);
+                var path = PlaylistStore.FreePath(playlist.Name);
                 PlaylistWriter.Write(path, snapshot);
                 return path;
             });
-            created = new SavedPlaylist(name, file);
+            created = new SavedPlaylist(playlist.Name, file, Description: playlist.Description);
             PlaylistStore.Add(created);
+            // Last, and on its own: a picture that can't be copied should not cost the user the playlist.
+            if (playlist.CoverPath is { } cover) created = await SetPlaylistCoverAsync(created, cover) ?? created;
         }, ex => Error = Strings.Format("Vm_Playlist_Export_Failed.Text", ex.Message));
         return created;
     }

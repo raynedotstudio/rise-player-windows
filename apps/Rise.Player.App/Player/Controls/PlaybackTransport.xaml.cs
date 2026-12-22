@@ -342,6 +342,10 @@ public sealed partial class PlaybackTransport : UserControl
         chaptersFlyout.Hide();
     }
 
+    // The page slides these along when the room beside the sidebar changes.
+    internal UIElement CentreButtons => CenterTransportSection;
+    internal UIElement RightButtons => RightTransportSection;
+
     public void HideFlyouts()
     {
         volumeFlyout.Hide();

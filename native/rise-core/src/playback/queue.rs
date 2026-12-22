@@ -202,6 +202,47 @@ impl PlaybackQueue {
         Ok(())
     }
 
+    /// Makes `order` (positions in the list, first to play first) the order tracks play in, and
+    /// removes every track it leaves out. The current track must be in it and stays current. While
+    /// shuffling only the shuffle order changes, so turning shuffle off still restores the list.
+    pub fn arrange(&mut self, order: &[usize], shuffling: bool) -> CoreResult<()> {
+        let mut kept = order.to_vec();
+        kept.sort_unstable();
+        if kept.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(CoreError::InvalidArgument(
+                "a queue order names each track once".into(),
+            ));
+        }
+        if let Some(&last) = kept.last() {
+            self.check_index(last)?;
+        }
+        let position = order.iter().position(|&i| i == self.index).ok_or_else(|| {
+            CoreError::InvalidArgument("a queue order keeps the current track".into())
+        })?;
+
+        let list = if shuffling { &kept } else { order };
+        // Whole paths move across; nothing is copied.
+        let mut old: Vec<Option<String>> = std::mem::take(&mut self.files)
+            .into_iter()
+            .map(Some)
+            .collect();
+        self.files = list.iter().filter_map(|&i| old[i].take()).collect();
+        self.reset_shuffle();
+        if shuffling {
+            // Kept positions are sorted, so where one is found is its new position.
+            self.shuffle_order = order
+                .iter()
+                .filter_map(|i| kept.binary_search(i).ok())
+                .collect();
+            self.shuffle_position = position;
+            self.index = self.shuffle_order[position];
+        } else {
+            self.index = position;
+        }
+        self.touch();
+        Ok(())
+    }
+
     pub fn clear(&mut self) {
         self.files.clear();
         self.index = 0;
@@ -407,6 +448,34 @@ mod tests {
         assert!(queue.remove_at(queue.index()).expect("remove current"));
         assert!(queue.remove_at(99).is_err());
         assert!(queue.insert(99, Vec::new()).is_err());
+    }
+
+    #[test]
+    fn arranging_a_list_reorders_and_drops_tracks() {
+        let mut queue = queue_of(5, 2);
+        queue.arrange(&[4, 2, 0], false).expect("arrange");
+        assert_eq!(queue.files(), ["4.mp3", "2.mp3", "0.mp3"]);
+        assert_eq!(queue.index(), 1);
+        assert_eq!(queue.next_index(false, false), Some(2));
+
+        assert!(queue.arrange(&[0, 2], false).is_err(), "drops the current");
+        assert!(queue.arrange(&[1, 1], false).is_err(), "names one twice");
+        assert!(queue.arrange(&[1, 9], false).is_err(), "out of range");
+        assert_eq!(queue.len(), 3, "a refused order changes nothing");
+    }
+
+    #[test]
+    fn arranging_a_shuffle_leaves_the_list_in_its_order() {
+        let mut queue = queue_of(5, 2);
+        queue.arrange(&[4, 2, 0, 3], true).expect("arrange");
+        assert_eq!(queue.files(), ["0.mp3", "2.mp3", "3.mp3", "4.mp3"]);
+        assert_eq!(queue.current(), Some("2.mp3"));
+        assert_eq!(queue.playback_order(true), [3, 1, 0, 2]);
+        assert!(queue.step_next(false, true));
+        assert_eq!(queue.current(), Some("0.mp3"));
+        assert!(queue.step_next(false, true));
+        assert_eq!(queue.current(), Some("3.mp3"));
+        assert!(!queue.step_next(false, true));
     }
 
     #[test]

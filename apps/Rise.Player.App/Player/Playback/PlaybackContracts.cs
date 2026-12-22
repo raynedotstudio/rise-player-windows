@@ -56,8 +56,36 @@ public sealed partial class QueueItem : CommunityToolkit.Mvvm.ComponentModel.Obs
         _isCurrent = isCurrent;
     }
 
-    public int Index { get; }
+    /// <summary>The song's place in the queue's list, which is not where it plays while shuffling.</summary>
+    public int Index { get; private set; }
     public string Path { get; }
+
+    private TimeSpan _duration;
+
+    /// <summary>How long the song is; zero until that is known.</summary>
+    public TimeSpan Duration
+    {
+        get => _duration;
+        set { if (SetProperty(ref _duration, value)) OnPropertyChanged(nameof(DurationText)); }
+    }
+
+    public string DurationText => Duration > TimeSpan.Zero ? Rise.App.Player.PlaybackTiming.FormatTime((long)Duration.TotalMilliseconds) : "";
+
+    /// <summary>Whether Smart queue chose the song.</summary>
+    public bool IsSuggested { get; init; }
+
+    /// <summary>Whether the search text is in the song's title, artist or album.</summary>
+    public bool Mentions(string text) => $"{Title}\n{Artist}\n{Album}".Contains(text, StringComparison.CurrentCultureIgnoreCase);
+
+    // Takes on the state of a newer row for the same song. keepDetails is for a newer row that does not know them yet.
+    internal void Take(QueueItem newer, bool keepDetails)
+    {
+        Index = newer.Index;
+        IsCurrent = newer.IsCurrent;
+        if (newer.Duration > TimeSpan.Zero) Duration = newer.Duration;
+        if (!keepDetails) UpdateMetadata(newer.Title, newer.Artist, newer.Album, newer.Artwork);
+    }
+
     private string _title;
     private string _artist;
     private string _album;
@@ -226,6 +254,9 @@ public sealed record NowPlayingChange(string Path, string Title, string Artist, 
 public interface IContinuousPlayback
 {
     event EventHandler<NowPlayingChange>? NowPlayingChanged;
+
+    /// <summary>The song the open item is on; null when it is not an endless item.</summary>
+    NowPlayingChange? NowPlaying { get; }
 
     /// <summary>True while the open item can move on to another song by itself.</summary>
     bool CanSkip { get; }
