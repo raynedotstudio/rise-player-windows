@@ -5,7 +5,7 @@ using System;
 
 namespace Rise.App.Player;
 
-// Notice position picker shared by Settings and onboarding. The value is true for Bottom and false for Top.
+// Notice position picker. The value is true for Bottom and false for Top.
 public sealed partial class NoticePositionSettingCard : UserControl
 {
     public static readonly DependencyProperty IsAtBottomProperty = DependencyProperty.Register(

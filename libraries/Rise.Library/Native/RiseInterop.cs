@@ -47,7 +47,7 @@ internal struct RiseBuffer
 internal static class RiseInterop
 {
     /// <summary>The ABI version these bindings were written against (<c>RISE_ABI_VERSION</c>).</summary>
-    public const uint ExpectedAbiVersion = 3;
+    public const uint ExpectedAbiVersion = 5;
 
     public static void Check(RiseStatus status)
     {

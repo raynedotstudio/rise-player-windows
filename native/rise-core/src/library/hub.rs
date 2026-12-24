@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::artists::ArtistNames;
-use super::search::{contains_normalized, normalize_for_search, score_search_entry};
+use super::search::{normalize_for_search, score_search_entry};
 use super::IndexedItem;
 use crate::playback::smart::{self, SongTraits};
 use crate::streaming::albums::is_album;
@@ -153,20 +153,6 @@ pub struct SearchSection {
     pub entries: Vec<usize>,
 }
 
-/// A distinct title, album or artist that matches what is being typed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Suggestion {
-    pub text: String,
-    pub kind: HubKind,
-}
-
-/// Reads one text field of an indexed item.
-type ItemField = fn(&IndexedItem) -> Option<&str>;
-
-/// The most suggestions offered while typing.
-pub const SUGGESTION_LIMIT: usize = 8;
-
 /// The sidecar files read as a song's lyrics, in order of preference.
 const LYRICS_SIDECARS: [&str; 3] = ["elrc", "lrc", "txt"];
 
@@ -227,13 +213,6 @@ impl HubCatalog {
     /// appearance for albums and artists).
     pub fn entries(&self, kind: HubKind) -> &[HubEntry] {
         &self.sections[kind.slot()]
-    }
-
-    /// A section sorted by `field`. Equal keys keep their index order.
-    pub fn sorted(&self, kind: HubKind, field: SortField, descending: bool) -> Vec<HubEntry> {
-        let mut entries = self.entries(kind).to_vec();
-        sort_entries(&mut entries, field, descending);
-        entries
     }
 
     /// A section built from only the visible files `scope` allows.
@@ -395,11 +374,6 @@ impl HubCatalog {
             .collect()
     }
 
-    /// Whether search knows lyrics for `path`.
-    pub fn has_lyrics(&self, path: &str) -> bool {
-        self.lyrics.contains_key(&fold_case(path))
-    }
-
     /// Matches `request.query` against each section the filter includes. On the All filter
     /// sections and their entries are ranked by relevance; otherwise entries follow the sort.
     pub fn search(&self, request: &SearchRequest) -> Vec<SearchSection> {
@@ -467,50 +441,6 @@ impl HubCatalog {
             return found;
         }
         std::iter::once(SearchFilter::All).chain(found).collect()
-    }
-
-    /// Distinct titles, then albums, then artists that contain `query` (accent-insensitive),
-    /// capped at [`SUGGESTION_LIMIT`].
-    pub fn suggest(&self, query: &str) -> Vec<Suggestion> {
-        let term = normalize_for_search(query);
-        if term.is_empty() {
-            return Vec::new();
-        }
-        let fields: [(HubKind, ItemField); 2] = [
-            (HubKind::Songs, |i| i.title.as_deref()),
-            (HubKind::Albums, |i| i.album.as_deref()),
-        ];
-        let mut seen: HashSet<(&str, HubKind)> = HashSet::new();
-        let mut out = Vec::new();
-        for (kind, field) in fields {
-            for item in self.visible_items() {
-                if out.len() >= SUGGESTION_LIMIT {
-                    return out;
-                }
-                let Some(text) = field(item).filter(|t| !t.is_empty()) else {
-                    continue;
-                };
-                if contains_normalized(text, &term) && seen.insert((text, kind)) {
-                    out.push(Suggestion {
-                        text: text.to_owned(),
-                        kind,
-                    });
-                }
-            }
-        }
-        // The section already holds each artist once, by their own name.
-        let room = SUGGESTION_LIMIT - out.len();
-        out.extend(
-            self.entries(HubKind::Artists)
-                .iter()
-                .filter(|entry| contains_normalized(&entry.title, &term))
-                .take(room)
-                .map(|entry| Suggestion {
-                    text: entry.title.clone(),
-                    kind: HubKind::Artists,
-                }),
-        );
-        out
     }
 
     fn visible_items(&self) -> impl Iterator<Item = &IndexedItem> {
@@ -835,9 +765,6 @@ mod tests {
             ..HubScope::default()
         };
         assert_eq!(catalog.scoped(HubKind::Songs, &scope)[0].title, "Duet");
-        let suggested = catalog.suggest("zed");
-        assert_eq!(suggested.len(), 1);
-        assert_eq!(suggested[0].text, "Zed");
     }
 
     #[test]
@@ -855,13 +782,17 @@ mod tests {
     #[test]
     fn sorting_ignores_case_and_keeps_ties_in_order() {
         let catalog = HubCatalog::new(library(), &[]);
-        let titles: Vec<String> = catalog
-            .sorted(HubKind::Songs, SortField::Title, false)
+        let sorted = |field, descending| {
+            let mut entries = catalog.entries(HubKind::Songs).to_vec();
+            sort_entries(&mut entries, field, descending);
+            entries
+        };
+        let titles: Vec<String> = sorted(SortField::Title, false)
             .into_iter()
             .map(|e| e.title)
             .collect();
         assert_eq!(titles, ["Alpha", "Bravo", "c.mp3", "Delta"]);
-        let years = catalog.sorted(HubKind::Songs, SortField::Year, true);
+        let years = sorted(SortField::Year, true);
         assert_eq!(years[0].title, "Bravo");
         assert_eq!(years[1].title, "Alpha");
     }
@@ -947,23 +878,6 @@ mod tests {
     }
 
     #[test]
-    fn suggestions_are_distinct_and_ordered_by_field() {
-        let catalog = HubCatalog::new(library(), &[]);
-        let suggestions = catalog.suggest("al");
-        assert_eq!(
-            suggestions[0],
-            Suggestion {
-                text: "Alpha".into(),
-                kind: HubKind::Songs
-            }
-        );
-        assert!(suggestions
-            .iter()
-            .any(|s| s.text == "Album One" && s.kind == HubKind::Albums));
-        assert_eq!(catalog.available_filters("").len(), 5);
-    }
-
-    #[test]
     fn sidecar_lyrics_are_read_next_to_the_song() {
         let dir = std::env::temp_dir().join(format!("rise-hub-lyrics-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
@@ -976,7 +890,6 @@ mod tests {
         assert_eq!(pending.len(), 1);
         let text = read_sidecar_lyrics(&pending[0]).expect("sidecar");
         catalog.set_lyrics(&pending[0], &text);
-        assert!(catalog.has_lyrics(&pending[0]));
         assert!(catalog.songs_without_lyrics().is_empty());
         let found = catalog.search(&SearchRequest {
             query: "starlight".into(),

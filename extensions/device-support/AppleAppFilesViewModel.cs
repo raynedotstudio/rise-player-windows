@@ -18,25 +18,25 @@ internal sealed record AppleAppFileItem(AppleAppFileEntry Entry)
     public string Name => Entry.Name;
     public string Glyph => Entry.IsFolder ? "\uE8B7" : "\uE8A5";
     public string SizeText => Entry.IsFolder ? string.Empty : DeviceStorageText.OfBytes((ulong)Entry.Size);
-    public string ModifiedText => Entry.Modified?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
+    public string ModifiedText => Entry.Modified is { } modified ? DateTimeOffset.FromUnixTimeMilliseconds(modified).ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : string.Empty;
 }
 
 // Browses an app's shared Documents folder as iTunes File Sharing does: open folders, save items to the PC, add files
-// and delete items. Device work runs off the UI thread, one operation at a time, over a session opened on first use.
+// and delete items. One thing is done at a time, over a connection opened on first use.
 internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDisposable
 {
     private readonly string? udid;
     private readonly DeviceHostBridge bridge;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly CancellationTokenSource disposeCts = new();
-    private LibimobiledeviceBridge.AppDocuments? session;
+    private AppleAppDocuments? session;
 
     public AppleAppFilesViewModel(string? udid, AppleDeviceAppItem app, DeviceHostBridge bridge)
     {
         this.udid = udid;
         this.bridge = bridge;
         App = app;
-        Folders.Add(new AppleAppFolder(app.Name, LibimobiledeviceBridge.AppDocuments.RootPath));
+        Folders.Add(new AppleAppFolder(app.Name, AppleAppDocuments.RootPath));
     }
 
     public AppleDeviceAppItem App { get; }
@@ -79,11 +79,8 @@ internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDispos
     public async Task SaveAsync(IReadOnlyList<AppleAppFileItem> items, string localFolder)
     {
         if (items.Count == 0) return;
-        var saved = await RunAsync(ResourceStrings.Get("AppleDevice_Files_Saving"), (documents, token) =>
-        {
-            foreach (var item in items)
-                documents.Download(item.Entry, localFolder, token);
-        });
+        var saved = await RunAsync(ResourceStrings.Get("AppleDevice_Files_Saving"), documents =>
+            documents.SaveAsync(items.Select(item => item.Entry.Path), localFolder));
         if (saved)
             await bridge.ShowNoticeAsync(ResourceStrings.Format("AppleDevice_Files_SavedFormat", items.Count, localFolder), "\uE74E");
     }
@@ -92,11 +89,7 @@ internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDispos
     {
         if (localPaths.Count == 0) return;
         var folder = CurrentFolder;
-        var added = await RunAsync(ResourceStrings.Get("AppleDevice_Files_Adding"), (documents, token) =>
-        {
-            foreach (var path in localPaths)
-                documents.Upload(path, folder, token);
-        });
+        var added = await RunAsync(ResourceStrings.Get("AppleDevice_Files_Adding"), documents => documents.AddAsync(localPaths, folder));
         if (added)
             await bridge.ShowNoticeAsync(ResourceStrings.Format("AppleDevice_Files_AddedFormat", localPaths.Count, App.Name), "\uE710");
         await RefreshAsync();
@@ -105,23 +98,20 @@ internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDispos
     public async Task DeleteAsync(IReadOnlyList<AppleAppFileItem> items)
     {
         if (items.Count == 0) return;
-        await RunAsync(ResourceStrings.Get("AppleDevice_Files_Deleting"), (documents, _) =>
-        {
-            foreach (var item in items)
-                documents.Delete(item.Entry);
-        });
+        await RunAsync(ResourceStrings.Get("AppleDevice_Files_Deleting"), documents =>
+            documents.DeleteAsync(items.Select(item => item.Entry.Path)));
         await RefreshAsync();
     }
 
     private async Task ListAsync(string folder)
     {
         IReadOnlyList<AppleAppFileEntry> entries = [];
-        if (await RunAsync(string.Empty, (documents, _) => entries = documents.List(folder)))
+        if (await RunAsync(string.Empty, async documents => entries = await documents.ListAsync(folder)))
             Items = entries.Select(entry => new AppleAppFileItem(entry)).ToList();
     }
 
-    // Runs device work on a background thread. Failures are reported to the user, and return false.
-    private async Task<bool> RunAsync(string status, Action<LibimobiledeviceBridge.AppDocuments, CancellationToken> work)
+    // Failures are reported to the user, and return false.
+    private async Task<bool> RunAsync(string status, Func<AppleAppDocuments, Task> work)
     {
         var token = disposeCts.Token;
         try
@@ -137,26 +127,16 @@ internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDispos
         StatusText = status;
         try
         {
-            await Task.Run(() =>
-            {
-                session ??= LibimobiledeviceBridge.OpenAppDocuments(udid, App.BundleId);
-                if (session is null) throw new UnauthorizedAccessException();
-                work(session, token);
-            }, token);
-            IsUnavailable = false;
+            session ??= await bridge.Core.OpenDocumentsAsync(udid, App.BundleId);
+            IsUnavailable = session is null;
+            if (session is null || token.IsCancellationRequested) return false;
+            await work(session);
             return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            IsUnavailable = true;
-            return false;
         }
         catch (Exception ex)
         {
+            // Leaving the page ends what was being copied.
+            if (token.IsCancellationRequested) return false;
             await bridge.ShowNoticeAsync(ex.Message, "\uE783");
             return false;
         }
@@ -168,15 +148,21 @@ internal sealed partial class AppleAppFilesViewModel : ObservableObject, IDispos
         }
     }
 
-    // Stops queued work and closes the connection once the operation in progress has finished.
+    // Closing the connection ends a copy in progress. One that is being opened is closed once it is open.
     public void Dispose()
     {
         disposeCts.Cancel();
-        _ = Task.Run(async () =>
+        _ = CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        if (session is { } open)
         {
-            await gate.WaitAsync();
-            session?.Dispose();
-            session = null;
-        });
+            await open.CloseAsync();
+            return;
+        }
+        await gate.WaitAsync();
+        if (session is not null) await session.CloseAsync();
     }
 }

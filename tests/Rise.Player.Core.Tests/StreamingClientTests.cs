@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -223,7 +224,7 @@ public sealed class StreamingClientTests
         shell.Answer = (_, _) => Json(401, "");
         using var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell);
         client.SignIn(Apple);
-        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => client.CatalogSongIdAsync("i.1"));
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => client.AskAsync("catalogSongId", JsonSerializer.SerializeToElement(new { libraryId = "i.1" })));
         var refused = await client.CollectionAsync("https://music.apple.com/library/playlist/p.abc");
         Assert.AreEqual(StreamingProblem.SessionExpired, refused.Problem);
         Assert.AreEqual(0, refused.Tracks.Length);

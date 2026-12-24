@@ -47,14 +47,13 @@ public sealed partial class PlayerViewModel
     // only the controls shown on the bar. False when the control is already there.
     internal bool MoveTransportItem(TransportControl control, TransportSection section, int shownIndex)
     {
-        var before = TransportLayout.Serialize();
-        TransportLayout.Move(control, section, TransportLayout.IndexAmongShown(control, section, shownIndex, TransportShownElsewhere));
-        var after = TransportLayout.Serialize();
-        if (after == before) return false;
+        var moved = TransportLayout.Place(control, section, shownIndex, TransportShownElsewhere);
+        if (moved.Serialize() == TransportLayout.Serialize()) return false;
+        TransportLayout = moved;
         transportBeforeMove = (TransportPreset, PlayerSettingsStore.Instance.LoadTransportLayout() ?? "");
         TransportPreset = TransportLayoutPreset.Custom;
         PlayerSettingsStore.Instance.SaveTransportPreset(TransportPreset);
-        PlayerSettingsStore.Instance.SaveTransportLayout(after);
+        PlayerSettingsStore.Instance.SaveTransportLayout(moved.Serialize());
         RaiseTransportLayoutChanged();
         return true;
     }

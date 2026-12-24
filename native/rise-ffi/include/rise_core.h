@@ -14,7 +14,7 @@
 
 // Bumped whenever an export is removed or changes meaning; adding exports does not bump it.
 // Shells compare it with the value they were built against and refuse to start on a mismatch.
-#define RISE_ABI_VERSION 3
+#define RISE_ABI_VERSION 5
 
 // For `rise_client_open`: the core makes the network requests and keeps the time itself, so
 // `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
@@ -22,7 +22,7 @@
 #define RISE_CORE_NETWORK 1
 
 // For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
-// come. Only on Windows. Elsewhere the shell does it, with the system's own keychain.
+// come. On Linux and macOS the key is in the user's keyring or keychain.
 #define RISE_CORE_SECRETS 2
 
 // What the client tells the shell, or asks of it.
@@ -290,10 +290,6 @@ typedef void (*RiseClientEvents)(void *context,
                                  size_t data_len,
                                  RiseSink *sink);
 
-// Gets the converter's `mpv_handle*` before it opens anything, to add a stream protocol with. It
-// is valid until `rise_convert` returns.
-typedef void (*RiseConvertPrepare)(void *context, void *mpv);
-
 // Told how many hundredths are done, several times a second. Answer `false` to stop.
 typedef bool (*RiseConvertProgress)(void *context, double percent);
 
@@ -310,13 +306,6 @@ typedef struct {
   double tint;
 } RiseCaptionRegion;
 
-// An sRGB colour.
-typedef struct {
-  uint8_t r;
-  uint8_t g;
-  uint8_t b;
-} RiseRgb;
-
 // What a queue path is. One can be several of these.
 typedef struct {
   // An address on a network.
@@ -329,7 +318,7 @@ typedef struct {
   bool youtube;
   // Also `youtube`.
   bool youtube_music;
-  // A MIDI file, which libmpv cannot play.
+  // A MIDI file, which has notes and no sound.
   bool midi;
   // The player can open it.
   bool supported;
@@ -389,26 +378,6 @@ RiseStatus rise_call(const char *method,
                      const uint8_t *body,
                      size_t body_len,
                      RiseBuffer *out);
-
-// Parses the buffer from `IOCTL_CDROM_READ_TOC` (or the platform equivalent) into JSON `CdToc`
-// (`firstTrack`, `lastTrack`, `leadOutLba`, `tracks[{number, startLba, sectorCount, isAudio}]`).
-//
-// # Safety
-// `data` must be valid for `len` bytes; `out` writable.
-RiseStatus rise_cd_parse_toc(const uint8_t *data, size_t len, RiseBuffer *out);
-
-// Writes the MusicBrainz disc ID for a JSON `CdToc` (as produced by `rise_cd_parse_toc`).
-//
-// # Safety
-// `toc_json` must be a valid string argument; `out` writable.
-RiseStatus rise_cd_musicbrainz_disc_id(const char *toc_json, RiseBuffer *out);
-
-// Decodes CD-TEXT packs (from `IOCTL_CDROM_READ_TOC_EX`) into JSON
-// `{title, artist, tracks[{trackNumber, title, artist}]}`; fields are empty when absent.
-//
-// # Safety
-// `packs` must be valid for `len` bytes; `out` writable.
-RiseStatus rise_cd_parse_text(const uint8_t *packs, size_t len, RiseBuffer *out);
 
 // Opens a client whose sign-ins and library are kept in `folder`, and what can be found again in
 // `cache_folder`, and writes its handle to `out`. There should be one for the whole program: it
@@ -487,11 +456,10 @@ RiseStatus rise_client_cancel(const RiseClient *client, uint64_t id);
 // stopped (`Cancelled`) leaves nothing behind.
 //
 // # Safety
-// Both strings must be valid string arguments, and the functions callable with `context` on this
+// Both strings must be valid string arguments, and `progress` callable with `context` on this
 // thread until this returns.
 RiseStatus rise_convert(const char *library_path,
                         const char *request_json,
-                        RiseConvertPrepare prepare,
                         RiseConvertProgress progress,
                         void *context);
 
@@ -573,15 +541,6 @@ RiseStatus rise_hub_catalog_available_filters(const RiseHubCatalog *catalog,
                                               const char *query,
                                               RiseBuffer *out);
 
-// Writes up to eight suggestions for `query` as a JSON array of `{text, kind}`: matching titles,
-// then albums, then artists.
-//
-// # Safety
-// `catalog` must be a live handle; `query` a valid string argument; `out` writable.
-RiseStatus rise_hub_catalog_suggest(const RiseHubCatalog *catalog,
-                                    const char *query,
-                                    RiseBuffer *out);
-
 // Records lyrics for a song so search can match them; LRC timestamps are ignored and blank
 // text forgets them.
 //
@@ -623,16 +582,12 @@ RiseStatus rise_imaging_caption_needs_light_foreground(const uint8_t *pixels,
                                                        const RiseCaptionRegion *region,
                                                        bool *out);
 
-// The dominant colour of a BGRA image (e.g. decoded artwork). Fails with `NotFound` when the
-// image is fully transparent.
+// Makes an artist's logo of one shade of grey stand out from the page behind it, by turning it
+// black or white. `pixels` is unpremultiplied BGRA. Writes whether it was changed.
 //
 // # Safety
-// `pixels` must be valid for `len` bytes; `out` writable.
-RiseStatus rise_imaging_dominant_colour(const uint8_t *pixels,
-                                        size_t len,
-                                        size_t width,
-                                        size_t height,
-                                        RiseRgb *out);
+// `pixels` must be valid for reads and writes of `len` bytes; `out` writable.
+RiseStatus rise_imaging_recolour_logo(uint8_t *pixels, size_t len, bool on_light, bool *out);
 
 // Opens (creating if needed) the index at `db_path` and writes the handle to `out`. Release it
 // with `rise_library_close`. A pre-SQLite cache file at that path is replaced; an index from an
@@ -668,12 +623,6 @@ RiseStatus rise_library_listen(const RiseLibrary *library,
 // `library` must be a live handle; `request_json` a valid string argument.
 RiseStatus rise_library_watch(const RiseLibrary *library, const char *request_json);
 
-// Stops `rise_library_watch`. Changes that were not acted on yet are forgotten.
-//
-// # Safety
-// `library` must be a live handle.
-RiseStatus rise_library_stop_watching(const RiseLibrary *library);
-
 // Brings the index in line with the files under `request_json`'s folders:
 // `{"folders": [...], "extensions": [...]?}`. Blocks until done; call it off the UI thread.
 // Queries keep working meanwhile and see the result once it commits. Writes a JSON
@@ -702,8 +651,8 @@ RiseStatus rise_library_query(const RiseLibrary *library,
 // `library` must be a live handle; `out_ms` writable.
 RiseStatus rise_library_last_indexed(const RiseLibrary *library, int64_t *out_ms);
 
-// Writes the extension tables as JSON `{media, audio, video, subtitle, midi}`: each a sorted
-// array of lowercase extensions with the leading dot. Shells load them once and classify paths
+// Writes the extension tables as JSON `{media, audio, video, picture, subtitle, midi}`: each a
+// sorted array of lowercase extensions with the leading dot. Shells load them once and classify paths
 // locally, so the hot path (filtering folder listings) needs no calls.
 //
 // # Safety

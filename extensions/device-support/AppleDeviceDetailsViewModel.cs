@@ -205,7 +205,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             timeoutCts.CancelAfter(LoadTimeout);
-            var snapshot = await AppleDeviceLibraryService.LoadAsync(bridge.Core, device.Id, device.Name, device.Model, device.RootPath, device.Hardware, timeoutCts.Token);
+            var snapshot = await AppleDeviceLibraryService.LoadAsync(bridge.Core, device.Id, device.Name, device.Model, device.RootPath,
+                Path.Combine(bridge.DataFolder, AppleDeviceWallpapers.FolderName), device.Hardware, timeoutCts.Token);
             if (cts.IsCancellationRequested) return;
             if (service.GetDevice(device.Id) is null)
             {
@@ -263,8 +264,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         DeviceType = FormatSubtitle(snapshot.Hardware, snapshot.DeviceName, device.Model);
         var icon = snapshot.Hardware.IconPath;
         DeviceIconBitmap = icon.Length == 0 ? null : bridge.LoadIconBitmap(icon);
-        WallpaperPath = await AppleDeviceWallpapers.CacheDeviceWallpaperAsync(snapshot.WallpaperPng, bridge.DataFolder)
-            ?? (IsIosDevice ? await AppleDeviceWallpapers.ResolveBundledAsync(bridge.Core, CurrentSoftwareVersion, IsPad) : null);
+        WallpaperPath = File.Exists(snapshot.DeviceWallpaper) ? snapshot.DeviceWallpaper
+            : (IsIosDevice ? await AppleDeviceWallpapers.ResolveBundledAsync(bridge.Core, CurrentSoftwareVersion, IsPad) : null);
 
         MusicItems = snapshot.Music;
         MovieItems = snapshot.Movies;
@@ -288,48 +289,33 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         BuildDetailRows(snapshot);
     }
 
-    // Fetches the apps' icons in the background once the Apps tab is shown. Icons already cached appear at once.
-    public Task LoadAppIconsAsync()
+    // Fetches the apps' icons a few at a time once the Apps tab is shown. Those kept from before need no device.
+    public async Task LoadAppIconsAsync()
     {
-        if (appIconsRequested || AppItems.Count == 0) return Task.CompletedTask;
+        const int atOnce = 12;
+        if (appIconsRequested || AppItems.Count == 0) return;
         appIconsRequested = true;
 
-        var cacheFolder = Path.Combine(bridge.DataFolder, "appicons");
-        var missing = new List<AppleDeviceAppItem>();
-        foreach (var app in AppItems)
-        {
-            var cached = AppIconPath(cacheFolder, app.BundleId);
-            if (File.Exists(cached)) app.IconPath = cached;
-            else missing.Add(app);
-        }
-        if (missing.Count == 0) return Task.CompletedTask;
-
-        var byBundle = missing.GroupBy(app => app.BundleId).ToDictionary(group => group.Key, group => group.First());
+        var folder = Path.Combine(bridge.DataFolder, "appicons");
         var udid = ActiveHardware?.Udid;
         var token = loadCts?.Token ?? CancellationToken.None;
-        return Task.Run(() =>
+        try
         {
-            try
+            foreach (var apps in AppItems.Chunk(atOnce))
             {
-                Directory.CreateDirectory(cacheFolder);
-                LibimobiledeviceBridge.ReadAppIcons(udid, byBundle.Keys, (bundleId, png) =>
-                {
-                    var path = AppIconPath(cacheFolder, bundleId);
-                    File.WriteAllBytes(path, png);
-                    dispatcher?.TryEnqueue(() => byBundle[bundleId].IconPath = path);
-                }, token);
+                var icons = await bridge.Core.ReadAppIconsAsync(udid, apps.Select(app => app.BundleId), folder);
+                // The page was left. The rest are fetched on the next visit.
+                if (token.IsCancellationRequested) return;
+                foreach (var app in apps)
+                    if (icons.TryGetValue(app.BundleId, out var icon)) app.IconPath = icon;
             }
-            catch (OperationCanceledException) { /* The page was left. The rest are fetched on the next visit. */ }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Icons are decoration: a full disk leaves the placeholders.
-                Debug.WriteLine($"App icons could not be cached: {ex.Message}");
-            }
-        }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Icons are decoration: a full disk leaves the placeholders.
+            Debug.WriteLine($"App icons could not be read: {ex.Message}");
+        }
     }
-
-    private static string AppIconPath(string cacheFolder, string bundleId) =>
-        Path.Combine(cacheFolder, string.Concat(bundleId.Split(Path.GetInvalidFileNameChars())) + ".png");
 
     // A browser for an app's shared Documents folder, as iTunes File Sharing shows it.
     public AppleAppFilesViewModel CreateAppFiles(AppleDeviceAppItem app) => new(ActiveHardware?.Udid, app, bridge);

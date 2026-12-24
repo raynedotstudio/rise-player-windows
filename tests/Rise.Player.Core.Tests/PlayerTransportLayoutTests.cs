@@ -80,7 +80,7 @@ public sealed class PlayerTransportLayoutTests
     public void OverflowSectionControlsNeverShowOnTheBar()
     {
         var layout = TransportLayoutModel.Default();
-        layout.Move(TransportControl.Volume, TransportSection.Overflow, 0);
+        layout = layout.Place(TransportControl.Volume, TransportSection.Overflow, 0);
         var controls = PlayerTransportLayout.Calculate(2000, Widths, 44, true, layout, false, true);
         Assert.IsFalse(controls.HasFlag(TransportControl.Volume));
         Assert.IsTrue(PlayerTransportLayout.OverflowOnly(layout).HasFlag(TransportControl.Volume));
@@ -123,7 +123,7 @@ public sealed class PlayerTransportLayoutTests
     public void PinnedControlInOverflowRowStaysOnTheBar()
     {
         var layout = TransportLayoutModel.Default();
-        layout.Move(TransportControl.Lyrics, TransportSection.Overflow, 0);
+        layout = layout.Place(TransportControl.Lyrics, TransportSection.Overflow, 0);
         var controls = PlayerTransportLayout.Calculate(2000, Widths, 44, false, layout, false, true, TransportControl.Lyrics);
         Assert.IsTrue(controls.HasFlag(TransportControl.Lyrics));
         Assert.AreEqual(TransportControl.Lyrics, PlayerTransportLayout.PinnedOffBar(layout, TransportControl.Lyrics, true));
@@ -133,7 +133,7 @@ public sealed class PlayerTransportLayoutTests
     public void PinnedOffBarControlTakesRoomFromOthers()
     {
         var layout = TransportLayoutModel.Default();
-        layout.Move(TransportControl.Lyrics, TransportSection.Overflow, 0);
+        layout = layout.Place(TransportControl.Lyrics, TransportSection.Overflow, 0);
         var width = 400.0;
         while (!PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true).HasFlag(TransportControl.Settings)) width += 4;
         var pinned = PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true, TransportControl.Lyrics);

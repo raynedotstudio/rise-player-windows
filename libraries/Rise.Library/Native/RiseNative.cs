@@ -50,6 +50,10 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_imaging_caption_needs_light_foreground(
         byte* pixels, nuint length, nuint width, nuint height, in CaptionRegion region, [MarshalAs(UnmanagedType.U1)] out bool light);
 
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_imaging_recolour_logo(
+        byte* pixels, nuint length, [MarshalAs(UnmanagedType.U1)] bool onLight, [MarshalAs(UnmanagedType.U1)] out bool changed);
+
     // Looping video
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_video_loop_open(byte* data, nuint length, out uint width, out uint height, out nint video);
@@ -74,7 +78,7 @@ internal static unsafe partial class RiseNative
     // Conversion
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_convert(
-        string libraryPath, string requestJson, delegate* unmanaged[Cdecl]<nint, nint, void> prepare,
+        string libraryPath, string requestJson,
         delegate* unmanaged[Cdecl]<nint, double, byte> progress, nint context);
 
     // Player
@@ -316,14 +320,4 @@ internal static unsafe partial class RiseNative
     // Streaming
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_streaming_parse_link(string url, out RiseBuffer linkJson);
-
-    [LibraryImport(Lib)] internal static partial void rise_resolution_cache_close(nint cache);
-
-    // CDs
-    [LibraryImport(Lib)] internal static partial RiseStatus rise_cd_parse_toc(byte* data, nuint length, out RiseBuffer tocJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_cd_musicbrainz_disc_id(string tocJson, out RiseBuffer discId);
-
-    [LibraryImport(Lib)] internal static partial RiseStatus rise_cd_parse_text(byte* packs, nuint length, out RiseBuffer textJson);
 }

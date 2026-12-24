@@ -199,5 +199,3 @@ internal sealed record HubEntriesRequestDto(
 internal sealed record HubSearchRequestDto(string Query, string Filter, string Sort, bool Descending);
 
 internal sealed record HubSearchSectionDto(string Kind, int[] Entries);
-
-internal sealed record HubSuggestionDto(string Text, string Kind);

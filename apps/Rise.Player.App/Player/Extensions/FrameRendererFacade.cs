@@ -70,10 +70,6 @@ internal static class FrameRendererFacade
         return (name.GetString()!, extension);
     }
 
-    // Shows the picker and imports a preset. Async so the UI thread stays free to show the picker.
-    internal static async Task<bool> AddPresetAsync() =>
-        await ExtensionRegistry.InvokeFirst(VisualiserRequests.AddPreset, JsonSerializer.SerializeToElement(new JsonObject(), AppJsonContext.Default.JsonObject)) is { ValueKind: JsonValueKind.Object };
-
     private static int OutputSize(string property) =>
         Call(VisualiserRequests.OutputSize, new JsonObject()) is { ValueKind: JsonValueKind.Object } size && size.TryGetProperty(property, out var value)
             ? value.GetInt32()

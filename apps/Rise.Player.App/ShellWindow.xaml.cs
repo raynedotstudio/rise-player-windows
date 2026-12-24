@@ -89,7 +89,9 @@ public sealed partial class ShellWindow : Window
         ViewModel.FullScreenRequested += OnFullScreenRequested;
         ViewModel.StreamRequested += OnStreamRequested;
         ViewModel.WaitForDiscRequested += async (_, dvd) => await playerPage.ShowWaitForDiscDialogAsync(dvd, WindowLayout.XamlRoot);
+        ViewModel.AudioCdOpening += OnAudioCdOpening;
         ViewModel.AudioCdOpened += OnAudioCdOpened;
+        ViewModel.AudioCdUnavailable += OnAudioCdUnavailable;
         ViewModel.SettingsRequested += OnSettingsRequested;
         ViewModel.LyricsSettingsRequested += OnLyricsSettingsRequested;
         ViewModel.VideoSizeReady += OnVideoSizeReady;
@@ -131,12 +133,18 @@ public sealed partial class ShellWindow : Window
         IdleMemory.Start();
     }
 
-    private void OnAudioCdOpened(object? sender, AudioCdDisc disc) => DispatcherQueue.TryEnqueue(() =>
+    private void OnAudioCdOpening(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() =>
     {
         if (nowPlayingOpen) HideNowPlaying();
-        EnsureContentHub().ShowAudioCd(disc);
+        EnsureContentHub().ShowAudioCdPage();
         OpenContentHub();
     });
+
+    private void OnAudioCdOpened(object? sender, AudioCdDisc disc) =>
+        DispatcherQueue.TryEnqueue(() => EnsureContentHub().SetAudioCd(disc));
+
+    private void OnAudioCdUnavailable(object? sender, string message) =>
+        DispatcherQueue.TryEnqueue(() => EnsureContentHub().SetAudioCdUnavailable(message));
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -1265,7 +1273,9 @@ public sealed partial class ShellWindow : Window
         playerPage.ControlsRevealedChanged -= OnControlsRevealedChanged;
         ViewModel.FullScreenRequested -= OnFullScreenRequested;
         ViewModel.StreamRequested -= OnStreamRequested;
+        ViewModel.AudioCdOpening -= OnAudioCdOpening;
         ViewModel.AudioCdOpened -= OnAudioCdOpened;
+        ViewModel.AudioCdUnavailable -= OnAudioCdUnavailable;
         ViewModel.SettingsRequested -= OnSettingsRequested;
         ViewModel.LyricsSettingsRequested -= OnLyricsSettingsRequested;
         StreamingLibraryStore.StatusChanged -= OnStreamingLibraryStatusChanged;

@@ -36,7 +36,7 @@ use crate::system;
 /// method `setOnline` when the computer goes offline.
 pub const RISE_CORE_NETWORK: u32 = 1;
 /// For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
-/// come. Only on Windows. Elsewhere the shell does it, with the system's own keychain.
+/// come. On Linux and macOS the key is in the user's keyring or keychain.
 pub const RISE_CORE_SECRETS: u32 = 2;
 
 /// What the client tells the shell, or asks of it.
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn rise_client_open(
         };
         let keeps_secrets = core_does & RISE_CORE_SECRETS != 0;
         if core_does & !(RISE_CORE_NETWORK | RISE_CORE_SECRETS) != 0
-            || (keeps_secrets && !cfg!(windows))
+            || (keeps_secrets && !system::KEEPS_SECRETS)
         {
             return Err(FfiError::invalid(
                 "`core_does` has what this core cannot do",

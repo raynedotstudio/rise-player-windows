@@ -8,10 +8,13 @@ pub mod equaliser;
 pub mod filters;
 mod gathering;
 pub mod loudness;
+pub mod midi;
 pub mod plugins;
 pub mod queue;
 pub mod session;
 pub mod smart;
+pub mod sphere;
+pub mod wav;
 pub mod web;
 
 pub use gathering::Gathered;

@@ -164,13 +164,6 @@ public sealed class StreamingClient : IDisposable
         AskAsync("origin", With("pathOrUrl", pathOrUrl), Json.StreamingItemOrigin, cancellationToken);
 
     /// <summary>
-    /// The catalogue id of a song in the listener's Apple Music library: the one Apple names, or else the same recording
-    /// found by searching. Null when there is none, as for the listener's own upload. Throws as the class says.
-    /// </summary>
-    public Task<string?> CatalogSongIdAsync(string libraryId, CancellationToken cancellationToken = default) =>
-        AskAsync("catalogSongId", With("libraryId", libraryId), Json.String, cancellationToken);
-
-    /// <summary>
     /// The music videos Apple Music lists for an album, which is found by one of its <paramref name="paths"/> (its link,
     /// or a song of it) or else by its name. Empty for one of Spotify's.
     /// </summary>

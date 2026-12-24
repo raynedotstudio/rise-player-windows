@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.App.Player;
 using Rise.Library.Native;
@@ -62,7 +61,7 @@ public sealed class ExtensionPackagesTests
         using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
             writer.Write("""{"id":"a","name":"A","version":"1.0","apiVersion":2,"entry":"a.dll"}""");
         Assert.AreEqual("A", packages.Read(path)!.Name);
-        var refused = Assert.ThrowsExactly<JsonException>(() => packages.Install(path));
+        var refused = Assert.ThrowsExactly<RiseCoreException>(() => packages.Install(path));
         Assert.AreEqual("The package is not signed.", refused.Message);
         Assert.IsNull(packages.Read(typeof(ExtensionPackagesTests).Assembly.Location));
         Assert.ThrowsExactly<RiseCoreException>(() => packages.DataFolder("../a"));

@@ -125,6 +125,12 @@ public sealed unsafe class RisePlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Has MIDI files played, and converted, with the instruments of a sound font (SF2). It is only read when one is.
+    /// </summary>
+    public static void UseSoundFont(string path) =>
+        RiseCall.Invoke("midi.useSoundFont", new RiseArguments().Add("path", path), [], RisePlayerJson.Default.String);
+
     /// <summary>The <c>mpv_handle*</c>, valid until this is disposed of. It must not be waited on for events.</summary>
     public nint MpvHandle => RiseNative.rise_player_mpv_handle(player);
 
@@ -267,5 +273,6 @@ internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Tex
 [JsonSerializable(typeof(RiseAudioDevice[]))]
 [JsonSerializable(typeof(RiseChapter[]))]
 [JsonSerializable(typeof(RisePlayerEvent))]
+[JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class RisePlayerJson : JsonSerializerContext;

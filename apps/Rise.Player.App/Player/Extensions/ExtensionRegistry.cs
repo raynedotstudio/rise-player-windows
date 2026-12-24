@@ -12,7 +12,6 @@ internal static class ExtensionRegistry
 {
     internal const string OpenPropertiesRequest = "amm.openForPath";
     internal const string FeedbackUriRequest = "github.feedbackUri";
-    internal const string FeedbackMenuRequest = "github.feedbackMenu";
     internal const string SaveRequest = "amm.saveRequest";
     internal const string DevicesExtensionId = "risems-ex-device-support";
 

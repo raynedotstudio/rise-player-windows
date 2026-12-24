@@ -34,15 +34,6 @@ impl From<RiseCaptionRegion> for CaptionRegion {
     }
 }
 
-/// An sRGB colour.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RiseRgb {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-}
-
 /// # Safety
 /// `pixels` must be valid for `len` bytes.
 unsafe fn image_arg<'a>(
@@ -118,35 +109,22 @@ pub unsafe extern "C" fn rise_imaging_caption_needs_light_foreground(
     })
 }
 
-/// The dominant colour of a BGRA image (e.g. decoded artwork). Fails with `NotFound` when the
-/// image is fully transparent.
+/// Makes an artist's logo of one shade of grey stand out from the page behind it, by turning it
+/// black or white. `pixels` is unpremultiplied BGRA. Writes whether it was changed.
 ///
 /// # Safety
-/// `pixels` must be valid for `len` bytes; `out` writable.
+/// `pixels` must be valid for reads and writes of `len` bytes; `out` writable.
 #[no_mangle]
-pub unsafe extern "C" fn rise_imaging_dominant_colour(
-    pixels: *const u8,
+pub unsafe extern "C" fn rise_imaging_recolour_logo(
+    pixels: *mut u8,
     len: usize,
-    width: usize,
-    height: usize,
-    out: *mut RiseRgb,
+    on_light: bool,
+    out: *mut bool,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let image = unsafe { image_arg(pixels, len, width, height) }?;
-        let colour = imaging::dominant_colour(&image)
-            .ok_or_else(|| FfiError::new(RiseStatus::NotFound, "the image has no opaque pixels"))?;
+        let pixels = unsafe { bytes_mut_arg(pixels, len, "pixels") }?;
         // SAFETY: caller contract.
-        unsafe {
-            write_out(
-                out,
-                RiseRgb {
-                    r: colour.r,
-                    g: colour.g,
-                    b: colour.b,
-                },
-                "out",
-            )
-        }
+        unsafe { write_out(out, imaging::recolour_logo(pixels, on_light), "out") }
     })
 }

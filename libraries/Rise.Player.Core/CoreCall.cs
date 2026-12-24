@@ -59,7 +59,7 @@ internal sealed record FoundDto(string Title, string Artist, string Album);
 internal sealed record StreamAddressDto(string? Address, string? Problem);
 internal sealed record ArtistStartDto(string Key, StreamingArtistCatalog Start, bool HasMore);
 internal sealed record SeedDto(string Path, string Title, string Artist);
-internal sealed record TransportLayoutDto(string[] Left, string[] Center, string[] Right, string[] Overflow);
+internal sealed record TransportLayoutDto(string[] Left, string[] Center, string[] Right, string[] Overflow, string Text);
 
 // Every record that crosses. This is apart from the contexts that write files, whose names must never change.
 [JsonSourceGenerationOptions(
@@ -72,11 +72,13 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ApplePicture>),
         typeof(NamedConverter<AppleMusicLinkKind>),
         typeof(NamedConverter<DeezerItemKind>),
+        typeof(NamedConverter<DiscKind>),
         typeof(NamedConverter<ExploreTab>),
         typeof(NamedConverter<ExtensionRemoval>),
         typeof(NamedConverter<ExtensionRuntime>),
         typeof(NamedConverter<SearchCategory>),
         typeof(NamedConverter<ServicePlayerProblem>),
+        typeof(NamedConverter<SidebarEdit>),
         typeof(NamedConverter<SpotifyPlan>),
         typeof(NamedConverter<RequestPriority>),
         typeof(NamedConverter<StreamFailureKind>),
@@ -89,6 +91,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<StreamingSectionLayout>),
     ])]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(int[]))]
@@ -106,16 +109,18 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ArtistStartDto))]
 [JsonSerializable(typeof(CatalogAlbum[]))]
 [JsonSerializable(typeof(CatalogEntry[]))]
+[JsonSerializable(typeof(CdContents))]
 [JsonSerializable(typeof(CdDiscNames))]
 [JsonSerializable(typeof(CdLookupRelease))]
 [JsonSerializable(typeof(CdRipFormat))]
 [JsonSerializable(typeof(CdRipPlan))]
 [JsonSerializable(typeof(CdRipTrackDto[]))]
-[JsonSerializable(typeof(CdTextDto))]
+[JsonSerializable(typeof(CdText))]
 [JsonSerializable(typeof(DeezerItemKind))]
 [JsonSerializable(typeof(DirectStream))]
 [JsonSerializable(typeof(DiscAddress))]
 [JsonSerializable(typeof(ExploreTab))]
+[JsonSerializable(typeof(ExploreTab[]))]
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionListing>))]
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionListing[]>))]
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionRemoval>))]
@@ -131,6 +136,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(OpenedStream))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedAlbum>))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedSong>))]
+[JsonSerializable(typeof(OpticalDrive[]))]
 [JsonSerializable(typeof(PageColours))]
 [JsonSerializable(typeof(PlacementDto))]
 [JsonSerializable(typeof(StreamingLibraryStatus))]
@@ -150,6 +156,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(PlayerOrderDto))]
 [JsonSerializable(typeof(PlayerSettingsDto))]
 [JsonSerializable(typeof(ServicePlayerOpened))]
+[JsonSerializable(typeof(SidebarEdit))]
+[JsonSerializable(typeof(SphericalView))]
 [JsonSerializable(typeof(StationSong))]
 [JsonSerializable(typeof(SpotifyPlan))]
 [JsonSerializable(typeof(StreamAddressDto))]

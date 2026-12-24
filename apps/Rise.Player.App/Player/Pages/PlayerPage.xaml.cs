@@ -69,6 +69,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         menus = new PlayerMenus(viewModel, owner, ToggleVideoPanel, ToggleSettingsPanelFromMenu, ShowBarFlyoutFromMenu);
         sidebar = new MediaSidebar(viewModel, menus, _ => OnAppThemeChanged(ElementTheme.Default), SidebarColumn, MoveContentAside)
         {
+            PlaybackControls = ControlsSurface,
             ShowsSettingsWithoutMedia = true,
         };
         sidebar.SettingsShownChanged += Transport.SetSettingsChecked;
@@ -805,8 +806,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         if (sphericalDragOrigin is not { } origin) return;
         var position = args.GetCurrentPoint(VideoArea).Position;
-        var (yaw, pitch) = SphericalDrag.Delta(ViewModel.SphericalViewState.Fov, origin.X, origin.Y, position.X, position.Y, VideoArea.ActualWidth, VideoArea.ActualHeight);
-        ViewModel.LookAround(yaw, pitch);
+        ViewModel.LookAround(position.X - origin.X, position.Y - origin.Y, VideoArea.ActualWidth, VideoArea.ActualHeight);
         sphericalDragOrigin = position;
     }
 
@@ -1446,8 +1446,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     public static Visibility ToVisibility(bool visible) => visible.ToVisibility();
-
-    public static Visibility HiddenWhen(bool hidden) => (!hidden).ToVisibility();
 
     public void Dispose()
     {

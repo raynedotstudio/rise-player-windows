@@ -5,7 +5,7 @@ namespace Rise.Library.Native;
 // The JSON records exchanged with rise_core. Field names follow the Rust structs in camelCase;
 // the source-generated context keeps this trimming- and AOT-safe.
 
-internal sealed record FormatTablesDto(string[] Media, string[] Audio, string[] Video, string[] Subtitle, string[] Midi);
+internal sealed record FormatTablesDto(string[] Media, string[] Audio, string[] Video, string[] Picture, string[] Subtitle, string[] Midi);
 
 internal sealed record MediaTagsDto(
     string? Title, string? Album, string? Artist, string? Genre,
@@ -46,18 +46,6 @@ internal sealed record QueueSnapshotDto(ulong Revision, string[]? Files, int Ind
 
 internal sealed record StreamingLinkDto(string Service, string? LookupId, string? Kind, string? Id);
 
-/// <summary>A track in a CD's table of contents.</summary>
-public sealed record CdTocTrackDto(int Number, int StartLba, int SectorCount, bool IsAudio);
-
-/// <summary>A CD's table of contents.</summary>
-public sealed record CdTocDto(int FirstTrack, int LastTrack, int LeadOutLba, CdTocTrackDto[] Tracks);
-
-/// <summary>A track's CD-TEXT; empty where the disc has none.</summary>
-public sealed record CdTextTrackDto(int TrackNumber, string Title, string Artist);
-
-/// <summary>A disc's CD-TEXT; empty where it has none.</summary>
-public sealed record CdTextDto(string Title, string Artist, CdTextTrackDto[] Tracks);
-
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FormatTablesDto))]
@@ -68,8 +56,6 @@ public sealed record CdTextDto(string Title, string Artist, CdTextTrackDto[] Tra
 [JsonSerializable(typeof(ScanSummary))]
 [JsonSerializable(typeof(QueueSnapshotDto))]
 [JsonSerializable(typeof(StreamingLinkDto))]
-[JsonSerializable(typeof(CdTocDto))]
-[JsonSerializable(typeof(CdTextDto))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int[]))]
 [JsonSerializable(typeof(string))]
@@ -83,5 +69,4 @@ public sealed record CdTextDto(string Title, string Artist, CdTextTrackDto[] Tra
 [JsonSerializable(typeof(HubEntriesRequestDto))]
 [JsonSerializable(typeof(HubSearchRequestDto))]
 [JsonSerializable(typeof(HubSearchSectionDto[]))]
-[JsonSerializable(typeof(HubSuggestionDto[]))]
 internal sealed partial class RiseJsonContext : JsonSerializerContext;

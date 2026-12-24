@@ -19,7 +19,7 @@ use crate::tasks::{at_once, both};
 use CardSize::{Large, Medium, Small};
 use SectionLayout::{Grid, HorizontalCards, TrackList};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Tab {
     /// Apple Music's Home: picks made for the listener.
@@ -32,6 +32,26 @@ pub enum Tab {
     /// Spotify's Home.
     Home,
     LikedSongs,
+}
+
+impl Tab {
+    /// The tabs of the service signed in to; none without one. While the libraries are fused, what
+    /// the listener has saved is already among their own music, so it has no tab.
+    pub fn of(signed_in: Option<Provider>, is_fused: bool) -> Vec<Self> {
+        let tabs: &[Self] = match signed_in {
+            Some(Provider::AppleMusic) => &[
+                Self::ListenNow,
+                Self::New,
+                Self::Radio,
+                Self::Charts,
+                Self::Library,
+            ],
+            Some(Provider::Spotify) => &[Self::Home, Self::Library, Self::LikedSongs],
+            None => &[],
+        };
+        let is_shown = |tab: &Self| !(is_fused && *tab == Self::Library);
+        tabs.iter().copied().filter(is_shown).collect()
+    }
 }
 
 /// Something to tell the listener about a page. The shell has the words.

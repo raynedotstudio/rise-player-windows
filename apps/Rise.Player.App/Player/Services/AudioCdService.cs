@@ -11,10 +11,6 @@ namespace Rise.App.Player;
 // Reads an audio CD's table of contents and CD-TEXT locally, then enriches it with MusicBrainz and cover art.
 internal static class AudioCdService
 {
-    private sealed record LocalTrack(int Number, TimeSpan Duration, string Path);
-
-    private sealed record LocalDisc(string Device, string DiscId, CdTextInfo Text, IReadOnlyList<LocalTrack> Tracks);
-
     private sealed record OnlineDetails(CdLookupRelease Release, byte[]? Artwork);
 
     internal static async Task<AudioCdDisc> LoadAsync(string driveName, bool enrichOnline = true, CancellationToken cancellationToken = default)
@@ -22,7 +18,7 @@ internal static class AudioCdService
         var device = DiscHelper.NormalizeDriveName(driveName);
         if (device.Length == 0) throw new InvalidOperationException("Invalid optical drive name.");
 
-        var local = await Task.Run(() => ReadLocal(device), cancellationToken);
+        var local = await Task.Run(() => CdContents.Read(device), cancellationToken);
         if (local.Tracks.Count == 0) throw new InvalidOperationException(Strings.Get("Cd_NoAudioTracks.Text"));
         OnlineDetails? lookup = null;
         if (enrichOnline && local.DiscId.Length > 0)
@@ -37,25 +33,6 @@ internal static class AudioCdService
             new AudioCdTrack(track.Number, name.Title, name.Artist, track.Duration, track.Path)).ToArray();
         return new AudioCdDisc(device, local.DiscId, names.Title, names.Artist, release?.Genre ?? "", release?.Year ?? 0,
             tracks, lookup?.Artwork);
-    }
-
-    private static LocalDisc ReadLocal(string device)
-    {
-        using var drive = CdDrive.Open(device);
-        var toc = drive.ReadToc();
-        var packs = drive.ReadCdText();
-        var text = packs is null ? CdTextInfo.Empty : CdTextParser.Parse(packs);
-
-        var audioTracks = toc.Tracks.Where(track => track.IsAudio && track.SectorCount > 0)
-            .OrderBy(track => track.Number)
-            .ToArray();
-        var tracks = new List<LocalTrack>(audioTracks.Length);
-        foreach (var track in audioTracks)
-        {
-            var path = DiscHelper.BuildAudioCdTrackUri(device, track.Number);
-            tracks.Add(new LocalTrack(track.Number, track.Duration, path));
-        }
-        return new LocalDisc(device, CdDiscId.Compute(toc), text, tracks);
     }
 
     // Null when the disc is not known, or the answer takes longer than a listener should wait for names.

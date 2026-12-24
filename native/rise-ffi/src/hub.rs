@@ -256,27 +256,6 @@ pub unsafe extern "C" fn rise_hub_catalog_available_filters(
     })
 }
 
-/// Writes up to eight suggestions for `query` as a JSON array of `{text, kind}`: matching titles,
-/// then albums, then artists.
-///
-/// # Safety
-/// `catalog` must be a live handle; `query` a valid string argument; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_hub_catalog_suggest(
-    catalog: *const RiseHubCatalog,
-    query: *const c_char,
-    out: *mut RiseBuffer,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let query = unsafe { str_arg(query, "query") }?;
-        // SAFETY: caller contract.
-        let suggestions = unsafe { with_catalog(catalog, |c| Ok(c.suggest(query))) }?;
-        // SAFETY: caller contract.
-        unsafe { write_out(out, json_buffer(&suggestions)?, "out") }
-    })
-}
-
 /// Records lyrics for a song so search can match them; LRC timestamps are ignored and blank
 /// text forgets them.
 ///

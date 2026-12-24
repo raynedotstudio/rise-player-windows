@@ -20,6 +20,7 @@ doctest = false
 rise-core.workspace = true
 rise-http.workspace = true
 rise-mpv.workspace = true
+rise-system.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true

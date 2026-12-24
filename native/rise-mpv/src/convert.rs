@@ -1,12 +1,11 @@
 //! Writes an item to a file in another format, with an mpv of its own.
 
-use std::ffi::c_void;
 use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::{Event, Mpv, MpvError};
+use crate::{stream, Event, Mpv, MpvError};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,21 +92,18 @@ impl Conversion {
     /// Converts, and returns when the file is there. It is written aside first, so one that fails
     /// or is cancelled leaves nothing behind, and a file already there as it was.
     ///
-    /// `prepare` gets the `mpv_handle*`, to add streams of the shell's own. `progress` is told how
-    /// many hundredths are done, several times a second, and stops it by answering `false`.
+    /// `progress` is told how many hundredths are done, several times a second, and stops it by
+    /// answering `false`.
     pub fn run(
         &self,
         library: &Path,
-        prepare: impl FnOnce(*mut c_void),
         progress: impl FnMut(f64) -> bool,
     ) -> Result<(), ConvertError> {
         let aside = format!("{}.part", self.destination);
-        let written = self
-            .write(library, &aside, prepare, progress)
-            .and_then(|()| {
-                fs::rename(&aside, &self.destination)
-                    .map_err(|error| ConvertError::Failed(error.to_string()))
-            });
+        let written = self.write(library, &aside, progress).and_then(|()| {
+            fs::rename(&aside, &self.destination)
+                .map_err(|error| ConvertError::Failed(error.to_string()))
+        });
         if written.is_err() {
             let _ = fs::remove_file(&aside);
         }
@@ -118,14 +114,12 @@ impl Conversion {
         &self,
         library: &Path,
         output: &str,
-        prepare: impl FnOnce(*mut c_void),
         mut progress: impl FnMut(f64) -> bool,
     ) -> Result<(), ConvertError> {
         let options = self.options(output);
         let options: Vec<_> = options.iter().map(|(n, v)| (*n, v.as_str())).collect();
         let mpv = Mpv::new(library, &options, &[])?;
-        prepare(mpv.raw_handle());
-        mpv.command(&["loadfile", &self.source, "replace"])?;
+        mpv.command(&["loadfile", &stream::address_for(&self.source), "replace"])?;
         let mut done = 0.0;
         loop {
             match mpv.wait_event(0.15) {

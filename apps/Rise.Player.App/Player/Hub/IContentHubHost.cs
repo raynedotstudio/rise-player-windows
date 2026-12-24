@@ -62,7 +62,6 @@ public interface IContentHubHost : INotifyPropertyChanged
     void RemoveRecentlyPlayed(RecentlyPlayedItem item);
     IReadOnlyList<SavedPlaylist> SavedPlaylists { get; }
     event Action? SavedPlaylistsChanged;
-    IReadOnlyList<string> QueuePaths { get; }
     Task<string?> PickPlaylistToImportAsync();
     Task<string?> PickPlaylistSaveLocationAsync(string suggestedName);
     Task<string?> PickPlaylistCoverAsync();
@@ -78,7 +77,6 @@ public interface IContentHubHost : INotifyPropertyChanged
     Task ExportPlaylistAsync(SavedPlaylist playlist, string destinationPath);
     Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset);
     Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index);
-    Task ExportQueueAsync(string playlistPath);
     Task RefreshDiscAvailabilityAsync();
     void ShowStatusNotice(string message, string? glyph = null);
     void Run(Func<Task> action);

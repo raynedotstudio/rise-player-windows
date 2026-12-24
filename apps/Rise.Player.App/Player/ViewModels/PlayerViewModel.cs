@@ -635,9 +635,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSelectSubtitleTracks))]
     public partial IReadOnlyList<PlaybackTrack> SubtitleTracks { get; set; } = Array.Empty<PlaybackTrack>();
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanSelectVideoTracks))]
-    public partial IReadOnlyList<PlaybackTrack> VideoTracks { get; set; } = Array.Empty<PlaybackTrack>();
 
     public string MuteGlyph => IsMuted ? "\uE74F" : Volume switch
     {
@@ -647,8 +644,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         _ => "\uE995"
     };
     public string MuteText => IsMuted ? Strings.Get("Vm_Unmute.Text") : Strings.Get("Vm_Mute.Text");
-    public bool CanUseAdvanced => CanControl && playback is IAdvancedPlaybackService
-        && Properties != null && !MediaSource.IsMidi(Properties.Path);
+    public bool CanUseAdvanced => CanControl && playback is IAdvancedPlaybackService && Properties != null;
     public bool CanMute => CanSetVolume;
 
     /// <summary>
@@ -670,7 +666,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     };
     public bool CanSelectAudioTracks => CanUseAdvanced && !IsVisualising && AudioTracks.Count > 0;
     public bool CanSelectSubtitleTracks => CanUseAdvanced && Properties?.IsVideo == true && SubtitleTracks.Count > 0;
-    public bool CanSelectVideoTracks => CanUseAdvanced && VideoTracks.Count > 1;
     public bool CanSetVideoFit => CanControl && Properties?.IsVideo == true;
     public bool CanFullScreen => CanControl;
     public bool CanShowTracks => CanUseAdvanced && Properties?.IsVideo == true;
@@ -681,11 +676,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool IsSphericalVideo => Properties?.IsSpherical == true;
     [ObservableProperty] internal partial SphericalView SphericalViewState { get; set; } = SphericalView.Default;
 
-    public void LookAround(double yawDegrees, double pitchDegrees) =>
-        UpdateSphericalView(view => view.Look(yawDegrees, pitchDegrees));
+    public void LookAround(double across, double down, double width, double height) =>
+        UpdateSphericalView(view => view.Dragged(across, down, width, height));
 
     public void ZoomSphericalView(double fovDegrees) =>
-        UpdateSphericalView(view => view.Zoom(fovDegrees));
+        UpdateSphericalView(view => view.Widened(fovDegrees));
 
     public void ResetSphericalView() => UpdateSphericalView(_ => SphericalView.Default);
 
@@ -920,9 +915,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void SelectSecondarySubtitleTrack(string option) =>
         SelectTrack(option, SubtitleTracks, "secondary-sid", CanSelectSubtitleTracks);
 
-    [RelayCommand]
-    private void SelectVideoTrack(string option) => SelectTrack(option, VideoTracks, "vid", CanSelectVideoTracks);
-
     private void SelectTrack(string option, IReadOnlyList<PlaybackTrack> tracks, string property, bool available)
     {
         if (!available) return;
@@ -1047,7 +1039,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (!CanUseAdvanced)
         {
-            Error = Strings.Get("Vm_Open_Non_Midi.Text");
+            Error = Strings.Get("Vm_Open_Media_First.Text");
             return;
         }
         Error = "";
@@ -1139,8 +1131,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool HasNext => CanControl && (IsContinuousItemPlaying || queue.CanStepNext(RepeatsAll, IsShuffling));
 
     private bool IsContinuousItemPlaying => playback is IContinuousPlayback { CanSkip: true };
-    private bool SupportsVisualisation => playback is IVisualisationPlaybackService && Properties is { IsVideo: false }
-        && !MediaSource.IsMidi(Properties.Path);
+    private bool SupportsVisualisation => playback is IVisualisationPlaybackService && Properties is { IsVideo: false };
     private bool UsesVisualisation => SupportsVisualisation && EffectiveVisualisation != AudioVisualisation.AlbumArt;
 
     // Without the visualiser extension, every visualisation falls back to album art.
@@ -1286,29 +1277,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         OnPropertyChanged(nameof(HasCustomVisualiser));
     }
 
-    [RelayCommand]
-    private async Task AddCustomVisualiserAsync()
-    {
-        try
-        {
-            if (!await FrameRendererFacade.AddPresetAsync()) return;
-        }
-        catch (Exception ex)
-        {
-            await ErrorDialog.ShowAsync(null, ex);
-            return;
-        }
-        RefreshCustomVisualiser();
-        await SelectVisualisationAsync(AudioVisualisation.Custom);
-    }
-
-    [RelayCommand]
-    private async Task SelectCustomVisualiserAsync()
-    {
-        if (!FrameRendererFacade.SelectPreset()) return;
-        await SelectVisualisationAsync(AudioVisualisation.Custom);
-    }
-
     // The visualiser extension raises this after choosing a preset, so the player switches to the custom view.
     private void OnShowVisualisationRequested() => Run(async () =>
     {
@@ -1319,23 +1287,33 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     });
 
     public event EventHandler<bool>? WaitForDiscRequested;
+    /// <summary>A disc is about to be read, which takes a few seconds.</summary>
+    public event EventHandler? AudioCdOpening;
     public event EventHandler<AudioCdDisc>? AudioCdOpened;
+    /// <summary>There is no disc to show, for the reason given.</summary>
+    public event EventHandler<string>? AudioCdUnavailable;
     private bool openingAudioCd;
 
     internal Task PlayDiscDriveAsync(bool dvd, string driveName) =>
-        OpenAsync(new[] { DiscHelper.BuildDiscUri(dvd ? DiscHelper.DiscKind.Dvd : DiscHelper.DiscKind.AudioCd, driveName) });
+        OpenAsync(new[] { DiscHelper.BuildDiscUri(dvd ? DiscKind.Dvd : DiscKind.AudioCd, driveName) });
 
-    internal Task PlayDiscDriveAsync(DiscHelper.DiscKind kind, string driveName) =>
+    internal Task PlayDiscDriveAsync(DiscKind kind, string driveName) =>
         OpenAsync(new[] { DiscHelper.BuildDiscUri(kind, driveName) });
 
+    internal Task ShowAudioCdAsync(string driveName)
+    {
+        AudioCdOpening?.Invoke(this, EventArgs.Empty);
+        return ReadAudioCdAsync(driveName);
+    }
+
     // Reads the audio CD and raises AudioCdOpened so the hub shows its album page.
-    internal Task ShowAudioCdAsync(string driveName) => GuardAsync(async () =>
+    private Task ReadAudioCdAsync(string driveName) => GuardAsync(async () =>
     {
         var disc = await AudioCdService.LoadAsync(driveName);
         if (disposed) return;
         AudioCdRegistry.Register(disc);
         AudioCdOpened?.Invoke(this, disc);
-    }, ex => Error = Strings.Format("Cd_ReadFailed.Text", ex.Message));
+    }, ex => AudioCdUnavailable?.Invoke(this, Strings.Format("Cd_ReadFailed.Text", ex.Message)));
 
     private async Task OpenDiscAsync(bool dvd)
     {
@@ -1347,19 +1325,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (disposed || openingAudioCd || IsBusy) return;
         openingAudioCd = true;
         Error = "";
+        AudioCdOpening?.Invoke(this, EventArgs.Empty);
         try
         {
             var drive = await Task.Run(() => DiscHelper.FindReadyDrive(false));
             if (drive is not null)
             {
-                await ShowAudioCdAsync(drive.Name);
+                await ReadAudioCdAsync(drive.Name);
                 return;
             }
 
-            if (await Task.Run(() => DiscHelper.GetOpticalDrives().Count > 0))
-                WaitForDiscRequested?.Invoke(this, false);
-            else
-                Error = Strings.Get("Vm_No_Optical_Drive.Text");
+            var hasDrive = await Task.Run(() => OpticalDrive.All().Count > 0);
+            AudioCdUnavailable?.Invoke(this, Strings.Get(hasDrive ? "Cd_Insert_Title.Text" : "Vm_No_Optical_Drive.Text"));
+            if (hasDrive) WaitForDiscRequested?.Invoke(this, false);
         }
         finally { openingAudioCd = false; }
     }
@@ -1372,8 +1350,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         var (driveName, kind, hasDrive) = await Task.Run(() =>
         {
             var ready = DiscHelper.FindReadyDrive(true);
-            if (ready is null) return ((string?)null, DiscHelper.DiscKind.Dvd, DiscHelper.GetOpticalDrives().Count > 0);
-            return (ready.Name, DiscHelper.IsBluRay(ready) ? DiscHelper.DiscKind.BluRay : DiscHelper.DiscKind.Dvd, true);
+            if (ready is null) return ((string?)null, DiscKind.Dvd, OpticalDrive.All().Count > 0);
+            return (ready.Name, ready.Disc ?? DiscKind.Dvd, true);
         });
         if (disposed) return;
         if (driveName is not null)
@@ -1626,7 +1604,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         await GuardAsync(async () => { await playback.TogglePauseAsync(); Refresh(); });
     }
 
-    [RelayCommand]
     private async Task StopAsync()
     {
         if (!CanControl) return;
@@ -1656,10 +1633,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         await OpenCurrentAsync();
     }
 
-    [RelayCommand]
     private void OpenSettings() => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
-    public IReadOnlyList<string> QueuePaths => queue.Files;
     public event EventHandler? QueueChanged;
     public event EventHandler? QueueShuffleChanging;
 
@@ -2550,16 +2525,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                         var audio = tracks.Where(track => track.Type == PlaybackTrackType.Audio).ToArray();
                         var subtitles = tracks.Where(track => track.Type == PlaybackTrackType.Subtitle).ToArray();
                         if (!AudioTracks.SequenceEqual(audio)) AudioTracks = audio;
-                        var videos = tracks.Where(track => track.Type == PlaybackTrackType.Video)
-                            .OrderByDescending(t => t.Height).ThenByDescending(t => t.Bitrate).ToArray();
                         if (!SubtitleTracks.SequenceEqual(subtitles)) SubtitleTracks = subtitles;
-                        if (!VideoTracks.SequenceEqual(videos)) VideoTracks = videos;
                     }
                 }
             }
             if (slowRefreshDue) lastSlowRefresh = System.Diagnostics.Stopwatch.GetTimestamp();
             if (CanSetVolume) SetProperty(ref volume, playback.Volume, nameof(Volume));
-            if (!chaptersLoaded && playback is IAdvancedPlaybackService chapterService && Duration > 1)
+            if (!chaptersLoaded && CanUseAdvanced && playback is IAdvancedPlaybackService chapterService && Duration > 1)
             {
                 chaptersLoaded = true;
                 var chapters = chapterService.GetChapters(Duration);
@@ -2624,7 +2596,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         AudioTracks = Array.Empty<PlaybackTrack>();
         SubtitleTracks = Array.Empty<PlaybackTrack>();
         SecondarySubtitleText = "";
-        VideoTracks = Array.Empty<PlaybackTrack>();
         IsMuted = false;
         AspectOverride = "-1";
         chaptersLoaded = false;
@@ -2855,13 +2826,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index) =>
         WithPlaylistsAsync(playlists => playlists.RemoveEntry(playlist, index), "Vm_Playlist_Edit_Failed.Text");
-
-    // Copies the queue on the UI thread so the background write never reads a queue that playback is changing.
-    public Task ExportQueueAsync(string playlistPath)
-    {
-        var snapshot = queue.Files.ToArray();
-        return WithPlaylistsAsync(playlists => playlists.Write(playlistPath, snapshot), "Vm_Playlist_Export_Failed.Text");
-    }
 
     public async Task OpenRecentAsync(RecentlyPlayedItem item)
     {

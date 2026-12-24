@@ -31,11 +31,8 @@ public sealed class ExtensionListItem
     public bool IsInstalled { get; }
     internal CatalogEntry? CatalogEntry { get; }
     public bool HasIconPath => IconPath is not null;
-    public ImageSource? IconSource => ExtensionIcons.FromPath(IconPath);
-    public Visibility IconPathVisibility => HasIconPath ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GlyphVisibility => Glyph is null || HasIconPath ? Visibility.Collapsed : Visibility.Visible;
     public Visibility InstallVisibility => !IsInstalled && CatalogEntry is not null ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility RemoveVisibility => IsInstalled ? Visibility.Visible : Visibility.Collapsed;
 }
 
 // Lists installed and available extensions for the Extensions settings page.

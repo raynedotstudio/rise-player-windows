@@ -7,7 +7,6 @@
 
 mod abi;
 mod call;
-mod cd;
 mod client;
 mod convert;
 mod extensions;
@@ -30,7 +29,7 @@ pub use media::RiseMediaAction;
 
 /// Bumped whenever an export is removed or changes meaning; adding exports does not bump it.
 /// Shells compare it with the value they were built against and refuse to start on a mismatch.
-pub const RISE_ABI_VERSION: u32 = 3;
+pub const RISE_ABI_VERSION: u32 = 5;
 
 /// The ABI version this library implements (see `RISE_ABI_VERSION`).
 #[no_mangle]

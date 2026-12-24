@@ -25,7 +25,6 @@ internal enum HubPlayerAction
 
 internal sealed partial class HubMediaBar : UserControl
 {
-    private static readonly Color DefaultTint = Color.FromArgb(255, 32, 32, 32);
 
     private readonly IPlayerSettings settings;
     private int trackVersion;

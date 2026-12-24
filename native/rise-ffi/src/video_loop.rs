@@ -2,7 +2,7 @@
 //!
 //! The system's full media player costs about three times the memory for this: it brings a
 //! graphics device and a pool of decoder threads. Here one caller asks for one frame at a time.
-//! Only Windows has a decoder so far; elsewhere opening reports `Unsupported`.
+//! Windows has a decoder of its own; elsewhere it is libmpv, from where `mpv.useLibrary` says.
 
 use std::sync::Mutex;
 
@@ -84,27 +84,39 @@ pub unsafe extern "C" fn rise_video_loop_next(
     })
 }
 
+/// The libmpv that plays everything else. It takes more memory than a decoder alone would.
 #[cfg(not(windows))]
 mod decoder {
+    use rise_mpv::{MpvError, VideoLoop};
+
     use super::{FfiError, FfiResult, RiseStatus};
 
+    #[allow(clippy::needless_pass_by_value)] // It is what `map_err` gives.
+    fn failed(error: MpvError) -> FfiError {
+        FfiError::new(
+            RiseStatus::Unsupported,
+            format!("this video cannot be decoded: {error}"),
+        )
+    }
+
     #[derive(Debug)]
-    pub(super) struct Decoder;
+    pub(super) struct Decoder(VideoLoop);
 
     impl Decoder {
-        pub(super) fn open(_data: &[u8]) -> FfiResult<Self> {
-            Err(FfiError::new(
-                RiseStatus::Unsupported,
-                "looping videos cannot be decoded on this system yet",
-            ))
+        pub(super) fn open(data: &[u8]) -> FfiResult<Self> {
+            VideoLoop::open(data).map(Self).map_err(failed)
         }
 
         pub(super) fn size(&self) -> (u32, u32) {
-            (0, 0)
+            self.0.size()
         }
 
-        pub(super) fn next(&mut self, _pixels: &mut [u8]) -> FfiResult<i64> {
-            Err(FfiError::new(RiseStatus::Unsupported, "no decoder"))
+        pub(super) fn next(&mut self, pixels: &mut [u8]) -> FfiResult<i64> {
+            let (width, height) = self.size();
+            if pixels.len() < width as usize * height as usize * 4 {
+                return Err(FfiError::invalid("`pixels` is too small for a frame"));
+            }
+            self.0.next(pixels).map_err(failed)
         }
     }
 }

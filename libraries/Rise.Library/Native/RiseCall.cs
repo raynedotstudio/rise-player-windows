@@ -94,7 +94,7 @@ public static class RiseCall
             {
                 Check(status);
             }
-            catch (RiseCoreException ex) when (ex.Status == RiseStatus.Parse)
+            catch (RiseCoreException ex) when (ex.Status == RiseStatus.Parse && body.Length > 0)
             {
                 // What System.Text.Json reports for the same input, so callers handle one kind of unreadable response.
                 throw new JsonException(ex.Message, ex);

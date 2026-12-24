@@ -72,7 +72,7 @@ public sealed partial class ContentHubView : UserControl
         hubMediaBar.NowPlayingRequested += (_, _) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
         hubMediaBar.ShowAlbumRequested += OnShowAlbumRequested;
         hubMediaBar.ShowArtistRequested += OnShowArtistRequested;
-        sidebar = new MediaSidebar(playerViewModel, playerMenus, onThemeChanged, SidebarColumn, MoveMediaBarAside);
+        sidebar = new MediaSidebar(playerViewModel, playerMenus, onThemeChanged, SidebarColumn, MoveMediaBarAside) { PlaybackControls = hubMediaBar };
         Grid.SetColumnSpan(sidebar, 2);
         sidebar.SettingsShownChanged += hubMediaBar.SetSettingsChecked;
         sidebar.PinnedBackdropChanged += width => PinnedBackdropChanged?.Invoke(width);
@@ -538,13 +538,13 @@ public sealed partial class ContentHubView : UserControl
         var last = section.Items.Count - 1;
 
         var flyout = new MenuFlyout();
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveTop.Text"), "\uE898", index > 0, () => MoveItem(sectionId, itemId, SidebarMoveKind.Top)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveUp.Text"), "\uE70E", index > 0, () => MoveItem(sectionId, itemId, SidebarMoveKind.Up)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveDown.Text"), "\uE70D", index < last, () => MoveItem(sectionId, itemId, SidebarMoveKind.Down)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveBottom.Text"), "\uE896", index < last, () => MoveItem(sectionId, itemId, SidebarMoveKind.Bottom)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveTop.Text"), "\uE898", index > 0, () => EditSidebar(sectionId, itemId, SidebarEdit.Top)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveUp.Text"), "\uE70E", index > 0, () => EditSidebar(sectionId, itemId, SidebarEdit.Up)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveDown.Text"), "\uE70D", index < last, () => EditSidebar(sectionId, itemId, SidebarEdit.Down)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveBottom.Text"), "\uE896", index < last, () => EditSidebar(sectionId, itemId, SidebarEdit.Bottom)));
         flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_Unpin.Text"), "\uE77A", true, () => HideItem(sectionId, itemId)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_RemoveSection.Text"), "\uF166", true, () => HideSection(sectionId)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_Unpin.Text"), "\uE77A", true, () => EditSidebar(sectionId, itemId, SidebarEdit.HideItem)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_RemoveSection.Text"), "\uF166", true, () => EditSidebar(sectionId, itemId, SidebarEdit.HideSection)));
         return flyout;
     }
 
@@ -560,26 +560,13 @@ public sealed partial class ContentHubView : UserControl
         return mi;
     }
 
-    private void MoveItem(string sectionId, string itemId, SidebarMoveKind kind)
-    {
-        if (SidebarLayoutEditor.Move(layout, sectionId, itemId, kind)) CommitLayout();
-    }
-
-    private void HideItem(string sectionId, string itemId)
-    {
-        SidebarLayoutEditor.HideItem(layout, sectionId, itemId);
-        CommitLayout();
-    }
-
-    private void HideSection(string sectionId)
-    {
-        SidebarLayoutEditor.HideSection(layout, sectionId);
-        CommitLayout();
-    }
-
     // Saving raises SidebarLayoutChanged, which rebuilds the menu.
-    private void CommitLayout() => HubSidebarStore.SaveLayout(layout);
-
+    private void EditSidebar(string sectionId, string itemId, SidebarEdit edit)
+    {
+        if (SidebarLayoutEditor.Apply(layout, sectionId, itemId, edit) is not { } edited) return;
+        layout = edited;
+        HubSidebarStore.SaveLayout(layout);
+    }
 
     private void SavePaneWidth() => HubSidebarStore.SavePaneWidth(HubNav.OpenPaneLength);
 
@@ -737,7 +724,8 @@ public sealed partial class ContentHubView : UserControl
                 ShowSettings();
                 settingsView?.ShowLibraryLocations();
                 break;
-            case "cd":
+            // Reads the disc again when its page is already open. Otherwise selecting the item opens it.
+            case "cd" when shownSidebarTag == "cd":
                 viewModel.OpenAudioCdCommand.Execute(null);
                 break;
             case AddPlaylistTag:
@@ -1041,8 +1029,38 @@ public sealed partial class ContentHubView : UserControl
     private void OpenAlbumPage(LibraryHubEntry album) =>
         ShowHubContent(WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album)), pushCurrent: true);
 
+    private HubAudioCdPage? audioCdPage;
+
+    private HubAudioCdPage AudioCdPage
+    {
+        get
+        {
+            if (audioCdPage is null)
+            {
+                audioCdPage = new HubAudioCdPage();
+                audioCdPage.DiscReady += (_, disc) => ShowAudioCd(disc);
+            }
+            return audioCdPage;
+        }
+    }
+
+    // Opens the audio CD page before the disc has been read. The disc's album page then takes its place, unless the
+    // user has gone to another page by then.
+    internal void ShowAudioCdPage()
+    {
+        AudioCdPage.ShowReading();
+        var cdItem = FindSidebarItem("cd");
+        if (cdItem != null && !ReferenceEquals(HubNav.SelectedItem, cdItem)) SelectWithoutOpening("cd");
+        hubBackStack.Clear();
+        ShowHubContent(AudioCdPage, hideHubTitle: true);
+    }
+
+    internal void SetAudioCd(AudioCdDisc disc) => AudioCdPage.SetDisc(disc);
+
+    internal void SetAudioCdUnavailable(string message) => AudioCdPage.ShowUnavailable(message);
+
     // Shows a physical audio CD using the same album page as library albums.
-    internal void ShowAudioCd(AudioCdDisc disc)
+    private void ShowAudioCd(AudioCdDisc disc)
     {
         var (album, tracks) = LibraryHubEntries.FromAudioCd(disc);
         var details = WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album, tracks, disc));
@@ -1051,10 +1069,6 @@ public sealed partial class ContentHubView : UserControl
             ShowSettings();
             settingsView?.ShowCdRippingOptions();
         };
-
-        var cdItem = FindSidebarItem("cd");
-        if (cdItem != null && !ReferenceEquals(HubNav.SelectedItem, cdItem)) SelectWithoutOpening("cd");
-        hubBackStack.Clear();
         ShowHubContent(details);
     }
 

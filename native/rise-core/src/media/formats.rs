@@ -30,7 +30,7 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
 
 /// Extensions that mean moving pictures when a file is opened. Wider than [`VIDEO_EXTENSIONS`], which
 /// groups a library.
-const PICTURE_EXTENSIONS: &[&str] = &[
+pub const PICTURE_EXTENSIONS: &[&str] = &[
     ".3g2", ".3gp", ".asf", ".avchd", ".avi", ".divx", ".dv", ".flv", ".h261", ".h263", ".h264",
     ".m1v", ".m2t", ".m2ts", ".m2v", ".m4v", ".mjpeg", ".mjpg", ".mkv", ".mov", ".mp4", ".mpeg",
     ".mpg", ".mts", ".mxf", ".ogm", ".ogv", ".qt", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv",
@@ -42,7 +42,7 @@ pub const SUBTITLE_EXTENSIONS: &[&str] = &[
     ".srt", ".ssa", ".stl", ".sub", ".sup", ".usf", ".vtt",
 ];
 
-/// Extensions the platform's MIDI backend plays instead of the main engine.
+/// Files with notes and no sound, which a synthesiser plays (see `playback::midi`).
 pub const MIDI_EXTENSIONS: &[&str] = &[".kar", ".mid", ".midi", ".rmi"];
 
 const STREAM_SCHEMES: &[&str] = &["http", "https", "rtsp", "rtmp", "rtmps"];
@@ -78,16 +78,8 @@ pub fn is_media_file(path: &str) -> bool {
     has_extension_in(path, MEDIA_EXTENSIONS)
 }
 
-pub fn is_audio_file(path: &str) -> bool {
-    has_extension_in(path, AUDIO_EXTENSIONS)
-}
-
 pub fn is_video_file(path: &str) -> bool {
     has_extension_in(path, VIDEO_EXTENSIONS)
-}
-
-pub fn is_subtitle_file(path: &str) -> bool {
-    has_extension_in(path, SUBTITLE_EXTENSIONS)
 }
 
 /// Whether opening `path` is expected to show moving pictures.
@@ -95,8 +87,8 @@ pub fn is_picture_file(path: &str) -> bool {
     has_extension_in(path, PICTURE_EXTENSIONS)
 }
 
-/// Whether `source` is a song in a file of its own, which the main engine plays and no picture
-/// goes with: not a stream, a disc or its image, a video or MIDI.
+/// Whether `source` is a song in a file of its own, with its sound and no picture: not a stream, a
+/// disc or its image, a video or MIDI.
 pub fn is_local_song(source: &str) -> bool {
     scheme_of(source).is_none()
         && std::path::Path::new(source).is_absolute()
@@ -136,12 +128,7 @@ pub fn classify_source(source: &str) -> Option<SourceKind> {
     is_media_file(source).then_some(SourceKind::File)
 }
 
-/// Whether the player can open `source` at all.
-pub fn is_supported_source(source: &str) -> bool {
-    classify_source(source).is_some()
-}
-
-/// Whether `source` is a local MIDI file (played by the platform MIDI backend).
+/// Whether `source` is a local MIDI file.
 pub fn is_midi_source(source: &str) -> bool {
     classify_source(source) == Some(SourceKind::File) && has_extension_in(source, MIDI_EXTENSIONS)
 }

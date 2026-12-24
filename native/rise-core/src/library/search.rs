@@ -209,11 +209,6 @@ pub fn fuzzy_score(normalized_haystack: &str, normalized_term: &str) -> i32 {
     }
 }
 
-/// Whether `text`, once normalised, contains the already-normalised `normalized_query`.
-pub fn contains_normalized(text: &str, normalized_query: &str) -> bool {
-    !normalized_query.is_empty() && normalize_for_search(text).contains(normalized_query)
-}
-
 /// Relevance of one library entry for an already-normalised query, or 0 for no match.
 /// Exact, prefix, then substring matches on title > artist > album > file name > lyrics,
 /// falling back to an all-tokens fuzzy match (edit distance scaled by token length).

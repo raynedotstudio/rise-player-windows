@@ -22,10 +22,8 @@ public static class Icons
     public const string Properties = "\uF0E3";
     public const string Share = "\uE72D";
     public const string OpenInNewWindow = "\uE8A7";
-    public const string Eye = "\uE7B3";
     public const string Library = "\uF2CE";
     public const string VerticalTiles = "\uF0E2";
-    public const string HorizontalTiles = "\uF232";
     public const string Open = "\uE8E5";
     public const string OpenFiles = "\uEA69";
     public const string OpenFolder = "\uE838";
@@ -49,7 +47,6 @@ public static class Icons
     public const string Lyrics = "\uF12E";
     public const string Cover = "\uE91B";
     public const string Filter = "\uE71C";
-    public const string ChevronRight = "\uE76C";
     public const string Back = "\uE72B";
 }
 

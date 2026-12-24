@@ -95,6 +95,7 @@ Rise Player is designed and developed by [Joseph Beattie (@josephbeattie)](https
 It also uses these projects:
 
 - [mpv and libmpv](https://github.com/mpv-player/mpv) are the base of Rise Player, and the reason we can support so many file types. We use [builds by shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake).
+- [GeneralUser GS](http://www.schristiancollins.com) by S. Christian Collins has the instruments for MIDI files.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) is used for links and music videos.
 - [Unison](https://github.com/better-lyrics/unison), [lrcmux](https://lrcmux.dev) and [LRCLIB](https://github.com/tranxuanthang/lrclib) provide lyrics.
 - [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org) provide CD info, artwork and song credits.

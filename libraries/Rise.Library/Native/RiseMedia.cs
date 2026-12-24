@@ -22,6 +22,7 @@ public sealed record MediaFormatTables(
     IReadOnlySet<string> Media,
     IReadOnlySet<string> Audio,
     IReadOnlySet<string> Video,
+    IReadOnlySet<string> Picture,
     IReadOnlySet<string> Subtitle,
     IReadOnlySet<string> Midi);
 
@@ -43,7 +44,7 @@ public readonly struct RiseMediaSource
     public bool IsSpotify => spotify != 0;
     public bool IsYouTube => youTube != 0;
     public bool IsYouTubeMusic => youTubeMusic != 0;
-    /// <summary>A MIDI file, which libmpv cannot play.</summary>
+    /// <summary>A MIDI file, which is played with a sound font.</summary>
     public bool IsMidi => midi != 0;
     public bool IsSupported => supported != 0;
 }
@@ -121,7 +122,7 @@ public static unsafe class RiseMedia
         Check(RiseNative.rise_media_format_tables(out var json));
         var dto = TakeJson(json, RiseJsonContext.Default.FormatTablesDto);
         static IReadOnlySet<string> Set(string[] items) => items.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new MediaFormatTables(Set(dto.Media), Set(dto.Audio), Set(dto.Video), Set(dto.Subtitle), Set(dto.Midi));
+        return new MediaFormatTables(Set(dto.Media), Set(dto.Audio), Set(dto.Video), Set(dto.Picture), Set(dto.Subtitle), Set(dto.Midi));
     }
 }
 
@@ -137,11 +138,7 @@ public readonly record struct CaptionRegion(
     double ImageHeight,
     double Tint);
 
-/// <summary>An sRGB colour. Mirrors <c>RiseRgb</c>.</summary>
-[StructLayout(LayoutKind.Sequential)]
-public readonly record struct Rgb(byte R, byte G, byte B);
-
-/// <summary>Per-frame pixel work on BGRA8 buffers.</summary>
+/// <summary>Pixel work on BGRA8 buffers.</summary>
 public static unsafe class RiseImaging
 {
     /// <summary>
@@ -160,6 +157,19 @@ public static unsafe class RiseImaging
             if (status == RiseStatus.InvalidArgument) return false;
             Check(status);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Turns an artist's logo of one shade of grey black or white, so it stands out from the page behind it. False when
+    /// it is in colour or stands out already. The pixels have straight alpha.
+    /// </summary>
+    public static bool RecolourLogo(Span<byte> pixels, bool onLight)
+    {
+        fixed (byte* p = pixels)
+        {
+            Check(RiseNative.rise_imaging_recolour_logo(p, (nuint)pixels.Length, onLight, out var changed));
+            return changed;
         }
     }
 

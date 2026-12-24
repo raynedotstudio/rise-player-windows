@@ -95,7 +95,5 @@ internal static class MediaSource
 
     internal static bool IsSupported(string source) => RiseMedia.SourceOf(source).IsSupported;
 
-    internal static bool IsMidi(string source) => RiseMedia.SourceOf(source).IsMidi;
-
     internal static string DisplayName(string source) => Ask("media.displayName", With("path", source), Json.String)!;
 }

@@ -16,12 +16,13 @@ struct FormatTables {
     media: &'static [&'static str],
     audio: &'static [&'static str],
     video: &'static [&'static str],
+    picture: &'static [&'static str],
     subtitle: &'static [&'static str],
     midi: &'static [&'static str],
 }
 
-/// Writes the extension tables as JSON `{media, audio, video, subtitle, midi}`: each a sorted
-/// array of lowercase extensions with the leading dot. Shells load them once and classify paths
+/// Writes the extension tables as JSON `{media, audio, video, picture, subtitle, midi}`: each a
+/// sorted array of lowercase extensions with the leading dot. Shells load them once and classify paths
 /// locally, so the hot path (filtering folder listings) needs no calls.
 ///
 /// # Safety
@@ -33,6 +34,7 @@ pub unsafe extern "C" fn rise_media_format_tables(out: *mut RiseBuffer) -> RiseS
             media: formats::MEDIA_EXTENSIONS,
             audio: formats::AUDIO_EXTENSIONS,
             video: formats::VIDEO_EXTENSIONS,
+            picture: formats::PICTURE_EXTENSIONS,
             subtitle: formats::SUBTITLE_EXTENSIONS,
             midi: formats::MIDI_EXTENSIONS,
         };
@@ -55,7 +57,7 @@ pub struct RiseMediaSource {
     pub youtube: bool,
     /// Also `youtube`.
     pub youtube_music: bool,
-    /// A MIDI file, which libmpv cannot play.
+    /// A MIDI file, which has notes and no sound.
     pub midi: bool,
     /// The player can open it.
     pub supported: bool,

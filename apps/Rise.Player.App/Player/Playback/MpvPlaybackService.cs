@@ -15,7 +15,7 @@ namespace Rise.App.Player;
 
 /// <summary>
 /// Plays local media, discs and network streams. The player itself is shared with the macOS and Linux apps
-/// (<see cref="RisePlayer"/>); this adds what is particular to Windows: the Direct3D picture, MIDI, audio CDs, artwork,
+/// (<see cref="RisePlayer"/>); this adds what is particular to Windows: the Direct3D picture, artwork,
 /// and looking up a stream's address.
 /// </summary>
 public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService, ICrossfadePlayback, ISmartVolumePlayback
@@ -43,11 +43,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private IntPtr gpuNoTimingWait;
     private MpvNative.RenderParam[]? gpuRenderParameters;
     private bool sphericalShaderActive;
-    private MidiPlayer? midi;
-    private Timer? midiCompletionTimer;
     private volatile bool disposed;
-    private bool midiCompletionRaised;
-    private bool midiWasPlaying;
     private int volume = 100;
     private int volumeBoostPercent;
     private int crossfadeSeconds;
@@ -70,7 +66,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         RaiseFailed($"mpv video renderer failed: {exception.Message}");
     }
 
-    public bool CanSetVolume { get { lock (gate) return midi == null; } }
+    public bool CanSetVolume => true;
 
     public int Volume
     {
@@ -160,7 +156,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             _ = streaming.PreparePlaybackAsync(path);
             return;
         }
-        if (MediaSource.IsDisc(path) || MediaSource.IsMidi(path) || IsVideoPath(path) || artworkCache.ContainsKey(path))
+        if (MediaSource.IsDisc(path) || IsVideoPath(path) || artworkCache.ContainsKey(path))
             return;
 
         _ = Task.Run(() =>
@@ -417,11 +413,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             lock (gate)
             {
-                if (!disposed)
-                {
-                    CloseMidi();
-                    player?.Stop();
-                }
+                if (!disposed) player?.Stop();
             }
             throw;
         }
@@ -433,7 +425,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         var stream = MediaSource.IsStream(path);
         var file = stream || MediaSource.IsDisc(path) ? null : new FileInfo(path);
         if (file is { Exists: false }) throw new FileNotFoundException("The media file no longer exists.", path);
-        if (MediaSource.IsMidi(path)) return OpenMidi(file!);
 
         var displayName = MediaSource.DisplayName(file?.FullName ?? path);
         RenderDiagnostics.Write($"open begin {displayName}");
@@ -461,7 +452,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         lock (gate)
         {
             ThrowIfDisposed();
-            CloseMidi();
             engine = EnsurePlayer();
             RenderVisualisation = isVideo || kind == RiseMediaKind.Stream ? AudioVisualisation.AlbumArt : visualisation;
         }
@@ -516,9 +506,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         }
         if (DiscHelper.IsAudioCdUri(path))
         {
-            if (!DiscHelper.TryParseAudioCdUri(path, out var drive, out var trackNumber) || trackNumber is null)
+            if (!DiscHelper.TryParseAudioCdUri(path, out _, out var trackNumber) || trackNumber is null)
                 throw new InvalidOperationException("Audio CD track URI is missing its track number.");
-            return new RiseLoadRequest(path) { Kind = RiseMediaKind.AudioCd, Url = CdStreamProtocol.BuildUri(drive, trackNumber.Value) };
+            return new RiseLoadRequest(path) { Kind = RiseMediaKind.AudioCd };
         }
         if (MediaSource.IsDisc(path))
         {
@@ -571,9 +561,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         }, OnPlayerEvent);
         try
         {
-            var streamProtocolError = CdStreamProtocol.Register(created.MpvHandle);
-            if (streamProtocolError < 0)
-                RenderDiagnostics.Write($"audio cd stream protocol registration failed: {MpvNative.ErrorMessage(streamProtocolError)}");
             foreach (var script in MpvPluginStore.ListPlugins())
             {
                 try { created.Command("load-script", script); }
@@ -686,7 +673,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private void Advanced(string operation, Action<RisePlayer> action)
     {
         ThrowIfDisposed();
-        if (midi != null) throw new NotSupportedException("mpv advanced controls are unavailable for Windows MIDI playback.");
         try { action(EnsurePlayer()); }
         catch (RiseCoreException ex) { throw new InvalidOperationException($"Unable to {operation}: {ex.Message}", ex); }
     }
@@ -702,7 +688,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     {
         lock (gate)
         {
-            if (disposed || midi != null || player == null) return PlaybackRequirement.None;
+            if (disposed || player == null) return PlaybackRequirement.None;
             var known = player.Features;
             var features = PlaybackRequirement.None;
             if (known.Audio > 0) features |= PlaybackRequirement.Audio;
@@ -721,7 +707,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     {
         lock (gate)
         {
-            if (disposed || midi != null || player == null) return Array.Empty<PlaybackTrack>();
+            if (disposed || player == null) return Array.Empty<PlaybackTrack>();
             return player.Tracks.Select(track => new PlaybackTrack(
                 track.Kind switch
                 {
@@ -759,61 +745,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         return string.Join(',', options);
     }
 
-    private MediaProperties OpenMidi(FileInfo file)
-    {
-        lock (gate)
-        {
-            ThrowIfDisposed();
-            CloseMidi();
-            player?.Stop();
-            midi = new MidiPlayer();
-            midi.Open(file.FullName);
-            midiCompletionRaised = false;
-            midiWasPlaying = true;
-            midiCompletionTimer = new Timer(CheckMidiCompletion, null, 200, 200);
-            return new MediaProperties(file.FullName, MediaSource.DisplayName(file.FullName), "", "", file.Length, "MIDI (Windows sequencer)");
-        }
-    }
-
-    private void CloseMidi()
-    {
-        midiCompletionTimer?.Dispose();
-        midiCompletionTimer = null;
-        midi?.Dispose();
-        midi = null;
-        midiCompletionRaised = false;
-        midiWasPlaying = false;
-    }
-
-    private void CheckMidiCompletion(object? state)
-    {
-        try
-        {
-            lock (gate)
-            {
-                if (disposed || midi == null || midiCompletionRaised) return;
-                var playback = midi.GetState();
-                if (playback.IsPlaying)
-                {
-                    midiWasPlaying = true;
-                    return;
-                }
-                var tolerance = Math.Min(1500, Math.Max(100, playback.Duration / 10));
-                if (midiWasPlaying && playback.Duration > 0 && playback.Position >= playback.Duration - tolerance)
-                {
-                    midiCompletionRaised = true;
-                    RaiseCompleted();
-                }
-            }
-        }
-        catch (Exception ex) { RaiseFailed($"MIDI playback status failed: {ex.Message}"); }
-    }
-
     public PlaybackState GetState()
     {
         lock (gate)
         {
-            if (midi != null) return midi.GetState();
             if (player == null || disposed) return default;
             var state = player.State;
             return new(state.Playing, state.Seekable, state.PositionMs, state.DurationMs);
@@ -825,8 +760,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         lock (gate)
         {
             ThrowIfDisposed();
-            if (midi != null) midi.TogglePause();
-            else EnsurePlayer().TogglePause();
+            EnsurePlayer().TogglePause();
         }
     });
 
@@ -835,8 +769,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         lock (gate)
         {
             ThrowIfDisposed();
-            if (midi != null) midi.Stop();
-            else player?.Stop();
+            player?.Stop();
         }
     });
 
@@ -845,16 +778,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         lock (gate)
         {
             ThrowIfDisposed();
-            if (midi != null) midi.Seek(milliseconds);
-            else player?.Seek(milliseconds);
+            player?.Seek(milliseconds);
         }
     }
 
-    private static bool IsVideoPath(string path) => Path.GetExtension(path).ToLowerInvariant() is
-        ".3g2" or ".3gp" or ".asf" or ".avi" or ".avchd" or ".divx" or ".dv" or ".flv" or
-        ".h261" or ".h263" or ".h264" or ".m1v" or ".m2t" or ".m2ts" or ".m2v" or ".m4v" or
-        ".mjpeg" or ".mjpg" or ".mkv" or ".mov" or ".mp4" or ".mpeg" or ".mpg" or ".mts" or
-        ".mxf" or ".ogm" or ".ogv" or ".qt" or ".rm" or ".rmvb" or ".ts" or ".vob" or ".webm" or ".wmv";
+    private static bool IsVideoPath(string path) => RiseMedia.Formats.Picture.Contains(Path.GetExtension(path));
 
     private static string FirstNonEmpty(params string[] values)
     {
@@ -883,7 +811,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             if (disposed) return;
             disposed = true;
-            CloseMidi();
         }
         // Without the lock: this waits for the player's own thread, which may be telling a listener something.
         FreeRenderer();

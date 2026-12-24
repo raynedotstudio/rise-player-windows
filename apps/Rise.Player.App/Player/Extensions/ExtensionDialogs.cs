@@ -9,7 +9,7 @@ using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player.Extensions;
 
-// Shared install and remove flows, so Settings and the welcome screen confirm and report the same way.
+// Confirms installing and removing an extension.
 internal static class ExtensionDialogs
 {
     public static async Task<bool> ConfirmInstallAsync(XamlRoot xamlRoot, string name, string version)

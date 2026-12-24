@@ -10,7 +10,9 @@
 mod convert;
 mod meter;
 mod player;
+mod stream;
 pub mod values;
+mod video_loop;
 
 pub use convert::{Conversion, ConvertError};
 pub use meter::LoudnessMeter;
@@ -18,6 +20,8 @@ pub use player::{
     AudioDevice, Direct, Event as PlayerEvent, Features, Kind, LoadError, LoadRequest, Loaded,
     Metadata, NextSong, Player, Settings, State, Track, TrackKind,
 };
+pub use stream::use_sound_font;
+pub use video_loop::{use_library, VideoLoop};
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fmt;
@@ -95,6 +99,8 @@ struct Api {
     wakeup: unsafe extern "C" fn(*mut RawHandle),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     command_string: unsafe extern "C" fn(*mut RawHandle, *const c_char) -> c_int,
+    stream_cb_add_ro:
+        unsafe extern "C" fn(*mut RawHandle, *const c_char, *mut c_void, stream::Open) -> c_int,
     // Keeps the code the pointers above point into loaded. Must be dropped last (field order).
     _library: Library,
 }
@@ -124,6 +130,7 @@ impl Api {
             wakeup: symbol!("mpv_wakeup"),
             error_string: symbol!("mpv_error_string"),
             command_string: symbol!("mpv_command_string"),
+            stream_cb_add_ro: symbol!("mpv_stream_cb_add_ro"),
             _library: library,
         })
     }
@@ -198,13 +205,29 @@ impl Mpv {
         }
         // SAFETY: valid, not yet initialised handle.
         mpv.check(unsafe { (mpv.api.initialize)(mpv.handle.as_ptr()) })?;
+        for (scheme, open) in stream::SCHEMES {
+            mpv.protocol(scheme, std::ptr::null_mut(), open)?;
+        }
         Ok(mpv)
     }
 
-    /// The `mpv_handle*`, for the parts of libmpv only a shell can drive (rendering, and streams of
-    /// its own). It must not be destroyed, nor used after this player is dropped.
+    /// The `mpv_handle*`, for the part of libmpv only a shell can drive, rendering. It must not be destroyed, nor used after this player is dropped.
     pub fn raw_handle(&self) -> *mut c_void {
         self.handle.as_ptr().cast()
+    }
+
+    /// Has mpv open addresses of a scheme with a function of ours, which is given `data`. That must
+    /// live as long as this player.
+    fn protocol(
+        &self,
+        scheme: &CStr,
+        data: *mut c_void,
+        open: stream::Open,
+    ) -> Result<(), MpvError> {
+        // SAFETY: valid handle and terminated name; the function lives as long as the program.
+        self.check(unsafe {
+            (self.api.stream_cb_add_ro)(self.handle.as_ptr(), scheme.as_ptr(), data, open)
+        })
     }
 
     fn set_option(&self, name: &str, value: &str) -> Result<(), MpvError> {

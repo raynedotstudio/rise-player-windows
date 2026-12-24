@@ -23,19 +23,8 @@ public sealed partial class ExtensionCard : UserControl
         set => SetValue(ItemProperty, value);
     }
 
-    public static readonly DependencyProperty ShowRemoveProperty = DependencyProperty.Register(
-        nameof(ShowRemove), typeof(bool), typeof(ExtensionCard), new PropertyMetadata(true));
-
-    // Onboarding only installs, so it turns removal off.
-    public bool ShowRemove
-    {
-        get => (bool)GetValue(ShowRemoveProperty);
-        set => SetValue(ShowRemoveProperty, value);
-    }
-
-    // Shows remove only for installed extensions, and only when the host allows it.
     internal Visibility RemoveButtonVisibility =>
-        ShowRemove && Item is { IsInstalled: true } ? Visibility.Visible : Visibility.Collapsed;
+        Item is { IsInstalled: true } ? Visibility.Visible : Visibility.Collapsed;
 
     // Uses the extension's PNG when it has one, otherwise the glyph.
     internal IconElement? HeaderIconFor(ExtensionListItem? item) =>

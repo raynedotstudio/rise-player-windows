@@ -4,10 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Portable;
 using Windows.Storage;
@@ -29,14 +27,13 @@ internal interface IMediaDeviceService : IDisposable
     Task<bool> EjectDeviceAsync(string deviceId, string? rootPath, CancellationToken cancellationToken = default);
 }
 
-internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
+internal sealed class MediaDeviceService(DeviceHostBridge bridge) : IMediaDeviceService
 {
-    private const string WpdDeviceFirmwareVersionProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 4";
+    private const string WpdDeviceFirmwareVersionProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 3";
     private const string WpdDeviceModelProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 8";
     private const string WpdDeviceSerialNumberProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 9";
     private const string WpdDeviceFriendlyNameProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 12";
     private const string WpdDeviceTypeProperty = "{EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C} 2";
-    private const string DeviceInstanceIdProperty = "System.Devices.DeviceInstanceId";
     private static readonly string[] CapacityProperties = ["System.Capacity", "System.FreeSpace"];
 
     private static readonly string[] RequestedProperties =
@@ -47,7 +44,6 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
         "System.Devices.ModelNumber",
         "System.Devices.HardwareIds",
         "System.Devices.CompatibleIds",
-        DeviceInstanceIdProperty,
         WpdDeviceFirmwareVersionProperty,
         WpdDeviceModelProperty,
         WpdDeviceSerialNumberProperty,
@@ -55,6 +51,7 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
         WpdDeviceTypeProperty,
     ];
 
+    private readonly DeviceCore core = bridge.Core;
     private readonly ConcurrentDictionary<string, MediaDeviceInfo> devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, AppleDeviceLibrarySnapshot> snapshotCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object watcherGate = new();
@@ -92,12 +89,20 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
             return false;
 
         bool ok;
-        if (!string.IsNullOrWhiteSpace(info.RootPath))
-            ok = await AppleDeviceLibraryService.RenameMassStorageDeviceAsync(core, info.RootPath, trimmed).ConfigureAwait(false);
-        else if (info.Kind == MediaDeviceKind.AppleDevice)
-            ok = await Task.Run(() => LibimobiledeviceBridge.RenameDevice(info.Hardware?.Udid, trimmed), cancellationToken).ConfigureAwait(false);
-        else
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(info.RootPath))
+                ok = await core.RenameIpodAsync(info.RootPath, trimmed).ConfigureAwait(false);
+            else if (info.Kind == MediaDeviceKind.AppleDevice)
+                ok = await core.RenameIosAsync(info.Hardware?.Udid, trimmed).ConfigureAwait(false);
+            else
+                return false;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"The device could not be renamed: {ex.Message}");
             return false;
+        }
 
         if (!ok) return false;
 
@@ -147,7 +152,7 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
             }
         }
 
-        var ejected = await Task.Run(() => TryEjectCore(deviceId, effectiveRoot), cancellationToken).ConfigureAwait(false);
+        var ejected = await core.EjectAsync(deviceId, effectiveRoot).ConfigureAwait(false);
         if (ejected)
         {
             devices.TryRemove(deviceId, out _);
@@ -328,58 +333,30 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
             probe.Model,
             "Media Device");
 
+        string? systemIcon = null;
         if (kind == MediaDeviceKind.AppleDevice)
         {
-            var wpdMeta = rootPath is null ? WpdPropertyReader.TryRead(info.Id) : null;
-            var (usbPid, usbSerialOrUdid) = QueryParentUsbPidAndSerial(info.Id);
-            var lockdown = rootPath is null ? await core.AskAsync(usbSerialOrUdid).ConfigureAwait(false) : null;
-
-            if (!string.IsNullOrWhiteSpace(lockdown?.DeviceName))
-                resolvedName = lockdown.DeviceName;
-            else if (!string.IsNullOrWhiteSpace(wpdMeta?.FriendlyName))
-                resolvedName = wpdMeta.FriendlyName;
-
-            if (rootPath is not null)
-                resolvedName = await ReadIpodNameAsync(rootPath, resolvedName, probe.Model).ConfigureAwait(false);
-
-            var (diskSerial, firmwareRev) = rootPath is not null
-                ? QueryStorageDescriptor(rootPath)
-                : ((string?)null, (string?)null);
-
-            var wpdFirmware = FirstNonEmpty(
-                lockdown?.ProductVersion,
-                wpdMeta?.FirmwareVersion,
-                GetString(info.Properties, WpdDeviceFirmwareVersionProperty),
-                ExtractHardwareRevision(probe.HardwareIds));
-            var wpdSerial = FirstNonEmpty(wpdMeta?.SerialNumber, lockdown?.SerialNumber, GetString(info.Properties, WpdDeviceSerialNumberProperty));
-            var wpdModel = FirstNonEmpty(
-                lockdown?.ProductType,
-                wpdMeta?.Model,
-                GetString(info.Properties, "System.Devices.ModelNumber"),
-                GetString(info.Properties, WpdDeviceModelProperty),
-                lockdown?.ModelNumber);
-
-            hardware = await core.IdentifyAsync(new AppleDeviceClues(
-                Name: resolvedName,
-                Model: FirstNonEmpty(lockdown?.DeviceClass, wpdMeta?.Model, probe.Model),
-                RootPath: rootPath,
-                UsbProduct: usbPid,
-                Serial: FirstNonEmpty(diskSerial, wpdSerial),
-                DiskRevision: firmwareRev,
-                Firmware: wpdFirmware,
-                ModelNumber: wpdModel,
-                Udid: FirstNonEmpty(lockdown?.UniqueDeviceId, usbSerialOrUdid),
-                Colour: FirstNonEmpty(lockdown?.DeviceEnclosureColor, lockdown?.DeviceColor),
-                HardwareModel: lockdown?.HardwareModel)).ConfigureAwait(false);
-
-            if (rootPath is null)
+            var description = await core.DescribeAsync(new AppleDeviceFound(
+                info.Id,
+                rootPath,
+                resolvedName,
+                probe.Model,
+                ModelNumber: FirstNonEmpty(GetString(info.Properties, "System.Devices.ModelNumber"), GetString(info.Properties, WpdDeviceModelProperty)),
+                Firmware: GetString(info.Properties, WpdDeviceFirmwareVersionProperty),
+                Serial: GetString(info.Properties, WpdDeviceSerialNumberProperty),
+                HardwareIds: probe.HardwareIds)).ConfigureAwait(false);
+            resolvedName = description.Name;
+            hardware = description.Hardware;
+            if (description is { TotalBytes: { } total, FreeBytes: { } free })
+                (totalBytes, freeBytes) = ((ulong)total, (ulong)free);
+        }
+        else
+        {
+            try { systemIcon = await bridge.FindSystemIconAsync(kind.Value).ConfigureAwait(false); }
+            catch (Exception ex)
             {
-                var answers = await Task.Run(() => LibimobiledeviceBridge.ReadStorage(hardware.Udid), cancellationToken).ConfigureAwait(false);
-                if ((await core.ReadTelemetryAsync(answers).ConfigureAwait(false)).Storage is { } storage)
-                {
-                    totalBytes = (ulong)storage.TotalBytes;
-                    freeBytes = (ulong)storage.FreeBytes;
-                }
+                // The card falls back to a glyph.
+                Debug.WriteLine($"Device icon could not be cached: {ex.Message}");
             }
         }
 
@@ -393,28 +370,11 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
             TotalBytes: totalBytes,
             FreeBytes: freeBytes,
             Hardware: hardware,
-            IconRelativePath: hardware?.IconPath), cancellationToken);
+            IconRelativePath: hardware?.IconPath,
+            SystemIconPath: systemIcon), cancellationToken);
 
         if (stored && enumerationCompleted)
             DevicesChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private async Task<string> ReadIpodNameAsync(string rootPath, string fallbackName, string fallbackModel) =>
-        FirstNonEmpty(await core.ReadIpodNameAsync(rootPath).ConfigureAwait(false), ReadVolumeLabel(rootPath), fallbackName, fallbackModel, "Apple Device");
-
-    internal static string? ReadVolumeLabel(string rootPath)
-    {
-        try
-        {
-            var drive = new DriveInfo(rootPath);
-            return drive.IsReady ? drive.VolumeLabel : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // Not every root path is a drive (ArgumentException), and an iPod can be unplugged meanwhile.
-            Debug.WriteLine($"Volume label could not be read: {ex.Message}");
-            return null;
-        }
     }
 
     private static MediaDeviceProbe BuildProbe(DeviceInformation info)
@@ -490,157 +450,6 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
         return (total, free);
     }
 
-    internal static (string? UsbPid, string? SerialNumber, string? FirmwareRevision) QueryUsbStorageIdentity(string deviceId, string? rootPath)
-    {
-        var (pid, usbSerial) = QueryParentUsbPidAndSerial(deviceId);
-        var (diskSerial, revision) = QueryStorageDescriptor(rootPath);
-        return (pid, FirstNonEmpty(diskSerial, usbSerial), revision);
-    }
-
-    // Waits on the lookup, so callers run on a worker thread.
-    private static string? ReadDeviceInstanceId(string deviceId)
-    {
-        var info = DeviceInformation.CreateFromIdAsync(deviceId, new[] { DeviceInstanceIdProperty }).AsTask().GetAwaiter().GetResult();
-        return info.Properties.TryGetValue(DeviceInstanceIdProperty, out var value) && value is string instanceId && !string.IsNullOrWhiteSpace(instanceId)
-            ? instanceId
-            : null;
-    }
-
-    private static (string? Pid, string? Serial) QueryParentUsbPidAndSerial(string deviceId)
-    {
-        try
-        {
-            if (ReadDeviceInstanceId(deviceId) is not { } instanceId || CM_Locate_DevNodeW(out var current, instanceId, 0) != 0)
-                return (null, null);
-
-            var buffer = new char[512];
-            for (var depth = 0; depth < 6; depth++)
-            {
-                if (CM_Get_Device_IDW(current, buffer, buffer.Length, 0) == 0)
-                {
-                    var len = Array.IndexOf(buffer, '\0');
-                    var id = len >= 0 ? new string(buffer, 0, len) : new string(buffer);
-                    var pidMarker = id.IndexOf("PID_", StringComparison.OrdinalIgnoreCase);
-                    var isInterface = id.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
-                    if (pidMarker >= 0 && pidMarker + 8 <= id.Length && !isInterface)
-                    {
-                        var pid = id.Substring(pidMarker + 4, 4);
-                        var slash = id.IndexOf('\\', pidMarker + 8);
-                        string? serial = null;
-                        if (slash > 0 && slash + 1 < id.Length)
-                        {
-                            var tail = id[(slash + 1)..];
-                            var amp = tail.IndexOf('&');
-                            serial = amp > 0 ? tail[..amp] : tail;
-                        }
-                        return (pid, serial);
-                    }
-                }
-
-                if (CM_Get_Parent(out var parent, current, 0) != 0) break;
-                current = parent;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Kept broad: the lookup fails with any HRESULT once the device is gone. Other identifiers are used instead.
-            Debug.WriteLine($"USB identity could not be read: {ex.Message}");
-        }
-        return (null, null);
-    }
-
-    private static unsafe (string? Serial, string? Revision) QueryStorageDescriptor(string? rootPath)
-    {
-        using var volume = OpenVolume(rootPath, access: 0);
-        if (volume is null) return (null, null);
-
-        var query = stackalloc byte[12];
-        var outBuf = stackalloc byte[512];
-        if (!DeviceIoControl(volume, IoctlStorageQueryProperty, (IntPtr)query, 12, (IntPtr)outBuf, 512, out var bytesReturned, IntPtr.Zero) || bytesReturned < 28)
-            return (null, null);
-
-        var revOffset = *(uint*)(outBuf + 20);
-        var serialOffset = *(uint*)(outBuf + 24);
-        return (ReadAsciiAt(outBuf, bytesReturned, serialOffset), ReadAsciiAt(outBuf, bytesReturned, revOffset));
-    }
-
-    private static unsafe string? ReadAsciiAt(byte* buf, uint totalBytes, uint offset)
-    {
-        if (offset == 0 || offset >= totalBytes) return null;
-        var len = 0;
-        while (offset + len < totalBytes && buf[offset + len] != 0) len++;
-        if (len == 0) return null;
-        var s = System.Text.Encoding.ASCII.GetString(buf + offset, len).Trim();
-        return string.IsNullOrWhiteSpace(s) ? null : s;
-    }
-
-    private static bool TryEjectCore(string deviceId, string? rootPath)
-    {
-        try
-        {
-            if (ReadDeviceInstanceId(deviceId) is { } instanceId && CM_Locate_DevNodeW(out var devInst, instanceId, 0) == 0)
-            {
-                if (CM_Get_Parent(out var parentInst, devInst, 0) == 0 &&
-                    CM_Request_Device_EjectW(parentInst, out _, IntPtr.Zero, 0, 0) == 0)
-                    return true;
-
-                if (CM_Request_Device_EjectW(devInst, out _, IntPtr.Zero, 0, 0) == 0)
-                    return true;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Kept broad: the lookup fails with any HRESULT. A drive can still be ejected through its volume below.
-            Debug.WriteLine($"Device eject request failed: {ex.Message}");
-        }
-
-        using var volume = OpenVolume(rootPath, GenericReadWrite);
-        if (volume is null) return false;
-
-        DeviceIoControl(volume, FsctlLockVolume, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-        DeviceIoControl(volume, FsctlDismountVolume, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-        return DeviceIoControl(volume, IoctlStorageEjectMedia, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-    }
-
-    // The raw volume behind a drive root such as "E:\", or null when the path is not one or it cannot be opened.
-    private static SafeFileHandle? OpenVolume(string? rootPath, uint access)
-    {
-        if (string.IsNullOrWhiteSpace(rootPath)) return null;
-        var driveLetter = rootPath.TrimEnd('\\');
-        if (driveLetter.Length != 2 || driveLetter[1] != ':') return null;
-
-        var handle = CreateFileW(@"\\.\" + driveLetter, access, FileShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-        if (!handle.IsInvalid) return handle;
-        handle.Dispose();
-        return null;
-    }
-
-    private const uint GenericReadWrite = 0xC0000000;
-    private const uint FileShareReadWrite = 3;
-    private const uint OpenExisting = 3;
-    private const uint IoctlStorageQueryProperty = 0x002D1400;
-    private const uint IoctlStorageEjectMedia = 0x002D4808;
-    private const uint FsctlLockVolume = 0x00090018;
-    private const uint FsctlDismountVolume = 0x00090020;
-
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
-    private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
-
-    [DllImport("cfgmgr32.dll")]
-    private static extern int CM_Get_Parent(out uint pdnDevInst, uint dnDevInst, uint ulFlags);
-
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
-    private static extern int CM_Get_Device_IDW(uint dnDevInst, char[] buffer, int bufferLen, uint ulFlags);
-
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
-    private static extern int CM_Request_Device_EjectW(uint dnDevInst, out int pVetoType, IntPtr pszVetoName, int ulNameLength, uint ulFlags);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool DeviceIoControl(SafeFileHandle hDevice, uint dwIoControlCode, IntPtr lpInBuffer, uint nInBufferSize, IntPtr lpOutBuffer, uint nOutBufferSize, out uint lpBytesReturned, IntPtr lpOverlapped);
-
     private static string GetString(IReadOnlyDictionary<string, object> props, string key) =>
         props.TryGetValue(key, out var val) && val is string s ? s.Trim() : string.Empty;
 
@@ -651,19 +460,6 @@ internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
     {
         if (!props.TryGetValue(key, out var val) || val is null) return null;
         return val switch { uint u => u, int i when i >= 0 => (uint)i, _ => null };
-    }
-
-    private static string ExtractHardwareRevision(IReadOnlyList<string> hardwareIds)
-    {
-        foreach (var id in hardwareIds)
-        {
-            var idx = id.IndexOf("REV_", StringComparison.OrdinalIgnoreCase);
-            if (idx < 0 || idx + 8 > id.Length) continue;
-            var raw = id.Substring(idx + 4, 4);
-            if (int.TryParse(raw[..2], out var major) && int.TryParse(raw[2..], out var minor))
-                return $"{major}.{minor}";
-        }
-        return string.Empty;
     }
 
     private static string FirstNonEmpty(params string?[] values) =>

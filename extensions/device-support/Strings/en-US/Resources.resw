@@ -63,9 +63,6 @@
   <data name="AppleDevice_CheckForUpdates" xml:space="preserve">
     <value>Check for update</value>
   </data>
-  <data name="AppleDevice_Restore" xml:space="preserve">
-    <value>Restore</value>
-  </data>
   <data name="AppleDevice_RestoreFormat" xml:space="preserve">
     <value>Restore {0}...</value>
   </data>
@@ -132,9 +129,6 @@
   <data name="AppleDevice_Empty_Details_Message" xml:space="preserve">
     <value>Connect the device and unlock it if needed to read hardware and software details.</value>
   </data>
-  <data name="AppleDevice_Detail_DeviceName" xml:space="preserve">
-    <value>Device name</value>
-  </data>
   <data name="AppleDevice_Detail_DeviceType" xml:space="preserve">
     <value>Device type</value>
   </data>
@@ -147,17 +141,11 @@
   <data name="AppleDevice_Detail_SoftwareVersion" xml:space="preserve">
     <value>Software version</value>
   </data>
-  <data name="AppleDevice_Detail_ModelNumber" xml:space="preserve">
-    <value>Model number</value>
-  </data>
   <data name="AppleDevice_Detail_SerialNumber" xml:space="preserve">
     <value>Serial number</value>
   </data>
   <data name="AppleDevice_Detail_Storage" xml:space="preserve">
     <value>Storage</value>
-  </data>
-  <data name="AppleDevice_Detail_Battery" xml:space="preserve">
-    <value>Battery</value>
   </data>
   <data name="AppleDevice_Detail_Location" xml:space="preserve">
     <value>Drive location</value>

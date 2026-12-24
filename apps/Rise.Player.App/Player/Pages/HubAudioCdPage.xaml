@@ -1,0 +1,13 @@
+<UserControl x:Class="Rise.App.Player.HubAudioCdPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Rise.App.Player">
+    <Grid>
+        <ProgressRing x:Name="ReadingRing" Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <local:ContentUnavailableView x:Name="UnavailableView" Offset="0">
+            <local:ContentUnavailableView.Content>
+                <FontIcon Glyph="&#xF414;" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="72" />
+            </local:ContentUnavailableView.Content>
+        </local:ContentUnavailableView>
+    </Grid>
+</UserControl>

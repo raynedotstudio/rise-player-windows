@@ -43,7 +43,7 @@ public enum RiseCoreTasks : uint
     None = 0,
     /// <summary>The network requests, and keeping the time.</summary>
     Network = 1,
-    /// <summary>Encrypting the sign-ins for this user on this computer. Only on Windows.</summary>
+    /// <summary>Encrypting the sign-ins for this user on this computer.</summary>
     Secrets = 2,
 }
 

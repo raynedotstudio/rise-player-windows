@@ -94,6 +94,147 @@ pub fn parse_cd_toc(data: &[u8]) -> Option<CdToc> {
     })
 }
 
+/// Turns a full table of contents (format 2 of `READ TOC`), which is what macOS keeps of a disc,
+/// into the short one that [`parse_cd_toc`] reads.
+pub fn short_toc(full: &[u8]) -> Option<Vec<u8>> {
+    const ENTRY_BYTES: usize = 11;
+    const LEAD_OUT_POINT: u8 = 0xA2;
+    let length = usize::from(u16::from_be_bytes([*full.first()?, *full.get(1)?])) + 2;
+    let entries = full.get(4..length.min(full.len()))?;
+    let mut tracks = std::collections::BTreeMap::new();
+    let mut lead_out = None;
+    for entry in entries.chunks_exact(ENTRY_BYTES) {
+        // Only this kind of entry has places in it.
+        if entry[1] >> 4 != 1 {
+            continue;
+        }
+        let [minute, second, frame] = [entry[8], entry[9], entry[10]].map(i32::from);
+        // Times count from two seconds before the first sector.
+        let sector = (minute * 60 + second) * 75 + frame - 150;
+        match entry[3] {
+            point @ 1..=99 => {
+                tracks.insert(point, (entry[1], sector));
+            }
+            // The last session is where the disc ends.
+            LEAD_OUT_POINT => lead_out = lead_out.max(Some((entry[0], entry[1], sector))),
+            _ => {}
+        }
+    }
+    let (first, last) = (*tracks.keys().next()?, *tracks.keys().next_back()?);
+    let (_, control, end) = lead_out?;
+    let mut short = vec![0, 0, first, last];
+    let ends = std::iter::once((LEAD_OUT_TRACK_NUMBER, (control, end)));
+    for (number, (control, sector)) in tracks.into_iter().chain(ends) {
+        short.extend([0, control, number, 0]);
+        short.extend(sector.to_be_bytes());
+    }
+    let length = u16::try_from(short.len() - 2).ok()?;
+    short[..2].copy_from_slice(&length.to_be_bytes());
+    Some(short)
+}
+
+/// The bytes of a raw sector.
+pub const SECTOR_BYTES: usize = 2352;
+/// The longest silence taken for the gap before a data track.
+const LONGEST_GAP_SECTORS: i32 = 150;
+/// How many sectors are read at once while looking for the end of the sound.
+const GAP_STEP_SECTORS: i32 = 16;
+
+/// Reads raw sectors: the first, how many, and where to. False when the drive cannot.
+pub type ReadSectors<'a> = &'a mut dyn FnMut(i32, i32, &mut [u8]) -> bool;
+
+/// Finds where the tracks are on a disc whose contents give no length for some of its sound. Some
+/// virtual drives say that every track starts at 0, but have the kinds of track and the end of the
+/// disc right. The sound is shared out evenly between its tracks.
+pub fn repair_toc(toc: CdToc, read: ReadSectors<'_>) -> CdToc {
+    let sound: Vec<&CdTocTrack> = toc.tracks.iter().filter(|track| track.is_audio).collect();
+    let lead_out = toc.lead_out_lba;
+    if lead_out <= 1 || sound.iter().all(|track| track.sector_count > 0) {
+        return toc;
+    }
+    let count = sound.len() as i64;
+    let starts = sound.iter().map(|track| track.start_lba);
+    let start = starts.min().unwrap_or(0).max(0);
+
+    let mut end = lead_out;
+    let mut data = None;
+    if toc.tracks.iter().any(|track| !track.is_audio) && is_data(lead_out - 1, read) {
+        let first = first_data_sector(lead_out - 1, read);
+        data = Some(first).filter(|first| *first > 0);
+        if first > start {
+            end = end_of_sound(first, start, read);
+        }
+    }
+    if end <= start {
+        return toc;
+    }
+
+    let share = |index: i64| start + (i64::from(end - start) * index / count) as i32;
+    let mut index = 0;
+    let tracks = toc.tracks.into_iter().map(|track| {
+        let (from, to) = if track.is_audio {
+            index += 1;
+            (share(index - 1), share(index))
+        } else if let Some(data) = data {
+            (data, lead_out)
+        } else {
+            return track;
+        };
+        CdTocTrack {
+            start_lba: from,
+            sector_count: to - from,
+            ..track
+        }
+    });
+    CdToc {
+        tracks: tracks.collect(),
+        ..toc
+    }
+}
+
+/// Whether a sector starts with the marks that only data has.
+fn is_data(sector: i32, read: ReadSectors<'_>) -> bool {
+    let mut bytes = [0; SECTOR_BYTES];
+    read(sector, 1, &mut bytes)
+        && bytes[0] == 0
+        && bytes[1..11].iter().all(|byte| *byte == 0xFF)
+        && bytes[11] == 0
+}
+
+/// Sound comes before data, so the first sector of data is found by halving.
+fn first_data_sector(last: i32, read: ReadSectors<'_>) -> i32 {
+    let (mut low, mut high) = (0, last);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if is_data(middle, read) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}
+
+/// Where the sound before `data` ends, leaving out a short silence.
+fn end_of_sound(data: i32, start: i32, read: ReadSectors<'_>) -> i32 {
+    let limit = start.max(data - LONGEST_GAP_SECTORS);
+    let mut buffer = vec![0; GAP_STEP_SECTORS as usize * SECTOR_BYTES];
+    let mut end = data;
+    while end > limit {
+        let from = limit.max(end - GAP_STEP_SECTORS);
+        let bytes = &mut buffer[..(end - from) as usize * SECTOR_BYTES];
+        if !read(from, end - from, bytes) {
+            return end;
+        }
+        let mut sectors = bytes.chunks_exact(SECTOR_BYTES);
+        if let Some(last) = sectors.rposition(|sector| sector.iter().any(|byte| *byte != 0)) {
+            return from + last as i32 + 1;
+        }
+        end = from;
+    }
+    limit
+}
+
 /// Computes the MusicBrainz Disc ID from audio track offsets in the TOC.
 /// https://musicbrainz.org/doc/Disc_ID_Calculation
 pub fn compute_musicbrainz_disc_id(toc: &CdToc) -> String {
@@ -491,5 +632,149 @@ mod tests {
         assert_eq!(info.title, "Rise Album");
         assert_eq!(info.tracks.len(), 1);
         assert_eq!(info.tracks[0].artist, "Artist");
+    }
+
+    /// A drive's answer, from each track's number, start and whether it is data.
+    fn answer(tracks: &[(u8, u8, bool)]) -> Vec<u8> {
+        let mut answer = vec![0, tracks.len() as u8 * 8 + 2, 1, tracks.len() as u8 - 1];
+        for (number, start, is_data) in tracks {
+            let control = 0x10 | if *is_data { 4 } else { 0 };
+            answer.extend([0, control, *number, 0, 0, 0, *start, 0]);
+        }
+        answer
+    }
+
+    #[test]
+    fn data_tracks_are_told_apart() {
+        let tracks = [
+            (1, 0, false),
+            (2, 30, false),
+            (3, 60, true),
+            (0xAA, 90, true),
+        ];
+        let toc = parse_cd_toc(&answer(&tracks)).expect("toc");
+        let kinds: Vec<_> = toc
+            .tracks
+            .iter()
+            .map(|t| (t.is_audio, t.sector_count))
+            .collect();
+        assert_eq!(kinds, [(true, 7680), (true, 7680), (false, 7680)]);
+    }
+
+    #[test]
+    fn a_damaged_answer_is_no_toc() {
+        assert_eq!(parse_cd_toc(&[]), None);
+        assert_eq!(parse_cd_toc(&[0; 4]), None);
+        // Without the end of the disc.
+        assert_eq!(
+            parse_cd_toc(&answer(&[(1, 0, false), (2, 30, false)])),
+            None
+        );
+    }
+
+    #[test]
+    fn wide_text_is_decoded() {
+        let mut pack = vec![0x80, 0, 0, 0x80];
+        pack.extend("Björk".encode_utf16().flat_map(u16::to_be_bytes));
+        pack.resize(18, 0);
+        assert_eq!(parse_cd_text(&pack).title, "Björk");
+        assert_eq!(parse_cd_text(&[0; 18]), CdTextInfo::default());
+    }
+
+    /// A disc of sound up to `silence`, then silence up to `data`, then data.
+    fn disc(silence: i32, data: i32) -> impl FnMut(i32, i32, &mut [u8]) -> bool {
+        move |first, count, bytes| {
+            assert_eq!(bytes.len(), count as usize * SECTOR_BYTES);
+            for (sector, bytes) in (first..).zip(bytes.chunks_exact_mut(SECTOR_BYTES)) {
+                bytes.fill(u8::from(sector < silence));
+                if sector >= data {
+                    bytes[1..11].fill(0xFF);
+                }
+            }
+            true
+        }
+    }
+
+    fn unplaced(kinds: &[bool], lead_out_lba: i32) -> CdToc {
+        let track = |(index, is_audio): (usize, &bool)| CdTocTrack {
+            number: index as i32 + 1,
+            start_lba: 0,
+            sector_count: 0,
+            is_audio: *is_audio,
+        };
+        CdToc {
+            first_track: 1,
+            last_track: kinds.len() as i32,
+            lead_out_lba,
+            tracks: kinds.iter().enumerate().map(track).collect(),
+        }
+    }
+
+    fn places(toc: &CdToc) -> Vec<(i32, i32)> {
+        let place = |track: &CdTocTrack| (track.start_lba, track.sector_count);
+        toc.tracks.iter().map(place).collect()
+    }
+
+    #[test]
+    fn tracks_without_a_place_share_the_sound() {
+        let toc = repair_toc(unplaced(&[true, true, true], 1000), &mut disc(1000, 1000));
+        assert_eq!(places(&toc), [(0, 333), (333, 333), (666, 334)]);
+
+        // The gap before the data belongs to no track.
+        let toc = repair_toc(unplaced(&[true, true, false], 2000), &mut disc(960, 1000));
+        assert_eq!(places(&toc), [(0, 480), (480, 480), (1000, 1000)]);
+
+        // A longer silence is part of the music.
+        let toc = repair_toc(unplaced(&[true, false], 2000), &mut disc(100, 1000));
+        assert_eq!(places(&toc), [(0, 850), (1000, 1000)]);
+    }
+
+    #[test]
+    fn a_disc_that_says_where_its_tracks_are_is_not_read() {
+        let mut toc = unplaced(&[true], 1000);
+        toc.tracks[0].sector_count = 1000;
+        assert_eq!(repair_toc(toc.clone(), &mut |_, _, _| panic!("read")), toc);
+        let data = unplaced(&[false], 1000);
+        assert_eq!(
+            repair_toc(data.clone(), &mut |_, _, _| panic!("read")),
+            data
+        );
+        // Nothing is known of the data on a disc that cannot be read.
+        let toc = repair_toc(unplaced(&[true, false], 1000), &mut |_, _, _| false);
+        assert_eq!(places(&toc), [(0, 1000), (0, 0)]);
+    }
+
+    #[test]
+    fn a_full_toc_is_shortened() {
+        // Sound and then a session with data, as on an enhanced CD.
+        let entry = |session, control, point, [m, s, f]: [u8; 3]| {
+            [session, control, 0, point, 0, 0, 0, 0, m, s, f]
+        };
+        let entries = [
+            entry(1, 0x10, 0xA0, [1, 0, 0]),
+            entry(1, 0x10, 0xA1, [2, 0, 0]),
+            entry(1, 0x10, 0xA2, [5, 0, 0]),
+            entry(1, 0x10, 1, [0, 2, 0]),
+            entry(1, 0x10, 2, [3, 2, 10]),
+            entry(1, 0x50, 0xB0, [7, 30, 0]),
+            entry(2, 0x14, 0xA2, [10, 2, 0]),
+            entry(2, 0x14, 3, [7, 32, 0]),
+        ];
+        let mut full = vec![0, 2 + 8 * 11, 1, 2];
+        full.extend(entries.concat());
+        let toc = parse_cd_toc(&short_toc(&full).expect("short")).expect("toc");
+        assert_eq!((toc.first_track, toc.last_track), (1, 3));
+        assert_eq!(toc.lead_out_lba, 10 * 60 * 75);
+        let tracks: Vec<_> = toc
+            .tracks
+            .iter()
+            .map(|t| (t.start_lba, t.is_audio))
+            .collect();
+        assert_eq!(tracks, [(0, true), (13_510, true), (33_750, false)]);
+
+        full.truncate(20);
+        assert_eq!(short_toc(&full), None);
+        assert_eq!(short_toc(&[0]), None);
+        assert_eq!(short_toc(&[0, 2, 1, 1]), None);
     }
 }

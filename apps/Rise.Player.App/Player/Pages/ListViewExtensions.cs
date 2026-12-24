@@ -34,18 +34,6 @@ public static class ListViewExtensions
     public static void SetItemMargin(ListViewBase element, Thickness? value) =>
         element.SetValue(ItemMarginProperty, value);
 
-    public static readonly DependencyProperty ItemMinHeightProperty = DependencyProperty.RegisterAttached(
-        "ItemMinHeight",
-        typeof(double?),
-        typeof(ListViewExtensions),
-        new PropertyMetadata(null, OnItemMinHeightPropertyChanged));
-
-    public static double? GetItemMinHeight(ListViewBase element) =>
-        (double?)element.GetValue(ItemMinHeightProperty);
-
-    public static void SetItemMinHeight(ListViewBase element, double? value) =>
-        element.SetValue(ItemMinHeightProperty, value);
-
     public static readonly DependencyProperty AlternateBackgroundProperty = DependencyProperty.RegisterAttached(
         "AlternateBackground",
         typeof(Brush),
@@ -82,26 +70,12 @@ public static class ListViewExtensions
     public static void SetAlternateBorderThickness(ListViewBase element, Thickness value) =>
         element.SetValue(AlternateBorderThicknessProperty, value);
 
-    public static readonly DependencyProperty ItemIsFocusEngagementEnabledProperty = DependencyProperty.RegisterAttached(
-        "ItemIsFocusEngagementEnabled",
-        typeof(bool?),
-        typeof(ListViewExtensions),
-        new PropertyMetadata(null, OnItemIsFocusEngagementEnabledPropertyChanged));
-
-    public static bool? GetItemIsFocusEngagementEnabled(ListViewBase element) =>
-        (bool?)element.GetValue(ItemIsFocusEngagementEnabledProperty);
-
-    public static void SetItemIsFocusEngagementEnabled(ListViewBase element, bool? value) =>
-        element.SetValue(ItemIsFocusEngagementEnabledProperty, value);
-
     private static void OnListViewBaseUnloaded(object sender, RoutedEventArgs e)
     {
         if (sender is ListViewBase listViewBase)
         {
             listViewBase.ContainerContentChanging -= ItemCornerRadiusOnContainerContentChanging;
             listViewBase.ContainerContentChanging -= ItemMarginOnContainerContentChanging;
-            listViewBase.ContainerContentChanging -= ItemMinHeightOnContainerContentChanging;
-            listViewBase.ContainerContentChanging -= ItemIsFocusEngagementEnabledOnContainerContentChanging;
             listViewBase.ContainerContentChanging -= AlternatingOnContainerContentChanging;
             listViewBase.ActualThemeChanged -= AlternatingOnActualThemeChanged;
             listViewBase.Unloaded -= OnListViewBaseUnloaded;
@@ -133,21 +107,6 @@ public static class ListViewExtensions
             if (GetItemMargin(listViewBase) != null)
             {
                 listViewBase.ContainerContentChanging += ItemMarginOnContainerContentChanging;
-                listViewBase.Unloaded += OnListViewBaseUnloaded;
-            }
-        }
-    }
-
-    private static void OnItemMinHeightPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-    {
-        if (sender is ListViewBase listViewBase)
-        {
-            listViewBase.ContainerContentChanging -= ItemMinHeightOnContainerContentChanging;
-            listViewBase.Unloaded -= OnListViewBaseUnloaded;
-
-            if (GetItemMinHeight(listViewBase) != null)
-            {
-                listViewBase.ContainerContentChanging += ItemMinHeightOnContainerContentChanging;
                 listViewBase.Unloaded += OnListViewBaseUnloaded;
             }
         }
@@ -218,21 +177,6 @@ public static class ListViewExtensions
         }
     }
 
-    private static void OnItemIsFocusEngagementEnabledPropertyChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-    {
-        if (sender is ListViewBase listViewBase)
-        {
-            listViewBase.ContainerContentChanging -= ItemIsFocusEngagementEnabledOnContainerContentChanging;
-            listViewBase.Unloaded -= OnListViewBaseUnloaded;
-
-            if (GetItemIsFocusEngagementEnabled(listViewBase) != null)
-            {
-                listViewBase.ContainerContentChanging += ItemIsFocusEngagementEnabledOnContainerContentChanging;
-                listViewBase.Unloaded += OnListViewBaseUnloaded;
-            }
-        }
-    }
-
     private static void ItemCornerRadiusOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.Phase > 0 || args.InRecycleQueue) return;
@@ -252,18 +196,6 @@ public static class ListViewExtensions
         {
             border.Margin = margin;
         }
-    }
-
-    private static void ItemMinHeightOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        if (args.Phase > 0 || args.InRecycleQueue || GetItemMinHeight(sender) is not { } minHeight) return;
-        args.ItemContainer.MinHeight = minHeight;
-    }
-
-    private static void ItemIsFocusEngagementEnabledOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        if (args.Phase > 0 || args.InRecycleQueue || GetItemIsFocusEngagementEnabled(sender) is not { } isEnabled) return;
-        args.ItemContainer.IsFocusEngagementEnabled = isEnabled;
     }
 
     }

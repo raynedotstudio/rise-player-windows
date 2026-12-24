@@ -140,56 +140,36 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// Finds the dominant colour of an image (e.g. album artwork) from a 12-bit quantised histogram
-/// over a ~64x64 sample grid. Vibrant buckets are weighted up so a small saturated area can beat
-/// a large grey one. Returns `None` when the image is fully transparent.
-pub fn dominant_colour(image: &BgraImage<'_>) -> Option<Rgb> {
-    const BUCKETS: usize = 1 << 12;
-    const MIN_ALPHA: u8 = 32;
+/// Makes a logo of one shade of grey stand out from the page behind it: a light one turns black on
+/// a light page, and a dark one white on a dark page. Takes unpremultiplied BGRA. Returns false,
+/// with the logo as it was, when it has colours or stands out already.
+pub fn recolour_logo(pixels: &mut [u8], on_light: bool) -> bool {
+    const SOLID: u8 = 128;
+    const GREY_SPREAD: u8 = 40;
+    const GREY_SHARE: f64 = 0.9;
+    const LIGHT: f64 = 0.6;
+    const DARK: f64 = 0.4;
 
-    #[derive(Clone, Copy, Default)]
-    struct Bucket {
-        count: u64,
-        r: u64,
-        g: u64,
-        b: u64,
+    let (mut solid, mut grey, mut brightness) = (0_u64, 0_u64, 0.0);
+    for pixel in pixels.chunks_exact(4).filter(|pixel| pixel[3] >= SOLID) {
+        let (b, g, r) = (pixel[0], pixel[1], pixel[2]);
+        solid += 1;
+        grey += u64::from(r.max(g).max(b) - r.min(g).min(b) <= GREY_SPREAD);
+        brightness += 0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b);
     }
-
-    let mut buckets = vec![Bucket::default(); BUCKETS];
-    let step_x = (image.width / 64).max(1);
-    let step_y = (image.height / 64).max(1);
-
-    for y in (0..image.height).step_by(step_y) {
-        for x in (0..image.width).step_by(step_x) {
-            let (b, g, r, a) = image.pixel(x, y);
-            if a < MIN_ALPHA {
-                continue;
-            }
-            let index =
-                (usize::from(r >> 4) << 8) | (usize::from(g >> 4) << 4) | usize::from(b >> 4);
-            let bucket = &mut buckets[index];
-            bucket.count += 1;
-            bucket.r += u64::from(r);
-            bucket.g += u64::from(g);
-            bucket.b += u64::from(b);
-        }
+    if solid == 0 || (grey as f64) < solid as f64 * GREY_SHARE {
+        return false;
     }
-
-    let average = |bucket: &Bucket| Rgb {
-        r: (bucket.r / bucket.count) as u8,
-        g: (bucket.g / bucket.count) as u8,
-        b: (bucket.b / bucket.count) as u8,
+    let average = brightness / solid as f64 / 255.0;
+    let shade = match on_light {
+        true if average >= LIGHT => 0,
+        false if average <= DARK => 255,
+        _ => return false,
     };
-
-    buckets
-        .iter()
-        .filter(|bucket| bucket.count > 0)
-        .max_by_key(|bucket| {
-            let c = average(bucket);
-            let chroma = u64::from(c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b));
-            bucket.count * (1 + chroma / 16)
-        })
-        .map(average)
+    for pixel in pixels.chunks_exact_mut(4).filter(|pixel| pixel[3] != 0) {
+        pixel[..3].fill(shade);
+    }
+    true
 }
 
 /// A video frame as decoders give it: a plane of brightness, then one of half-size colour pairs.
@@ -345,30 +325,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dominant_colour_prefers_vibrant_majority() {
-        #[rustfmt::skip]
-        let pixels = [
-            255, 144, 30, 255,
-            255, 144, 30, 255,
-            255, 144, 30, 255,
-            128, 128, 128, 255,
-        ];
-        let image = BgraImage::new(&pixels, 2, 2).expect("valid image");
-        assert_eq!(
-            dominant_colour(&image),
-            Some(Rgb {
-                r: 30,
-                g: 144,
-                b: 255
-            })
-        );
-    }
+    fn a_grey_logo_is_made_to_stand_out() {
+        let logo = [250, 250, 250, 255, 240, 240, 240, 90, 9, 9, 9, 0];
+        let mut light = logo;
+        assert!(recolour_logo(&mut light, true));
+        // Its edges keep how see-through they are, and what is not there is left alone.
+        assert_eq!(light, [0, 0, 0, 255, 0, 0, 0, 90, 9, 9, 9, 0]);
+        assert!(!recolour_logo(&mut logo.clone(), false));
 
-    #[test]
-    fn dominant_colour_of_transparent_image_is_none() {
-        let pixels = [0u8; 16];
-        let image = BgraImage::new(&pixels, 2, 2).expect("valid image");
-        assert_eq!(dominant_colour(&image), None);
+        let mut dark = [20, 20, 20, 255];
+        assert!(recolour_logo(&mut dark, false));
+        assert_eq!(dark, [255, 255, 255, 255]);
+        assert!(!recolour_logo(&mut [20, 20, 20, 255], true));
+
+        let mut red = [0, 0, 255, 255];
+        assert!(!recolour_logo(&mut red, true) && !recolour_logo(&mut red, false));
+        assert!(!recolour_logo(&mut [0; 8], true));
     }
 
     #[test]

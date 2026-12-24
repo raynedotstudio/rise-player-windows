@@ -95,13 +95,13 @@ public sealed partial class CollectionDetailsPage
     private async Task LoadAlbumAsync(CancellationToken ct)
     {
         // Each part of the page comes from somewhere else, so they load together and each shows as soon as it arrives.
-        // A disc has no videos to look up.
+        // A disc's page shows only what is on the disc.
         var album = ShownAlbum;
         await Task.WhenAll(
             isRemoteAlbum && tracks.Length == 0 ? LoadRemoteAlbumTracksAsync(ct) : Task.CompletedTask,
             LoadAlbumHeroAsync(ct),
             LoadAlbumInfoAsync(ct),
-            LoadMoreAlbumsAsync(ct),
+            isDisc ? Task.CompletedTask : LoadMoreAlbumsAsync(ct),
             isDisc
                 ? Task.CompletedTask
                 : MusicVideos.LoadAsync(token => StreamingCatalog.GetAlbumVideosAsync(album.Title, album.Artist, album.Paths, token), ct));

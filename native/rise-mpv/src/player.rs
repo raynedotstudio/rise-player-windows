@@ -13,7 +13,7 @@ use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
 use serde::{Deserialize, Serialize};
 
 use crate::meter::{lock, LoudnessMeter};
-use crate::{Event as MpvEvent, Mpv, MpvError};
+use crate::{stream, Event as MpvEvent, Mpv, MpvError};
 
 /// mpv honours volumes up to this, which is what the boost above 100 uses.
 const VOLUME_CEILING: i32 = 200;
@@ -708,7 +708,7 @@ impl Source {
         };
         Self {
             path: path.to_owned(),
-            url: url.to_owned(),
+            url: stream::address_for(url).into_owned(),
             options,
         }
     }
@@ -1377,7 +1377,8 @@ impl Shared {
         };
         Metadata {
             title: self.mpv.text("metadata/title"),
-            media_title: self.mpv.text("media-title"),
+            media_title: stream::name_for(&self.mpv.text("path"))
+                .unwrap_or_else(|| self.mpv.text("media-title")),
             artist: self.mpv.text("metadata/artist"),
             album: self.mpv.text("metadata/album"),
             tracks: self.track_prefixes().filter_map(describe).collect(),

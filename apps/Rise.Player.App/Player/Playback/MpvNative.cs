@@ -89,10 +89,6 @@ internal static class MpvNative
     internal static extern int mpv_initialize(IntPtr handle);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int mpv_stream_cb_add_ro(IntPtr handle,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string protocol, IntPtr userData, IntPtr openFn);
-
-    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int mpv_command(IntPtr handle, IntPtr args);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

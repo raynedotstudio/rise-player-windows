@@ -442,11 +442,11 @@ fn a_file_is_converted_whole_or_not_at_all() {
         kbps: 0,
         deinterlace: false,
     };
-    let cancelled = sound.run(&library, |_| {}, |_| false);
+    let cancelled = sound.run(&library, |_| false);
     assert_eq!(cancelled, Err(ConvertError::Cancelled));
     assert_eq!(files(), 0);
 
-    sound.run(&library, |_| {}, |_| true).expect("convert");
+    sound.run(&library, |_| true).expect("convert");
     let bytes = std::fs::read(&sound.destination).expect("file");
     assert!(bytes.starts_with(b"fLaC") && bytes.len() > 10_000);
     assert_eq!(files(), 1);
@@ -455,7 +455,7 @@ fn a_file_is_converted_whole_or_not_at_all() {
         source: folder.join("missing.mp3").to_string_lossy().into_owned(),
         ..sound
     };
-    let failed = missing.run(&library, |_| {}, |_| true);
+    let failed = missing.run(&library, |_| true);
     assert!(matches!(failed, Err(ConvertError::Failed(_))), "{failed:?}");
     assert_eq!(files(), 1);
     let _ = std::fs::remove_dir_all(&folder);

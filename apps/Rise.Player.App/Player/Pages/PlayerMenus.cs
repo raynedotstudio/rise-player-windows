@@ -465,19 +465,6 @@ internal sealed class PlayerMenus : IDisposable
         });
     }
 
-    private void AddVideoTrackMenu(IList<MenuFlyoutItemBase> items)
-    {
-        object? previousVideo = null;
-        updates.Add(() =>
-        {
-            if (!ReferenceEquals(previousVideo, model.VideoTracks))
-            {
-                previousVideo = model.VideoTracks;
-                FillTracks(items, model.VideoTracks, model.SelectVideoTrackCommand, includeOff: false);
-            }
-        });
-    }
-
     private void AddTracks(IList<MenuFlyoutItemBase> items)
     {
         var audio = Submenu(items, Strings.Get("Menu_Audio_Track.Text"), "\uED1F", () => model.CanSelectAudioTracks);
@@ -505,20 +492,6 @@ internal sealed class PlayerMenus : IDisposable
                 Command = command, CommandParameter = track.Id.ToString(CultureInfo.InvariantCulture),
                 GroupName = group
             });
-    }
-
-    private void AddFit(IList<MenuFlyoutItemBase> items)
-    {
-        foreach (var (label, glyph, mode) in new[]
-        {
-            (Strings.Get("Menu_Fit_Window.Text"), "\uE799", VideoFitMode.Fit), (Strings.Get("Menu_Zoom_Fill.Text"), "\uE740", VideoFitMode.Fill),
-            (Strings.Get("Menu_Zoom_Height.Text"), "\uE74A", VideoFitMode.Height), (Strings.Get("Menu_Zoom_Width.Text"), "\uE746", VideoFitMode.Width),
-            (Strings.Get("Menu_Stretch.Text"), "\uE9A6", VideoFitMode.Stretch), (Strings.Get("Menu_Rendered_Size.Text"), "\uE1D9", VideoFitMode.Original)
-        })
-        {
-            var radio = Radio(items, label, glyph, model.SelectVideoFitCommand, mode.ToString(), () => model.FitMode == mode);
-            if (mode == VideoFitMode.Fill) radio.KeyboardAcceleratorTextOverride = "Ctrl+Shift+Z";
-        }
     }
 
     // Shared icon factory routes media-font glyphs (play, playlist, CD, album) to the right font.

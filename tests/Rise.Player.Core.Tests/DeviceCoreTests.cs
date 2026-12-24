@@ -30,43 +30,62 @@ public sealed class DeviceCoreTests
     }
 
     [TestMethod]
-    public async Task Identify_UsesEveryClue()
+    public async Task Describe_UsesWhatWasFound()
     {
-        var ipad = await Core.IdentifyAsync(new AppleDeviceClues(
-            Name: "My iPad",
-            Model: "iPad",
-            UsbProduct: "12AB",
-            Serial: "DMPC12345678",
-            Firmware: "18.3",
-            ModelNumber: "iPad8,11",
-            Udid: "00008027-0011223344556677",
-            Colour: "2",
-            HardwareModel: "J420AP"));
+        var root = Directory.CreateTempSubdirectory("rise-ipod-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "iPod_Control", "Device"));
+            await File.WriteAllTextAsync(Path.Combine(root, "iPod_Control", "Device", "SysInfo"), "ModelNumStr: MA146\n");
+            var ipod = await Core.DescribeAsync(new AppleDeviceFound("gone", root, "USB drive", "iPod", HardwareIds: ["USB\\VID_05AC&REV_0130"]));
 
-        var expected = new AppleDeviceHardwareInfo(
-            "iPad",
-            "iPad Pro 12.9-inch (4th generation) (Wi-Fi)",
-            "Silver",
-            "18.3",
-            "iPad8,11",
-            "DMPC12345678",
-            "J420AP",
-            "00008027-0011223344556677",
-            "ipad/Pro/ipad-pro-12point9-2.png");
-        Assert.AreEqual(expected, ipad);
+            Assert.AreEqual("USB drive", ipod.Name);
+            Assert.AreEqual("iPod", ipod.Hardware.DeviceType);
+            Assert.IsTrue(ipod.Hardware.IconPath.Length > 0);
+            Assert.IsNull(ipod.TotalBytes);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [TestMethod]
-    public async Task Telemetry_ReadsStorageBatteryAndApps()
+    public async Task Ios_AnswersNothingWithoutADevice()
     {
-        const string usage = "<plist><dict><key>TotalDiskCapacity</key><integer>1000</integer><key>AmountDataAvailable</key><integer>400</integer></dict></plist>";
-        const string battery = "<plist><dict><key>BatteryCurrentCapacity</key><integer>81</integer><key>BatteryIsCharging</key><true/></dict></plist>";
-        const string apps = "<plist><array><dict><key>CFBundleIdentifier</key><string>com.a</string><key>CFBundleName</key><string>A</string><key>StaticDiskUsage</key><integer>200</integer></dict></array></plist>";
-        var telemetry = await Core.ReadTelemetryAsync(new AppleIosAnswers(DiskUsage: usage, Battery: battery, Apps: apps, MediaAudioBytes: 50));
+        // Pretends to be a device that is not there. With a real one plugged in, that would answer instead.
+        if (await Core.OpenDocumentsAsync("none", "com.none") is not null) Assert.Inconclusive("A device is connected.");
+        Assert.IsFalse(await Core.EjectAsync("gone", null));
+        var folder = Path.Combine(Path.GetTempPath(), $"rise-none-{Guid.NewGuid():N}");
+        Assert.AreEqual(0, (await Core.ReadAppIconsAsync("none", ["com.none"], folder)).Count);
+        var reading = await Core.ReadIosAsync("none", folder);
+        if (reading.Storage is null) Assert.AreEqual(0, reading.Apps.Count);
+        Assert.IsFalse(Directory.Exists(folder));
+    }
 
-        Assert.AreEqual(new AppleIosDiskUsage(1000, 400, 50, 0, 0, 200, 0, 0, 350), telemetry.Storage);
-        Assert.AreEqual(new AppleIosBatteryInfo(81, true, false), telemetry.Battery);
-        Assert.AreEqual(new AppleIosApp("A", "com.a", string.Empty, false), telemetry.Apps.Single());
+    [TestMethod]
+    public async Task Documents_ReportThatTheyWereClosed()
+    {
+        var documents = new AppleAppDocuments(Core, uint.MaxValue);
+        var error = await Assert.ThrowsExactlyAsync<RiseCoreException>(() => documents.ListAsync(AppleAppDocuments.RootPath));
+        Assert.AreEqual("The documents were closed.", error.Message);
+        await documents.CloseAsync();
+    }
+
+    [TestMethod]
+    public async Task SystemIcon_IsKept()
+    {
+        var folder = Directory.CreateTempSubdirectory("rise-icons-").FullName;
+        try
+        {
+            var icon = await Core.SystemIconAsync(MediaDeviceKind.AudioRecorder, folder);
+            Assert.IsTrue(File.Exists(icon));
+            Assert.AreEqual(folder, Path.GetDirectoryName(icon));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [TestMethod]
@@ -80,9 +99,8 @@ public sealed class DeviceCoreTests
             var episode = Path.Combine(root, "TV Shows", "Pilot.mkv");
             await File.WriteAllBytesAsync(episode, new byte[3]);
 
-            Assert.IsNull(await Core.ReadIpodNameAsync(root));
+            Assert.AreNotEqual("Kitchen", (await Core.ReadIpodAsync(root)).Name);
             Assert.IsTrue(await Core.RenameIpodAsync(root, "Kitchen"));
-            Assert.AreEqual("Kitchen", await Core.ReadIpodNameAsync(root));
 
             var library = await Core.ReadIpodAsync(root);
             Assert.AreEqual("Kitchen", library.Name);

@@ -1,3 +1,7 @@
+GeneralUser GS
+
+Native\GeneralUser-GS.sf2 is GeneralUser GS v2.0.3 by S. Christian Collins, unchanged. Its license is in GeneralUser-GS-LICENSE.txt. See http://www.schristiancollins.com
+
 libmpv runtime provenance
 
 Source: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111

@@ -91,6 +91,49 @@ pub fn normalise(stored: &[SidebarSection]) -> Vec<SidebarSection> {
     layout
 }
 
+/// Something the user does to a sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Edit {
+    /// Moves the item within its section.
+    Top,
+    Up,
+    Down,
+    Bottom,
+    HideItem,
+    /// Hides the whole section, whichever item was asked about.
+    HideSection,
+}
+
+/// The layout after an edit. `None` when it has no such section or item.
+pub fn edit(
+    mut layout: Vec<SidebarSection>,
+    section: &str,
+    item: &str,
+    edit: Edit,
+) -> Option<Vec<SidebarSection>> {
+    let section = layout.iter_mut().find(|own| own.id == section)?;
+    if edit == Edit::HideSection {
+        section.visible = false;
+        return Some(layout);
+    }
+    let from = section.items.iter().position(|own| own.id == item)?;
+    let last = section.items.len() - 1;
+    let to = match edit {
+        Edit::Top => 0,
+        Edit::Up => from.saturating_sub(1),
+        Edit::Down => last.min(from + 1),
+        Edit::Bottom => last,
+        Edit::HideItem | Edit::HideSection => {
+            section.items[from].visible = false;
+            from
+        }
+    };
+    let moved = section.items.remove(from);
+    section.items.insert(to, moved);
+    Some(layout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +167,45 @@ mod tests {
             .collect();
         assert_eq!(items, ["explore", "albums", "artists", "songs"]);
         assert_eq!(normalise(&[]), default_layout());
+    }
+
+    #[test]
+    fn items_move_within_their_section() {
+        let music = |item: &str, change| -> Option<Vec<String>> {
+            let layout = edit(default_layout(), "music", item, change)?;
+            Some(layout[1].items.iter().map(|own| own.id.clone()).collect())
+        };
+        let order = |ids: [&str; 4]| Some(ids.map(str::to_owned).to_vec());
+        let same = order(["explore", "songs", "albums", "artists"]);
+        assert_eq!(
+            music("artists", Edit::Top),
+            order(["artists", "explore", "songs", "albums"])
+        );
+        assert_eq!(
+            music("artists", Edit::Up),
+            order(["explore", "songs", "artists", "albums"])
+        );
+        assert_eq!(
+            music("songs", Edit::Down),
+            order(["explore", "albums", "songs", "artists"])
+        );
+        assert_eq!(
+            music("songs", Edit::Bottom),
+            order(["explore", "albums", "artists", "songs"])
+        );
+        assert_eq!(music("explore", Edit::Up), same);
+        assert_eq!(music("artists", Edit::Down), same);
+        assert_eq!(music("gone", Edit::Top), None);
+        assert_eq!(edit(default_layout(), "gone", "songs", Edit::Top), None);
+    }
+
+    #[test]
+    fn what_is_hidden_keeps_its_place() {
+        let layout = edit(default_layout(), "music", "songs", Edit::HideItem).expect("an item");
+        assert!(layout[1].visible);
+        assert_eq!(layout[1].items[1].id, "songs");
+        assert!(!layout[1].items[1].visible);
+        let layout = edit(layout, "music", "", Edit::HideSection).expect("a section");
+        assert!(!layout[1].visible && layout[0].visible);
     }
 }

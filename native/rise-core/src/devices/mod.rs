@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::is_blank;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MediaDeviceKind {
     MediaPlayer,

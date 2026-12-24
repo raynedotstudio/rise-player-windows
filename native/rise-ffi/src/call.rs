@@ -14,12 +14,15 @@ use rise_core::colour::{self, Colour};
 use rise_core::imaging::BgraImage;
 use rise_core::lyrics::{self, Sheet};
 use rise_core::media::{details, formats, source};
-use rise_core::playback::{edits, equaliser, filters, plugins};
+use rise_core::playback::{edits, equaliser, filters, plugins, sphere};
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
+use rise_core::streaming::client::Tab;
 use rise_core::streaming::{albums, deezer, discography, item_ref, quality, spotify};
 use rise_core::transport::TransportLayout;
 use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
+use rise_system::devices as connected;
+use rise_system::devices::apple::{self, documents};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -156,6 +159,7 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "spotify.planOf" => json_buffer(&spotify::account::plan_of(a.text("product")?)),
 
         // Any service.
+        "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?, a.get("isFused")?)),
         "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
         "streaming.formatSelector" => json_buffer(&quality::format_selector(
             a.text("quality")?,
@@ -229,6 +233,16 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             // It applies here even when the app cannot be told.
             json_buffer(&equaliser::choose(path, a.text("profile")?).0)
         }
+        // Looking around a 360° video.
+        "sphere.drag" => json_buffer(&a.get::<sphere::View>("view")?.dragged(
+            a.get("across")?,
+            a.get("down")?,
+            a.get("width")?,
+            a.get("height")?,
+        )),
+        "sphere.widen" => json_buffer(&a.get::<sphere::View>("view")?.widened(a.get("degrees")?)),
+        "sphere.shaderOptions" => json_buffer(&a.get::<sphere::View>("view")?.shader_options()),
+
         "playback.videoFilters" => {
             let adjustments: Vec<(String, f64)> = a
                 .get::<Map<String, Value>>("adjustments")?
@@ -252,7 +266,37 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "settings.normaliseSidebar" => {
             json_buffer(&sidebar::normalise(&a.get::<Vec<_>>("stored")?))
         }
-        "settings.parseTransportLayout" => json_buffer(&TransportLayout::parse(a.text("text")?)),
+        "settings.editSidebar" => json_buffer(&sidebar::edit(
+            a.get("stored")?,
+            a.text("section")?,
+            a.text("item")?,
+            a.get("edit")?,
+        )),
+        // The playback controls, as `{left, center, right, overflow, text}`. `text` is what is stored.
+        "settings.parseTransportLayout" => transport(&TransportLayout::parse(a.text("text")?)),
+        "settings.placeTransportControl" => {
+            let mut layout = TransportLayout::parse(a.text("text")?);
+            layout.place(
+                a.text("control")?,
+                a.get("section")?,
+                a.get("place")?,
+                &a.get::<Vec<_>>("hidden")?,
+            );
+            transport(&layout)
+        }
+        // The audio CD in a drive, as `{discId, text, tracks}`.
+        "cd.read" => json_buffer(&rise_system::cd::read(a.text("device")?)?),
+        "cd.drives" => json_buffer(&rise_system::cd::drives()),
+        "cd.discIn" => json_buffer(&rise_system::cd::disc_in(a.text("drive")?)),
+        // Where libmpv is, for what is not given it: looping videos, except on Windows.
+        "mpv.useLibrary" => {
+            rise_mpv::use_library(Path::new(a.text("path")?));
+            json_buffer(&())
+        }
+        "midi.useSoundFont" => {
+            rise_mpv::use_sound_font(Path::new(a.text("path")?));
+            json_buffer(&())
+        }
         "cd.nameDisc" => {
             let release: Option<cd_metadata::LookupRelease> = a.get("release")?;
             json_buffer(&cd_metadata::name_disc(
@@ -309,11 +353,67 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "devices.identify" => json_buffer(&devices::apple::identify(&a.get("clues")?)),
         "devices.ask" => json_buffer(&devices::usbmux::ask(a.text("udid")?)),
         "devices.telemetry" => json_buffer(&devices::telemetry::read(&a.get("answers")?)),
-        "devices.name" => json_buffer(&devices::ipod::name(Path::new(a.text("path")?))),
-        "devices.library" => json_buffer(&devices::ipod::library(Path::new(a.text("path")?))),
-        "devices.rename" => json_buffer(&devices::ipod::rename(
+        "devices.name" => json_buffer(&connected::name(Path::new(a.text("path")?))),
+        "devices.library" => json_buffer(&connected::library(Path::new(a.text("path")?))),
+        "devices.rename" => json_buffer(&connected::rename(
             Path::new(a.text("path")?),
             a.text("name")?,
+        )?),
+        "devices.describe" => json_buffer(&connected::describe(
+            &a.get("device")?,
+            Path::new(a.text("libraries")?),
+        )),
+        "devices.eject" => {
+            let path: Option<String> = a.get("path")?;
+            json_buffer(&connected::eject(
+                a.text("id")?,
+                path.as_deref().map(Path::new),
+            ))
+        }
+        "devices.icon" => json_buffer(&connected::icon(
+            a.get("kind")?,
+            Path::new(a.text("folder")?),
+        )?),
+        // iPhones and iPads. `libraries` is the folder with libimobiledevice in it.
+        "devices.apple.read" => json_buffer(&apple::read(
+            Path::new(a.text("libraries")?),
+            a.text("udid")?,
+            Path::new(a.text("wallpapers")?),
+        )),
+        "devices.apple.rename" => json_buffer(&apple::rename(
+            Path::new(a.text("libraries")?),
+            a.text("udid")?,
+            a.text("name")?,
+        )),
+        "devices.apple.icons" => json_buffer(&apple::icons(
+            Path::new(a.text("libraries")?),
+            a.text("udid")?,
+            &a.get::<Vec<_>>("apps")?,
+            Path::new(a.text("folder")?),
+        )?),
+        // The documents of an app on one. The number `open` gives is good until `close`.
+        "devices.documents.open" => json_buffer(&documents::open(
+            Path::new(a.text("libraries")?),
+            a.text("udid")?,
+            a.text("app")?,
+        )),
+        "devices.documents.close" => json_buffer(&documents::close(a.get("number")?)),
+        "devices.documents.list" => {
+            json_buffer(&documents::list(a.get("number")?, a.text("folder")?)?)
+        }
+        "devices.documents.save" => json_buffer(&documents::save(
+            a.get("number")?,
+            &a.get::<Vec<_>>("paths")?,
+            Path::new(a.text("folder")?),
+        )?),
+        "devices.documents.add" => json_buffer(&documents::add_files(
+            a.get("number")?,
+            &a.get::<Vec<_>>("files")?,
+            a.text("folder")?,
+        )?),
+        "devices.documents.delete" => json_buffer(&documents::delete(
+            a.get("number")?,
+            &a.get::<Vec<_>>("paths")?,
         )?),
         "devices.wallpaper" => json_buffer(&devices::wallpapers::pick(
             &a.get::<Vec<_>>("names")?,
@@ -333,6 +433,19 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
 
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
     }
+}
+
+fn transport(layout: &TransportLayout) -> FfiResult<RiseBuffer> {
+    #[derive(serde::Serialize)]
+    struct Stored<'a> {
+        #[serde(flatten)]
+        layout: &'a TransportLayout,
+        text: String,
+    }
+    json_buffer(&Stored {
+        layout,
+        text: layout.text(),
+    })
 }
 
 fn order(args: &Args) -> FfiResult<Vec<i32>> {

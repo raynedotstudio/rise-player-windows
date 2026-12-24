@@ -57,7 +57,7 @@ internal sealed record AppleDeviceLibrarySnapshot(
     long? FreeBytesOverride = null,
     AppleIosBatteryInfo? Battery = null,
     IReadOnlyList<AppleDeviceAppItem>? Apps = null,
-    byte[]? WallpaperPng = null,
+    string? DeviceWallpaper = null,
     string BuildVersion = "");
 
 internal static class AppleDeviceLibraryService
@@ -85,6 +85,7 @@ internal static class AppleDeviceLibraryService
         string? name,
         string? model,
         string? rootPath,
+        string wallpaperFolder,
         AppleDeviceHardwareInfo? cachedHardware = null,
         CancellationToken cancellationToken = default)
     {
@@ -94,7 +95,7 @@ internal static class AppleDeviceLibraryService
             return await LoadFromMassStorageAsync(core, deviceId, name, model, rootPath, cachedHardware).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return await LoadFromPortableStorageAsync(core, deviceId, name, model, cachedHardware, cancellationToken).ConfigureAwait(false);
+        return await LoadFromPortableStorageAsync(core, deviceId, name, model, wallpaperFolder, cachedHardware, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<AppleDeviceLibrarySnapshot> LoadFromMassStorageAsync(
@@ -106,14 +107,8 @@ internal static class AppleDeviceLibraryService
         AppleDeviceHardwareInfo? cachedHardware)
     {
         var library = await core.ReadIpodAsync(rootPath).ConfigureAwait(false);
-        var hardware = cachedHardware;
-        if (hardware is null)
-        {
-            var (usbPid, serial, revision) = await Task.Run(() => MediaDeviceService.QueryUsbStorageIdentity(deviceId, rootPath)).ConfigureAwait(false);
-            hardware = await core.IdentifyAsync(new AppleDeviceClues(name, model, rootPath, usbPid, serial, revision)).ConfigureAwait(false);
-        }
-
-        var deviceName = new[] { library.Name, MediaDeviceService.ReadVolumeLabel(rootPath), name, hardware.DeviceType }
+        var hardware = cachedHardware ?? await DescribeAsync(core, deviceId, name, model, rootPath).ConfigureAwait(false);
+        var deviceName = new[] { library.Name, name, hardware.DeviceType }
             .First(known => !string.IsNullOrWhiteSpace(known))!;
         var media = library.Media
             .Select(item => new AppleDeviceMediaItem(item.Title, item.Subtitle, FormatDuration(TimeSpan.FromMilliseconds(item.DurationMs)), item.Path, null, item.Category))
@@ -135,10 +130,11 @@ internal static class AppleDeviceLibraryService
         string deviceId,
         string? name,
         string? model,
+        string wallpaperFolder,
         AppleDeviceHardwareInfo? cachedHardware,
         CancellationToken cancellationToken)
     {
-        var hardware = cachedHardware ?? await core.IdentifyAsync(new AppleDeviceClues(name, model)).ConfigureAwait(false);
+        var hardware = cachedHardware ?? await DescribeAsync(core, deviceId, name, model, null).ConfigureAwait(false);
         var deviceName = string.IsNullOrWhiteSpace(name) ? hardware.DeviceType : name;
         var music = new List<AppleDeviceMediaItem>();
         var movies = new List<AppleDeviceMediaItem>();
@@ -164,26 +160,13 @@ internal static class AppleDeviceLibraryService
             }
         }, cancellationToken);
 
-        var telemetryTask = Task.Run(async () =>
-        {
-            try
-            {
-                var reading = LibimobiledeviceBridge.ReadDevice(hardware.Udid);
-                return (Reading: reading, Telemetry: await core.ReadTelemetryAsync(reading.Answers).ConfigureAwait(false));
-            }
-            catch (Exception ex)
-            {
-                // The media found by the scan is still worth showing without telemetry.
-                Debug.WriteLine($"Device telemetry failed: {ex}");
-                return (Reading: new AppleIosReading(new AppleIosAnswers()), Telemetry: new AppleIosTelemetry(null, null, []));
-            }
-        }, cancellationToken);
+        var readingTask = core.ReadIosAsync(hardware.Udid, wallpaperFolder);
 
-        // Neither native call can be interrupted, so a device that stops answering is left behind rather than waited for.
-        await Task.WhenAll(portableTask, telemetryTask).WaitAsync(cancellationToken).ConfigureAwait(false);
-        var (reading, telemetry) = await telemetryTask.ConfigureAwait(false);
+        // Neither can be interrupted, so a device that stops answering is left behind rather than waited for.
+        await Task.WhenAll(portableTask, readingTask).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var reading = await readingTask.ConfigureAwait(false);
 
-        var disk = telemetry.Storage;
+        var disk = reading.Storage;
         return new AppleDeviceLibrarySnapshot(
             deviceName,
             hardware,
@@ -200,51 +183,17 @@ internal static class AppleDeviceLibraryService
             OtherBytes: disk?.OtherBytes ?? 0,
             TotalBytesOverride: disk?.TotalBytes,
             FreeBytesOverride: disk?.FreeBytes,
-            Battery: telemetry.Battery,
-            Apps: telemetry.Apps
+            Battery: reading.Battery,
+            Apps: reading.Apps
                 .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(app => new AppleDeviceAppItem(app.Name, app.BundleId, app.Version, app.SharesFiles))
                 .ToList(),
-            WallpaperPng: reading.WallpaperPng,
-            BuildVersion: reading.BuildVersion);
+            DeviceWallpaper: reading.Wallpaper,
+            BuildVersion: reading.Build);
     }
 
-    /// <summary>Gives a device that shows up as a drive another name, on the drive and in an iPod's own files.</summary>
-    public static async Task<bool> RenameMassStorageDeviceAsync(DeviceCore core, string rootPath, string newName)
-    {
-        var trimmed = newName.Trim();
-        var updatedAny = false;
-        try
-        {
-            updatedAny = await core.RenameIpodAsync(rootPath, trimmed).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // The volume label may still take the name. The caller reports failure only when neither did.
-            Debug.WriteLine($"The iPod's name could not be written: {ex.Message}");
-        }
-
-        return await Task.Run(() => TrySetVolumeLabel(rootPath, trimmed)).ConfigureAwait(false) || updatedAny;
-    }
-
-    private static bool TrySetVolumeLabel(string rootPath, string label)
-    {
-        try
-        {
-            var drive = new DriveInfo(rootPath);
-            if (drive.IsReady && label.Length <= 11)
-            {
-                drive.VolumeLabel = label;
-                return true;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
-        {
-            Debug.WriteLine($"Volume label could not be changed: {ex.Message}");
-        }
-
-        return false;
-    }
+    private static async Task<AppleDeviceHardwareInfo> DescribeAsync(DeviceCore core, string deviceId, string? name, string? model, string? rootPath) =>
+        (await core.DescribeAsync(new AppleDeviceFound(deviceId, rootPath, name ?? string.Empty, model ?? string.Empty)).ConfigureAwait(false)).Hardware;
 
     private static async Task ScanPortableFolderAsync(
         StorageFolder folder,

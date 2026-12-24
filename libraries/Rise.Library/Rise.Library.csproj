@@ -10,17 +10,49 @@
 	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <!--
-    rise_core.dll comes from the Rust workspace in native/ (cargo build, release profile, package rise-ffi;
-    pass a target triple when cross-building). A RID-specific build wins over the host build.
+    rise_core.dll comes from the Rust workspace in native/. Cargo runs on every build and does nothing
+    when no Rust code has changed. Set BuildRiseCore to false to use the library that is already there.
   -->
   <PropertyGroup>
-    <RiseNativeTarget>$(MSBuildThisFileDirectory)..\..\native\target\</RiseNativeTarget>
+    <RiseNative>$(MSBuildThisFileDirectory)..\..\native\</RiseNative>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RiseNativeTriple>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-x64'">x86_64-pc-windows-msvc</RiseNativeTriple>
-    <RiseCoreDll Condition="'$(RiseNativeTriple)' != '' And Exists('$(RiseNativeTarget)$(RiseNativeTriple)\release\rise_core.dll')">$(RiseNativeTarget)$(RiseNativeTriple)\release\rise_core.dll</RiseCoreDll>
-    <RiseCoreDll Condition="'$(RiseCoreDll)' == '' And Exists('$(RiseNativeTarget)release\rise_core.dll')">$(RiseNativeTarget)release\rise_core.dll</RiseCoreDll>
+    <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-x86'">i686-pc-windows-msvc</RiseNativeTriple>
+    <!-- A build for this computer needs no target of its own, and shares its files with plain cargo. -->
+    <RiseHost>win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RiseHost>
+    <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == '$(RiseHost)'"></RiseNativeTriple>
+    <RiseCoreDll>$(RiseNative)target\release\rise_core.dll</RiseCoreDll>
+    <RiseCoreDll Condition="'$(RiseNativeTriple)' != ''">$(RiseNative)target\$(RiseNativeTriple)\release\rise_core.dll</RiseCoreDll>
+
+    <BuildRiseCore Condition="'$(BuildRiseCore)' == ''">true</BuildRiseCore>
+    <BuildRiseCore Condition="'$(DesignTimeBuild)' == 'true' Or '$(NoBuild)' == 'true'">false</BuildRiseCore>
   </PropertyGroup>
-  <ItemGroup Condition="'$(RiseCoreDll)' != ''">
-    <Content Include="$(RiseCoreDll)" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  <ItemGroup>
+    <!-- Visual Studio skips a project whose inputs are unchanged, and does not know of these. -->
+    <UpToDateCheckInput Include="$(RiseNative)Cargo.*;$(RiseNative)rise-*\**\*.rs;$(RiseNative)rise-*\**\*.toml" />
   </ItemGroup>
+
+  <Target Name="BuildRiseCore" BeforeTargets="AssignTargetPaths" Condition="'$(BuildRiseCore)' == 'true'">
+    <PropertyGroup>
+      <!-- An editor that was open while Rust was installed does not have it on its path. -->
+      <_Cargo Condition="'$(CARGO_HOME)' != '' And Exists('$(CARGO_HOME)\bin\cargo.exe')">$(CARGO_HOME)\bin\cargo.exe</_Cargo>
+      <_Cargo Condition="'$(_Cargo)' == '' And Exists('$(USERPROFILE)\.cargo\bin\cargo.exe')">$(USERPROFILE)\.cargo\bin\cargo.exe</_Cargo>
+      <_CargoTarget Condition="'$(RiseNativeTriple)' != ''"> --target $(RiseNativeTriple)</_CargoTarget>
+    </PropertyGroup>
+    <Exec Command="where cargo" Condition="'$(_Cargo)' == ''" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_NoCargo" />
+    </Exec>
+    <PropertyGroup>
+      <_Cargo Condition="'$(_Cargo)' == '' And '$(_NoCargo)' == '0'">cargo</_Cargo>
+    </PropertyGroup>
+    <Warning Condition="'$(_Cargo)' == '' And Exists('$(RiseCoreDll)')" Text="Rust is not installed, so rise_core.dll was not rebuilt and may be out of date. Get Rust from https://rustup.rs." />
+    <Exec Condition="'$(_Cargo)' != ''" Command="&quot;$(_Cargo)&quot; build --release -p rise-ffi$(_CargoTarget)" WorkingDirectory="$(RiseNative)" StandardErrorImportance="high" />
+  </Target>
+
+  <Target Name="IncludeRiseCore" AfterTargets="BuildRiseCore" BeforeTargets="AssignTargetPaths">
+    <Error Condition="!Exists('$(RiseCoreDll)') And '$(DesignTimeBuild)' != 'true'" Text="There is no $(RiseCoreDll). Install Rust from https://rustup.rs and build again." />
+    <ItemGroup>
+      <Content Include="$(RiseCoreDll)" Link="rise_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(RiseCoreDll)')" />
+    </ItemGroup>
+  </Target>
 </Project>

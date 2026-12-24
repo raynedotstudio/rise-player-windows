@@ -17,7 +17,7 @@ namespace Rise.App.Player;
 /// The panel that slides in over the right of the content hub and of now playing with the queue, lyrics, settings or
 /// video settings. Pinned, it takes a column of its own and the content moves aside for it. The queue and lyrics are
 /// open or closed for the whole app: moving between the two pages with one of them open shows it there.
-/// Unless it is pinned, a click anywhere else closes it.
+/// Unless it is pinned, a click anywhere else but the playback controls closes it.
 /// </summary>
 public sealed partial class MediaSidebar : UserControl
 {
@@ -97,13 +97,13 @@ public sealed partial class MediaSidebar : UserControl
 
     private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        outsideClick = isActive && !viewModel.IsSidebarPinned && shownPage is { } page && !Contains(e.OriginalSource as DependencyObject)
+        outsideClick = isActive && !viewModel.IsSidebarPinned && shownPage is { } page && !Contains(e.OriginalSource as DependencyObject) && !IsOnPlaybackControls(e)
             ? (e.Pointer.PointerId, page)
             : null;
     }
 
-    // Closes once the click has done its work. A button that closes the sidebar or changes its page has by then done so,
-    // and is left alone. Dragging a song to the queue never gets here, because a drag takes the pointer over.
+    // Closes once the click has done its work. If that closed the sidebar or changed its page, it is left alone.
+    // Dragging a song to the queue never gets here, because a drag takes the pointer over.
     private void OnRootPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (outsideClick is not { } click || click.Pointer != e.Pointer.PointerId) return;
@@ -119,6 +119,17 @@ public sealed partial class MediaSidebar : UserControl
         while (element is not null && element != this) element = VisualTreeHelper.GetParent(element);
         return element is not null;
     }
+
+    // Goes by the place, because a click between two buttons falls through to what is behind them.
+    private bool IsOnPlaybackControls(PointerRoutedEventArgs e)
+    {
+        if (PlaybackControls is not { Visibility: Visibility.Visible, IsHitTestVisible: true } controls) return false;
+        var place = e.GetCurrentPoint(controls).Position;
+        return place.X >= 0 && place.Y >= 0 && place.X <= controls.ActualWidth && place.Y <= controls.ActualHeight;
+    }
+
+    /// <summary>The page's playback controls, which can be used without closing the sidebar.</summary>
+    internal FrameworkElement? PlaybackControls { get; init; }
 
     /// <summary>Raised when settings open or close here, so the media bar's button can show it.</summary>
     internal event Action<bool>? SettingsShownChanged;

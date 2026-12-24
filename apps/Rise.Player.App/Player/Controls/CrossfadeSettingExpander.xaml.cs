@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace Rise.App.Player;
 
-// Crossfade toggle and length picker shared by Settings and onboarding. The host supplies the length bounds.
+// Crossfade toggle and length picker. The host supplies the length bounds.
 public sealed partial class CrossfadeSettingExpander : UserControl
 {
     public static new readonly DependencyProperty IsEnabledProperty = DependencyProperty.Register(

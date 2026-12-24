@@ -64,15 +64,6 @@
   <data name="Common_Open_File" xml:space="preserve">
 	<value>Open file</value>
   </data>
-  <data name="Common_Unknown" xml:space="preserve">
-	<value>Unknown</value>
-  </data>
-  <data name="Common_None" xml:space="preserve">
-	<value>None</value>
-  </data>
-  <data name="Common_Lossless" xml:space="preserve">
-	<value>Lossless</value>
-  </data>
   <data name="Common_Title" xml:space="preserve">
 	<value>Title</value>
   </data>
@@ -97,12 +88,6 @@
   <data name="Common_Location" xml:space="preserve">
 	<value>Location</value>
   </data>
-  <data name="Common_Details" xml:space="preserve">
-	<value>Details</value>
-  </data>
-  <data name="Common_Lyrics" xml:space="preserve">
-	<value>Lyrics</value>
-  </data>
   <data name="Common_File" xml:space="preserve">
 	<value>File</value>
   </data>
@@ -126,9 +111,6 @@
   </data>
   <data name="Lyrics_Empty_Body" xml:space="preserve">
 	<value>This file doesn't have embedded lyrics yet.</value>
-  </data>
-  <data name="Lyrics_Online_Not_Found" xml:space="preserve">
-	<value>No online lyrics found</value>
   </data>
   <data name="Properties_Title" xml:space="preserve">
 	<value>Properties</value>
@@ -187,15 +169,6 @@
   <data name="Convert_Finish" xml:space="preserve">
 	<value>Finish</value>
   </data>
-  <data name="Convert_Media_Video" xml:space="preserve">
-	<value>Video file</value>
-  </data>
-  <data name="Convert_Media_Audio" xml:space="preserve">
-	<value>Audio file</value>
-  </data>
-  <data name="Convert_Estimating" xml:space="preserve">
-	<value>Estimating time remaining...</value>
-  </data>
   <data name="Convert_Almost_Done" xml:space="preserve">
 	<value>Almost done...</value>
   </data>
@@ -211,23 +184,8 @@
   <data name="Convert_Quality_Compact" xml:space="preserve">
 	<value>Compact</value>
   </data>
-  <data name="Convert_Audio_Ogg" xml:space="preserve">
-	<value>Audio - Ogg Vorbis</value>
-  </data>
-  <data name="Convert_Audio_Opus" xml:space="preserve">
-	<value>Audio - Opus</value>
-  </data>
-  <data name="Convert_Error_No_Media" xml:space="preserve">
-	<value>No media is playing.</value>
-  </data>
-  <data name="Errors_Conversion_Failed" xml:space="preserve">
-	<value>Conversion failed.</value>
-  </data>
   <data name="Errors_Player_No_Response" xml:space="preserve">
 	<value>The player did not respond.</value>
-  </data>
-  <data name="Errors_Ui_Queue_Unavailable" xml:space="preserve">
-	<value>The UI queue is unavailable.</value>
   </data>
   <data name="Errors_Unable_To_Save_Tags" xml:space="preserve">
 	<value>Unable to save file tags.</value>
@@ -363,9 +321,6 @@
   </data>
   <data name="Common_Unknown_Value" xml:space="preserve">
 	<value>Unknown</value>
-  </data>
-  <data name="Common_Rise_Media_Player" xml:space="preserve">
-	<value>Rise Media Player</value>
   </data>
   <data name="Common_None_Value" xml:space="preserve">
 	<value>None</value>

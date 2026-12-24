@@ -34,7 +34,8 @@ public sealed record MediaDeviceInfo(
     ulong? TotalBytes = null,
     ulong? FreeBytes = null,
     AppleDeviceHardwareInfo? Hardware = null,
-    string? IconRelativePath = null);
+    string? IconRelativePath = null,
+    string? SystemIconPath = null);
 
 internal static class DeviceStorageText
 {

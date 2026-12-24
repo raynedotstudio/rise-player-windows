@@ -12,7 +12,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::text::case_key;
 
 /// Writes a file aside and moves it into place, making its folder if needed.
-pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -24,8 +24,13 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// A file name that stands for any text: 32 hexadecimal digits, always the same for the same text.
 pub(crate) fn name_for(text: &str) -> String {
+    name_for_bytes(text.as_bytes())
+}
+
+/// As [`name_for`], for what is in a file.
+pub fn name_for_bytes(bytes: &[u8]) -> String {
     let mut name = String::with_capacity(32);
-    for byte in &Sha256::digest(text.as_bytes())[..16] {
+    for byte in &Sha256::digest(bytes)[..16] {
         let _ = write!(name, "{byte:02x}");
     }
     name

@@ -51,8 +51,6 @@ internal static class PlayerSettings
     private const string KeyNoticeAtBottom = "Player.NoticeAtBottom";
     private const string KeyStartInContentHub = "Player.StartInContentHub";
     private const string KeyNoticeTimeout = "Player.NoticeTimeoutSeconds";
-    internal const int DefaultNoticeTimeoutSeconds = 5;
-    internal const int MaxNoticeTimeoutSeconds = 60;
     private const string KeyTransportPreset = "Player.TransportPreset";
     private const string KeyTimeOnSeekBar = "Player.TimeOnSeekBar";
     private const string KeyShuffleRepeatInQueue = "Player.ShuffleRepeatInQueue";
@@ -79,9 +77,7 @@ internal static class PlayerSettings
     private const string KeySimilarArtists = "Internet.SimilarArtists";
     private const string KeyControlsShowWhenPaused = "Player.Controls.ShowWhenPaused";
     private const string KeyControlsDismissSeconds = "Player.Controls.DismissSeconds";
-    internal const int DefaultControlsDismissSeconds = 3;
     private const string KeyVolumeBoostPercent = "Player.Volume.BoostPercent";
-    internal const int MaxVolumeBoostPercent = 100;
     private const string KeyAutoResize = "Player.Video.AutoResize";
     private const string KeyCdRipFormat = "Cd.Rip.Format";
     private const string KeyCdRipBitrate = "Cd.Rip.Bitrate";
@@ -89,16 +85,9 @@ internal static class PlayerSettings
     private const string KeyWindowGlazeOpacity = "Hub.WindowGlaze.Opacity";
     private const string KeyHubMaterial = "Hub.Material";
     private const string KeyAcrylicOpacity = "Hub.Acrylic.Opacity";
-    internal const int DefaultAcrylicOpacity = 80;
-    internal const int DefaultWindowGlazeOpacity = 75;
-    internal const int MaxWindowGlazeOpacity = 75;
     internal const string DefaultHubMaterial = "Mica";
-    internal static readonly string[] SupportedHubMaterials = { "Tabbed", "Mica", "Acrylic" };
 
-    private const string DefaultLanguage = "en-GB";
-    private const string DefaultColourSource = "AlbumArt";
     internal const string DefaultCustomColour = "#FF3B30";
-    private const int DefaultCrossfadeSeconds = 3;
     internal const int DefaultSeekBackSeconds = 10;
     internal const int DefaultSeekForwardSeconds = 30;
     internal static readonly int[] SupportedSeekSeconds = [5, 10, 15, 20, 30];
@@ -107,8 +96,6 @@ internal static class PlayerSettings
 
     internal const int MinCrossfadeSeconds = 1;
     internal const int MaxCrossfadeSeconds = 12;
-
-    internal static readonly string[] SupportedLanguages = { "en-GB", "en-US", "es-ES" };
 
     private const string SettingsFileName = "settings.json";
 

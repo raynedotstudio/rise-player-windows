@@ -158,19 +158,6 @@ pub unsafe extern "C" fn rise_library_watch(
     })
 }
 
-/// Stops `rise_library_watch`. Changes that were not acted on yet are forgotten.
-///
-/// # Safety
-/// `library` must be a live handle.
-#[no_mangle]
-pub unsafe extern "C" fn rise_library_stop_watching(library: *const RiseLibrary) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        unsafe { handle_arg(library, "library") }?.0.stop_watching();
-        Ok(())
-    })
-}
-
 /// Brings the index in line with the files under `request_json`'s folders:
 /// `{"folders": [...], "extensions": [...]?}`. Blocks until done; call it off the UI thread.
 /// Queries keep working meanwhile and see the result once it commits. Writes a JSON

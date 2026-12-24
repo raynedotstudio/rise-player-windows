@@ -7,7 +7,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player.ViewModels;
 
-// Shared catalogue and local install flows for Settings and the welcome screen.
+// Installs extensions from the catalogue or a local package.
 internal sealed partial class ExtensionCatalogViewModel : ObservableObject
 {
     private readonly PlayerViewModel player;
@@ -20,9 +20,6 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
     // Catalogue packages that are missing or newer than the installed copy.
     public async Task<IReadOnlyList<CatalogEntry>> GetInstallableAsync() =>
         await ExtensionStore.Packages.NewerAsync(StreamingShell.Client, withMissing: true);
-
-    public static string CatalogLabel(CatalogEntry entry) =>
-        string.IsNullOrEmpty(entry.Version) ? entry.Name : $"{entry.Name} {entry.Version}";
 
     public Task InstallFromCatalogAsync(CatalogEntry entry) => player.InstallFromCatalogAsync(entry);
 
@@ -37,7 +34,7 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
         return manifest;
     }
 
-    // Picks a local package, confirms it with the user, and installs it. Used by Settings and the welcome screen.
+    // Picks a local package, confirms it with the user, and installs it.
     public async Task ImportLocalAsync(Func<string, string, Task<bool>> confirmInstall)
     {
         var path = await ExtensionStore.PickPackageAsync(App.CurrentWindowHandle);

@@ -93,11 +93,6 @@ impl Manifest {
         candidates.push(self.entry.clone());
         candidates
     }
-
-    /// The manifest's icon glyph as a character, when it names a valid code point.
-    pub fn glyph_char(&self) -> Option<char> {
-        glyph(&self.glyph)
-    }
 }
 
 /// Letters, digits, `-` and `_`. The id names the extension's folder.

@@ -20,6 +20,10 @@ reqwest = { workspace = true, features = ["native-tls-alpn"] }
 [target.'cfg(not(any(windows, target_vendor = "apple")))'.dependencies]
 reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
 
+# Runs proxy scripts, which Windows does itself.
+[target.'cfg(unix)'.dependencies]
+rquickjs = { version = "0.8", default-features = false }
+
 [dev-dependencies]
 flate2.workspace = true
 

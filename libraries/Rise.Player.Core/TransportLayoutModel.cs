@@ -9,52 +9,45 @@ public enum TransportSection { Left, Center, Right, Overflow }
 
 public enum TransportLayoutPreset { Default, Custom }
 
-// Which transport controls sit in which section, and in what order. Pure state, so it can be tested without the UI.
+// Which transport controls sit in which section, and in what order.
 public sealed class TransportLayoutModel
 {
-    private readonly Dictionary<TransportSection, List<TransportControl>> sections = new()
+    private readonly string text;
+    private readonly Dictionary<TransportSection, TransportControl[]> sections;
+
+    private TransportLayoutModel(TransportLayoutDto layout)
     {
-        [TransportSection.Left] = new(),
-        [TransportSection.Center] = new(),
-        [TransportSection.Right] = new(),
-        [TransportSection.Overflow] = new()
-    };
+        text = layout.Text;
+        sections = new()
+        {
+            [TransportSection.Left] = Array.ConvertAll(layout.Left, Enum.Parse<TransportControl>),
+            [TransportSection.Center] = Array.ConvertAll(layout.Center, Enum.Parse<TransportControl>),
+            [TransportSection.Right] = Array.ConvertAll(layout.Right, Enum.Parse<TransportControl>),
+            [TransportSection.Overflow] = Array.ConvertAll(layout.Overflow, Enum.Parse<TransportControl>)
+        };
+    }
 
     public IReadOnlyList<TransportControl> Items(TransportSection section) => sections[section];
 
     public static TransportLayoutModel Default() => Parse(null);
 
-    // Moves a control to the given section at the given index. The index is clamped to the section's length.
-    public void Move(TransportControl control, TransportSection target, int index)
+    // The layout with a control moved to a place in a section. The place counts the controls the user can see there, without
+    // the one moving; the hidden ones keep their places. One past the end is the end.
+    public TransportLayoutModel Place(TransportControl control, TransportSection target, int place,
+        TransportControl hidden = TransportControl.None)
     {
-        // Every control that can be moved is always in a section.
-        if (!sections.Values.Any(items => items.Remove(control))) return;
-        var list = sections[target];
-        list.Insert(Math.Clamp(index, 0, list.Count), control);
-    }
-
-    // Turns a place among the controls the user can see into an index for Move. The hidden controls keep their places,
-    // and the control being moved is not counted.
-    public int IndexAmongShown(TransportControl control, TransportSection target, int shownIndex, TransportControl hidden)
-    {
-        var others = sections[target].Where(item => item != control).ToList();
-        var next = others.Where(item => (hidden & item) == 0).Skip(Math.Max(0, shownIndex)).FirstOrDefault();
-        return next == TransportControl.None ? others.Count : others.IndexOf(next);
+        var names = Enum.GetValues<TransportControl>()
+            .Where(item => item != TransportControl.None && hidden.HasFlag(item)).Select(item => item.ToString()).ToArray();
+        return new(Ask("settings.placeTransportControl",
+            With("text", text).Add("control", control.ToString()).Add("section", target.ToString())
+                .Add("place", Math.Max(0, place), Json.Int32).Add("hidden", names, Json.StringArray),
+            Json.TransportLayoutDto)!);
     }
 
     // Format: "Left:Play,Next|Center:|Right:Volume". Missing controls return to their default section.
-    public string Serialize() => string.Join("|", Enum.GetValues<TransportSection>()
-        .Select(section => $"{section}:{string.Join(",", sections[section])}"));
+    public string Serialize() => text;
 
     // Tolerates damaged text: unknown or repeated names are dropped, and any control left out is placed in its default section.
-    public static TransportLayoutModel Parse(string? text)
-    {
-        var layout = Ask("settings.parseTransportLayout", With("text", text ?? ""), Json.TransportLayoutDto)!;
-        var model = new TransportLayoutModel();
-        model.sections[TransportSection.Left].AddRange(layout.Left.Select(Enum.Parse<TransportControl>));
-        model.sections[TransportSection.Center].AddRange(layout.Center.Select(Enum.Parse<TransportControl>));
-        model.sections[TransportSection.Right].AddRange(layout.Right.Select(Enum.Parse<TransportControl>));
-        model.sections[TransportSection.Overflow].AddRange(layout.Overflow.Select(Enum.Parse<TransportControl>));
-        return model;
-    }
+    public static TransportLayoutModel Parse(string? text) =>
+        new(Ask("settings.parseTransportLayout", With("text", text ?? ""), Json.TransportLayoutDto)!);
 }

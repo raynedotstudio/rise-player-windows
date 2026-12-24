@@ -70,6 +70,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         UnhandledException += (_, e) => AppLog.Append(CrashLogFile, $"{e.Message}\n{e.Exception}\n");
         // A missing or out-of-date rise_core.dll fails here with a clear message, not on first use.
         Rise.Library.Native.RiseCore.EnsureCompatible();
+        Rise.Library.Native.RisePlayer.UseSoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Native", "GeneralUser-GS.sf2"));
         PerfLog.Startup("app ready");
     }
 
