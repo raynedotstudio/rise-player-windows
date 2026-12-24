@@ -9,9 +9,9 @@ public sealed partial class PlayerViewModel
     private void RaiseTransportLayoutChanged() => TransportLayoutChanged?.Invoke(this, EventArgs.Empty);
 
     // The now-playing bar layout. "Default" is the built-in layout; "Custom" is the user's own, saved after every change.
-    internal TransportLayoutPreset TransportPreset { get; private set; } = PlayerSettingsStore.Instance.LoadTransportPreset();
-    internal TransportLayoutModel TransportLayout { get; private set; } = LoadTransportLayout(PlayerSettingsStore.Instance.LoadTransportPreset());
-    internal bool TimeOnSeekBar { get; private set; } = PlayerSettingsStore.Instance.LoadTimeOnSeekBar();
+    internal TransportLayoutPreset TransportPreset { get; private set; } = PlayerSettingsStore.Instance.TransportPreset;
+    internal TransportLayoutModel TransportLayout { get; private set; } = LoadTransportLayout(PlayerSettingsStore.Instance.TransportPreset);
+    internal bool TimeOnSeekBar { get; private set; } = PlayerSettingsStore.Instance.TimeOnSeekBar;
     internal Visibility SeekTimeVisibility => (TimeOnSeekBar && !IsCompactLayout).ToVisibility();
     internal event EventHandler? TransportLayoutChanged;
 
@@ -32,7 +32,7 @@ public sealed partial class PlayerViewModel
 
     private static TransportLayoutModel LoadTransportLayout(TransportLayoutPreset preset) =>
         preset == TransportLayoutPreset.Custom
-            ? TransportLayoutModel.Parse(PlayerSettingsStore.Instance.LoadTransportLayout())
+            ? TransportLayoutModel.Parse(PlayerSettingsStore.Instance.TransportLayout)
             : TransportLayoutModel.Default();
 
     // Controls that have a place in the layout but are shown somewhere else for now.
@@ -50,10 +50,10 @@ public sealed partial class PlayerViewModel
         var moved = TransportLayout.Place(control, section, shownIndex, TransportShownElsewhere);
         if (moved.Serialize() == TransportLayout.Serialize()) return false;
         TransportLayout = moved;
-        transportBeforeMove = (TransportPreset, PlayerSettingsStore.Instance.LoadTransportLayout() ?? "");
+        transportBeforeMove = (TransportPreset, PlayerSettingsStore.Instance.TransportLayout);
         TransportPreset = TransportLayoutPreset.Custom;
-        PlayerSettingsStore.Instance.SaveTransportPreset(TransportPreset);
-        PlayerSettingsStore.Instance.SaveTransportLayout(moved.Serialize());
+        PlayerSettingsStore.Instance.TransportPreset = TransportPreset;
+        PlayerSettingsStore.Instance.TransportLayout = moved.Serialize();
         RaiseTransportLayoutChanged();
         return true;
     }
@@ -63,8 +63,8 @@ public sealed partial class PlayerViewModel
     {
         if (transportBeforeMove is not { } before) return;
         transportBeforeMove = null;
-        PlayerSettingsStore.Instance.SaveTransportLayout(before.Saved);
-        PlayerSettingsStore.Instance.SaveTransportPreset(before.Preset);
+        PlayerSettingsStore.Instance.TransportLayout = before.Saved;
+        PlayerSettingsStore.Instance.TransportPreset = before.Preset;
         TransportPreset = before.Preset;
         TransportLayout = LoadTransportLayout(before.Preset);
         RaiseTransportLayoutChanged();
@@ -76,7 +76,7 @@ public sealed partial class PlayerViewModel
         transportBeforeMove = null;
         TransportPreset = preset;
         TransportLayout = LoadTransportLayout(preset);
-        PlayerSettingsStore.Instance.SaveTransportPreset(preset);
+        PlayerSettingsStore.Instance.TransportPreset = preset;
         RaiseTransportLayoutChanged();
     }
 
@@ -85,18 +85,18 @@ public sealed partial class PlayerViewModel
         if (enabled == TimeOnSeekBar) return;
         TimeOnSeekBar = enabled;
         OnPropertyChanged(nameof(SeekTimeVisibility));
-        PlayerSettingsStore.Instance.SaveTimeOnSeekBar(enabled);
+        PlayerSettingsStore.Instance.TimeOnSeekBar = enabled;
         RaiseTransportLayoutChanged();
     }
 
-    public bool ShuffleRepeatInQueue { get; private set; } = PlayerSettingsStore.Instance.LoadShuffleRepeatInQueue();
+    public bool ShuffleRepeatInQueue { get; private set; } = PlayerSettingsStore.Instance.ShuffleRepeatInQueue;
 
     internal void SetShuffleRepeatInQueue(bool enabled)
     {
         if (enabled == ShuffleRepeatInQueue) return;
         ShuffleRepeatInQueue = enabled;
         OnPropertyChanged(nameof(ShuffleRepeatInQueue));
-        PlayerSettingsStore.Instance.SaveShuffleRepeatInQueue(enabled);
+        PlayerSettingsStore.Instance.ShuffleRepeatInQueue = enabled;
         RaiseTransportLayoutChanged();
     }
 

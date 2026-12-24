@@ -85,7 +85,7 @@ public sealed partial class SettingsView
                 ViewModel.Visualisation == AudioVisualisation.AlbumArt &&
                 !ViewModel.VisualiserMode &&
                 preferences.VisualiserColourSource == "BuiltIn" &&
-                preferences.HubMaterial == PlayerSettings.DefaultHubMaterial &&
+                preferences.HubMaterial == PlayerSettingsStore.DefaultHubMaterial &&
                 ViewModel.IsPitchPreserved);
         }
         finally

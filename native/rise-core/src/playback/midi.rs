@@ -4,8 +4,7 @@
 use std::sync::Arc;
 
 use midly::{MetaMessage, MidiMessage, PitchBend, Smf, Timing, TrackEventKind};
-pub use rustysynth::SoundFont;
-use rustysynth::{Synthesizer, SynthesizerSettings};
+use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
 use super::wav::{self, Format};
 use crate::{CoreError, CoreResult};
@@ -29,13 +28,6 @@ const NOTE_ON: u8 = 0x90;
 const CONTROL: u8 = 0xB0;
 const PROGRAM: u8 = 0xC0;
 const BEND: u8 = 0xE0;
-
-/// Reads a sound font (SF2).
-pub fn read_sound_font(mut bytes: &[u8]) -> CoreResult<Arc<SoundFont>> {
-    SoundFont::new(&mut bytes)
-        .map(Arc::new)
-        .map_err(|error| CoreError::parse("the sound font", &error))
-}
 
 /// Something that happens on one of the 16 channels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +274,7 @@ impl wav::Source for MidiStream {
 mod tests {
     use super::wav::Source;
     use super::*;
+    use crate::playback::sound_font;
 
     /// A file with one track, of 100 ticks to the beat.
     fn file(events: &[u8]) -> Vec<u8> {
@@ -343,8 +336,9 @@ mod tests {
     /// With the sound font the player ships.
     #[test]
     fn it_sounds_the_same_from_anywhere() {
-        let font = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/GeneralUser-GS.sf2");
-        let font = read_sound_font(&std::fs::read(font).expect("the sound font")).expect("read");
+        let font = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/GeneralUser-GS.flac");
+        let font = std::fs::File::open(font).expect("the sound font");
+        let font = sound_font::read(font).expect("read");
         // An organ, which holds its notes: one for two seconds, then silence for four.
         let events = [
             0, 0xC0, 19, 0, 0x90, 60, 100, 0x83, 0x10, 0x80, 60, 0, 0x86, 0x20, 0x90, 60, 0, 0,

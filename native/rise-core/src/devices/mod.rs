@@ -8,6 +8,7 @@ pub mod firmware;
 pub mod ipod;
 pub mod itunes_db;
 pub mod plist;
+pub mod portable;
 pub mod telemetry;
 pub mod usbmux;
 pub mod wallpapers;

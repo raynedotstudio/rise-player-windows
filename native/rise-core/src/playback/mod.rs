@@ -9,11 +9,15 @@ pub mod filters;
 mod gathering;
 pub mod loudness;
 pub mod midi;
+pub mod opening;
+pub mod options;
 pub mod plugins;
 pub mod queue;
 pub mod session;
 pub mod smart;
+pub mod sound_font;
 pub mod sphere;
+pub mod upcoming;
 pub mod wav;
 pub mod web;
 

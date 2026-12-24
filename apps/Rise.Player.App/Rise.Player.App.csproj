@@ -80,12 +80,13 @@
     <!-- Its native code is 41 MB, of which hardly any is used. Compiling that little while running takes no measurable time. -->
     <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
   </ItemGroup>
-  <!-- The runtime's own debugging libraries, which only a developer's debugger loads. -->
-  <Target Name="LeaveOutRuntimeDebugFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' == 'Release'">
+  <!-- Parts of the runtime that never load here: what only a developer's debugger uses, the garbage collectors that have to
+       be asked for by name, and QUIC, without which .NET's web requests use HTTP/2. -->
+  <Target Name="LeaveOutUnusedRuntimeFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' == 'Release'">
     <ItemGroup>
-      <RuntimeDebugFile Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '^(mscordaccore.*|mscordbi|Microsoft\.DiaSymReader\.Native\..*|createdump)\.(dll|exe)$'))" />
-      <RuntimePackAsset Remove="@(RuntimeDebugFile)" />
-      <ReferenceCopyLocalPaths Remove="@(RuntimeDebugFile)" />
+      <UnusedRuntimeFile Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '^(mscordaccore.*|mscordbi|Microsoft\.DiaSymReader\.Native\..*|createdump|clrgc|clrgcexp|msquic)\.(dll|exe)$'))" />
+      <RuntimePackAsset Remove="@(UnusedRuntimeFile)" />
+      <ReferenceCopyLocalPaths Remove="@(UnusedRuntimeFile)" />
     </ItemGroup>
   </Target>
 </Project>

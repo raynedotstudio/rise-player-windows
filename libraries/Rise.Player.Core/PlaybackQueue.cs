@@ -156,10 +156,27 @@ public sealed class PlaybackQueue : IDisposable
     public int NextIndex(bool repeatAll, bool shuffling) => native.NextIndex(repeatAll, shuffling);
 
     /// <summary>What follows the current track when it finishes on its own.</summary>
-    public TrackEndAction TrackEndAction(RepeatMode repeat, bool shuffling) => native.TrackEndAction((byte)repeat, shuffling);
+    public TrackEndAction TrackEndAction(RepeatMode repeat, bool shuffling, bool stopsAfter) =>
+        native.TrackEndAction((byte)repeat, shuffling, stopsAfter);
 
-    /// <summary>The track to preload for a gapless change, or -1 while the current track repeats or the next is unknown.</summary>
-    public int PreloadIndex(RepeatMode repeat, bool shuffling) => native.PreloadIndex((byte)repeat, shuffling);
+    /// <summary>What to get ready while the current track plays.</summary>
+    /// <param name="stopsAfter">The user has asked to stop after this track.</param>
+    public QueueUpcoming Upcoming(RepeatMode repeat, bool shuffling, bool stopsAfter) => native.Upcoming((byte)repeat, shuffling, stopsAfter);
+
+    /// <summary>The player went on to a track by itself. False when that is not what follows any more.</summary>
+    public bool WentOnTo(string path, bool repeatAll, bool shuffling) => Update(() => native.WentOnTo(path, repeatAll, shuffling));
+
+    /// <summary>
+    /// Has the files of its folder play around a file that was opened alone. False when the queue holds something else by
+    /// now, or there are no others.
+    /// </summary>
+    public bool FillFromFolder(string path, IReadOnlyList<string> files, bool shuffling) => Update(() => native.FillFromFolder(path, files, shuffling));
+
+    /// <summary>
+    /// Takes out what is on a drive that is about to be ejected. <see cref="QueueRemoval.Everything"/> when the current track
+    /// is on it: the queue is as it was, for the player to close.
+    /// </summary>
+    public QueueRemoval DropUnder(string root) => Update(() => native.DropUnder(root));
 
     public void Dispose() => native.Dispose();
 

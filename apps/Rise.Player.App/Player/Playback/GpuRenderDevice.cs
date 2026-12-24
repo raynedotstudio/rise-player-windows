@@ -3,6 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
+using Vortice.DXGI;
 
 namespace Rise.App.Player;
 
@@ -50,6 +51,10 @@ internal sealed class GpuRenderDevice : IDisposable
 
     public void Dispose()
     {
+        // What was let go of is only freed once the device has been told to finish with it.
+        Context.ClearState();
+        Context.Flush();
+        using (var graphics = Device.QueryInterfaceOrNull<IDXGIDevice3>()) graphics?.Trim();
         Context.Dispose();
         Device.Dispose();
     }

@@ -135,15 +135,44 @@ public partial class MpvVideoView : UserControl, IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         attached = service;
         service.RendererCreated += OnRendererCreated;
+        service.RendererReleased += OnRendererReleased;
         if (service.HasRenderer) StartRendering(service);
     }
 
     private void OnRendererCreated(object? sender, EventArgs args) =>
         DispatcherQueue.TryEnqueue(() => StartRendering((MpvPlaybackService)sender!));
 
+    private void OnRendererReleased(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(StopRendering);
+
+    private void StopRendering()
+    {
+        if (playback is null) return;
+        SetPresenting(false);
+        renderTimer.Stop();
+        gpuRenderRunning = false;
+        playback.WakeRenderer();
+        gpuRenderThread?.Join();
+        gpuRenderThread = null;
+        playback = null;
+        presentSurface?.Dispose();
+        presentSurface = null;
+        readbackTarget?.Dispose();
+        readbackTarget = null;
+        image.Source = null;
+        bitmapStream?.Dispose();
+        bitmapStream = null;
+        bitmap = null;
+        if (frameHandle.IsAllocated) frameHandle.Free();
+        if (classicHandle.IsAllocated) classicHandle.Free();
+        nativeFrame = bitmapFrame = classicFrame = [];
+        width = height = 0;
+        lastEffectId = null;
+    }
+
     private void StartRendering(MpvPlaybackService service)
     {
-        if (disposed || playback != null || service.IsDisposed) return;
+        // It may have gone again since this was asked for.
+        if (disposed || playback != null || service.IsDisposed || !service.HasRenderer) return;
         playback = service;
         renderTimer.Interval = TimeSpan.FromMilliseconds(service.RendersOnGpu ? 16 : 33);
         UpdatePresentSurface();
@@ -171,19 +200,19 @@ public partial class MpvVideoView : UserControl, IDisposable
             var surface = presentSurface;
             if (!gpuPresentActive || service == null || service.IsDisposed || surface == null)
             {
-                Thread.Sleep(16);
+                Thread.Sleep(50);
                 continue;
             }
             try
             {
-                surface.TryPresent((texture, force) => service.RenderToTexture(texture, force));
+                surface.TryPresent((texture, force) => service.RenderToTexture(surface.Owner, texture, force));
             }
             catch (Exception ex)
             {
                 gpuPresentActive = false;
                 uiDispatcher?.TryEnqueue(() => service.ReportVideoRendererFailure(ex));
             }
-            Thread.Sleep(8);
+            service.WaitForFrame();
         }
     }
 
@@ -192,10 +221,16 @@ public partial class MpvVideoView : UserControl, IDisposable
         if (playback is not { RendersOnGpu: true, GpuDevice: { } device }) return;
         var scale = presenter.CompositionScaleX;
         if (ActualWidth <= 0 || ActualHeight <= 0 || scale <= 0 || presenter.CompositionScaleY <= 0) return;
+        if (presentSurface is { } old && old.Owner != device)
+        {
+            presentSurface = null;
+            old.Dispose();
+        }
         presentSurface ??= new GpuPresentSurface(device, presenter);
         RenderDiagnostics.Write($"present surface target {ActualWidth}x{ActualHeight} scale={scale}");
         presentSurface.Resize((int)Math.Max(1, Math.Round(ActualWidth * scale)),
             (int)Math.Max(1, Math.Round(ActualHeight * presenter.CompositionScaleY)));
+        playback.WakeRenderer();
     }
 
     private void UpdateRenderTimer()
@@ -306,12 +341,12 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         var device = service.GpuDevice;
         if (device == null) return false;
-        if (readbackTarget == null || readbackTarget.Width != width || readbackTarget.Height != height)
+        if (readbackTarget == null || readbackTarget.Owner != device || readbackTarget.Width != width || readbackTarget.Height != height)
         {
             readbackTarget?.Dispose();
             readbackTarget = new GpuReadbackTarget(device, width, height);
         }
-        if (!service.RenderToTexture(readbackTarget.Texture, false)) return false;
+        if (!service.RenderToTexture(device, readbackTarget.Texture, false)) return false;
         readbackTarget.CopyTo(nativeFrame, stride);
         return true;
     }
@@ -321,6 +356,8 @@ public partial class MpvVideoView : UserControl, IDisposable
         if (presentingOnGpu == onGpu) return;
         presentingOnGpu = onGpu;
         gpuPresentActive = onGpu && onScreen.IsOnScreen;
+        // A video is drawn on a thread of its own, and this only looks whether a visualiser has taken its place.
+        renderTimer.Interval = TimeSpan.FromMilliseconds(onGpu ? 200 : playback?.RendersOnGpu == true ? 16 : 33);
         presenter.Visibility = onGpu ? Visibility.Visible : Visibility.Collapsed;
         image.Visibility = onGpu ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -372,7 +409,11 @@ public partial class MpvVideoView : UserControl, IDisposable
         GC.SuppressFinalize(this);
         renderTimer.Stop();
         onScreen.Dispose();
-        if (attached != null) attached.RendererCreated -= OnRendererCreated;
+        if (attached != null)
+        {
+            attached.RendererCreated -= OnRendererCreated;
+            attached.RendererReleased -= OnRendererReleased;
+        }
         attached = null;
         playback = null;
         gpuRenderRunning = false;

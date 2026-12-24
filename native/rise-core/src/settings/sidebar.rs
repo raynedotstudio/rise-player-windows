@@ -52,7 +52,7 @@ pub fn default_layout() -> Vec<SidebarSection> {
 
 /// Reconciles a stored layout with the known items: drops unknown and repeated entries, and adds
 /// missing ones where they belong.
-pub fn normalise(stored: &[SidebarSection]) -> Vec<SidebarSection> {
+fn normalise(stored: &[SidebarSection]) -> Vec<SidebarSection> {
     let mut layout: Vec<SidebarSection> = Vec::new();
     for section in stored {
         let Some((_, known)) = SECTIONS.iter().find(|(id, _)| *id == section.id) else {
@@ -89,6 +89,75 @@ pub fn normalise(stored: &[SidebarSection]) -> Vec<SidebarSection> {
         }
     }
     layout
+}
+
+/// How a layout is kept in the settings. Earlier builds wrote these names, so they must not change.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct KeptItem {
+    id: Option<String>,
+    #[serde(default = "is_shown")]
+    visible: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct KeptSection {
+    id: Option<String>,
+    #[serde(default = "is_shown")]
+    visible: bool,
+    #[serde(default = "is_shown")]
+    show_header: bool,
+    items: Option<Vec<Option<KeptItem>>>,
+}
+
+const fn is_shown() -> bool {
+    true
+}
+
+/// Reads the layout from the settings: the default one when there is none, or it is damaged. A
+/// damaged part is passed over.
+pub fn read(text: &str) -> Vec<SidebarSection> {
+    let kept: Vec<Option<KeptSection>> = serde_json::from_str(text).unwrap_or_default();
+    let sections = kept.into_iter().flatten().filter_map(|section| {
+        let items = section.items.unwrap_or_default().into_iter().flatten();
+        Some(SidebarSection {
+            id: section.id?,
+            visible: section.visible,
+            show_header: section.show_header,
+            items: items
+                .filter_map(|item| {
+                    Some(SidebarItem {
+                        id: item.id?,
+                        visible: item.visible,
+                    })
+                })
+                .collect(),
+        })
+    });
+    normalise(&sections.collect::<Vec<_>>())
+}
+
+/// The layout as the settings keep it.
+pub fn format(layout: &[SidebarSection]) -> String {
+    let kept = layout.iter().map(|section| KeptSection {
+        id: Some(section.id.clone()),
+        visible: section.visible,
+        show_header: section.show_header,
+        items: Some(
+            section
+                .items
+                .iter()
+                .map(|item| {
+                    Some(KeptItem {
+                        id: Some(item.id.clone()),
+                        visible: item.visible,
+                    })
+                })
+                .collect(),
+        ),
+    });
+    serde_json::to_string(&kept.collect::<Vec<_>>()).unwrap_or_default()
 }
 
 /// Something the user does to a sidebar.
@@ -167,6 +236,26 @@ mod tests {
             .collect();
         assert_eq!(items, ["explore", "albums", "artists", "songs"]);
         assert_eq!(normalise(&[]), default_layout());
+    }
+
+    #[test]
+    fn a_layout_is_kept_as_earlier_builds_wrote_it() {
+        let text = r#"[null,{"Id":"music","Visible":false,"ShowHeader":false,
+            "Items":[{"Id":"songs","Visible":false},null,{"Id":null},{"Id":"albums"}]},{"Id":"videos"}]"#;
+        let layout = read(text);
+        assert_eq!(layout[0].id, "music");
+        assert!(!layout[0].visible && !layout[0].show_header);
+        let songs = layout[0].items.iter().find(|item| item.id == "songs");
+        assert!(songs.is_some_and(|songs| !songs.visible));
+        assert!(layout[1].visible && layout[1].show_header);
+        let kept = format(&layout);
+        assert!(kept.starts_with(
+            r#"[{"Id":"music","Visible":false,"ShowHeader":false,"Items":[{"Id":"explore","Visible":true}"#
+        ));
+        assert_eq!(read(&kept), layout);
+        for damaged in ["", "null", "[", r#"{"Id":"music"}"#] {
+            assert_eq!(read(damaged), default_layout(), "{damaged}");
+        }
     }
 
     #[test]

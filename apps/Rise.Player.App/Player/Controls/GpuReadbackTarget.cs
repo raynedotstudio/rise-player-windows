@@ -14,6 +14,7 @@ internal sealed class GpuReadbackTarget : IDisposable
 
     internal GpuReadbackTarget(GpuRenderDevice device, int width, int height)
     {
+        Owner = device;
         Width = width;
         Height = height;
         context = device.Context;
@@ -21,6 +22,8 @@ internal sealed class GpuReadbackTarget : IDisposable
         staging = device.Device.CreateTexture2D(Describe(width, height, ResourceUsage.Staging, BindFlags.None, CpuAccessFlags.Read));
     }
 
+    /// <summary>The renderer's device this was made with.</summary>
+    internal GpuRenderDevice Owner { get; }
     internal int Width { get; }
     internal int Height { get; }
     internal IntPtr Texture => target.NativePointer;

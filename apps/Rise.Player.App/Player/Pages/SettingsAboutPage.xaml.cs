@@ -35,7 +35,6 @@ public sealed partial class SettingsAboutPage : UserControl
         new("libimobiledevice", "LGPL-2.1", "https://libimobiledevice.org"),
         new("Windows App SDK", "MIT", "https://github.com/microsoft/WindowsAppSDK"),
         new("Windows Community Toolkit", "MIT", "https://github.com/CommunityToolkit/Windows"),
-        new("TagLib#", "LGPL-2.1", "https://github.com/mono/taglib-sharp"),
     };
 
     public SettingsAboutPage()

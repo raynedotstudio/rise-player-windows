@@ -2,8 +2,9 @@
 //!
 //! Keys keep the names earlier Windows builds stored in LocalSettings, so an import carries them
 //! over unchanged. Keys not listed here are stored as given (booleans, numbers or text), for
-//! settings a shell owns itself, such as per-component switches.
+//! settings a shell or an extension owns itself.
 
+use serde::Serialize;
 use serde_json::Value;
 
 /// The shape and rules of one setting.
@@ -24,6 +25,18 @@ pub enum Spec {
     },
     /// Free text.
     Text(&'static str),
+    /// Text that means `blank` when there is nothing in it.
+    Named {
+        default: &'static str,
+        blank: &'static str,
+    },
+    /// A length on screen of at least `min`. Until the user changes it, the shell's own views
+    /// decide what it is.
+    Length {
+        min: u16,
+    },
+    /// Text in a form of its own, or nothing while the user has not changed it.
+    Layout,
     /// Text from a fixed set (compared exactly); anything else reads as the default.
     TextChoice {
         default: &'static str,
@@ -63,6 +76,8 @@ pub const RESUME_POSITIONS: &str = "Player.Resume.Positions";
 /// The controls the user arranged. They are used while the preset is `Custom`.
 pub(super) const TRANSPORT_LAYOUT: &str = "Player.TransportLayout";
 pub(super) const TRANSPORT_PRESET: &str = "Player.TransportPreset";
+/// The sections and items of the sidebar, as [`sidebar`](super::sidebar) writes them.
+pub const SIDEBAR_LAYOUT: &str = "Player.SidebarLayout";
 /// The most resume positions kept; the oldest are dropped first.
 pub const MAX_RESUME_POSITIONS: usize = 200;
 
@@ -143,6 +158,7 @@ static SPECS: &[(&str, Spec)] = &[
             ],
         },
     ),
+    (TRANSPORT_LAYOUT, Spec::Layout),
     (
         TRANSPORT_PRESET,
         Spec::TextChoice {
@@ -182,7 +198,14 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Player.AdaptiveAppTheme", Spec::Bool(false)),
-    ("Player.AccentColour", Spec::Text("Adaptive")),
+    // `Adaptive`, `AlbumArt`, `System`, or a colour.
+    (
+        "Player.AccentColour",
+        Spec::Named {
+            default: "Adaptive",
+            blank: "System",
+        },
+    ),
     ("Player.VisualiserColourSource", Spec::Text("AlbumArt")),
     (
         "Player.CustomVisualiserColours",
@@ -209,6 +232,12 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Hub.Acrylic.Opacity", int(80, 0, 100)),
+    ("Player.SidebarWidth", Spec::Length { min: 1 }),
+    ("Player.SidebarPinned", Spec::Bool(false)),
+    (SIDEBAR_LAYOUT, Spec::Layout),
+    ("Player.ContentHubSidebarWidth", Spec::Length { min: 1 }),
+    ("Window.Width", Spec::Length { min: 360 }),
+    ("Window.Height", Spec::Length { min: 300 }),
     // Subtitles
     ("Subtitle.FontSize", int(55, 20, 120)),
     ("Subtitle.TextColour", Spec::Colour("#FFFFFF")),
@@ -271,6 +300,59 @@ static SPECS: &[(&str, Spec)] = &[
     ("Amm.ShowConvert", Spec::Bool(true)),
 ];
 
+/// Every known key.
+pub fn keys() -> impl Iterator<Item = &'static str> {
+    SPECS.iter().map(|(key, _)| *key)
+}
+
+/// What a view that changes a setting has to know of it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub default: Value,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub step: Option<i64>,
+    /// All it can be. Empty when that is not a list.
+    pub choices: Vec<Value>,
+}
+
+/// What there is to know of `key`. All of it is empty for a key stored as given.
+pub fn rule_for(key: &str) -> Rule {
+    let Some(spec) = spec_for(key) else {
+        return Rule::default();
+    };
+    let mut rule = Rule {
+        default: spec.default_value(),
+        ..Rule::default()
+    };
+    match spec {
+        Spec::Int { min, max, step, .. } => {
+            (rule.min, rule.max, rule.step) = (Some(min), Some(max), Some(step));
+        }
+        Spec::Length { min } => rule.min = Some(i64::from(min)),
+        Spec::List { max, .. } => rule.max = i64::try_from(max).ok(),
+        Spec::IntChoice { choices, .. } => rule.choices = values(choices),
+        Spec::TextChoice { choices, .. } => rule.choices = values(choices),
+        _ => {}
+    }
+    rule
+}
+
+fn values<T: Copy + Into<Value>>(choices: &[T]) -> Vec<Value> {
+    choices.iter().map(|&choice| choice.into()).collect()
+}
+
+/// What `key` would read as once `value` was stored, whether or not that fits it.
+pub fn fitted(key: &str, value: &Value) -> Value {
+    match spec_for(key) {
+        Some(spec) => spec
+            .normalise(value)
+            .unwrap_or_else(|| spec.default_value()),
+        None => value.clone(),
+    }
+}
+
 /// The rules for `key`, or `None` for a key stored as given.
 pub fn spec_for(key: &str) -> Option<Spec> {
     let known = SPECS.iter().find(|(k, _)| *k == key).map(|&(_, spec)| spec);
@@ -308,13 +390,20 @@ impl Spec {
         match self {
             Self::Bool(b) => Value::Bool(b),
             Self::Int { default, .. } | Self::IntChoice { default, .. } => Value::from(default),
-            Self::Text(t) | Self::TextChoice { default: t, .. } | Self::Colour(t) => Value::from(t),
+            Self::Text(t)
+            | Self::TextChoice { default: t, .. }
+            | Self::Named { default: t, .. }
+            | Self::Colour(t) => Value::from(t),
             Self::List {
                 fallback: Some(f), ..
             } => Value::Array(vec![Value::from(f)]),
             Self::Order(names) => Value::from(names.join(",")),
             // A list never saved reads as null, so a shell can tell it from one the user emptied.
-            Self::List { .. } | Self::LanguageList | Self::ResumeMap => Value::Null,
+            Self::List { .. }
+            | Self::LanguageList
+            | Self::Length { .. }
+            | Self::Layout
+            | Self::ResumeMap => Value::Null,
         }
     }
 
@@ -336,7 +425,15 @@ impl Spec {
                 .as_i64()
                 .filter(|n| choices.contains(n))
                 .map(Value::from),
-            Self::Text(_) => value.as_str().map(Value::from),
+            Self::Text(_) | Self::Layout => value.as_str().map(Value::from),
+            Self::Named { blank, .. } => value.as_str().map(|text| match text.trim() {
+                "" => Value::from(blank),
+                text => Value::from(text),
+            }),
+            Self::Length { min } => value
+                .as_f64()
+                .filter(|length| *length >= f64::from(min))
+                .map(|_| value.clone()),
             Self::TextChoice { choices, .. } => value
                 .as_str()
                 .filter(|s| choices.contains(s))
@@ -432,6 +529,37 @@ mod tests {
         let colour = spec_for("Subtitle.TextColour").expect("spec");
         assert_eq!(colour.normalise(&json!("#12345G")), None);
         assert_eq!(colour.normalise(&json!("#A0B0C0")), Some(json!("#A0B0C0")));
+    }
+
+    #[test]
+    fn a_length_is_kept_as_it_was_given() {
+        let width = spec_for("Window.Width").expect("spec");
+        assert_eq!(width.normalise(&json!(359)), None);
+        assert_eq!(width.normalise(&json!(360)), Some(json!(360)));
+        assert_eq!(width.normalise(&json!("wide")), None);
+        let sidebar = spec_for("Player.SidebarWidth").expect("spec");
+        assert_eq!(sidebar.normalise(&json!(271.5)), Some(json!(271.5)));
+        assert_eq!(sidebar.default_value(), Value::Null);
+    }
+
+    #[test]
+    fn a_blank_accent_is_the_systems() {
+        for (saved, read) in [(" ", "System"), (" #A0B0C0 ", "#A0B0C0")] {
+            assert_eq!(fitted("Player.AccentColour", &json!(saved)), json!(read));
+        }
+        assert_eq!(rule_for("Player.AccentColour").default, json!("Adaptive"));
+    }
+
+    #[test]
+    fn a_view_can_ask_what_fits() {
+        let crossfade = rule_for("Player.Crossfade.Seconds");
+        assert_eq!((crossfade.min, crossfade.max), (Some(1), Some(12)));
+        let seek = rule_for("Player.Seek.BackSeconds");
+        assert_eq!(seek.choices.len(), SEEK_SECONDS.len());
+        assert_eq!(rule_for("Extension.Own"), Rule::default());
+        assert_eq!(fitted("Player.Seek.BackSeconds", &json!(7)), json!(10));
+        assert_eq!(fitted("Player.Crossfade.Seconds", &json!(40)), json!(12));
+        assert_eq!(fitted("Extension.Own", &json!(7)), json!(7));
     }
 
     #[test]

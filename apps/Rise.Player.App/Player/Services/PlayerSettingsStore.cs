@@ -1,287 +1,393 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using Microsoft.UI.Xaml;
+using Rise.Library.Native;
+using Windows.Storage;
 
 namespace Rise.App.Player.Services;
 
-// The app's IPlayerSettings. Forwards each preference to the static PlayerSettings store.
+// The app's settings, kept in the core's settings file. The core holds the name, default and limits of each. Reads and writes never
+// fail, so a damaged or unavailable file never stops the app from starting.
 internal sealed class PlayerSettingsStore : IPlayerSettings
 {
+    private const string LogFile = "settings.log";
+
+    internal const string AccentColourAdaptive = "Adaptive";
+    internal const string AccentColourAlbumArt = "AlbumArt";
+    internal const string AccentColourSystem = "System";
+
+    // Opened on first use; the first run imports what earlier builds kept in LocalSettings.
+    private static readonly Lazy<RiseSettings> file = new(OpenFile, LazyThreadSafetyMode.ExecutionAndPublication);
+
     public static PlayerSettingsStore Instance { get; } = new();
+
+    internal static RiseSettings File => file.Value;
+
+    private static readonly SettingRule crossfade = SettingRule.Of(SettingKey.PlayerCrossfadeSeconds);
+
+    internal static string DefaultCustomColour { get; } = SettingRule.Of(SettingKey.PlayerCustomVisualiserColours).Default[0].GetString()!;
+
+    internal static string DefaultHubMaterial { get; } = SettingRule.Of(SettingKey.HubMaterial).Default.GetString()!;
+
+    internal static int DefaultSeekBackSeconds { get; } = SettingRule.Of(SettingKey.PlayerSeekBackSeconds).Default.GetInt32();
+
+    internal static int DefaultSeekForwardSeconds { get; } = SettingRule.Of(SettingKey.PlayerSeekForwardSeconds).Default.GetInt32();
+
+    public int MinCrossfadeSeconds => crossfade.Min!.Value;
+
+    public int MaxCrossfadeSeconds => crossfade.Max!.Value;
 
     private PlayerSettingsStore()
     {
     }
 
-    public bool CrossfadeEnabled
+    public event Action<bool>? NoticePositionChanged;
+    public event Action? SidebarLayoutChanged;
+    public event Action? InternetArtistArtChanged;
+    public event Action? WindowGlazeChanged;
+    public event Action<string>? HubMaterialChanged;
+    public event Action<int>? AcrylicOpacityChanged;
+    public event Action<string>? AccentColourChanged;
+    public event Action<bool>? AdaptiveAppThemeChanged;
+    // Each open window (shell, content hub, settings) applies the theme to its own root.
+    public event Action<ElementTheme>? AppThemeChanged;
+
+    public bool CrossfadeEnabled { get => Bool(SettingKey.PlayerCrossfadeEnabled); set => Write(SettingKey.PlayerCrossfadeEnabled, value); }
+    public bool SmartVolume { get => Bool(SettingKey.PlayerSmartVolume); set => Write(SettingKey.PlayerSmartVolume, value); }
+    public bool EmbedExternalSubtitles { get => Bool(SettingKey.PlayerSubtitlesEmbedExternal); set => Write(SettingKey.PlayerSubtitlesEmbedExternal, value); }
+    // When on, similar songs join the end of the queue as its last song starts.
+    public bool SmartQueue { get => Bool(SettingKey.PlayerStreamSmartQueue); set => Write(SettingKey.PlayerStreamSmartQueue, value); }
+    // When on, the songs saved in the signed-in streaming service join the library's pages and search.
+    public bool FusedLibrary { get => Bool(SettingKey.PlayerStreamFusedLibrary); set => Write(SettingKey.PlayerStreamFusedLibrary, value); }
+    // Master switch for link and online stream playback. Off blocks all streaming features.
+    public bool StreamingEnabled { get => Bool(SettingKey.PlayerStreamEnabled); set => Write(SettingKey.PlayerStreamEnabled, value); }
+    // When on, yt-dlp reads cookies from the installed Edge browser so signed-in streams work.
+    public bool BrowserCookies { get => Bool(SettingKey.PlayerStreamBrowserCookies); set => Write(SettingKey.PlayerStreamBrowserCookies, value); }
+    // Animated album and artist art from Apple Music. Only applies when internet artist art is on.
+    public bool AnimatedArt { get => Bool(SettingKey.LibraryAnimatedArt); set => Write(SettingKey.LibraryAnimatedArt, value); }
+    // These three read as off while the master internet switch is.
+    public bool ArtistInfo { get => Bool(SettingKey.InternetArtistInfo); set => Write(SettingKey.InternetArtistInfo, value); }
+    public bool AlbumInfo { get => Bool(SettingKey.InternetAlbumInfo); set => Write(SettingKey.InternetAlbumInfo, value); }
+    public bool SimilarArtists { get => Bool(SettingKey.InternetSimilarArtists); set => Write(SettingKey.InternetSimilarArtists, value); }
+    // Caching writes art to disk so it isn't fetched again. Turning it off only stops new files being written.
+    public bool CacheAlbumArt { get => Bool(SettingKey.LibraryCacheAlbumArt); set => Write(SettingKey.LibraryCacheAlbumArt, value); }
+    public bool CacheArtistArt { get => Bool(SettingKey.LibraryCacheArtistArt); set => Write(SettingKey.LibraryCacheArtistArt, value); }
+    public bool CacheVideoThumbnails { get => Bool(SettingKey.LibraryCacheVideoThumbnails); set => Write(SettingKey.LibraryCacheVideoThumbnails, value); }
+    public bool ControlsShowWhenPaused { get => Bool(SettingKey.PlayerControlsShowWhenPaused); set => Write(SettingKey.PlayerControlsShowWhenPaused, value); }
+    public bool PlaybackPositionHistory { get => Bool(SettingKey.PrivacyPlaybackPositionHistory); set => Write(SettingKey.PrivacyPlaybackPositionHistory, value); }
+    public bool ShowRecentMedia { get => Bool(SettingKey.PrivacyShowRecentMedia); set => Write(SettingKey.PrivacyShowRecentMedia, value); }
+    // When on, launching the app opens the content hub instead of the player.
+    public bool StartInContentHub { get => Bool(SettingKey.PlayerStartInContentHub); set => Write(SettingKey.PlayerStartInContentHub, value); }
+    public bool AutoResume { get => Bool(SettingKey.PlayerResumeAuto); set => Write(SettingKey.PlayerResumeAuto, value); }
+    public bool HasSeenWelcome { get => Bool(SettingKey.PlayerHasSeenWelcome); set => Write(SettingKey.PlayerHasSeenWelcome, value); }
+    public bool TimeOnSeekBar { get => Bool(SettingKey.PlayerTimeOnSeekBar); set => Write(SettingKey.PlayerTimeOnSeekBar, value); }
+    // When off, shuffle and repeat move to the now-playing bar as ordinary controls.
+    public bool ShuffleRepeatInQueue { get => Bool(SettingKey.PlayerShuffleRepeatInQueue); set => Write(SettingKey.PlayerShuffleRepeatInQueue, value); }
+    public bool LyricsInternetFallback { get => Bool(SettingKey.LyricsInternetFallback); set => Write(SettingKey.LyricsInternetFallback, value); }
+    public bool LyricsLrclib { get => Bool(SettingKey.LyricsLrclib); set => Write(SettingKey.LyricsLrclib, value); }
+    public bool LyricsUnison { get => Bool(SettingKey.LyricsUnison); set => Write(SettingKey.LyricsUnison, value); }
+    public bool LyricsEmbed { get => Bool(SettingKey.LyricsEmbedFound); set => Write(SettingKey.LyricsEmbedFound, value); }
+    public bool SidebarPinned { get => Bool(SettingKey.PlayerSidebarPinned); set => Write(SettingKey.PlayerSidebarPinned, value); }
+
+    public int CrossfadeSeconds { get => Int(SettingKey.PlayerCrossfadeSeconds); set => Write(SettingKey.PlayerCrossfadeSeconds, value); }
+    public int SeekBackSeconds { get => Int(SettingKey.PlayerSeekBackSeconds); set => Write(SettingKey.PlayerSeekBackSeconds, value); }
+    public int SeekForwardSeconds { get => Int(SettingKey.PlayerSeekForwardSeconds); set => Write(SettingKey.PlayerSeekForwardSeconds, value); }
+    public int CdRipBitrate { get => Int(SettingKey.CdRipBitrate); set => Write(SettingKey.CdRipBitrate, value); }
+    // Seconds the on-screen controls stay up after the last interaction; 0 keeps them until the pointer leaves.
+    public int ControlsDismissSeconds { get => Int(SettingKey.PlayerControlsDismissSeconds); set => Write(SettingKey.PlayerControlsDismissSeconds, value); }
+    // Seconds before a notice goes away; 0 keeps notices until they are closed.
+    public int NoticeTimeoutSeconds { get => Int(SettingKey.PlayerNoticeTimeoutSeconds); set => Write(SettingKey.PlayerNoticeTimeoutSeconds, value); }
+    public int Volume { get => Int(SettingKey.PlayerVolume); set => Write(SettingKey.PlayerVolume, value); }
+    // Extra gain above 100%, in steps of 25.
+    public int VolumeBoostPercent { get => Int(SettingKey.PlayerVolumeBoostPercent); set => Write(SettingKey.PlayerVolumeBoostPercent, value); }
+
+    // mpv device name, such as "wasapi/{guid}". Empty means mpv's default output device.
+    public string AudioDevice { get => Text(SettingKey.PlayerAudioDevice); set => Write(SettingKey.PlayerAudioDevice, value); }
+    public string CdRipFormat { get => Text(SettingKey.CdRipFormat); set => Write(SettingKey.CdRipFormat, value); }
+    // "auto", "1080", "720" or "audio".
+    public string StreamQuality { get => Text(SettingKey.PlayerStreamQuality); set => Write(SettingKey.PlayerStreamQuality, value); }
+    // "AlbumArt", "SystemAccent", "BuiltIn" or "Custom".
+    public string VisualiserColourSource { get => Text(SettingKey.PlayerVisualiserColourSource); set => Write(SettingKey.PlayerVisualiserColourSource, value); }
+    public string Language { get => Text(SettingKey.AppLanguage); set => Write(SettingKey.AppLanguage, value); }
+    // "never", "always" or "launch".
+    public string AutoResize { get => Text(SettingKey.PlayerVideoAutoResize); set => Write(SettingKey.PlayerVideoAutoResize, value); }
+
+    public bool NoticeAtBottom
     {
-        get => PlayerSettings.LoadCrossfadeEnabled();
-        set => PlayerSettings.SaveCrossfadeEnabled(value);
+        get => Bool(SettingKey.PlayerNoticeAtBottom);
+        set { Write(SettingKey.PlayerNoticeAtBottom, value); NoticePositionChanged?.Invoke(value); }
     }
 
-    public int CrossfadeSeconds
+    public bool InternetArtistArt
     {
-        get => PlayerSettings.LoadCrossfadeSeconds();
-        set => PlayerSettings.SaveCrossfadeSeconds(value);
+        get => Bool(SettingKey.InternetArtistArt);
+        set { Write(SettingKey.InternetArtistArt, value); NotifyInternetArtistArtChanged(); }
     }
 
-    public int SeekBackSeconds
-    {
-        get => PlayerSettings.LoadSeekBackSeconds();
-        set => PlayerSettings.SaveSeekBackSeconds(value);
-    }
-
-    public int SeekForwardSeconds
-    {
-        get => PlayerSettings.LoadSeekForwardSeconds();
-        set => PlayerSettings.SaveSeekForwardSeconds(value);
-    }
-
-    public bool EmbedExternalSubtitles
-    {
-        get => PlayerSettings.LoadEmbedExternalSubtitles();
-        set => PlayerSettings.SaveEmbedExternalSubtitles(value);
-    }
-
-    public string AudioDevice
-    {
-        get => PlayerSettings.LoadAudioDevice();
-        set => PlayerSettings.SaveAudioDevice(value);
-    }
-
-    public string CdRipFormat
-    {
-        get => PlayerSettings.LoadCdRipFormat();
-        set => PlayerSettings.SaveCdRipFormat(value);
-    }
-
-    public int CdRipBitrate
-    {
-        get => PlayerSettings.LoadCdRipBitrate();
-        set => PlayerSettings.SaveCdRipBitrate(value);
-    }
-
-    public bool StreamingEnabled
-    {
-        get => PlayerSettings.LoadStreamingEnabled();
-        set => PlayerSettings.SaveStreamingEnabled(value);
-    }
-
-    public string StreamQuality
-    {
-        get => PlayerSettings.LoadStreamQuality();
-        set => PlayerSettings.SaveStreamQuality(value);
-    }
-
-    public bool BrowserCookies
-    {
-        get => PlayerSettings.LoadBrowserCookies();
-        set => PlayerSettings.SaveBrowserCookies(value);
-    }
-
-    public IReadOnlyList<QueueTab> QueueTabs
-    {
-        get => PlayerSettings.LoadQueueTabs();
-        set => PlayerSettings.SaveQueueTabs(value);
-    }
-
-    public bool SmartVolume
-    {
-        get => PlayerSettings.LoadSmartVolume();
-        set => PlayerSettings.SaveSmartVolume(value);
-    }
-
-    public bool SmartQueue
-    {
-        get => PlayerSettings.LoadSmartQueue();
-        set => PlayerSettings.SaveSmartQueue(value);
-    }
-
-    public bool FusedLibrary
-    {
-        get => PlayerSettings.LoadFusedLibrary();
-        set => PlayerSettings.SaveFusedLibrary(value);
-    }
-
-    public SubtitleStyle SubtitleStyle
-    {
-        get => PlayerSettings.LoadSubtitleStyle();
-        set => PlayerSettings.SaveSubtitleStyle(value);
-    }
+    public void NotifyInternetArtistArtChanged() => InternetArtistArtChanged?.Invoke();
 
     public ElementTheme Theme
     {
-        get => PlayerSettings.LoadTheme();
-        set => PlayerSettings.SaveTheme(value);
+        get => Choice<ElementTheme>(SettingKey.AppTheme);
+        set { Write(SettingKey.AppTheme, value.ToString()); AppThemeChanged?.Invoke(value); }
     }
 
-    public string VisualiserColourSource
+    // When on, artist and album pages switch the whole app theme to match their artwork colour, instead of only recolouring the page.
+    public bool AdaptiveAppTheme
     {
-        get => PlayerSettings.LoadVisualiserColourSource();
-        set => PlayerSettings.SaveVisualiserColourSource(value);
+        get => Bool(SettingKey.PlayerAdaptiveAppTheme);
+        set { Write(SettingKey.PlayerAdaptiveAppTheme, value); AdaptiveAppThemeChanged?.Invoke(value); }
+    }
+
+    // One of the names above, or a colour.
+    public string AccentColour
+    {
+        get => Text(SettingKey.PlayerAccentColour);
+        set { Write(SettingKey.PlayerAccentColour, value); AccentColourChanged?.Invoke(AccentColour); }
+    }
+
+    public bool WindowGlazeEnabled
+    {
+        get => Bool(SettingKey.HubWindowGlazeEnabled);
+        set { Write(SettingKey.HubWindowGlazeEnabled, value); WindowGlazeChanged?.Invoke(); }
+    }
+
+    // A whole percentage, whose limit keeps the glaze from covering the content completely.
+    public int WindowGlazeOpacity
+    {
+        get => Int(SettingKey.HubWindowGlazeOpacity);
+        set { Write(SettingKey.HubWindowGlazeOpacity, value); WindowGlazeChanged?.Invoke(); }
+    }
+
+    public string HubMaterial
+    {
+        get => Text(SettingKey.HubMaterial);
+        set { Write(SettingKey.HubMaterial, value); HubMaterialChanged?.Invoke(value); }
+    }
+
+    public int AcrylicOpacity
+    {
+        get => Int(SettingKey.HubAcrylicOpacity);
+        set { Write(SettingKey.HubAcrylicOpacity, value); AcrylicOpacityChanged?.Invoke(AcrylicOpacity); }
+    }
+
+    // The core sees to it that every tab is there once.
+    public IReadOnlyList<QueueTab> QueueTabs
+    {
+        get => Text(SettingKey.PlayerQueueTabs).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Enum.Parse<QueueTab>).ToArray();
+        set => Write(SettingKey.PlayerQueueTabs, string.Join(',', value));
+    }
+
+    // Which songs the library pages show while the fused library is on: all, this device's, or the streaming service's.
+    public LibrarySourceFilter LibrarySourceFilter
+    {
+        get => (LibrarySourceFilter)Int(SettingKey.LibrarySourceFilter);
+        set => Write(SettingKey.LibrarySourceFilter, (int)value);
+    }
+
+    public TransportLayoutPreset TransportPreset
+    {
+        get => Choice<TransportLayoutPreset>(SettingKey.PlayerTransportPreset);
+        set => Write(SettingKey.PlayerTransportPreset, value.ToString());
+    }
+
+    // Empty until the user arranges the controls.
+    public string TransportLayout { get => Text(SettingKey.PlayerTransportLayout); set => Write(SettingKey.PlayerTransportLayout, value); }
+
+    public (AudioVisualisation Visualisation, bool VisualiserMode) Visualisation
+    {
+        get => (Choice<AudioVisualisation>(SettingKey.PlayerVisualisation), Bool(SettingKey.PlayerVisualiserMode));
+        set
+        {
+            Write(SettingKey.PlayerVisualisation, value.Visualisation.ToString());
+            Write(SettingKey.PlayerVisualiserMode, value.VisualiserMode);
+        }
+    }
+
+    // Colours are on for every source except the built-in visualiser palette.
+    public bool UseAlbumArtVisualiserColors
+    {
+        get => VisualiserColourSource != "BuiltIn";
+        set => VisualiserColourSource = value ? "AlbumArt" : "BuiltIn";
+    }
+
+    // #RRGGBB values; the core caps the list and supplies the default colour when it is empty.
+    public List<string> CustomVisualiserColours
+    {
+        get => List(SettingKey.PlayerCustomVisualiserColours);
+        set => Write(SettingKey.PlayerCustomVisualiserColours, value);
     }
 
     public (bool ShowMenu, bool ShowProperties, bool ShowConvert) AmmContextMenu
     {
-        get => PlayerSettings.LoadAmmContextMenu();
-        set => PlayerSettings.SaveAmmContextMenu(value.ShowMenu, value.ShowProperties, value.ShowConvert);
+        get => (Bool(SettingKey.AmmShowContextMenu), Bool(SettingKey.AmmShowProperties), Bool(SettingKey.AmmShowConvert));
+        set
+        {
+            Write(SettingKey.AmmShowContextMenu, value.ShowMenu);
+            Write(SettingKey.AmmShowProperties, value.ShowProperties);
+            Write(SettingKey.AmmShowConvert, value.ShowConvert);
+        }
     }
 
-    public List<string> CustomVisualiserColours
+    public SubtitleStyle SubtitleStyle
     {
-        get => PlayerSettings.LoadCustomVisualiserColours();
-        set => PlayerSettings.SaveCustomVisualiserColours(value);
+        get => new(
+            FontSize: Int(SettingKey.SubtitleFontSize),
+            TextColour: Text(SettingKey.SubtitleTextColour),
+            Outline: Bool(SettingKey.SubtitleOutline),
+            OutlineColour: Text(SettingKey.SubtitleOutlineColour),
+            OutlineSize: Int(SettingKey.SubtitleOutlineSize),
+            ShadowDepth: Int(SettingKey.SubtitleShadowDepth),
+            Background: Bool(SettingKey.SubtitleBackground),
+            BackgroundColour: Text(SettingKey.SubtitleBackgroundColour),
+            BackgroundOpacity: Int(SettingKey.SubtitleBackgroundOpacity),
+            BottomMargin: Int(SettingKey.SubtitleBottomMargin),
+            Padding: Int(SettingKey.SubtitlePadding),
+            CornerRadius: Int(SettingKey.SubtitleCornerRadius),
+            BlurRadius: Int(SettingKey.SubtitleBlurRadius),
+            FontFamily: Text(SettingKey.SubtitleFontFamily));
+        set
+        {
+            Write(SettingKey.SubtitleFontSize, value.FontSize);
+            Write(SettingKey.SubtitleTextColour, value.TextColour);
+            Write(SettingKey.SubtitleOutline, value.Outline);
+            Write(SettingKey.SubtitleOutlineColour, value.OutlineColour);
+            Write(SettingKey.SubtitleOutlineSize, value.OutlineSize);
+            Write(SettingKey.SubtitleShadowDepth, value.ShadowDepth);
+            Write(SettingKey.SubtitleBackground, value.Background);
+            Write(SettingKey.SubtitleBackgroundColour, value.BackgroundColour);
+            Write(SettingKey.SubtitleBackgroundOpacity, value.BackgroundOpacity);
+            Write(SettingKey.SubtitleBottomMargin, value.BottomMargin);
+            Write(SettingKey.SubtitlePadding, value.Padding);
+            Write(SettingKey.SubtitleCornerRadius, value.CornerRadius);
+            Write(SettingKey.SubtitleBlurRadius, value.BlurRadius);
+            Write(SettingKey.SubtitleFontFamily, value.FontFamily);
+        }
     }
 
-    public string Language => PlayerSettings.LoadLanguage();
-
-    public void SaveLanguage(string tag) => PlayerSettings.SaveLanguage(tag);
-
-    public void SaveCustomVisualiserColours(IEnumerable<string> colours) =>
-        PlayerSettings.SaveCustomVisualiserColours(colours);
-
-    public void SaveAmmContextMenu(bool showMenu, bool showProperties, bool showConvert) =>
-        PlayerSettings.SaveAmmContextMenu(showMenu, showProperties, showConvert);
-
-    public event Action<ElementTheme>? AppThemeChanged
-    {
-        add => PlayerSettings.AppThemeChanged += value;
-        remove => PlayerSettings.AppThemeChanged -= value;
-    }
-
-    public event Action<bool>? NoticePositionChanged
-    {
-        add => PlayerSettings.NoticePositionChanged += value;
-        remove => PlayerSettings.NoticePositionChanged -= value;
-    }
-
-    public event Action? SidebarLayoutChanged
-    {
-        add => PlayerSettings.SidebarLayoutChanged += value;
-        remove => PlayerSettings.SidebarLayoutChanged -= value;
-    }
-
-    public event Action? InternetArtistArtChanged
-    {
-        add => PlayerSettings.InternetArtistArtChanged += value;
-        remove => PlayerSettings.InternetArtistArtChanged -= value;
-    }
-
-    public event Action? WindowGlazeChanged
-    {
-        add => PlayerSettings.WindowGlazeChanged += value;
-        remove => PlayerSettings.WindowGlazeChanged -= value;
-    }
-
-    public event Action<string>? HubMaterialChanged
-    {
-        add => PlayerSettings.HubMaterialChanged += value;
-        remove => PlayerSettings.HubMaterialChanged -= value;
-    }
-
-    public event Action<bool>? AdaptiveAppThemeChanged
-    {
-        add => PlayerSettings.AdaptiveAppThemeChanged += value;
-        remove => PlayerSettings.AdaptiveAppThemeChanged -= value;
-    }
-
-    public int MinCrossfadeSeconds => PlayerSettings.MinCrossfadeSeconds;
-    public int MaxCrossfadeSeconds => PlayerSettings.MaxCrossfadeSeconds;
-
-    public bool AdaptiveAppTheme { get => PlayerSettings.LoadAdaptiveAppTheme(); set => PlayerSettings.SaveAdaptiveAppTheme(value); }
-    public string AccentColour { get => PlayerSettings.LoadAccentColour(); set => PlayerSettings.SaveAccentColour(value); }
-    public bool AnimatedArt { get => PlayerSettings.LoadAnimatedArt(); set => PlayerSettings.SaveAnimatedArt(value); }
-    public bool ArtistInfo { get => PlayerSettings.LoadArtistInfo(); set => PlayerSettings.SaveArtistInfo(value); }
-    public bool AlbumInfo { get => PlayerSettings.LoadAlbumInfo(); set => PlayerSettings.SaveAlbumInfo(value); }
-    public bool CacheAlbumArt { get => PlayerSettings.LoadCacheAlbumArt(); set => PlayerSettings.SaveCacheAlbumArt(value); }
-    public bool CacheArtistArt { get => PlayerSettings.LoadCacheArtistArt(); set => PlayerSettings.SaveCacheArtistArt(value); }
-    public bool CacheVideoThumbnails { get => PlayerSettings.LoadCacheVideoThumbnails(); set => PlayerSettings.SaveCacheVideoThumbnails(value); }
-    public int ControlsDismissSeconds { get => PlayerSettings.LoadControlsDismissSeconds(); set => PlayerSettings.SaveControlsDismissSeconds(value); }
-    public bool ControlsShowWhenPaused { get => PlayerSettings.LoadControlsShowWhenPaused(); set => PlayerSettings.SaveControlsShowWhenPaused(value); }
-    public string HubMaterial { get => PlayerSettings.LoadHubMaterial(); set => PlayerSettings.SaveHubMaterial(value); }
-    public bool InternetArtistArt { get => PlayerSettings.LoadInternetArtistArt(); set => PlayerSettings.SaveInternetArtistArt(value); }
-    public bool NoticeAtBottom { get => PlayerSettings.LoadNoticeAtBottom(); set => PlayerSettings.SaveNoticeAtBottom(value); }
-    public int NoticeTimeoutSeconds { get => PlayerSettings.LoadNoticeTimeoutSeconds(); set => PlayerSettings.SaveNoticeTimeoutSeconds(value); }
-    public bool PlaybackPositionHistory { get => PlayerSettings.LoadPlaybackPositionHistory(); set => PlayerSettings.SavePlaybackPositionHistory(value); }
-    public bool ShowRecentMedia { get => PlayerSettings.LoadShowRecentMedia(); set => PlayerSettings.SaveShowRecentMedia(value); }
-    public bool SimilarArtists { get => PlayerSettings.LoadSimilarArtists(); set => PlayerSettings.SaveSimilarArtists(value); }
-    public bool StartInContentHub { get => PlayerSettings.LoadStartInContentHub(); set => PlayerSettings.SaveStartInContentHub(value); }
-    public int VolumeBoostPercent { get => PlayerSettings.LoadVolumeBoostPercent(); set => PlayerSettings.SaveVolumeBoostPercent(value); }
-    public bool WindowGlazeEnabled { get => PlayerSettings.LoadWindowGlazeEnabled(); set => PlayerSettings.SaveWindowGlazeEnabled(value); }
-    public int WindowGlazeOpacity { get => PlayerSettings.LoadWindowGlazeOpacity(); set => PlayerSettings.SaveWindowGlazeOpacity(value); }
-    public int AcrylicOpacity { get => PlayerSettings.LoadAcrylicOpacity(); set => PlayerSettings.SaveAcrylicOpacity(value); }
-    public string AutoResize { get => PlayerSettings.LoadAutoResize(); set => PlayerSettings.SaveAutoResize(value); }
+    // Comma-separated language codes in preference order, for mpv's alang and slang. The system's region decides until the user does.
     public (string AudioLanguages, string SubtitleLanguages) PreferredTrackLanguages
     {
-        get => PlayerSettings.LoadPreferredTrackLanguages();
-        set => PlayerSettings.SavePreferredTrackLanguages(value.AudioLanguages, value.SubtitleLanguages);
+        get
+        {
+            var usual = CoreCall.Ask("settings.languagesFor",
+                CoreCall.With("region", RegionInfo.CurrentRegion.TwoLetterISORegionName), CoreCall.Json.String)!;
+            return (Read(() => File.GetString(SettingKey.PlayerTracksPreferredAudio)) ?? usual,
+                    Read(() => File.GetString(SettingKey.PlayerTracksPreferredSubtitles)) ?? usual);
+        }
+        set
+        {
+            Write(SettingKey.PlayerTracksPreferredAudio, value.AudioLanguages);
+            Write(SettingKey.PlayerTracksPreferredSubtitles, value.SubtitleLanguages);
+        }
     }
-    public List<SidebarSection> SidebarLayout { get => PlayerSettings.LoadSidebarLayout(); set => PlayerSettings.SaveSidebarLayout(value); }
 
-    public void NotifyInternetArtistArtChanged() => PlayerSettings.NotifyInternetArtistArtChanged();
+    // The widths and the size are null until the user changes them.
+    public double? SidebarWidth { get => Length(SettingKey.PlayerSidebarWidth); set => Write(SettingKey.PlayerSidebarWidth, value ?? 0); }
 
-    public bool IsComponentEnabled(string key) => PlayerSettings.IsComponentEnabled(key);
+    public double? ContentHubSidebarWidth { get => Length(SettingKey.PlayerContentHubSidebarWidth); set => Write(SettingKey.PlayerContentHubSidebarWidth, value ?? 0); }
 
-    public bool LoadAutoResume() => PlayerSettings.LoadAutoResume();
-    public void SaveAutoResume(bool enabled) => PlayerSettings.SaveAutoResume(enabled);
-    public bool LoadHasSeenWelcome() => PlayerSettings.LoadHasSeenWelcome();
-    public void SaveHasSeenWelcome() => PlayerSettings.SaveHasSeenWelcome();
-    public bool LoadTimeOnSeekBar() => PlayerSettings.LoadTimeOnSeekBar();
-    public void SaveTimeOnSeekBar(bool enabled) => PlayerSettings.SaveTimeOnSeekBar(enabled);
-    public bool LoadShuffleRepeatInQueue() => PlayerSettings.LoadShuffleRepeatInQueue();
-    public void SaveShuffleRepeatInQueue(bool enabled) => PlayerSettings.SaveShuffleRepeatInQueue(enabled);
-    public bool LoadUseAlbumArtVisualiserColors() => PlayerSettings.LoadUseAlbumArtVisualiserColors();
-    public void SaveUseAlbumArtVisualiserColors(bool value) => PlayerSettings.SaveUseAlbumArtVisualiserColors(value);
-    public bool LoadLyricsInternetFallback() => PlayerSettings.LoadLyricsInternetFallback();
-    public void SaveLyricsInternetFallback(bool value) => PlayerSettings.SaveLyricsInternetFallback(value);
-    public bool LoadLyricsLrclib() => PlayerSettings.LoadLyricsLrclib();
-    public void SaveLyricsLrclib(bool value) => PlayerSettings.SaveLyricsLrclib(value);
-    public bool LoadLyricsUnison() => PlayerSettings.LoadLyricsUnison();
-    public void SaveLyricsUnison(bool value) => PlayerSettings.SaveLyricsUnison(value);
-    public bool LoadLyricsEmbed() => PlayerSettings.LoadLyricsEmbed();
-    public void SaveLyricsEmbed(bool value) => PlayerSettings.SaveLyricsEmbed(value);
-    public double LoadSidebarWidth(double fallback) => PlayerSettings.LoadSidebarWidth(fallback);
-    public void SaveSidebarWidth(double width) => PlayerSettings.SaveSidebarWidth(width);
-    public bool LoadSidebarPinned() => PlayerSettings.LoadSidebarPinned();
-    public void SaveSidebarPinned(bool pinned) => PlayerSettings.SaveSidebarPinned(pinned);
-    public double LoadContentHubSidebarWidth(double fallback) => PlayerSettings.LoadContentHubSidebarWidth(fallback);
-    public void SaveContentHubSidebarWidth(double width) => PlayerSettings.SaveContentHubSidebarWidth(width);
-    public string? LoadTransportLayout() => PlayerSettings.LoadTransportLayout();
-    public void SaveTransportLayout(string layout) => PlayerSettings.SaveTransportLayout(layout);
-    public TransportLayoutPreset LoadTransportPreset() => PlayerSettings.LoadTransportPreset();
-    public void SaveTransportPreset(TransportLayoutPreset preset) => PlayerSettings.SaveTransportPreset(preset);
-    public List<string> LoadLibraryFolders() => PlayerSettings.LoadLibraryFolders();
-    public void SaveLibraryFolders(List<string> folders) => PlayerSettings.SaveLibraryFolders(folders);
-    public Rise.Library.Native.ResumeStart LoadResumeStart(string path) => PlayerSettings.LoadResumeStart(path);
-    public void UpdateResumePosition(string path, long positionMs, long durationMs) => PlayerSettings.UpdateResumePosition(path, positionMs, durationMs);
-    public void ClearResumePositions(string? path = null) => PlayerSettings.ClearResumePositions(path);
-    public (int Width, int Height)? LoadWindowSize() => PlayerSettings.LoadWindowSize();
-    public void SaveWindowSize(int width, int height) => PlayerSettings.SaveWindowSize(width, height);
+    public (int Width, int Height)? WindowSize =>
+        Length(SettingKey.WindowWidth) is { } width && Length(SettingKey.WindowHeight) is { } height ? ((int)width, (int)height) : null;
 
-    public (AudioVisualisation Visualisation, bool VisualiserMode) LoadVisualisation() => PlayerSettings.Load();
-    public void SaveVisualisation(AudioVisualisation visualisation, bool visualiserMode) => PlayerSettings.Save(visualisation, visualiserMode);
-    public int LoadVolume() => PlayerSettings.LoadVolume();
-    public string LoadLanguage() => PlayerSettings.LoadLanguage();
-    public (string AudioLanguages, string SubtitleLanguages) LoadPreferredTrackLanguages() => PlayerSettings.LoadPreferredTrackLanguages();
-    public string LoadVisualiserColourSource() => PlayerSettings.LoadVisualiserColourSource();
-    public List<string> LoadCustomVisualiserColours() => PlayerSettings.LoadCustomVisualiserColours();
-    public int LoadVolumeBoostPercent() => PlayerSettings.LoadVolumeBoostPercent();
-    public int LoadCrossfadeSeconds() => PlayerSettings.LoadCrossfadeSeconds();
-    public bool LoadCrossfadeEnabled() => PlayerSettings.LoadCrossfadeEnabled();
-    public SubtitleStyle LoadSubtitleStyle() => PlayerSettings.LoadSubtitleStyle();
-    public int LoadNoticeTimeoutSeconds() => PlayerSettings.LoadNoticeTimeoutSeconds();
-    public ElementTheme LoadTheme() => PlayerSettings.LoadTheme();
-    public string LoadAutoResize() => PlayerSettings.LoadAutoResize();
-    public List<SidebarSection> LoadSidebarLayout() => PlayerSettings.LoadSidebarLayout();
-    public void SaveSidebarLayout(List<SidebarSection> sections) => PlayerSettings.SaveSidebarLayout(sections);
-    public void SaveVolume(int volume) => PlayerSettings.SaveVolume(volume);
-    public bool LoadNoticeAtBottom() => PlayerSettings.LoadNoticeAtBottom();
-    public bool LoadStartInContentHub() => PlayerSettings.LoadStartInContentHub();
-    public bool LoadCacheAlbumArt() => PlayerSettings.LoadCacheAlbumArt();
-    public bool LoadControlsShowWhenPaused() => PlayerSettings.LoadControlsShowWhenPaused();
-    public int LoadControlsDismissSeconds() => PlayerSettings.LoadControlsDismissSeconds();
-    public string LoadAudioDevice() => PlayerSettings.LoadAudioDevice();
-    public string LoadStreamQuality() => PlayerSettings.LoadStreamQuality();
-    public bool LoadBrowserCookies() => PlayerSettings.LoadBrowserCookies();
-    public (bool ShowMenu, bool ShowProperties, bool ShowConvert) LoadAmmContextMenu() => PlayerSettings.LoadAmmContextMenu();
+    public void SaveWindowSize(int width, int height)
+    {
+        Write(SettingKey.WindowWidth, width);
+        Write(SettingKey.WindowHeight, height);
     }
+
+    public List<SidebarSection> SidebarLayout
+    {
+        get => Player.SidebarLayout.Read(Text(SettingKey.PlayerSidebarLayout));
+        set { Write(SettingKey.PlayerSidebarLayout, Player.SidebarLayout.Format(value)); SidebarLayoutChanged?.Invoke(); }
+    }
+
+    // Until the user first saves the list, it is the system's own music and video folders.
+    public List<string> LibraryFolders
+    {
+        get => Read(() => File.Get(SettingKey.PlayerLibraryFolders).ValueKind) == JsonValueKind.Array
+            ? List(SettingKey.PlayerLibraryFolders)
+            : [.. CoreCall.Ask("system.mediaFolders", new RiseArguments(), CoreCall.Json.StringArray)!];
+        set => Write(SettingKey.PlayerLibraryFolders, value);
+    }
+
+    public bool IsComponentEnabled(string key) => Bool($"Component.{key}.Enabled");
+
+    /// <summary>What a setting would be once this was stored: the nearest that fits it, or its default.</summary>
+    internal static int Fit(string key, int value) =>
+        CoreCall.Ask("settings.fit", CoreCall.With("key", key).Add("value", value, CoreCall.Json.Int32), CoreCall.Json.Int32);
+
+    // Resume positions live in the settings file, with their rules (see RiseSettings.Resume*).
+    public ResumeStart LoadResumeStart(string path) => Read(() => File.ResumeStart(path));
+
+    public void UpdateResumePosition(string path, long positionMs, long durationMs) => Try(() => File.ResumeUpdate(path, positionMs, durationMs));
+
+    public void ClearResumePositions(string? path = null) => Try(() => File.ResumeClear(path));
+
+    private static bool Bool(string key) => Read(() => File.GetBool(key)) ?? false;
+
+    private static int Int(string key) => Read(() => File.GetInt(key)) ?? 0;
+
+    private static string Text(string key) => Read(() => File.GetString(key)) ?? "";
+
+    private static double? Length(string key) => Read(() => File.GetDouble(key));
+
+    private static List<string> List(string key) => Read(() => File.GetList(key))?.ToList() ?? [];
+
+    private static T Choice<T>(string key) where T : struct, Enum => Enum.TryParse<T>(Text(key), out var choice) ? choice : default;
+
+    private static T? Read<T>(Func<T?> read)
+    {
+        try { return read(); }
+        catch (Exception ex) { LogFailure(ex); return default; }
+    }
+
+    // A value the core refuses, or a failed write, is logged and the old value stays.
+    private static void Try(Action change)
+    {
+        try { change(); }
+        catch (Exception ex) { LogFailure(ex); }
+    }
+
+    private static void Write(string key, bool value) => Try(() => File.Set(key, value));
+
+    private static void Write(string key, int value) => Try(() => File.Set(key, value));
+
+    private static void Write(string key, double value) => Try(() => File.Set(key, value));
+
+    private static void Write(string key, string value) => Try(() => File.Set(key, value));
+
+    private static void Write(string key, IEnumerable<string> value) => Try(() => File.Set(key, value));
+
+    private static void LogFailure(Exception ex) => AppLog.Append(LogFile, ex.ToString());
+
+    private static RiseSettings OpenFile()
+    {
+        try
+        {
+            var settings = RiseSettings.Open(Path.Combine(ApplicationData.Current.LocalFolder.Path, "settings.json"), out var opened);
+            if (opened == SettingsOpened.Recovered)
+                AppLog.Append(LogFile, "The settings file was damaged; it was set aside and defaults are in use.");
+            if (opened == SettingsOpened.New) Import(settings);
+            return settings;
+        }
+        catch (Exception ex)
+        {
+            // Settings must never stop the app starting: fall back to a file that only lasts this session.
+            LogFailure(ex);
+            return RiseSettings.Open(Path.Combine(Path.GetTempPath(), $"rise-settings-{Environment.ProcessId}.json"), out _);
+        }
+    }
+
+    // Earlier builds kept every setting in LocalSettings. They are copied once; LocalSettings is left as it was.
+    private static void Import(RiseSettings settings) => Try(() =>
+    {
+        var count = settings.Import(ApplicationData.Current.LocalSettings.Values);
+        AppLog.Append(LogFile, $"Imported {count} settings from LocalSettings.");
+    });
+}

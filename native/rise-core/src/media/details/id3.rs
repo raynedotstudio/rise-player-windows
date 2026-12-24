@@ -2,13 +2,16 @@
 
 use std::borrow::Cow;
 use std::fs::File;
+use std::io::Cursor;
 
-use lofty::config::WriteOptions;
-use lofty::error::FileEncodingError;
+use lofty::config::{ParseOptions, WriteOptions};
+use lofty::error::{FileEncodingError, TagEncodingError};
+use lofty::file::AudioFile;
 use lofty::id3::v2::{
     AttachedPictureFrame, CommentFrame, Frame, FrameId, Id3v2Tag, Id3v2Version, PopularimeterFrame,
     TextInformationFrame, TimestampFrame, UnsynchronizedTextFrame,
 };
+use lofty::mpeg::MpegFile;
 use lofty::picture::Picture;
 use lofty::tag::items::Timestamp;
 use lofty::tag::TagExt;
@@ -97,6 +100,29 @@ impl Id3 {
             tag: Id3v2Tag::new(),
             is_v4: false,
         }
+    }
+
+    /// Reads a tag that is not at the start of a file.
+    pub fn parse(data: &[u8]) -> Option<Self> {
+        let options = ParseOptions::new().read_properties(false);
+        let mut file = MpegFile::read_from(&mut Cursor::new(data), options).ok()?;
+        file.remove_id3v2().map(Self::of)
+    }
+
+    /// The whole tag as it is in a file. Nothing when it is empty.
+    pub fn data(&self, options: WriteOptions) -> Result<Vec<u8>, TagEncodingError> {
+        let mut data = Vec::new();
+        if !self.tag.is_empty() {
+            let options = self.options(options).preferred_padding(0);
+            self.tag.dump_to(&mut data, options)?;
+        }
+        Ok(data)
+    }
+
+    fn options(&self, mut options: WriteOptions) -> WriteOptions {
+        let mut frames = (&self.tag).into_iter();
+        let needs_v4 = frames.any(|frame| ONLY_IN_V4.contains(&frame.id_str()));
+        options.use_id3v23(!self.is_v4 && !needs_v4)
     }
 
     fn values(&self, name: &'static str) -> Vec<String> {
@@ -288,11 +314,7 @@ impl Fields for Id3 {
     }
 
     fn save(&self, file: &mut File, options: WriteOptions) -> Result<(), FileEncodingError> {
-        let mut frames = (&self.tag).into_iter();
-        let needs_v4 = frames.any(|frame| ONLY_IN_V4.contains(&frame.id_str()));
-        let mut options = options;
-        let options = options.use_id3v23(!self.is_v4 && !needs_v4);
-        self.tag.save_to(file, options)
+        self.tag.save_to(file, self.options(options))
     }
 }
 

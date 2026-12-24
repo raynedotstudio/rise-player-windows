@@ -31,28 +31,28 @@ internal static class AccentColourService
     internal static void Initialize()
     {
         uiDispatcher ??= DispatcherQueue.GetForCurrentThread();
-        PlayerSettings.AccentColourChanged -= Apply;
-        PlayerSettings.AccentColourChanged += Apply;
-        PlayerSettings.AppThemeChanged -= OnAppThemeChanged;
-        PlayerSettings.AppThemeChanged += OnAppThemeChanged;
-        Apply(PlayerSettings.LoadAccentColour());
+        PlayerSettingsStore.Instance.AccentColourChanged -= Apply;
+        PlayerSettingsStore.Instance.AccentColourChanged += Apply;
+        PlayerSettingsStore.Instance.AppThemeChanged -= OnAppThemeChanged;
+        PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
+        Apply(PlayerSettingsStore.Instance.AccentColour);
     }
 
-    private static void OnAppThemeChanged(ElementTheme _) => Apply(PlayerSettings.LoadAccentColour());
+    private static void OnAppThemeChanged(ElementTheme _) => Apply(PlayerSettingsStore.Instance.AccentColour);
 
     internal static void UpdateFromPage(Color? color)
     {
         lastPageColor = color;
-        if (string.Equals(PlayerSettings.LoadAccentColour(), PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal))
-            Apply(PlayerSettings.AccentColourAdaptive);
+        if (string.Equals(PlayerSettingsStore.Instance.AccentColour, PlayerSettingsStore.AccentColourAdaptive, StringComparison.Ordinal))
+            Apply(PlayerSettingsStore.AccentColourAdaptive);
     }
 
     internal static void UpdateFromMedia(MediaProperties? properties)
     {
         lastMedia = properties;
-        var mode = PlayerSettings.LoadAccentColour();
-        if (string.Equals(mode, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) ||
-            (string.Equals(mode, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) && lastPageColor is null))
+        var mode = PlayerSettingsStore.Instance.AccentColour;
+        if (string.Equals(mode, PlayerSettingsStore.AccentColourAlbumArt, StringComparison.Ordinal) ||
+            (string.Equals(mode, PlayerSettingsStore.AccentColourAdaptive, StringComparison.Ordinal) && lastPageColor is null))
         {
             var version = ++mediaVersion;
             _ = ApplyFromMediaAsync(properties, version);
@@ -63,7 +63,7 @@ internal static class AccentColourService
     {
         try
         {
-            if (string.Equals(setting, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal))
+            if (string.Equals(setting, PlayerSettingsStore.AccentColourAdaptive, StringComparison.Ordinal))
             {
                 if (lastPageColor is { } pageColor)
                 {
@@ -76,7 +76,7 @@ internal static class AccentColourService
                 return;
             }
 
-            if (string.Equals(setting, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal))
+            if (string.Equals(setting, PlayerSettingsStore.AccentColourAlbumArt, StringComparison.Ordinal))
             {
                 var version = ++mediaVersion;
                 _ = ApplyFromMediaAsync(lastMedia, version);
@@ -84,7 +84,7 @@ internal static class AccentColourService
             }
 
             ++mediaVersion;
-            var palette = string.IsNullOrWhiteSpace(setting) || string.Equals(setting, PlayerSettings.AccentColourSystem, StringComparison.Ordinal)
+            var palette = string.IsNullOrWhiteSpace(setting) || string.Equals(setting, PlayerSettingsStore.AccentColourSystem, StringComparison.Ordinal)
                 ? FromSystem()
                 : FromBaseColor(SubtitleStyling.ParseColour(setting));
             ApplyPalette(palette);
@@ -127,7 +127,7 @@ internal static class AccentColourService
 
     private static bool IsDarkActive()
     {
-        var saved = PlayerSettings.LoadTheme();
+        var saved = PlayerSettingsStore.Instance.Theme;
         return saved switch
         {
             ElementTheme.Dark => true,

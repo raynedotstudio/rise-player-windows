@@ -1,4 +1,4 @@
-//! All the metadata of a sound file, for the properties window: reading it, editing it, and copying
+//! All the metadata of a sound or video file, for the properties window: reading it, editing it, and copying
 //! it to a converted file.
 //!
 //! An edit only touches what it changes. Everything else in the file's tags stays as it was,
@@ -7,13 +7,18 @@
 
 mod ape;
 mod apple;
+mod asf;
+mod avi;
 mod chunks;
 mod id3;
+mod matroska;
+mod movie;
+mod room;
 mod small;
 mod xiph;
 
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, Seek};
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 use std::time::Duration;
 
@@ -166,6 +171,34 @@ fn pair_text(number: u32, count: u32) -> Option<String> {
     }
 }
 
+/// What a file is like, apart from its tags. 0 is not known.
+#[derive(Debug, Default)]
+struct Properties {
+    duration_ms: u64,
+    kbps: u32,
+    width: u32,
+    height: u32,
+}
+
+impl Properties {
+    /// Works it out for a file with this many bytes of only sound.
+    fn set_kbps(&mut self, length: u64) {
+        let kbps = (length * 8).checked_div(self.duration_ms);
+        self.kbps = kbps.and_then(|kbps| u32::try_from(kbps).ok()).unwrap_or(0);
+    }
+}
+
+impl From<FileProperties> for Properties {
+    fn from(properties: FileProperties) -> Self {
+        let kbps = properties.audio_bitrate().or(properties.overall_bitrate());
+        Self {
+            duration_ms: u64::try_from(properties.duration().as_millis()).unwrap_or(u64::MAX),
+            kbps: kbps.unwrap_or(0),
+            ..Self::default()
+        }
+    }
+}
+
 struct Tag {
     fields: Box<dyn Fields>,
     is_changed: bool,
@@ -173,9 +206,10 @@ struct Tag {
 
 /// An open file with its tags, the one that counts most first.
 struct Tagged {
-    kind: FileType,
+    /// None for those that `lofty` does not know.
+    kind: Option<FileType>,
     tags: Vec<Tag>,
-    properties: FileProperties,
+    properties: Properties,
 }
 
 fn unsupported(path: &Path, why: &dyn std::fmt::Display) -> CoreError {
@@ -185,6 +219,10 @@ fn unsupported(path: &Path, why: &dyn std::fmt::Display) -> CoreError {
 impl Tagged {
     /// Reads the tags. `is_new` makes the ones a file of its kind should have.
     fn read(path: &Path, file: &mut File, is_new: bool) -> CoreResult<Self> {
+        if let Some(tagged) = Self::read_video(file, is_new).map_err(|e| unsupported(path, &e))? {
+            return Ok(tagged);
+        }
+        file.rewind().map_err(|e| CoreError::io(path, e))?;
         let probe = Probe::new(BufReader::new(&*file));
         // By what is in the file, or else by its name.
         let kind = probe
@@ -192,7 +230,7 @@ impl Tagged {
             .map_err(|e| CoreError::io(path, e))?
             .file_type()
             .or_else(|| FileType::from_path(path))
-            .ok_or_else(|| unsupported(path, &"not a known kind of sound file"))?;
+            .ok_or_else(|| unsupported(path, &"not a known kind of file"))?;
         let tagged = file
             .rewind()
             .map_err(FileParseError::from)
@@ -201,6 +239,45 @@ impl Tagged {
             Ok(Some(tagged)) => Ok(tagged),
             Ok(None) => Err(unsupported(path, &"its tags cannot be edited")),
             Err(e) => Err(unsupported(path, &e)),
+        }
+    }
+
+    /// Reads what is not only for sound. None when it is something else.
+    fn read_video(file: &mut File, is_new: bool) -> std::io::Result<Option<Self>> {
+        let mut start = Vec::new();
+        file.rewind()?;
+        (&mut *file).take(16).read_to_end(&mut start)?;
+        let (tags, properties): (Vec<Box<dyn Fields>>, _) = if start.starts_with(&matroska::START) {
+            let (tag, properties) = matroska::read(file)?;
+            (vec![Box::new(tag)], properties)
+        } else if start == asf::HEADER {
+            let (tag, properties) = asf::read(file)?;
+            (vec![Box::new(tag)], properties)
+        } else if avi::is_avi(&start) {
+            let (tag, information, properties) = avi::read(file, is_new)?;
+            let mut tags: Vec<Box<dyn Fields>> = Vec::new();
+            if let Some(tag) = tag {
+                tags.push(Box::new(tag));
+            }
+            if let Some(information) = information {
+                tags.push(Box::new(information));
+            }
+            (tags, properties)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(Self::new(None, tags, properties)))
+    }
+
+    fn new(kind: Option<FileType>, tags: Vec<Box<dyn Fields>>, properties: Properties) -> Self {
+        let tag = |fields| Tag {
+            fields,
+            is_changed: false,
+        };
+        Self {
+            kind,
+            tags: tags.into_iter().map(tag).collect(),
+            properties,
         }
     }
 
@@ -225,6 +302,7 @@ impl Tagged {
             tag.or_else(|| is_new.then(id3::Id3::new))
         };
         // An ID3v2 tag in a format that is not meant to have one is left alone.
+        let mut shown = Properties::default();
         let properties: FileProperties = match kind {
             FileType::Mpeg => {
                 let mut f = MpegFile::read_from(file, options)?;
@@ -278,7 +356,18 @@ impl Tagged {
                 (*f.properties()).into()
             }
             FileType::Mp4 => {
-                let mut f = Mp4File::read_from(file, options)?;
+                let (properties, has_sound) = movie::read(file.get_mut())?;
+                shown = properties;
+                file.rewind()?;
+                // It fails for a film without sound, or with some that it does not know.
+                let with_sound = has_sound.then(|| Mp4File::read_from(file, options).ok());
+                let mut f = if let Some(f) = with_sound.flatten() {
+                    f
+                } else {
+                    file.rewind()?;
+                    let mut only_tags = options;
+                    Mp4File::read_from(file, only_tags.read_properties(false))?
+                };
                 add!(new f.remove_ilst(), apple::Apple);
                 f.properties().clone().into()
             }
@@ -302,15 +391,13 @@ impl Tagged {
             }
             _ => return Ok(None),
         };
-        let tag = |fields| Tag {
-            fields,
-            is_changed: false,
-        };
-        Ok(Some(Self {
-            kind,
-            tags: tags.into_iter().flatten().map(tag).collect(),
-            properties,
-        }))
+        let mut properties = Properties::from(properties);
+        if properties.duration_ms == 0 {
+            properties.duration_ms = shown.duration_ms;
+        }
+        (properties.width, properties.height) = (shown.width, shown.height);
+        let tags = tags.into_iter().flatten().collect();
+        Ok(Some(Self::new(Some(kind), tags, properties)))
     }
 
     fn text(&self, field: Text) -> Vec<String> {
@@ -374,7 +461,7 @@ impl Tagged {
 
     fn save(&self, path: &Path, file: &mut File) -> CoreResult<()> {
         let mut changed = self.tags.iter().filter(|tag| tag.is_changed).peekable();
-        if changed.peek().is_some() && matches!(self.kind, FileType::Wav | FileType::Aiff) {
+        if changed.peek().is_some() && matches!(self.kind, Some(FileType::Wav | FileType::Aiff)) {
             chunks::mend_size(file).map_err(|e| CoreError::io(path, e))?;
         }
         for tag in changed {
@@ -443,9 +530,12 @@ pub struct Details {
     pub artwork: Option<String>,
     pub duration_ms: u64,
     pub kbps: u32,
+    /// The size of the picture of a video.
+    pub width: u32,
+    pub height: u32,
 }
 
-/// Reads what the properties window shows of a sound file.
+/// Reads what the properties window shows of a file.
 ///
 /// # Errors
 /// [`CoreError::Unsupported`] for a file whose tags are not known here.
@@ -459,7 +549,6 @@ pub fn read(path: &Path) -> CoreResult<Details> {
         .find(|p| p.pic_type() == PictureType::CoverFront && !p.data().is_empty())
         .or_else(|| pictures.iter().find(|p| !p.data().is_empty()));
     let properties = &tagged.properties;
-    let kbps = properties.audio_bitrate().or(properties.overall_bitrate());
     Ok(Details {
         title: text(Text::Title),
         subtitle: text(Text::Subtitle),
@@ -481,8 +570,10 @@ pub fn read(path: &Path) -> CoreResult<Details> {
         beats_per_minute: number(Number::Tempo),
         rating: tagged.rating(),
         artwork: artwork.map(|picture| encode_base64(picture.data())),
-        duration_ms: u64::try_from(properties.duration().as_millis()).unwrap_or(u64::MAX),
-        kbps: kbps.unwrap_or(0),
+        duration_ms: properties.duration_ms,
+        kbps: properties.kbps,
+        width: properties.width,
+        height: properties.height,
     })
 }
 
@@ -523,17 +614,20 @@ fn split(list: &str) -> Vec<String> {
         .collect()
 }
 
-/// Writes an edit into a sound file.
+/// Writes an edit into a file.
 ///
 /// # Errors
 /// [`CoreError::Unsupported`], with the file as it was, when its tags are not known here.
 pub fn write(path: &Path, edit: &Edit) -> CoreResult<()> {
+    change(path, &mut open(path, true)?, edit)
+}
+
+fn change(path: &Path, file: &mut File, edit: &Edit) -> CoreResult<()> {
     let cover = match &edit.artwork {
         Some(artwork) => Some(cover_of(artwork)?),
         None => None,
     };
-    let mut file = open(path, true)?;
-    let mut tagged = Tagged::read(path, &mut file, true)?;
+    let mut tagged = Tagged::read(path, file, true)?;
     let texts = [
         (Text::Title, &edit.title),
         (Text::Subtitle, &edit.subtitle),
@@ -579,7 +673,7 @@ pub fn write(path: &Path, edit: &Edit) -> CoreResult<()> {
     if let Some(cover) = cover {
         tagged.set_pictures(&cover);
     }
-    tagged.save(path, &mut file)
+    tagged.save(path, file)
 }
 
 fn whole_stars(rating: f64) -> u8 {
@@ -609,7 +703,7 @@ fn cover_of(base64: &str) -> CoreResult<Vec<Picture>> {
     Ok(vec![picture])
 }
 
-/// Copies the metadata of one sound file to another, which may be of another format. Lyrics,
+/// Copies the metadata of one file to another, which may be of another format. Lyrics,
 /// pictures and the rating of the other stay when the first has none.
 ///
 /// # Errors

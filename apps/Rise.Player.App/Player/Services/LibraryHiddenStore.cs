@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
 
@@ -7,21 +8,19 @@ namespace Rise.App.Player.Services;
 // Kept as a list in the settings file; the core compares paths without regard to case.
 internal static class LibraryHiddenStore
 {
-    private const string Key = "Library.HiddenPaths";
-
     internal static event EventHandler? Changed;
 
     internal static IReadOnlySet<string> Paths => new HashSet<string>(Load(), StringComparer.OrdinalIgnoreCase);
 
-    internal static void Hide(IEnumerable<string> paths) => Change(() => PlayerSettings.Store.ListAdd(Key, paths));
+    internal static void Hide(IEnumerable<string> paths) => Change(() => PlayerSettingsStore.File.ListAdd(SettingKey.LibraryHiddenPaths, paths));
 
-    internal static void Unhide(IEnumerable<string> paths) => Change(() => PlayerSettings.Store.ListRemove(Key, paths));
+    internal static void Unhide(IEnumerable<string> paths) => Change(() => PlayerSettingsStore.File.ListRemove(SettingKey.LibraryHiddenPaths, paths));
 
     private static IReadOnlyList<string> Load()
     {
         try
         {
-            return PlayerSettings.Store.GetList(Key);
+            return PlayerSettingsStore.File.GetList(SettingKey.LibraryHiddenPaths);
         }
         catch (Exception ex)
         {

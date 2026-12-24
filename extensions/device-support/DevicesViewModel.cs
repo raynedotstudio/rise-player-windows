@@ -53,6 +53,7 @@ internal sealed class DeviceHostBridge
     private readonly string iconCacheDir;
 
     public string DataFolder => host.DataFolder;
+    public string IconFolder => iconCacheDir;
 
     public DeviceCore Core { get; }
 
@@ -103,9 +104,6 @@ internal sealed class DeviceHostBridge
         var path = ResolveIconPath(relativePath);
         return string.IsNullOrEmpty(path) ? null : new BitmapImage(new Uri(path));
     }
-
-    /// <summary>The picture Windows has for a kind of device, or null.</summary>
-    public Task<string?> FindSystemIconAsync(MediaDeviceKind kind) => Core.SystemIconAsync(kind, iconCacheDir);
 
     public Task OpenPathsAsync(string[] paths) =>
         host.Request("host.openPaths", JsonSerializer.SerializeToElement(new { paths }));
@@ -183,8 +181,8 @@ internal sealed class MediaDeviceItemViewModel
             MediaDeviceKind.AppleDevice or MediaDeviceKind.Zune or MediaDeviceKind.MediaPlayer => "\uEC4F",
             _ => "\uE88E",
         };
-        var iconPath = info.Kind == MediaDeviceKind.AppleDevice && !string.IsNullOrEmpty(info.IconRelativePath)
-            ? bridge.ResolveIconPath(info.IconRelativePath)
+        var iconPath = info.Kind == MediaDeviceKind.AppleDevice && info.Hardware is { IconPath.Length: > 0 } hardware
+            ? bridge.ResolveIconPath(hardware.IconPath)
             : info.SystemIconPath ?? string.Empty;
         return (glyph, iconPath);
     }

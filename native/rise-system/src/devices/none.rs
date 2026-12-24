@@ -2,7 +2,40 @@
 
 use std::path::Path;
 
-use super::{Disk, Portable, UsbIdentity};
+use std::time::Duration;
+
+use super::files::Files;
+use super::{About, Disk, Portable, Seen, UsbIdentity};
+
+pub const REST: Duration = Duration::from_secs(60);
+
+pub struct Bell;
+
+impl Bell {
+    pub fn new(_ring: impl Fn() + Send + Sync + 'static) -> Self {
+        Self
+    }
+}
+
+pub fn signs() -> u64 {
+    0
+}
+
+pub fn present() -> Option<Vec<Seen>> {
+    Some(Vec::new())
+}
+
+pub fn about(_seen: &Seen) -> About {
+    About::default()
+}
+
+pub fn space(_root: &Path) -> Option<(u64, u64)> {
+    None
+}
+
+pub fn files(_id: &str) -> Option<Box<dyn Files>> {
+    None
+}
 
 pub fn usb_identity(_id: &str) -> Option<UsbIdentity> {
     None

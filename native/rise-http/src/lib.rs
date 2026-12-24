@@ -2,10 +2,12 @@
 //! no network code of its own. All of it runs on one thread, which is started for the first
 //! request. The answers are given on others, as what waits for one goes on inside that call.
 
+mod download;
 mod proxy;
 #[cfg(unix)]
 mod script;
 
+pub use download::{download, Failure};
 pub use proxy::ask_script;
 #[cfg(unix)]
 pub use script::script_runner;

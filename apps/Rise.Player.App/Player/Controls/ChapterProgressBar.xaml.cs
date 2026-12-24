@@ -72,13 +72,30 @@ public sealed partial class ChapterProgressBar : UserControl
         UpdateProgress();
     }
 
+    // A step shorter than this is not seen to glide.
+    private const double SmallStep = 4;
+    private double shownProgress;
+
     // Fills each segment left to right as the overall progress passes it.
     private void UpdateProgress()
     {
+        var isSmallStep = Math.Abs(Progress - shownProgress) * ActualWidth < SmallStep;
+        shownProgress = Progress;
         for (var i = 0; i < segments.Count; i++)
         {
             var span = segmentEnds[i] - segmentStarts[i];
-            segments[i].Value = span <= 0 ? 0 : Math.Clamp((Progress - segmentStarts[i]) / span, 0, 1) * 100;
+            var value = span <= 0 ? 0 : Math.Clamp((Progress - segmentStarts[i]) / span, 0, 1) * 100;
+            if (segments[i].Value == value) continue;
+            segments[i].Value = value;
+            if (isSmallStep) EndGlide(segments[i]);
         }
+    }
+
+    // A progress bar glides to each new value. While a song plays that never stops, and the whole window is drawn at the
+    // screen's full rate to move the bar by a pixel or two. Going through its states without transitions ends the glide.
+    private static void EndGlide(ProgressBar bar)
+    {
+        VisualStateManager.GoToState(bar, "Updating", useTransitions: false);
+        VisualStateManager.GoToState(bar, "Determinate", useTransitions: false);
     }
 }

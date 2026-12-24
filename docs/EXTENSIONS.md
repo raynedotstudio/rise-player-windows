@@ -62,13 +62,13 @@ Reference the extensibility library and import the packaging targets. The extens
 
   <ItemGroup>
 	<PackageReference Include="Microsoft.WindowsAppSDK" />
-	<PackageReference Include="TagLibSharp" Private="true" />
+	<PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
   </ItemGroup>
 
   <PropertyGroup>
 	<RmpxPackageName>risems-ex-lyrics</RmpxPackageName>
 	<RmpxAssemblies>risems_ex_lyrics</RmpxAssemblies>
-	<RmpxExtras>TagLibSharp.dll</RmpxExtras>
+	<RmpxExtras>CommunityToolkit.WinUI.Controls.Segmented.dll</RmpxExtras>
   </PropertyGroup>
   <Import Project="..\tools\Rmpx.targets" />
 </Project>

@@ -62,7 +62,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
     {
         PerfLog.Startup("app constructor");
         // Must be set before any XAML or resources are loaded, otherwise the new language only applies after a second launch.
-        var appLanguage = PlayerSettingsStore.Instance.LoadLanguage();
+        var appLanguage = PlayerSettingsStore.Instance.Language;
         Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
         // Language names (e.g. subtitle tracks) use the app language rather than the system culture.
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(appLanguage);
@@ -70,7 +70,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         UnhandledException += (_, e) => AppLog.Append(CrashLogFile, $"{e.Message}\n{e.Exception}\n");
         // A missing or out-of-date rise_core.dll fails here with a clear message, not on first use.
         Rise.Library.Native.RiseCore.EnsureCompatible();
-        Rise.Library.Native.RisePlayer.UseSoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Native", "GeneralUser-GS.sf2"));
+        Rise.Library.Native.RisePlayer.UseSoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Native", "GeneralUser-GS.flac"));
         PerfLog.Startup("app ready");
     }
 
@@ -172,7 +172,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         if (opening == null)
         {
             // First run shows the welcome in the shell, so the content hub waits until onboarding is done.
-            if (PlayerSettingsStore.Instance.LoadHasSeenWelcome() && PlayerSettingsStore.Instance.LoadStartInContentHub())
+            if (PlayerSettingsStore.Instance.HasSeenWelcome && PlayerSettingsStore.Instance.StartInContentHub)
                 window.OpenContentHubAtStartup();
 
             _ = LoadExtensionsDeferredAsync(window, delayMs: 250);

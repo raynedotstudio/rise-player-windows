@@ -2,13 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Devices.Enumeration;
-using Windows.Devices.Portable;
-using Windows.Storage;
 
 namespace Rise.DeviceSupport;
 
@@ -29,38 +25,15 @@ internal interface IMediaDeviceService : IDisposable
 
 internal sealed class MediaDeviceService(DeviceHostBridge bridge) : IMediaDeviceService
 {
-    private const string WpdDeviceFirmwareVersionProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 3";
-    private const string WpdDeviceModelProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 8";
-    private const string WpdDeviceSerialNumberProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 9";
-    private const string WpdDeviceFriendlyNameProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 12";
-    private const string WpdDeviceTypeProperty = "{EF6B490D-5CD8-437A-AFFC-DA8B60EE4A3C} 2";
-    private static readonly string[] CapacityProperties = ["System.Capacity", "System.FreeSpace"];
-
-    private static readonly string[] RequestedProperties =
-    [
-        "System.ItemNameDisplay",
-        "System.Devices.DeviceManufacturer",
-        "System.Devices.ModelName",
-        "System.Devices.ModelNumber",
-        "System.Devices.HardwareIds",
-        "System.Devices.CompatibleIds",
-        WpdDeviceFirmwareVersionProperty,
-        WpdDeviceModelProperty,
-        WpdDeviceSerialNumberProperty,
-        WpdDeviceFriendlyNameProperty,
-        WpdDeviceTypeProperty,
-    ];
-
     private readonly DeviceCore core = bridge.Core;
     private readonly ConcurrentDictionary<string, MediaDeviceInfo> devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, AppleDeviceLibrarySnapshot> snapshotCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object watcherGate = new();
-    // Devices the watcher has reported and not removed. Reading a device takes seconds, so it can be unplugged before
-    // its details are stored. Guarded by watcherGate.
-    private readonly HashSet<string> connectedIds = new(StringComparer.OrdinalIgnoreCase);
-    private DeviceWatcher? watcher;
-    private CancellationTokenSource? lifetimeCts;
-    private volatile bool enumerationCompleted;
+    private readonly object gate = new();
+    // Ejected here, but still in the lists the core sent before it knew. Guarded by gate.
+    private readonly HashSet<string> ejectedIds = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? lifetime;
+    // The number the core knows the running watch by.
+    private uint? watch;
     private bool disposed;
 
     public event EventHandler? DevicesChanged;
@@ -106,35 +79,33 @@ internal sealed class MediaDeviceService(DeviceHostBridge bridge) : IMediaDevice
 
         if (!ok) return false;
 
-        // Updated only if still there: a device unplugged during the rename must not be put back.
-        if (devices.TryGetValue(deviceId, out var current))
-            devices.TryUpdate(deviceId, current with { Name = trimmed }, current);
         if (snapshotCache.TryGetValue(deviceId, out var cached))
             snapshotCache[deviceId] = cached with { DeviceName = trimmed };
-        DevicesChanged?.Invoke(this, EventArgs.Empty);
+        // The new name comes back with the next list.
+        if (watch is { } number)
+            await core.RenameWatchedAsync(number, deviceId, trimmed).ConfigureAwait(false);
         return true;
     }
 
     public void Start()
     {
-        lock (watcherGate)
+        lock (gate)
         {
-            if (disposed || watcher is not null) return;
-            StartWatcherLocked();
+            if (disposed || lifetime is not null) return;
+            StartLocked();
         }
     }
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
     {
-        lock (watcherGate)
+        lock (gate)
         {
             if (disposed) return Task.CompletedTask;
-            StopWatcherLocked();
-            devices.Clear();
-            snapshotCache.Clear();
-            StartWatcherLocked();
+            StopLocked();
+            StartLocked();
         }
 
+        // The list is empty until the devices are found again.
         DevicesChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
     }
@@ -153,315 +124,97 @@ internal sealed class MediaDeviceService(DeviceHostBridge bridge) : IMediaDevice
         }
 
         var ejected = await core.EjectAsync(deviceId, effectiveRoot).ConfigureAwait(false);
-        if (ejected)
+        if (!ejected) return false;
+
+        lock (gate)
         {
-            devices.TryRemove(deviceId, out _);
-            snapshotCache.TryRemove(deviceId, out _);
-            DevicesChanged?.Invoke(this, EventArgs.Empty);
+            if (devices.TryRemove(deviceId, out _)) ejectedIds.Add(deviceId);
         }
-        return ejected;
+        snapshotCache.TryRemove(deviceId, out _);
+        DevicesChanged?.Invoke(this, EventArgs.Empty);
+        if (watch is { } number)
+            await core.EjectWatchedAsync(number, deviceId).ConfigureAwait(false);
+        return true;
     }
 
     public void Dispose()
     {
-        lock (watcherGate)
+        lock (gate)
         {
             if (disposed) return;
             disposed = true;
-            StopWatcherLocked();
-            devices.Clear();
-            snapshotCache.Clear();
+            StopLocked();
         }
     }
 
-    private void StartWatcherLocked()
+    private void StartLocked()
     {
-        enumerationCompleted = false;
-        lifetimeCts = new CancellationTokenSource();
-
-        var next = DeviceInformation.CreateWatcher(StorageDevice.GetDeviceSelector(), RequestedProperties);
-        next.Added += OnDeviceAdded;
-        next.Updated += OnDeviceUpdated;
-        next.Removed += OnDeviceRemoved;
-        next.EnumerationCompleted += OnEnumerationCompleted;
-        next.Start();
-        watcher = next;
+        lifetime = new CancellationTokenSource();
+        _ = WatchAsync(lifetime.Token);
     }
 
-    private void StopWatcherLocked()
+    private void StopLocked()
     {
-        lifetimeCts?.Cancel();
-        lifetimeCts?.Dispose();
-        lifetimeCts = null;
-        connectedIds.Clear();
-
-        if (watcher is null) return;
-        watcher.Added -= OnDeviceAdded;
-        watcher.Updated -= OnDeviceUpdated;
-        watcher.Removed -= OnDeviceRemoved;
-        watcher.EnumerationCompleted -= OnEnumerationCompleted;
-        if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
-            watcher.Stop();
-        watcher = null;
+        lifetime?.Cancel();
+        lifetime?.Dispose();
+        lifetime = null;
+        watch = null;
+        devices.Clear();
+        snapshotCache.Clear();
+        ejectedIds.Clear();
     }
 
-    private void OnDeviceAdded(DeviceWatcher sender, DeviceInformation info)
+    // Takes over each new list of devices until it is stopped.
+    private async Task WatchAsync(CancellationToken stopping)
     {
-        if (TryBeginProcessing(info.Id, out var token))
-            _ = ObserveAsync(ProcessDeviceAsync(info, token), info.Id);
-    }
-
-    private void OnDeviceUpdated(DeviceWatcher sender, DeviceInformationUpdate update)
-    {
-        if (TryBeginProcessing(update.Id, out var token))
-            _ = ObserveAsync(RefreshSingleAsync(update.Id, token), update.Id);
-    }
-
-    // Watcher events can arrive after the watcher was stopped, when there is no longer a token to run under.
-    private bool TryBeginProcessing(string id, out CancellationToken token)
-    {
-        lock (watcherGate)
+        try
         {
-            token = lifetimeCts?.Token ?? CancellationToken.None;
-            if (lifetimeCts is null) return false;
-            connectedIds.Add(id);
-            return true;
+            var number = await core.StartWatchAsync(bridge.IconFolder).ConfigureAwait(false);
+            await using var stop = stopping.Register(() => _ = core.StopWatchAsync(number)).ConfigureAwait(false);
+            lock (gate)
+            {
+                if (stopping.IsCancellationRequested) return;
+                watch = number;
+            }
+
+            ulong version = 0;
+            while (await core.WaitForDevicesAsync(number, version).ConfigureAwait(false) is { } now)
+            {
+                // It also answers after a while without a change.
+                if (now.Version == version) continue;
+                version = now.Version;
+                Apply(now.Devices, stopping);
+            }
         }
-    }
-
-    // Nothing awaits a watcher event's work, so its failure is logged here rather than lost.
-    private static async Task ObserveAsync(Task processing, string id)
-    {
-        try { await processing.ConfigureAwait(false); }
-        catch (OperationCanceledException) { /* A refresh or shutdown replaced this read. */ }
-        catch (Exception ex) { Debug.WriteLine($"Device {id} could not be read: {ex}"); }
-    }
-
-    private void OnDeviceRemoved(DeviceWatcher sender, DeviceInformationUpdate update)
-    {
-        snapshotCache.TryRemove(update.Id, out _);
-        MediaDeviceInfo? removed;
-        lock (watcherGate)
+        catch (Exception ex)
         {
-            connectedIds.Remove(update.Id);
-            devices.TryRemove(update.Id, out removed);
+            // Nothing awaits this. The page must still stop showing that it looks for devices.
+            Debug.WriteLine($"Devices could not be watched: {ex}");
+            if (!stopping.IsCancellationRequested) DevicesChanged?.Invoke(this, EventArgs.Empty);
         }
-        if (removed is null) return;
-
-        DeviceRemoved?.Invoke(this, removed);
-        if (enumerationCompleted)
-            DevicesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // Stores a device that has been read, unless it was unplugged or the list was refreshed meanwhile.
-    private bool TryStoreDevice(MediaDeviceInfo info, CancellationToken cancellationToken)
+    private void Apply(IReadOnlyList<MediaDeviceInfo> found, CancellationToken stopping)
     {
-        lock (watcherGate)
+        var removed = new List<MediaDeviceInfo>();
+        lock (gate)
         {
-            if (cancellationToken.IsCancellationRequested || !connectedIds.Contains(info.Id)) return false;
-            devices[info.Id] = info;
-            return true;
-        }
-    }
+            // A refresh or shutdown has replaced this list.
+            if (stopping.IsCancellationRequested) return;
 
-    private void OnEnumerationCompleted(DeviceWatcher sender, object args)
-    {
-        enumerationCompleted = true;
+            var ids = found.Select(device => device.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            ejectedIds.IntersectWith(ids);
+            foreach (var id in devices.Keys.Where(id => !ids.Contains(id)))
+            {
+                if (devices.TryRemove(id, out var gone)) removed.Add(gone);
+                snapshotCache.TryRemove(id, out _);
+            }
+            foreach (var device in found.Where(device => !ejectedIds.Contains(device.Id)))
+                devices[device.Id] = device;
+        }
+
+        foreach (var device in removed)
+            DeviceRemoved?.Invoke(this, device);
         DevicesChanged?.Invoke(this, EventArgs.Empty);
     }
-
-    private async Task RefreshSingleAsync(string id, CancellationToken cancellationToken)
-    {
-        if (devices.ContainsKey(id)) return;
-        var info = await DeviceInformation.CreateFromIdAsync(id, RequestedProperties).AsTask(cancellationToken).ConfigureAwait(false);
-        await ProcessDeviceAsync(info, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task ProcessDeviceAsync(DeviceInformation info, CancellationToken cancellationToken)
-    {
-        if (cancellationToken.IsCancellationRequested) return;
-
-        var probe = BuildProbe(info);
-        var isUsbStor = probe.IsMassStorage || probe.Id.Contains("USBSTOR", StringComparison.OrdinalIgnoreCase);
-
-        var kind = await core.ClassifyAsync(probe).ConfigureAwait(false);
-        if (kind is null && !isUsbStor)
-        {
-            if (devices.TryRemove(info.Id, out _) && enumerationCompleted)
-                DevicesChanged?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        StorageFolder? rootFolder = null;
-        string? rootPath = null;
-        var hasIpodControl = false;
-
-        try
-        {
-            rootFolder = await Task.Run(() => StorageDevice.FromId(info.Id), cancellationToken).ConfigureAwait(false);
-            rootPath = string.IsNullOrWhiteSpace(rootFolder.Path) ? null : rootFolder.Path;
-            if (isUsbStor && rootPath is not null)
-                hasIpodControl = Directory.Exists(Path.Combine(rootPath, "iPod_Control"));
-        }
-        catch (OperationCanceledException) { return; }
-        catch (Exception ex)
-        {
-            // Locked phones and drives still mounting refuse. The device can be listed from its properties alone.
-            Debug.WriteLine($"Storage of {info.Id} could not be opened: {ex.Message}");
-        }
-
-        if (hasIpodControl)
-        {
-            probe = probe with { HasIpodControl = true };
-            kind = await core.ClassifyAsync(probe).ConfigureAwait(false);
-        }
-
-        if (kind is null)
-        {
-            if (devices.TryRemove(info.Id, out _) && enumerationCompleted)
-                DevicesChanged?.Invoke(this, EventArgs.Empty);
-            return;
-        }
-
-        // An iPhone or iPad shares this much with any computer. What it says itself, further down, is more exact.
-        var (totalBytes, freeBytes) = await ReadStorageCapacityAsync(rootFolder, rootPath, cancellationToken).ConfigureAwait(false);
-
-        AppleDeviceHardwareInfo? hardware = null;
-        var resolvedName = FirstNonEmpty(
-            GetString(info.Properties, WpdDeviceFriendlyNameProperty),
-            probe.Name,
-            probe.Model,
-            "Media Device");
-
-        string? systemIcon = null;
-        if (kind == MediaDeviceKind.AppleDevice)
-        {
-            var description = await core.DescribeAsync(new AppleDeviceFound(
-                info.Id,
-                rootPath,
-                resolvedName,
-                probe.Model,
-                ModelNumber: FirstNonEmpty(GetString(info.Properties, "System.Devices.ModelNumber"), GetString(info.Properties, WpdDeviceModelProperty)),
-                Firmware: GetString(info.Properties, WpdDeviceFirmwareVersionProperty),
-                Serial: GetString(info.Properties, WpdDeviceSerialNumberProperty),
-                HardwareIds: probe.HardwareIds)).ConfigureAwait(false);
-            resolvedName = description.Name;
-            hardware = description.Hardware;
-            if (description is { TotalBytes: { } total, FreeBytes: { } free })
-                (totalBytes, freeBytes) = ((ulong)total, (ulong)free);
-        }
-        else
-        {
-            try { systemIcon = await bridge.FindSystemIconAsync(kind.Value).ConfigureAwait(false); }
-            catch (Exception ex)
-            {
-                // The card falls back to a glyph.
-                Debug.WriteLine($"Device icon could not be cached: {ex.Message}");
-            }
-        }
-
-        var stored = TryStoreDevice(new MediaDeviceInfo(
-            Id: info.Id,
-            Name: resolvedName,
-            Manufacturer: probe.Manufacturer,
-            Model: probe.Model,
-            Kind: kind.Value,
-            RootPath: rootPath,
-            TotalBytes: totalBytes,
-            FreeBytes: freeBytes,
-            Hardware: hardware,
-            IconRelativePath: hardware?.IconPath,
-            SystemIconPath: systemIcon), cancellationToken);
-
-        if (stored && enumerationCompleted)
-            DevicesChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private static MediaDeviceProbe BuildProbe(DeviceInformation info)
-    {
-        var props = info.Properties;
-        return new MediaDeviceProbe(
-            Id: info.Id,
-            Name: FirstNonEmpty(GetString(props, "System.ItemNameDisplay"), info.Name),
-            Manufacturer: GetString(props, "System.Devices.DeviceManufacturer"),
-            Model: GetString(props, "System.Devices.ModelName"),
-            HardwareIds: GetStringArray(props, "System.Devices.HardwareIds"),
-            CompatibleIds: GetStringArray(props, "System.Devices.CompatibleIds"),
-            WpdDeviceType: GetUInt32(props, WpdDeviceTypeProperty),
-            IsMassStorage: info.Id.Contains("USBSTOR", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static async Task<(ulong? Total, ulong? Free)> ReadStorageCapacityAsync(
-        StorageFolder? rootFolder,
-        string? rootPath,
-        CancellationToken cancellationToken)
-    {
-        if (rootPath is not null)
-        {
-            try
-            {
-                var drive = new DriveInfo(rootPath);
-                if (drive.IsReady && drive.TotalSize > 0)
-                    return ((ulong)drive.TotalSize, (ulong)drive.AvailableFreeSpace);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                // Not every root path is a drive (ArgumentException). The storage folder is asked instead.
-                Debug.WriteLine($"Drive capacity could not be read: {ex.Message}");
-            }
-        }
-
-        if (rootFolder is null) return (null, null);
-
-        try
-        {
-            var direct = await ReadFolderCapacityAsync(rootFolder, cancellationToken).ConfigureAwait(false);
-            if (direct.Total is > 0) return direct;
-
-            var subFolders = await rootFolder.GetFoldersAsync().AsTask(cancellationToken).ConfigureAwait(false);
-            ulong total = 0;
-            ulong free = 0;
-            var any = false;
-            foreach (var sub in subFolders)
-            {
-                var cap = await ReadFolderCapacityAsync(sub, cancellationToken).ConfigureAwait(false);
-                if (cap.Total is > 0)
-                {
-                    total += cap.Total.Value;
-                    free += cap.Free ?? 0;
-                    any = true;
-                }
-            }
-            return any ? (total, free) : (null, null);
-        }
-        catch (Exception ex)
-        {
-            // Kept broad: portable device drivers fail with any HRESULT. Without a capacity the storage text is left out.
-            Debug.WriteLine($"Folder capacity could not be read: {ex.Message}");
-            return (null, null);
-        }
-    }
-
-    private static async Task<(ulong? Total, ulong? Free)> ReadFolderCapacityAsync(StorageFolder folder, CancellationToken cancellationToken)
-    {
-        var props = await folder.Properties.RetrievePropertiesAsync(CapacityProperties).AsTask(cancellationToken).ConfigureAwait(false);
-        var total = props.TryGetValue("System.Capacity", out var t) && t is ulong tv ? tv : (ulong?)null;
-        var free = props.TryGetValue("System.FreeSpace", out var f) && f is ulong fv ? fv : (ulong?)null;
-        return (total, free);
-    }
-
-    private static string GetString(IReadOnlyDictionary<string, object> props, string key) =>
-        props.TryGetValue(key, out var val) && val is string s ? s.Trim() : string.Empty;
-
-    private static string[] GetStringArray(IReadOnlyDictionary<string, object> props, string key) =>
-        props.TryGetValue(key, out var val) && val is string[] arr ? arr : [];
-
-    private static uint? GetUInt32(IReadOnlyDictionary<string, object> props, string key)
-    {
-        if (!props.TryGetValue(key, out var val) || val is null) return null;
-        return val switch { uint u => u, int i when i >= 0 => (uint)i, _ => null };
-    }
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 }

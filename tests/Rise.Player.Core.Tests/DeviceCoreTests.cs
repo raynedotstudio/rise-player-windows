@@ -19,35 +19,47 @@ public sealed class DeviceCoreTests
     private static readonly DeviceCore Core = new(new CoreHost());
 
     [TestMethod]
-    public async Task Classify_TellsPlayersFromDrives()
+    public async Task Watch_GivesDevicesUntilItIsStopped()
     {
-        var phone = new MediaDeviceProbe("USB#1", "Pixel 9", "Google", "Pixel 9", [], ["MS_COMP_MTP"], WpdDeviceType: 3);
-        Assert.AreEqual(MediaDeviceKind.Phone, await Core.ClassifyAsync(phone));
-
-        var drive = new MediaDeviceProbe("USBSTOR#1", "USB DISK", "Kingston", "USB DISK", [], [], IsMassStorage: true);
-        Assert.IsNull(await Core.ClassifyAsync(drive));
-        Assert.AreEqual(MediaDeviceKind.AppleDevice, await Core.ClassifyAsync(drive with { HasIpodControl = true }));
-    }
-
-    [TestMethod]
-    public async Task Describe_UsesWhatWasFound()
-    {
-        var root = Directory.CreateTempSubdirectory("rise-ipod-").FullName;
+        var folder = Directory.CreateTempSubdirectory("rise-icons-").FullName;
         try
         {
-            Directory.CreateDirectory(Path.Combine(root, "iPod_Control", "Device"));
-            await File.WriteAllTextAsync(Path.Combine(root, "iPod_Control", "Device", "SysInfo"), "ModelNumStr: MA146\n");
-            var ipod = await Core.DescribeAsync(new AppleDeviceFound("gone", root, "USB drive", "iPod", HardwareIds: ["USB\\VID_05AC&REV_0130"]));
-
-            Assert.AreEqual("USB drive", ipod.Name);
-            Assert.AreEqual("iPod", ipod.Hardware.DeviceType);
-            Assert.IsTrue(ipod.Hardware.IconPath.Length > 0);
-            Assert.IsNull(ipod.TotalBytes);
+            var number = await Core.StartWatchAsync(folder);
+            var now = await Core.WaitForDevicesAsync(number, 0);
+            Assert.IsTrue(now!.Version > 0);
+            await Core.RenameWatchedAsync(number, "gone", "Kitchen");
+            await Core.EjectWatchedAsync(number, "gone");
+            await Core.StopWatchAsync(number);
+            Assert.IsNull(await Core.WaitForDevicesAsync(number, now.Version));
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public void Watch_AnswerIsUnderstood()
+    {
+        using var answer = JsonDocument.Parse("""
+            {"version":3,"devices":[{"id":"a","name":"Kitchen","manufacturer":"Apple","model":"iPod","kind":"appleDevice","rootPath":"E:\\",
+            "totalBytes":10,"freeBytes":4,"systemIconPath":null,"hardware":{"deviceType":"iPod","generation":"","color":"","softwareVersion":"",
+            "modelNumber":"","serialNumber":"","boardName":"","udid":"","iconPath":"x.png"}}]}
+            """);
+        var device = DeviceCore.Take<MediaDevicesNow>(answer.RootElement)!.Devices.Single();
+        Assert.AreEqual(MediaDeviceKind.AppleDevice, device.Kind);
+        Assert.AreEqual("E:\\", device.RootPath);
+        Assert.AreEqual(4UL, device.FreeBytes);
+        Assert.AreEqual("x.png", device.Hardware!.IconPath);
+    }
+
+    [TestMethod]
+    public async Task Files_OfADeviceThatIsGone()
+    {
+        var file = new AppleDeviceFile("gone", "none", "o1", "a.jpg");
+        Assert.AreEqual(0, (await Core.FindMediaAsync("gone", "none")).Media.Count);
+        Assert.IsNull(await Core.ReadPictureAsync(file));
+        await Assert.ThrowsExactlyAsync<RiseCoreException>(() => Core.CopyFileAsync(file, Path.GetTempPath()));
     }
 
     [TestMethod]
@@ -70,22 +82,6 @@ public sealed class DeviceCoreTests
         var error = await Assert.ThrowsExactlyAsync<RiseCoreException>(() => documents.ListAsync(AppleAppDocuments.RootPath));
         Assert.AreEqual("The documents were closed.", error.Message);
         await documents.CloseAsync();
-    }
-
-    [TestMethod]
-    public async Task SystemIcon_IsKept()
-    {
-        var folder = Directory.CreateTempSubdirectory("rise-icons-").FullName;
-        try
-        {
-            var icon = await Core.SystemIconAsync(MediaDeviceKind.AudioRecorder, folder);
-            Assert.IsTrue(File.Exists(icon));
-            Assert.AreEqual(folder, Path.GetDirectoryName(icon));
-        }
-        finally
-        {
-            Directory.Delete(folder, recursive: true);
-        }
     }
 
     [TestMethod]

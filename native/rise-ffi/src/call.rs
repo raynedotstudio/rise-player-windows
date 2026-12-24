@@ -14,15 +14,18 @@ use rise_core::colour::{self, Colour};
 use rise_core::imaging::BgraImage;
 use rise_core::lyrics::{self, Sheet};
 use rise_core::media::{details, formats, source};
-use rise_core::playback::{edits, equaliser, filters, plugins, sphere};
+use rise_core::playback::{
+    chapters, edits, equaliser, filters, opening, options, plugins, sphere, upcoming,
+};
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
 use rise_core::streaming::client::Tab;
-use rise_core::streaming::{albums, deezer, discography, item_ref, quality, spotify};
+use rise_core::streaming::{albums, deezer, discography, item_ref, spotify};
 use rise_core::transport::TransportLayout;
 use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
 use rise_system::devices as connected;
 use rise_system::devices::apple::{self, documents};
+use rise_system::devices::files as portable;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -30,6 +33,7 @@ use crate::abi::{
     bytes_arg, guard, json_arg, json_buffer, str_arg, write_out, FfiError, FfiResult, RiseBuffer,
     RiseStatus,
 };
+use crate::{devices as watched, firmware};
 
 /// Calls the function named `method` with the members of the JSON object `args`, and writes its
 /// result as JSON. `body` is what a parser reads; other functions ignore it. An unknown method or a
@@ -161,11 +165,6 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         // Any service.
         "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?, a.get("isFused")?)),
         "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
-        "streaming.formatSelector" => json_buffer(&quality::format_selector(
-            a.text("quality")?,
-            a.get("screenWidth")?,
-            a.get("screenHeight")?,
-        )),
         "deezer.searchPage" => json_buffer(&deezer::search_page(a.text("query")?)),
         "deezer.find" => json_buffer(&deezer::find(
             body,
@@ -243,6 +242,25 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "sphere.widen" => json_buffer(&a.get::<sphere::View>("view")?.widened(a.get("degrees")?)),
         "sphere.shaderOptions" => json_buffer(&a.get::<sphere::View>("view")?.shader_options()),
 
+        // What opening something does, and why a song cannot start.
+        "playback.open" => json_buffer(&opening::plan(
+            a.get("paths")?,
+            a.get("isStreamingOn")?,
+            a.get("wantsFolder")?,
+        )),
+        "playback.obstacle" => json_buffer(&opening::obstacle(
+            a.text("path")?,
+            a.get("isStreamingOn")?,
+            a.get("hasYtDlp")?,
+        )),
+        "playback.item" => json_buffer(&opening::item_of(a.text("path")?)?),
+        "playback.tries" => json_buffer(&upcoming::tries(a.get("asked")?, a.get("total")?)),
+        "playback.options" => json_buffer(&options::options(&a.get("choices")?)),
+        "playback.chapterJump" => json_buffer(&chapters::jump(
+            &a.get::<Vec<_>>("starts")?,
+            a.get("position")?,
+            a.get("isForward")?,
+        )),
         "playback.videoFilters" => {
             let adjustments: Vec<(String, f64)> = a
                 .get::<Map<String, Value>>("adjustments")?
@@ -252,6 +270,8 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             json_buffer(&filters::video_filters(&adjustments, a.get("deinterlace")?))
         }
 
+        // The computer's own folders for music and videos: those it has.
+        "system.mediaFolders" => json_buffer(&rise_system::folders::media()),
         // Settings and the rest.
         "settings.search" => json_buffer(&search::find(
             a.text("query")?,
@@ -263,9 +283,12 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             let style: subtitles::Style = a.get("style")?;
             json_buffer(&style.mpv_properties())
         }
-        "settings.normaliseSidebar" => {
-            json_buffer(&sidebar::normalise(&a.get::<Vec<_>>("stored")?))
-        }
+        // What a setting can be: `default`, `min`, `max`, `step` and `choices`.
+        "settings.rule" => json_buffer(&spec::rule_for(a.text("key")?)),
+        "settings.fit" => json_buffer(&spec::fitted(a.text("key")?, &a.get("value")?)),
+        // The sidebar, which is kept as text.
+        "settings.readSidebar" => json_buffer(&sidebar::read(a.text("text")?)),
+        "settings.formatSidebar" => json_buffer(&sidebar::format(&a.get::<Vec<_>>("layout")?)),
         "settings.editSidebar" => json_buffer(&sidebar::edit(
             a.get("stored")?,
             a.text("section")?,
@@ -349,6 +372,26 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         }
 
         // Portable devices. A `path` is where an iPod's drive is.
+        // Those that are plugged in. `after` waits for others than those of a `version`.
+        "devices.watch.start" => json_buffer(&watched::start(a.get("places")?)?),
+        "devices.watch.after" => json_buffer(&watched::after(a.get("number")?, a.get("version")?)),
+        "devices.watch.eject" => json_buffer(&watched::eject(a.get("number")?, a.text("id")?)),
+        "devices.watch.rename" => json_buffer(&watched::rename(
+            a.get("number")?,
+            a.text("id")?,
+            a.text("name")?,
+        )),
+        "devices.watch.stop" => json_buffer(&watched::stop(a.get("number")?)),
+        // The files of one that is no drive.
+        "devices.files.media" => json_buffer(&portable::media(&a.get("place")?)),
+        "devices.files.picture" => json_buffer(&portable::picture(&a.get("place")?, a.text("id")?)),
+        "devices.files.copy" => json_buffer(&portable::copy(
+            &a.get("place")?,
+            a.text("id")?,
+            a.text("name")?,
+            Path::new(a.text("folder")?),
+        )?),
+        // The first five are for extensions packaged before `devices.watch` was there.
         "devices.classify" => json_buffer(&devices::classify(&a.get("device")?)),
         "devices.identify" => json_buffer(&devices::apple::identify(&a.get("clues")?)),
         "devices.ask" => json_buffer(&devices::usbmux::ask(a.text("udid")?)),
@@ -359,10 +402,6 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             Path::new(a.text("path")?),
             a.text("name")?,
         )?),
-        "devices.describe" => json_buffer(&connected::describe(
-            &a.get("device")?,
-            Path::new(a.text("libraries")?),
-        )),
         "devices.eject" => {
             let path: Option<String> = a.get("path")?;
             json_buffer(&connected::eject(
@@ -370,10 +409,6 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
                 path.as_deref().map(Path::new),
             ))
         }
-        "devices.icon" => json_buffer(&connected::icon(
-            a.get("kind")?,
-            Path::new(a.text("folder")?),
-        )?),
         // iPhones and iPads. `libraries` is the folder with libimobiledevice in it.
         "devices.apple.read" => json_buffer(&apple::read(
             Path::new(a.text("libraries")?),
@@ -415,6 +450,10 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("number")?,
             &a.get::<Vec<_>>("paths")?,
         )?),
+        // New software for a device, which is known by a number until `progress` tells its end.
+        "devices.firmware.start" => json_buffer(&firmware::start(a.get("order")?)?),
+        "devices.firmware.progress" => json_buffer(&firmware::progress(a.get("number")?)?),
+        "devices.firmware.stop" => json_buffer(&firmware::stop(a.get("number")?)),
         "devices.wallpaper" => json_buffer(&devices::wallpapers::pick(
             &a.get::<Vec<_>>("names")?,
             a.text("version")?,

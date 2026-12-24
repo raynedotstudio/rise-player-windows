@@ -135,7 +135,7 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
-    public async Task RefreshAsync_SkipsFilesTagLibCannotRead()
+    public async Task RefreshAsync_SkipsFilesThatCannotBeRead()
     {
         var mediaFolder = Path.Combine(_root, "media");
         File.WriteAllText(Path.Combine(mediaFolder, "astro.config.ts"), "export default {};");
@@ -152,7 +152,7 @@ public sealed class LibraryIndexerTests
     public async Task RefreshAsync_SkipsCorruptMp4AndKeepsOtherFiles()
     {
         var mediaFolder = Path.Combine(_root, "media");
-        // An ftyp box whose size field claims ~1.3 GB, which TagLib rejects with CorruptFileException.
+        // An ftyp box whose size field claims ~1.3 GB.
         var corrupt = new byte[256];
         corrupt[0] = 0x52; corrupt[1] = 0x29; corrupt[2] = 0xF4; corrupt[3] = 0x50;
         corrupt[4] = (byte)'f'; corrupt[5] = (byte)'t'; corrupt[6] = (byte)'y'; corrupt[7] = (byte)'p';
@@ -291,7 +291,7 @@ public sealed class LibraryIndexerTests
         Assert.AreEqual("beta.mp3", filtered[0].Name);
     }
 
-    // Writes a small MPEG-1 Layer III file (repeated silent frames) that TagLib can parse.
+    // Writes a small MPEG-1 Layer III file (repeated silent frames) that can be parsed.
     private static void WriteMp3(string path)
     {
         const int frameLength = 417; // 144 * 128000 / 44100

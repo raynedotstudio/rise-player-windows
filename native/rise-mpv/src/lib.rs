@@ -30,6 +30,9 @@ use std::ptr::NonNull;
 
 use libloading::Library;
 
+/// Called once a file has been opened, before anything is made to decode it.
+const OPENED_HOOK: &CStr = c"on_preloaded";
+
 /// An error from loading libmpv or from an mpv API call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MpvError {
@@ -67,6 +70,12 @@ struct RawEvent {
 }
 
 #[repr(C)]
+struct RawHook {
+    name: *const c_char,
+    id: u64,
+}
+
+#[repr(C)]
 struct RawEndFile {
     reason: c_int,
     error: c_int,
@@ -76,6 +85,7 @@ struct RawEndFile {
 const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_START_FILE: c_int = 6;
 const EVENT_END_FILE: c_int = 7;
+const EVENT_HOOK: c_int = 25;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_VIDEO_RECONFIG: c_int = 17;
 const END_REASON_EOF: c_int = 0;
@@ -99,6 +109,8 @@ struct Api {
     wakeup: unsafe extern "C" fn(*mut RawHandle),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     command_string: unsafe extern "C" fn(*mut RawHandle, *const c_char) -> c_int,
+    hook_add: unsafe extern "C" fn(*mut RawHandle, u64, *const c_char, c_int) -> c_int,
+    hook_continue: unsafe extern "C" fn(*mut RawHandle, u64) -> c_int,
     stream_cb_add_ro:
         unsafe extern "C" fn(*mut RawHandle, *const c_char, *mut c_void, stream::Open) -> c_int,
     // Keeps the code the pointers above point into loaded. Must be dropped last (field order).
@@ -130,6 +142,8 @@ impl Api {
             wakeup: symbol!("mpv_wakeup"),
             error_string: symbol!("mpv_error_string"),
             command_string: symbol!("mpv_command_string"),
+            hook_add: symbol!("mpv_hook_add"),
+            hook_continue: symbol!("mpv_hook_continue"),
             stream_cb_add_ro: symbol!("mpv_stream_cb_add_ro"),
             _library: library,
         })
@@ -147,6 +161,8 @@ pub enum Event {
     /// The entry started last is open.
     FileLoaded,
     VideoReconfig,
+    /// A file is open, and waits for [`Mpv::go_on`] with this number before it is decoded.
+    Opened(u64),
     /// The entry played to its end.
     Ended(i64),
     /// The entry could not be opened, or broke off.
@@ -316,6 +332,10 @@ impl Mpv {
             EVENT_SHUTDOWN => Event::Shutdown,
             EVENT_FILE_LOADED => Event::FileLoaded,
             EVENT_VIDEO_RECONFIG => Event::VideoReconfig,
+            EVENT_HOOK if !event.data.is_null() => {
+                // SAFETY: the data of this event is an `mpv_event_hook`.
+                Event::Opened(unsafe { &*event.data.cast::<RawHook>() }.id)
+            }
             EVENT_START_FILE if !event.data.is_null() => {
                 // SAFETY: the data of this event is an `mpv_event_start_file`: one entry id.
                 Event::Started(unsafe { *event.data.cast::<i64>() })
@@ -331,6 +351,19 @@ impl Mpv {
             }
             _ => Event::Other,
         }
+    }
+
+    /// Has every file wait between being opened and being decoded (see [`Event::Opened`]).
+    pub fn wait_before_decoding(&self) -> Result<(), MpvError> {
+        let add = self.api.hook_add;
+        // SAFETY: valid handle and string, which mpv copies.
+        self.check(unsafe { add(self.handle.as_ptr(), 0, OPENED_HOOK.as_ptr(), 0) })
+    }
+
+    /// Lets a file that waits go on.
+    pub fn go_on(&self, opened: u64) {
+        // SAFETY: valid handle. A number that is not waiting is refused.
+        unsafe { (self.api.hook_continue)(self.handle.as_ptr(), opened) };
     }
 
     /// Makes a [`Mpv::wait_event`] in progress on another thread return now.

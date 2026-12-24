@@ -80,7 +80,9 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ServicePlayerProblem>),
         typeof(NamedConverter<SidebarEdit>),
         typeof(NamedConverter<SpotifyPlan>),
+        typeof(NamedConverter<OpenRefusal>),
         typeof(NamedConverter<RequestPriority>),
+        typeof(NamedConverter<RiseMediaKind>),
         typeof(NamedConverter<StreamFailureKind>),
         typeof(NamedConverter<StreamingCardSize>),
         typeof(NamedConverter<StreamingItemKind>),
@@ -92,6 +94,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
     ])]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
+[JsonSerializable(typeof(double?))]
+[JsonSerializable(typeof(double[]))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(int[]))]
@@ -101,6 +105,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(string[][]))]
 [JsonSerializable(typeof(Dictionary<string, double>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(AccentShades))]
 [JsonSerializable(typeof(AppleMusicLink))]
 [JsonSerializable(typeof(AppleMusicPage))]
@@ -131,9 +136,13 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(FoundDto[]))]
 [JsonSerializable(typeof(ListedAlbumDto[]))]
 [JsonSerializable(typeof(List<SidebarSection>))]
+[JsonSerializable(typeof(MediaItem))]
+[JsonSerializable(typeof(MpvChoices))]
 [JsonSerializable(typeof(MusicTrack))]
 [JsonSerializable(typeof(MusicTrack[]))]
 [JsonSerializable(typeof(OpenedStream))]
+[JsonSerializable(typeof(Opening))]
+[JsonSerializable(typeof(OpenRefusal?))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedAlbum>))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedSong>))]
 [JsonSerializable(typeof(OpticalDrive[]))]

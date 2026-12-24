@@ -9,10 +9,10 @@ internal static class VisualiserPalette
     internal static void Apply(byte[]? albumArt)
     {
         if (!FrameRendererFacade.IsAvailable) return;
-        var source = PlayerSettingsStore.Instance.LoadVisualiserColourSource();
+        var source = PlayerSettingsStore.Instance.VisualiserColourSource;
         if (source != "AlbumArt")
         {
-            FrameRendererFacade.SetPaletteFromSource(source, PlayerSettingsStore.Instance.LoadCustomVisualiserColours());
+            FrameRendererFacade.SetPaletteFromSource(source, PlayerSettingsStore.Instance.CustomVisualiserColours);
             return;
         }
         _ = FrameRendererFacade.SetPaletteFromAlbumArtAsync(albumArt);

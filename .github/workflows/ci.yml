@@ -3,8 +3,8 @@
 # https://github.com/files-community/Files/blob/973a3f8/.github/workflows/ci.yml
 
 # Abstract:
-#   This CI is executed when a new commit is created on the main branch or
-#   on a PR whose head branch is the main branch.
+#   This CI is executed when a new commit is created on the main and beta
+#   branches, or on a PR.
 #   However, the CI will not be executed if files not directly related to
 #   source code maintenance are updated.
 
@@ -16,6 +16,7 @@ on:
       - main
       - bloom
       - insider
+      - 'beta*'
       - main-(insider_bloom)
     paths-ignore:
       - '*.md'
@@ -33,12 +34,17 @@ env:
   APPX_PACKAGE_DIR: '${{ github.workspace }}\artifacts\AppxPackages'
   APPX_SELFSIGNED_CERT_PATH: '${{ github.workspace }}\apps\Rise.Player.App\Rise.App_TemporaryKey.pfx'
 
+# A newer push to a branch stops the checks of the one before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   check-formatting:
     name: Check Formatting
 
-    if: github.repository_owner == 'Rise-Software'
+    if: github.repository_owner == 'raynedotstudio'
 
     runs-on: windows-latest
 
@@ -78,7 +84,7 @@ jobs:
   rust-core:
     name: Rust core (${{ matrix.os }})
 
-    if: github.repository_owner == 'Rise-Software'
+    if: github.repository_owner == 'raynedotstudio'
 
     runs-on: ${{ matrix.os }}
     strategy:
@@ -114,7 +120,7 @@ jobs:
   build:
     name: Build
 
-    if: github.repository_owner == 'Rise-Software'
+    if: github.repository_owner == 'raynedotstudio'
 
     runs-on: windows-latest
     strategy:

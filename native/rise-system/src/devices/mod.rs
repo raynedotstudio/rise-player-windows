@@ -2,11 +2,13 @@
 //! apart is in `rise_core::devices`.
 
 pub mod apple;
+pub mod files;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 
 use rise_core::devices::apple::{identify, Clues, Hardware};
-use rise_core::devices::{ipod, usbmux, MediaDeviceKind};
+use rise_core::devices::{ipod, usbmux, DeviceDescriptor, MediaDeviceKind};
 use rise_core::{CoreError, CoreResult};
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +43,28 @@ pub struct Description {
     pub free_bytes: Option<i64>,
 }
 
+/// A device that is plugged in, before anything is asked of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    id: String,
+    /// Where its files are, for a drive that can be read now.
+    root: Option<PathBuf>,
+    is_drive: bool,
+}
+
+/// What the system knows of a device.
+#[derive(Debug, Default)]
+struct About {
+    device: DeviceDescriptor,
+    /// What it calls itself, when that is not the name the system has for it.
+    own_name: String,
+    model_number: String,
+    firmware: String,
+    serial: String,
+    /// All its space, and what is free of it, for one that is no drive.
+    space: Option<(u64, u64)>,
+}
+
 /// What a device says about itself over the system's protocol for portable devices.
 #[derive(Debug, Default)]
 struct Portable {
@@ -48,6 +72,12 @@ struct Portable {
     model: String,
     firmware: String,
     serial: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    manufacturer: String,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    kind: Option<u32>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    space: Option<(u64, u64)>,
 }
 
 /// What is on the chip of a drive.
@@ -188,6 +218,18 @@ pub fn icon(kind: MediaDeviceKind, folder: &Path) -> CoreResult<Option<PathBuf>>
         Some(png) => write_whole(&path, &png).map(|()| Some(path)),
         None => Ok(None),
     }
+}
+
+/// A number that differs when what it is made from does.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "macos")),
+    allow(dead_code)
+)]
+fn signs_of(what: &impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    what.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Writes a file so that nobody reads one half written, making its folder if needed.

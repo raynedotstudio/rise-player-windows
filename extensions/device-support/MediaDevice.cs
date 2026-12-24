@@ -13,17 +13,6 @@ public enum MediaDeviceKind
     AudioRecorder,
 }
 
-public sealed record MediaDeviceProbe(
-    string Id,
-    string Name,
-    string Manufacturer,
-    string Model,
-    IReadOnlyList<string> HardwareIds,
-    IReadOnlyList<string> CompatibleIds,
-    uint? WpdDeviceType = null,
-    bool IsMassStorage = false,
-    bool HasIpodControl = false);
-
 public sealed record MediaDeviceInfo(
     string Id,
     string Name,
@@ -34,8 +23,11 @@ public sealed record MediaDeviceInfo(
     ulong? TotalBytes = null,
     ulong? FreeBytes = null,
     AppleDeviceHardwareInfo? Hardware = null,
-    string? IconRelativePath = null,
     string? SystemIconPath = null);
+
+/// <summary>The devices at one moment.</summary>
+/// <param name="Version">Goes up with every change.</param>
+internal sealed record MediaDevicesNow(ulong Version, IReadOnlyList<MediaDeviceInfo> Devices);
 
 internal static class DeviceStorageText
 {

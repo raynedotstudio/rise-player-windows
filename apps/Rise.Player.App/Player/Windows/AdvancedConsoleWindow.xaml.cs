@@ -36,7 +36,7 @@ public sealed partial class AdvancedConsoleWindow : Window
             presenter.PreferredMinimumHeight = WindowDpi.Scaled(420, scale);
         }
 
-        RootGrid.RequestedTheme = PlayerSettingsStore.Instance.LoadTheme();
+        RootGrid.RequestedTheme = PlayerSettingsStore.Instance.Theme;
         ViewModel.PropertyChanged += OnViewModelChanged;
         RefreshNotices();
     }

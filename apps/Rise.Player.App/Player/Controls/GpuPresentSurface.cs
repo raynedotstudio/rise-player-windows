@@ -10,7 +10,8 @@ namespace Rise.App.Player;
 internal sealed class GpuPresentSurface : IDisposable
 {
     private readonly object gate = new();
-    private readonly GpuRenderDevice device;
+    // A reference of its own, as the renderer lets go of its device before this hears of it.
+    private readonly ID3D11Device device;
     private readonly SwapChainPanel panel;
     private IDXGISwapChain1? swapChain;
     private int width;
@@ -19,9 +20,13 @@ internal sealed class GpuPresentSurface : IDisposable
 
     internal GpuPresentSurface(GpuRenderDevice device, SwapChainPanel panel)
     {
-        this.device = device;
+        Owner = device;
+        this.device = device.Device.QueryInterface<ID3D11Device>();
         this.panel = panel;
     }
+
+    /// <summary>The renderer's device this was made with.</summary>
+    internal GpuRenderDevice Owner { get; }
 
     internal void Resize(int newWidth, int newHeight)
     {
@@ -55,7 +60,7 @@ internal sealed class GpuPresentSurface : IDisposable
 
     private IDXGISwapChain1 CreateSwapChain()
     {
-        using var dxgiDevice = device.Device.QueryInterface<IDXGIDevice1>();
+        using var dxgiDevice = device.QueryInterface<IDXGIDevice1>();
         dxgiDevice.GetAdapter(out var adapter);
         using (adapter)
         using (var factory = adapter.GetParent<IDXGIFactory2>())
@@ -72,7 +77,7 @@ internal sealed class GpuPresentSurface : IDisposable
                 Scaling = Scaling.Stretch,
                 AlphaMode = AlphaMode.Ignore
             };
-            var chain = factory.CreateSwapChainForComposition(device.Device, description);
+            var chain = factory.CreateSwapChainForComposition(device, description);
             dxgiDevice.MaximumFrameLatency = 1;
             return chain;
         }
@@ -92,9 +97,13 @@ internal sealed class GpuPresentSurface : IDisposable
 
     public void Dispose()
     {
-        DetachPanel();
-        swapChain?.Dispose();
-        swapChain = null;
+        lock (gate)
+        {
+            DetachPanel();
+            swapChain?.Dispose();
+            swapChain = null;
+            device.Dispose();
+        }
     }
 }
 

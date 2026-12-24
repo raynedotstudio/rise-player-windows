@@ -1,12 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage.FileProperties;
+using Windows.Storage.Streams;
 
 namespace Rise.DeviceSupport;
 
@@ -159,7 +160,7 @@ internal sealed partial class AppleDeviceDetailsPage
         return new TabViewState(container, grid, empty, ring, () => viewModel.PhotoItems, () => viewModel.PhotoItems.Count);
     }
 
-    private static void OnPhotoContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    private void OnPhotoContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         var img = FindDescendant<Image>(args.ItemContainer?.ContentTemplateRoot);
         if (img is null) return;
@@ -178,29 +179,31 @@ internal sealed partial class AppleDeviceDetailsPage
         {
             img.Source = new BitmapImage(new Uri(photo.FilePath)) { DecodePixelWidth = 160 };
         }
-        else if (photo.StorageFile is not null)
+        else if (photo.DeviceFile is { } file)
         {
             img.Source = null;
-            _ = LoadStorageThumbnailAsync(photo, img);
+            _ = LoadPictureAsync(photo, file, img);
         }
     }
 
-    private static async Task LoadStorageThumbnailAsync(AppleDevicePhotoItem photo, Image target)
+    private async Task LoadPictureAsync(AppleDevicePhotoItem photo, AppleDeviceFile file, Image target)
     {
-        if (photo.StorageFile is null) return;
+        // The card can be given to another photo meanwhile.
+        bool IsWanted() => ReferenceEquals(target.Tag, photo);
         try
         {
-            using var thumb = await photo.StorageFile.GetThumbnailAsync(ThumbnailMode.PicturesView, 160);
-            if (thumb is null || !ReferenceEquals(target.Tag, photo)) return;
+            if (await viewModel.ReadPictureAsync(file, IsWanted) is not { } data || !IsWanted()) return;
 
-            var bmp = new BitmapImage();
-            await bmp.SetSourceAsync(thumb);
-            if (ReferenceEquals(target.Tag, photo))
-                target.Source = bmp;
+            using var stream = new InMemoryRandomAccessStream();
+            await stream.WriteAsync(data.AsBuffer());
+            stream.Seek(0);
+            var bmp = new BitmapImage { DecodePixelWidth = 160 };
+            await bmp.SetSourceAsync(stream);
+            if (IsWanted()) target.Source = bmp;
         }
         catch (Exception ex)
         {
-            // Kept broad: portable device drivers fail with any HRESULT. The card keeps its placeholder.
+            // Kept broad: a device that is unplugged or a picture Windows cannot show fails in many ways. The card stays empty.
             Debug.WriteLine($"Thumbnail of {photo.Name} could not be read: {ex.Message}");
         }
     }

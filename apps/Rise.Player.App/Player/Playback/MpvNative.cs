@@ -131,6 +131,9 @@ internal static class MpvNative
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void mpv_render_context_free(IntPtr context);
 
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern unsafe void mpv_render_context_set_update_callback(IntPtr context, delegate* unmanaged[Cdecl]<IntPtr, void> callback, IntPtr data);
+
     internal static string Utf8(IntPtr value) => value == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(value) ?? "";
 
     internal static string GetProperty(IntPtr handle, string name)

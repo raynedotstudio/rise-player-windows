@@ -904,25 +904,16 @@ RiseStatus rise_queue_next_index(const RiseQueue *queue,
                                  size_t *out_index);
 
 // Decides what follows a track that finished on its own under `repeat` (0 = off, 1 = all,
-// 2 = one). Nothing moves; on `Advance` the caller steps the queue itself.
+// 2 = one), or once the user has asked to stop after it. Nothing moves; on `Advance` the caller
+// steps the queue itself.
 //
 // # Safety
 // `queue` must be a live handle; `out` writable.
 RiseStatus rise_queue_track_end_action(const RiseQueue *queue,
                                        uint8_t repeat,
                                        bool shuffling,
+                                       bool stops_after,
                                        RiseTrackEnd *out);
-
-// The track to preload for a gapless change under `repeat`: none while the current track
-// repeats or when the next one is unknown. Writes `out_has` false when there is none.
-//
-// # Safety
-// `queue` must be a live handle; both out pointers writable.
-RiseStatus rise_queue_preload_index(const RiseQueue *queue,
-                                    uint8_t repeat,
-                                    bool shuffling,
-                                    bool *out_has,
-                                    size_t *out_index);
 
 // `rise_queue_arrange`, as an edit that can be undone. Writes false when that is the order
 // already.
@@ -962,6 +953,47 @@ RiseStatus rise_queue_undo(const RiseQueue *queue,
                            bool shuffling,
                            bool *out_undone,
                            bool *out_shuffling);
+
+// Writes, as JSON, what to get ready while the current track plays: `next`, which follows without
+// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `stops_after`
+// is whether the user has asked to stop after this track.
+//
+// # Safety
+// `queue` must be a live handle; `out` writable.
+RiseStatus rise_queue_upcoming(const RiseQueue *queue,
+                               uint8_t repeat,
+                               bool shuffling,
+                               bool stops_after,
+                               RiseBuffer *out);
+
+// Steps to `path`, which the player went on to by itself. Writes false, changing nothing, when
+// that is not what follows any more.
+//
+// # Safety
+// `queue` must be a live handle; `path` a valid string; `out` writable.
+RiseStatus rise_queue_went_on_to(const RiseQueue *queue,
+                                 const char *path,
+                                 bool repeat_all,
+                                 bool shuffling,
+                                 bool *out);
+
+// Has the files of its folder (a JSON array) play around `path`, which was opened alone. Writes
+// false, changing nothing, when the queue holds something else by now.
+//
+// # Safety
+// `queue` must be a live handle; `path` and `files_json` valid strings; `out` writable.
+RiseStatus rise_queue_fill_from_folder(const RiseQueue *queue,
+                                       const char *path,
+                                       const char *files_json,
+                                       bool shuffling,
+                                       bool *out);
+
+// Takes out the tracks on a drive that is about to be ejected. Writes `Everything`, changing
+// nothing, when the current track is on it: the player has to close it.
+//
+// # Safety
+// `queue` must be a live handle; `root` a valid string; `out` writable.
+RiseStatus rise_queue_drop_under(const RiseQueue *queue, const char *root, RiseQueueRemoval *out);
 
 // Writes the order tracks will play in as a JSON array of indices (the shuffle order when
 // shuffling, otherwise 0..len).

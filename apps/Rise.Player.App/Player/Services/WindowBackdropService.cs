@@ -19,8 +19,8 @@ internal static class WindowBackdropService
 
     static WindowBackdropService()
     {
-        PlayerSettings.HubMaterialChanged += _ => Refresh();
-        PlayerSettings.AcrylicOpacityChanged += opacity => UpdateAcrylicOpacity(opacity);
+        PlayerSettingsStore.Instance.HubMaterialChanged += _ => Refresh();
+        PlayerSettingsStore.Instance.AcrylicOpacityChanged += opacity => UpdateAcrylicOpacity(opacity);
     }
 
     /// <summary>Gives a window its background until it closes.</summary>
@@ -43,7 +43,7 @@ internal static class WindowBackdropService
     private static ConfigurableAcrylicBackdrop CreateAcrylic()
     {
         Prune();
-        var acrylic = new ConfigurableAcrylicBackdrop(PlayerSettings.LoadAcrylicOpacity() / 100f);
+        var acrylic = new ConfigurableAcrylicBackdrop(PlayerSettingsStore.Instance.AcrylicOpacity / 100f);
         AcrylicBackdrops.Add(new WeakReference<ConfigurableAcrylicBackdrop>(acrylic));
         return acrylic;
     }

@@ -13,11 +13,11 @@ use crate::error::{CoreError, CoreResult};
 use crate::media::tags::read_media_tags;
 use crate::text::is_blank;
 
-const AUDIO: [&str; 9] = [
+pub(super) const AUDIO: [&str; 9] = [
     "mp3", "m4a", "aac", "alac", "wav", "aiff", "aif", "flac", "ogg",
 ];
-const VIDEO: [&str; 5] = ["mp4", "m4v", "mov", "avi", "mkv"];
-const PHOTO: [&str; 8] = ["jpg", "jpeg", "png", "heic", "bmp", "gif", "tif", "tiff"];
+pub(super) const VIDEO: [&str; 5] = ["mp4", "m4v", "mov", "avi", "mkv"];
+pub(super) const PHOTO: [&str; 8] = ["jpg", "jpeg", "png", "heic", "bmp", "gif", "tif", "tiff"];
 
 /// A song or video on a device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -60,7 +60,7 @@ fn size_of(entry: &walkdir::DirEntry) -> u64 {
     entry.metadata().map_or(0, |about| about.len())
 }
 
-fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+pub(super) fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
     extensions.iter().any(|e| extension.eq_ignore_ascii_case(e))
 }

@@ -30,6 +30,7 @@ rise-http = { path = "rise-http" }
 rise-mpv = { path = "rise-mpv" }
 rise-system = { path = "rise-system" }
 
+claxon = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 libc = "0.2"
 lofty = "0.26"
@@ -66,9 +67,12 @@ windows = { version = "0.58", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 cbindgen = { version = "0.28", default-features = false }

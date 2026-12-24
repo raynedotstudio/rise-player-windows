@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.App.Player;
@@ -9,84 +8,37 @@ namespace Rise.Player.Core.Tests;
 public sealed class SidebarLayoutTests
 {
     [TestMethod]
-    public void Normalise_NullStored_ReturnsDefaultLayout()
+    public void Read_KeepsWhatEarlierBuildsSaved()
     {
-        var layout = SidebarLayout.Normalise(null);
+        var layout = SidebarLayout.Read("""
+            [{"Id":"videos","Visible":false,"ShowHeader":true,"Items":[]},
+             {"Id":"music","Visible":true,"ShowHeader":false,"Items":[{"Id":"artists","Visible":false},{"Id":"bogus","Visible":true}]}]
+            """);
 
-        CollectionAssert.AreEqual(SidebarLayout.Default().Select(s => s.Id).ToArray(), layout.Select(s => s.Id).ToArray());
-    }
-
-    [TestMethod]
-    public void Normalise_DropsUnknownItemsAndPutsMissingOnesWhereTheyBelong()
-    {
-        var stored = new List<SidebarSection>
-        {
-            new()
-            {
-                Id = SidebarLayout.SectionMusic,
-                Items = new List<SidebarItem> { new() { Id = "artists" }, new() { Id = "bogus" } },
-            },
-        };
-
-        var layout = SidebarLayout.Normalise(stored);
-        var music = layout.First(s => s.Id == SidebarLayout.SectionMusic);
-
-        CollectionAssert.AreEqual(new[] { "explore", "songs", "albums", "artists" }, music.Items.Select(i => i.Id).ToArray());
-    }
-
-    [TestMethod]
-    public void Normalise_KeepsStoredVisibilityAndSectionOrder()
-    {
-        var stored = new List<SidebarSection>
-        {
-            new() { Id = SidebarLayout.SectionVideos, Visible = false },
-            new() { Id = SidebarLayout.SectionGeneral },
-        };
-
-        var layout = SidebarLayout.Normalise(stored);
-
-        Assert.AreEqual(SidebarLayout.SectionVideos, layout[0].Id);
+        CollectionAssert.AreEqual(new[] { "videos", "music", "general" }, layout.Select(s => s.Id).ToArray());
         Assert.IsFalse(layout[0].Visible);
-        Assert.AreEqual(SidebarLayout.SectionGeneral, layout[1].Id);
+        Assert.IsFalse(layout[1].ShowHeader);
+        CollectionAssert.AreEqual(new[] { "explore", "songs", "albums", "artists" }, layout[1].Items.Select(i => i.Id).ToArray());
+        Assert.IsFalse(layout[1].Items[3].Visible);
     }
 
     [TestMethod]
-    public void Normalise_DropsDuplicateSections()
-    {
-        var stored = new List<SidebarSection>
-        {
-            new() { Id = SidebarLayout.SectionMusic },
-            new() { Id = SidebarLayout.SectionMusic, Visible = false },
-        };
-
-        var layout = SidebarLayout.Normalise(stored);
-
-        Assert.AreEqual(3, layout.Count);
-        Assert.IsTrue(layout.First(s => s.Id == SidebarLayout.SectionMusic).Visible);
-    }
-
-    [TestMethod]
-    public void SerialiseDeserialise_RoundTripsLayout()
+    public void Format_IsReadBack()
     {
         var layout = SidebarLayout.Default();
         layout[0].Items[0].Visible = false;
 
-        var restored = SidebarLayout.Deserialise(SidebarLayout.Serialise(layout));
+        var restored = SidebarLayout.Read(SidebarLayout.Format(layout));
 
-        Assert.IsNotNull(restored);
         Assert.AreEqual(layout[0].Items[0].Id, restored[0].Items[0].Id);
         Assert.IsFalse(restored[0].Items[0].Visible);
     }
 
     [TestMethod]
-    public void Deserialise_InvalidJson_ReturnsNull()
+    [DataRow("{not json")]
+    [DataRow("   ")]
+    public void Read_DamagedText_GivesTheDefaultLayout(string text)
     {
-        Assert.IsNull(SidebarLayout.Deserialise("{not json"));
-    }
-
-    [TestMethod]
-    public void Deserialise_BlankInput_ReturnsNull()
-    {
-        Assert.IsNull(SidebarLayout.Deserialise("   "));
+        CollectionAssert.AreEqual(SidebarLayout.Default().Select(s => s.Id).ToArray(), SidebarLayout.Read(text).Select(s => s.Id).ToArray());
     }
 }

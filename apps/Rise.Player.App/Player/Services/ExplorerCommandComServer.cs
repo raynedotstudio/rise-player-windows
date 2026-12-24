@@ -156,7 +156,7 @@ internal static class ExplorerCommandComServer
         public int EnumSubCommands(out IEnumExplorerCommand? ppEnum)
         {
             TouchActivity();
-            var (_, showProps, showConv) = PlayerSettingsStore.Instance.LoadAmmContextMenu();
+            var (_, showProps, showConv) = PlayerSettingsStore.Instance.AmmContextMenu;
             var commands = new List<IExplorerCommand>();
             if (showProps)
                 commands.Add(new AmmSubCommand("Edit metadata (Properties)", "--amm-properties", PropsCanonicalGuid));

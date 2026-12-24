@@ -9,9 +9,9 @@ internal static class ResumeStore
 {
     private static PlayerSettingsStore Settings => PlayerSettingsStore.Instance;
 
-    internal static bool AutoResume => Settings.LoadAutoResume();
+    internal static bool AutoResume => Settings.AutoResume;
 
-    internal static void SetAutoResume(bool enabled) => Settings.SaveAutoResume(enabled);
+    internal static void SetAutoResume(bool enabled) => Settings.AutoResume = enabled;
 
     // How a freshly opened file starts. Streams and discs have no lasting position, so they start from the beginning.
     internal static ResumeStart StartFor(string path) => Settings.LoadResumeStart(path);

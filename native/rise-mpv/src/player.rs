@@ -43,7 +43,7 @@ const OPTIONS: &[(&str, &str)] = &[
     // The shell shows covers itself. Without this, mpv decodes a song's embedded cover as a video
     // at full size, which holds about 170 MB for a 3000 x 3000 picture that is never seen.
     ("audio-display", "no"),
-    ("demuxer-readahead-secs", "10"),
+    ("demuxer-readahead-secs", "2"),
     ("video-timing-offset", "0"),
     ("hls-bitrate", "max"),
     // What is read ahead of a stream, and kept behind it for a quick step back. Local files are
@@ -63,6 +63,26 @@ const OPTIONAL: &[(&str, &str)] = &[
     // A small buffer leaves the device less to play out at a change of song.
     ("audio-buffer", "0.05"),
 ];
+
+const DECODER_THREADS: &str = "vd-lavc-threads";
+/// What one thread can be relied on to decode in a second, on a slow processor.
+const PIXELS_PER_THREAD: f64 = 1e8;
+
+const CHROMA_SCALER: &str = "cscale";
+/// The colour of a video larger than this already has more detail than most screens. Enlarging it the plain way looks
+/// the same and saves the graphics card a full-size copy, 75 MB for a 4K video.
+const LARGE_PICTURE: f64 = 1920.0 * 1200.0;
+
+/// How many threads decode a video of this size. 0, for mpv to choose, when the size is not known.
+fn decoder_threads(pixels: f64, fps: f64) -> usize {
+    if pixels <= 0.0 {
+        return 0;
+    }
+    let fps = if fps > 0.0 { fps.min(120.0) } else { 60.0 };
+    let wanted = 2 + (pixels * fps / PIXELS_PER_THREAD) as usize;
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    wanted.min(cores)
+}
 
 /// What a player starts with.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -213,6 +233,8 @@ pub struct Metadata {
 pub struct Loaded {
     pub features: Features,
     pub metadata: Metadata,
+    /// Why the address that was looked up ahead of time did not work, when it did not.
+    pub direct_problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,6 +413,9 @@ impl Player {
             load_changed: Condvar::new(),
         });
         shared.apply_volume(&lock(&shared.session))?;
+        if !settings.options.contains_key(DECODER_THREADS) {
+            shared.mpv.wait_before_decoding()?;
+        }
         let running = Arc::clone(&shared);
         let worker = std::thread::Builder::new()
             .name("Rise player".to_owned())
@@ -408,12 +433,40 @@ impl Player {
     }
 
     /// Opens an item and waits until it plays (or is ready, if paused). Whatever was being opened
-    /// gives up at once.
+    /// gives up at once. An address that was looked up ahead of time can be refused, as when it has
+    /// expired: then mpv looks the item up itself.
     pub fn load(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
+        let (ticket, result) = self.load_once(request, None);
+        match result {
+            Err(LoadError::Failed(problem)) if request.direct.is_some() => {
+                let request = LoadRequest {
+                    direct: None,
+                    ..request.clone()
+                };
+                let loaded = self.load_once(&request, Some(ticket)).1?;
+                Ok(Loaded {
+                    direct_problem: Some(problem),
+                    ..loaded
+                })
+            }
+            result => result,
+        }
+    }
+
+    /// Gives the number of this load too. With the number of an earlier one, it gives up when
+    /// something else was opened since.
+    fn load_once(
+        &self,
+        request: &LoadRequest,
+        after: Option<u64>,
+    ) -> (u64, Result<Loaded, LoadError>) {
         let shared = &*self.shared;
         let mut session = lock(&shared.session);
         if session.closed {
-            return Err(LoadError::Closed);
+            return (session.load_ticket, Err(LoadError::Closed));
+        }
+        if after.is_some_and(|ticket| ticket != session.load_ticket) {
+            return (session.load_ticket, Err(LoadError::Superseded));
         }
         session.load_ticket += 1;
         let ticket = session.load_ticket;
@@ -421,7 +474,7 @@ impl Player {
         shared.load_changed.notify_all();
         if let Err(error) = shared.begin_load(&mut session, request) {
             shared.reset(&mut session);
-            return Err(error.into());
+            return (ticket, Err(error.into()));
         }
         shared.mpv.wake();
 
@@ -436,10 +489,10 @@ impl Player {
             })
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if session.closed {
-            return Err(LoadError::Closed);
+            return (ticket, Err(LoadError::Closed));
         }
         if session.load_ticket != ticket {
-            return Err(LoadError::Superseded);
+            return (ticket, Err(LoadError::Superseded));
         }
         let opened = match session.loading.take().and_then(|load| load.result) {
             Some(Ok(())) => shared
@@ -451,7 +504,7 @@ impl Player {
         if opened.is_err() {
             shared.reset(&mut session);
         }
-        opened
+        (ticket, opened)
     }
 
     /// Gives up a [`Player::load`] in progress, as when something else is about to be opened.
@@ -804,6 +857,7 @@ impl Shared {
         Ok(Loaded {
             features,
             metadata: self.metadata(),
+            direct_problem: None,
         })
     }
 
@@ -1104,6 +1158,11 @@ impl Shared {
                 if event == MpvEvent::Shutdown {
                     return;
                 }
+                if let MpvEvent::Opened(number) = event {
+                    self.prepare_for_video();
+                    self.mpv.go_on(number);
+                    continue;
+                }
                 let mut session = lock(&self.session);
                 if session.closed {
                     return;
@@ -1117,6 +1176,39 @@ impl Shared {
                 }
                 (self.events)(event);
             }
+        }
+    }
+
+    /// Fits what decodes and draws a video to its size, before either starts.
+    ///
+    /// Each thread of a decoder holds pictures of its own, and mpv starts one for every core: over
+    /// 400 MB for a 4K video on a large processor. Only as many are started as the video needs.
+    fn prepare_for_video(&self) {
+        let of = |track: i64, name: &str| {
+            let name = format!("track-list/{track}/{name}");
+            self.mpv.number(&name).unwrap_or(0.0)
+        };
+        let videos: Vec<(f64, f64)> = (0..self.whole("track-list/count"))
+            .filter(|&track| self.mpv.text(&format!("track-list/{track}/type")) == "video")
+            .map(|track| {
+                let pixels = of(track, "demux-w") * of(track, "demux-h");
+                (pixels, of(track, "demux-fps"))
+            })
+            .collect();
+        let threads = videos
+            .iter()
+            .map(|&(pixels, fps)| decoder_threads(pixels, fps))
+            .max()
+            .unwrap_or(0);
+        // Without these, the video is decoded and drawn as mpv would by itself.
+        let _ = self.mpv.set_property(DECODER_THREADS, &threads.to_string());
+
+        // One chosen by hand is left alone.
+        if matches!(self.mpv.text(CHROMA_SCALER).as_str(), "" | "bilinear") {
+            let is_large = videos.iter().any(|&(pixels, _)| pixels > LARGE_PICTURE);
+            let _ = self
+                .mpv
+                .set_property(CHROMA_SCALER, if is_large { "bilinear" } else { "" });
         }
     }
 
@@ -1144,7 +1236,7 @@ impl Shared {
                 }
             }
             MpvEvent::Broken(entry, error) => self.broken(session, entry, error, out),
-            MpvEvent::Shutdown | MpvEvent::Other => {}
+            MpvEvent::Shutdown | MpvEvent::Opened(_) | MpvEvent::Other => {}
         }
     }
 

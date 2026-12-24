@@ -84,7 +84,7 @@ public sealed partial class PlaybackTransport
                 var seekIcon = new SeekIcon
                 {
                     Forward = forward,
-                    Seconds = forward ? PlayerSettings.DefaultSeekForwardSeconds : PlayerSettings.DefaultSeekBackSeconds
+                    Seconds = forward ? PlayerSettingsStore.DefaultSeekForwardSeconds : PlayerSettingsStore.DefaultSeekBackSeconds
                 };
                 element.Content = seekIcon;
                 return new TransportControlSlot { Definition = definition, Element = element, SeekIcon = seekIcon };

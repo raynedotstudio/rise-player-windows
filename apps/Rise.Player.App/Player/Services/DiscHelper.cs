@@ -16,21 +16,6 @@ internal static class DiscHelper
 
     internal static string NormalizeDriveName(string? driveName) => DiscAddress.DriveName(driveName ?? "") ?? "";
 
-    internal static bool IsAudioCdUri(string uri) => uri.StartsWith(AudioCdScheme, StringComparison.OrdinalIgnoreCase);
-
-    // Parses a cdda URI into its drive and optional track number. Track numbers are only present on track URIs.
-    internal static bool TryParseAudioCdUri(string uri, out string device, out int? trackNumber)
-    {
-        device = "";
-        trackNumber = null;
-        if (!IsAudioCdUri(uri)) return false;
-        var disc = DiscAddress.Read(uri);
-        // Only a real drive: this is opened as a device.
-        device = NormalizeDriveName(disc.Device);
-        trackNumber = disc.Track;
-        return device.Length > 0;
-    }
-
     internal static string BuildDiscUri(DiscKind kind, string driveName) => DiscAddress.Of(
         kind switch { DiscKind.Dvd => "dvd", DiscKind.BluRay => "bd", _ => "cdda" }, driveName);
 

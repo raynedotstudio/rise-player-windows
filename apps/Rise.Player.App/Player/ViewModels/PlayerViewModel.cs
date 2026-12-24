@@ -27,15 +27,15 @@ public sealed record VideoSize(int Width, int Height);
 
 public sealed partial class PlayerViewModel : ObservableObject, IDisposable, IContentHubHost
 {
-    private int seekBackSeconds = PlayerSettings.DefaultSeekBackSeconds;
-    private int seekForwardSeconds = PlayerSettings.DefaultSeekForwardSeconds;
+    private int seekBackSeconds = PlayerSettingsStore.DefaultSeekBackSeconds;
+    private int seekForwardSeconds = PlayerSettingsStore.DefaultSeekForwardSeconds;
 
     public int SeekBackSeconds
     {
         get => seekBackSeconds;
         set
         {
-            var normalized = PlayerSettings.NormalizeSeekSeconds(value, PlayerSettings.DefaultSeekBackSeconds);
+            var normalized = PlayerSettingsStore.Fit(SettingKey.PlayerSeekBackSeconds, value);
             if (!SetProperty(ref seekBackSeconds, normalized)) return;
             if (!restoringSettings) PlayerSettingsStore.Instance.SeekBackSeconds = normalized;
         }
@@ -46,7 +46,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         get => seekForwardSeconds;
         set
         {
-            var normalized = PlayerSettings.NormalizeSeekSeconds(value, PlayerSettings.DefaultSeekForwardSeconds);
+            var normalized = PlayerSettingsStore.Fit(SettingKey.PlayerSeekForwardSeconds, value);
             if (!SetProperty(ref seekForwardSeconds, normalized)) return;
             if (!restoringSettings) PlayerSettingsStore.Instance.SeekForwardSeconds = normalized;
         }
@@ -108,7 +108,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void ApplyCrossfadeSettings()
     {
-        var seconds = PlayerSettingsStore.Instance.LoadCrossfadeEnabled() ? PlayerSettingsStore.Instance.LoadCrossfadeSeconds() : 0;
+        var seconds = PlayerSettingsStore.Instance.CrossfadeEnabled ? PlayerSettingsStore.Instance.CrossfadeSeconds : 0;
         foreach (var engine in Engines)
             if (engine is ICrossfadePlayback crossfade) crossfade.CrossfadeSeconds = seconds;
     }
@@ -302,7 +302,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 ShowStatusNotice(message, glyph);
             }
         });
-        var (savedVis, savedVisMode) = PlayerSettingsStore.Instance.LoadVisualisation();
+        var (savedVis, savedVisMode) = PlayerSettingsStore.Instance.Visualisation;
         restoringSettings = true;
         try
         {
@@ -558,12 +558,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public string FullTrackInfoSummary => Properties == null ? "" : string.IsNullOrWhiteSpace(TrackArtistAlbum)
         ? Properties.Title
         : $"{Properties.Title} — {TrackArtistAlbum}";
-    private int volume = PlayerSettingsStore.Instance.LoadVolume();
+    private int volume = PlayerSettingsStore.Instance.Volume;
     // Upper slider bound: 100 plus the user's volume boost setting.
-    public int MaxVolume => 100 + PlayerSettingsStore.Instance.LoadVolumeBoostPercent();
+    public int MaxVolume => 100 + PlayerSettingsStore.Instance.VolumeBoostPercent;
     public void ApplyVolumeBoost()
     {
-        if (mediaPlayback is MpvPlaybackService mpv) mpv.VolumeBoostPercent = PlayerSettingsStore.Instance.LoadVolumeBoostPercent();
+        if (mediaPlayback is MpvPlaybackService mpv) mpv.VolumeBoostPercent = PlayerSettingsStore.Instance.VolumeBoostPercent;
         OnPropertyChanged(nameof(MaxVolume));
     }
     public int Volume
@@ -572,7 +572,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         set
         {
             if (!SetProperty(ref volume, value)) return;
-            PlayerSettingsStore.Instance.SaveVolume(Math.Min(value, 100));
+            PlayerSettingsStore.Instance.Volume = Math.Min(value, 100);
             OnPropertyChanged(nameof(MuteGlyph));
             Guard(() => { if (CanSetVolume) playback.Volume = Math.Clamp(value, 0, MaxVolume); });
             // Moving above zero while muted unmutes; dropping to zero mutes.
@@ -696,7 +696,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (!VisualiserExtensionLoaded) return;
         FrameRendererFacade.SetTransparentBackground(!VisualiserMode);
-        FrameRendererFacade.SetUseAlbumArtColours(PlayerSettingsStore.Instance.LoadUseAlbumArtVisualiserColors());
+        FrameRendererFacade.SetUseAlbumArtColours(PlayerSettingsStore.Instance.UseAlbumArtVisualiserColors);
         VisualiserPalette.Apply(Properties?.AlbumArt);
         FrameRendererFacade.SelectPreset();
     }
@@ -704,7 +704,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public void RefreshVisualiserPalette()
     {
         if (!VisualiserExtensionLoaded) return;
-        FrameRendererFacade.SetUseAlbumArtColours(PlayerSettingsStore.Instance.LoadUseAlbumArtVisualiserColors());
+        FrameRendererFacade.SetUseAlbumArtColours(PlayerSettingsStore.Instance.UseAlbumArtVisualiserColors);
         VisualiserPalette.Apply(Properties?.AlbumArt);
     }
 
@@ -1066,7 +1066,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public void ApplySubtitleStyle()
     {
         if (!CanUseAdvanced) return;
-        var style = PlayerSettingsStore.Instance.LoadSubtitleStyle();
+        var style = PlayerSettingsStore.Instance.SubtitleStyle;
         CurrentSubtitleStyle = style;
         UseAdvanced(service =>
         {
@@ -1080,7 +1080,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     internal SubtitleStyle CurrentSubtitleStyle
     {
-        get => currentSubtitleStyle ??= PlayerSettingsStore.Instance.LoadSubtitleStyle();
+        get => currentSubtitleStyle ??= PlayerSettingsStore.Instance.SubtitleStyle;
         private set { currentSubtitleStyle = value; OnPropertyChanged(); }
     }
 
@@ -1189,7 +1189,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (restoringSettings) return;
         FrameRendererFacade.SetTransparentBackground(!value);
-        PlayerSettingsStore.Instance.SaveVisualisation(Visualisation, value);
+        PlayerSettingsStore.Instance.Visualisation = (Visualisation, value);
     }
 
     [RelayCommand]
@@ -1208,7 +1208,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     partial void OnVisualisationChanged(AudioVisualisation value)
     {
-        if (!restoringSettings) PlayerSettingsStore.Instance.SaveVisualisation(value, VisualiserMode);
+        if (!restoringSettings) PlayerSettingsStore.Instance.Visualisation = (value, VisualiserMode);
     }
 
     [RelayCommand]
@@ -1404,7 +1404,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     // One list of library folders. The indexer decides media type by extension, so music and video folders are not split.
     public ObservableCollection<LibraryFolderItem> LibraryFolders { get; } =
-        new(PlayerSettingsStore.Instance.LoadLibraryFolders().Select(path => new LibraryFolderItem(path)));
+        new(PlayerSettingsStore.Instance.LibraryFolders.Select(path => new LibraryFolderItem(path)));
 
     // Summary shown on the single library locations expander: folders, then songs and videos in the index.
     public string LibrarySummary
@@ -1525,7 +1525,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     private void SaveLibraryFolders() =>
-        PlayerSettingsStore.Instance.SaveLibraryFolders(LibraryFolders.Select(folder => folder.Path).ToList());
+        PlayerSettingsStore.Instance.LibraryFolders = LibraryFolders.Select(folder => folder.Path).ToList();
 
     public Task<string?> PickFolderPathAsync() => folderPicker.PickFolderPathAsync();
 
@@ -1540,61 +1540,50 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             Error = Strings.Get("Vm_Another_File_Opening.Text");
             return;
         }
-        var selected = paths.ToArray();
-        if (selected.Length == 0)
+        var opening = PlaybackPlan.Open(paths.ToArray(), PlayerSettingsStore.Instance.StreamingEnabled, scanFolder);
+        if (opening is Opening.Refuse refused)
         {
-            Error = Strings.Get("Vm_No_Media_Supplied.Text");
+            Error = MediaSource.Describe(refused.Why);
             return;
         }
-        if (!PlayerSettingsStore.Instance.StreamingEnabled &&
-            selected.Any(path => streaming.IsCollectionLink(path) || MediaSource.IsOnline(path)))
+        CancelCollectionResolution();
+        switch (opening)
         {
-            Error = Strings.Get("Vm_Streaming_Disabled.Text");
-            return;
+            case Opening.LookUp link:
+                await OpenCollectionAsync(link.Link);
+                break;
+            case Opening.ReadDisc disc:
+                if (await ReadCdTracksAsync(disc.Device) is { } tracks) await StartQueueAsync(tracks, fillsFromFolder: false);
+                break;
+            case Opening.Play play:
+                await StartQueueAsync(play.Paths, play.FillsFromFolder);
+                break;
         }
-        var unsupported = selected.FirstOrDefault(path => !MediaSource.IsSupported(path));
-        if (unsupported != null)
-        {
-            Error = Strings.Get("Vm_Unsupported_Source.Text");
-            return;
-        }
+    }
+
+    private async Task<string[]?> ReadCdTracksAsync(string device)
+    {
         try
         {
-            selected = selected.Select(path => MediaSource.IsStream(path) ? MediaSource.ValidateStream(path) : path).ToArray();
+            var disc = await AudioCdService.LoadAsync(device, enrichOnline: false);
+            if (disposed) return null;
+            AudioCdRegistry.Register(disc);
+            return disc.Tracks.Select(track => track.Path).ToArray();
         }
-        catch (ArgumentException ex) { Report(ex); return; }
-        CancelCollectionResolution();
-        if (selected.Length == 1 && streaming.IsCollectionLink(selected[0]))
+        catch (Exception ex)
         {
-            await OpenCollectionAsync(selected[0]);
-            return;
+            Error = Strings.Format("Cd_ReadFailed.Text", ex.Message);
+            return null;
         }
-        if (selected.Length == 1 && DiscHelper.TryParseAudioCdUri(selected[0], out var cdDevice, out var cdTrack) && cdTrack is null)
-        {
-            try
-            {
-                var disc = await AudioCdService.LoadAsync(cdDevice, enrichOnline: false);
-                if (disposed) return;
-                AudioCdRegistry.Register(disc);
-                selected = disc.Tracks.Select(track => track.Path).ToArray();
-            }
-            catch (Exception ex)
-            {
-                Error = Strings.Format("Cd_ReadFailed.Text", ex.Message);
-                return;
-            }
-        }
+    }
 
-        var scanFolderTarget = scanFolder
-            && selected.Length == 1 && Path.IsPathFullyQualified(selected[0]) && !MediaSource.IsDisc(selected[0])
-            ? selected[0]
-            : null;
+    private async Task StartQueueAsync(string[] paths, bool fillsFromFolder)
+    {
         var scanToken = ++folderScanVersion;
-        queue.Replace(selected, 0);
+        queue.Replace(paths, 0);
         ApplyQueueReplacement();
         await OpenCurrentAsync();
-        if (scanFolderTarget != null && !disposed)
-            _ = ScanFolderInBackgroundAsync(scanFolderTarget, scanToken);
+        if (fillsFromFolder && !disposed) _ = ScanFolderInBackgroundAsync(paths[0], scanToken);
     }
 
     [RelayCommand]
@@ -1832,7 +1821,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (open) BroadcastSidebarPinned();
     }
 
-    private bool isSidebarPinned = PlayerSettingsStore.Instance.LoadSidebarPinned();
+    private bool isSidebarPinned = PlayerSettingsStore.Instance.SidebarPinned;
 
     /// <summary>Whether the sidebar takes a column beside the content, here and in the hub, instead of lying over it.</summary>
     public bool IsSidebarPinned
@@ -1841,7 +1830,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         set
         {
             if (!SetProperty(ref isSidebarPinned, value)) return;
-            PlayerSettingsStore.Instance.SaveSidebarPinned(value);
+            PlayerSettingsStore.Instance.SidebarPinned = value;
             BroadcastSidebarPinned();
         }
     }
@@ -2099,24 +2088,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (disposed || queue.Count == 0) return;
 
-        var normalizedRoot = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        static bool IsUnderRoot(string? path, string root) =>
-            !string.IsNullOrWhiteSpace(path) &&
-            path.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-
-        if (IsUnderRoot(queue.Current, normalizedRoot) || queue.Files.All(f => IsUnderRoot(f, normalizedRoot)))
+        switch (queue.DropUnder(rootPath))
         {
-            await CloseMediaAsync();
-            return;
+            case QueueRemoval.Everything:
+                await CloseMediaAsync();
+                break;
+            case QueueRemoval.Removed:
+                folderScanVersion++;
+                ApplyQueueReplacement();
+                NotifyNavigation();
+                UpdateNextPath();
+                break;
         }
-
-        var currentPath = queue.Current;
-        var remaining = queue.Files.Where(f => !IsUnderRoot(f, normalizedRoot)).ToArray();
-        if (remaining.Length == queue.Count) return;
-
-        var newIndex = string.IsNullOrEmpty(currentPath) ? 0 : Math.Max(0, Array.IndexOf(remaining, currentPath));
-        UpdateQueuePaths(remaining, newIndex);
-        UpdateNextPath();
     }
 
     [RelayCommand]
@@ -2153,10 +2136,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void OnOverlapTrackAdvanced(object? sender, string path) => dispatcher.Enqueue(() =>
     {
-        if (disposed || queue.Count == 0) return;
-        var next = queue.NextIndex(RepeatsAll, IsShuffling);
-        if (next < 0 || queue.Files[next] != path) return;
-        queue.StepNext(RepeatsAll, IsShuffling);
+        if (disposed || queue.Count == 0 || !queue.WentOnTo(path, RepeatsAll, IsShuffling)) return;
         LastNavigationDirection = 1;
         SyncCurrentQueueItem();
         NotifyNavigation();
@@ -2183,8 +2163,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void UpdateNextPath()
     {
-        var next = StopAfterCurrent ? -1 : queue.PreloadIndex(RepeatMode, IsShuffling);
-        var nextPath = next >= 0 ? queue.Files[next] : null;
+        var (nextPath, previousPath, laterPath) = queue.Upcoming(RepeatMode, IsShuffling, StopAfterCurrent);
         if (nextPath is not null)
             foreach (var engine in streamingPlayback)
                 if (engine is INextItemPlayback preparing && engine.Plays(nextPath)) preparing.PrepareNext(nextPath);
@@ -2192,8 +2171,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (playback is not MpvPlaybackService mpv) return;
         mpv.SetNextPath(nextPath);
 
-        if (queue.Count > 1 && queue.Index > 0)
-            mpv.PreloadTrack(queue.Files[queue.Index - 1]);
+        mpv.PreloadTrack(previousPath);
 
         if (!string.IsNullOrEmpty(nextPath) && MediaSource.IsStream(nextPath))
         {
@@ -2205,8 +2183,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
 
         // The track after next as well, so two quick skips in a row still start at once.
-        if (!IsShuffling && next >= 0 && next + 1 < queue.Count && MediaSource.IsStream(queue.Files[next + 1]))
-            _ = streaming.PreparePlaybackAsync(queue.Files[next + 1]);
+        if (laterPath is not null) _ = streaming.PreparePlaybackAsync(laterPath);
     }
 
     private async Task QueueNextStreamWhenReadyAsync(MpvPlaybackService mpv, string path)
@@ -2215,8 +2192,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         dispatcher.Enqueue(() =>
         {
             if (disposed || streaming.CachedDirectAudio(path) is null) return;
-            var next = StopAfterCurrent ? -1 : queue.PreloadIndex(RepeatMode, IsShuffling);
-            if (next >= 0 && string.Equals(queue.Files[next], path, StringComparison.Ordinal)) mpv.SetNextPath(path);
+            if (queue.Upcoming(RepeatMode, IsShuffling, StopAfterCurrent).Next == path) mpv.SetNextPath(path);
         });
     }
 
@@ -2238,12 +2214,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             Refresh();
-            var action = queue.TrackEndAction(RepeatMode, IsShuffling);
-            if (StopAfterCurrent)
-            {
-                StopAfterCurrent = false;
-                action = TrackEndAction.Stop;
-            }
+            var action = queue.TrackEndAction(RepeatMode, IsShuffling, StopAfterCurrent);
+            StopAfterCurrent = false;
             switch (action)
             {
                 case TrackEndAction.ReplayCurrent:
@@ -2389,15 +2361,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public void SeekToChapter(int direction)
     {
         if (!CanControl || !CanSeek || ChapterPositions.Length == 0 || Duration <= 0) return;
-        var position = playback.GetState().Position;
-        var times = ChapterPositions.Select(ratio => ratio * Duration).ToArray();
-        var candidates = direction > 0
-            ? times.Where(time => time > position + 1000)
-            : times.Where(time => time < position - 1000);
-        var hasTarget = candidates.Any();
-        if (!hasTarget) return;
-        var target = direction > 0 ? candidates.Min() : candidates.Max();
-        Seek(target);
+        var starts = Array.ConvertAll(ChapterPositions, ratio => ratio * Duration);
+        if (PlaybackPlan.ChapterJump(starts, playback.GetState().Position, direction > 0) is { } target) Seek(target);
     }
 
     public event EventHandler? TransportStateChanged;

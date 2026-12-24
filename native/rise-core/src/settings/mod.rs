@@ -7,5 +7,5 @@ pub mod spec;
 mod store;
 pub mod subtitles;
 
-pub use spec::{spec_for, Spec};
+pub use spec::{fitted, keys, rule_for, spec_for, Spec};
 pub use store::{Opened, Store};

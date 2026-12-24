@@ -43,6 +43,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private IntPtr gpuNoTimingWait;
     private MpvNative.RenderParam[]? gpuRenderParameters;
     private bool sphericalShaderActive;
+    // Set by mpv when there is a frame to draw, so that nothing has to keep asking.
+    private readonly AutoResetEvent frameReady = new(false);
+    private GCHandle frameReadyHandle;
     private volatile bool disposed;
     private int volume = 100;
     private int volumeBoostPercent;
@@ -99,7 +102,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             lock (gate)
             {
-                crossfadeSeconds = Math.Clamp(value, 0, PlayerSettings.MaxCrossfadeSeconds);
+                crossfadeSeconds = Math.Clamp(value, 0, PlayerSettingsStore.Instance.MaxCrossfadeSeconds);
                 if (!disposed) player?.SetCrossfade(crossfadeSeconds);
             }
         }
@@ -255,16 +258,25 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     }
 
     /// <summary>
-    /// mpv and its renderer exist. They take about 30 MB, so they are only made for the first thing mpv plays, which may
-    /// be never for someone who streams. Comes on any thread, and handlers must not wait for another one.
+    /// The renderer exists. It takes tens of megabytes, so it is only there while something with a picture is open: a
+    /// video, or the spectrum a visualiser draws from. Comes on any thread, and handlers must not wait for another one.
     /// </summary>
     internal event EventHandler? RendererCreated;
+
+    /// <summary>The renderer is gone, and what was made with its device can go too. Comes as <see cref="RendererCreated"/> does.</summary>
+    internal event EventHandler? RendererReleased;
+
+    /// <summary>Waits until there may be a frame to draw, or for a moment.</summary>
+    internal void WaitForFrame() => frameReady.WaitOne(250);
+
+    /// <summary>Has the frame drawn again, because where it is drawn to has changed.</summary>
+    internal void WakeRenderer() => frameReady.Set();
 
     internal bool HasRenderer
     {
         get
         {
-            lock (gate) return !disposed && player != null;
+            lock (renderGate) return !disposed && renderContext != IntPtr.Zero;
         }
     }
 
@@ -281,11 +293,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     }
 
     // Renders the current frame into a Direct3D 11 texture. Returns false when mpv has no new frame and force is not set.
-    internal bool RenderToTexture(IntPtr texture, bool force)
+    // Nor when the texture was made with the device of an earlier renderer.
+    internal bool RenderToTexture(GpuRenderDevice device, IntPtr texture, bool force)
     {
         lock (renderGate)
         {
-            if (!rendersOnGpu || renderContext == IntPtr.Zero || gpuRenderParameters == null) return false;
+            if (!rendersOnGpu || device != gpuDevice || renderContext == IntPtr.Zero || gpuRenderParameters == null) return false;
             // The core waits for update() to be called, so it is always called, even when a redraw is forced.
             var updated = (MpvNative.mpv_render_context_update(renderContext) & 1) != 0;
             if (!updated && !force) return false;
@@ -429,7 +442,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         var displayName = MediaSource.DisplayName(file?.FullName ?? path);
         RenderDiagnostics.Write($"open begin {displayName}");
         var direct = source?.Direct;
-        var request = Describe(file?.FullName ?? path, source) with
+        var item = PlaybackPlan.ItemOf(file?.FullName ?? path);
+        var request = Describe(item, source) with
         {
             Spectrum = visualisation != AudioVisualisation.AlbumArt,
             PositionMs = position,
@@ -438,7 +452,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         var kind = request.Kind;
         AudioCdTrackMetadata? cdMetadata = null;
         if (kind == RiseMediaKind.AudioCd) AudioCdRegistry.TryGetTrack(request.Path, out cdMetadata);
-        var isVideo = kind == RiseMediaKind.Disc || kind == RiseMediaKind.File && IsVideoPath(request.Path);
+        var isVideo = item.IsVideo;
         // Embedded artwork is read while mpv opens the file, unless it was read ahead of time.
         EmbeddedArtwork.Result? cachedArtwork = null;
         Task<EmbeddedArtwork.Result>? artworkTask = null;
@@ -454,6 +468,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             ThrowIfDisposed();
             engine = EnsurePlayer();
             RenderVisualisation = isVideo || kind == RiseMediaKind.Stream ? AudioVisualisation.AlbumArt : visualisation;
+            // A stream has to be opened to know whether it has a picture.
+            if (isVideo || kind == RiseMediaKind.Stream || visualisation != AudioVisualisation.AlbumArt) EnsureRenderer(engine);
+            else ReleaseRenderer();
         }
 
         RiseLoaded loaded;
@@ -461,15 +478,19 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             loaded = Load(engine, request, displayName);
         }
-        catch (InvalidOperationException ex) when (direct is not null)
+        catch (InvalidOperationException) when (direct is not null)
         {
-            // An extracted stream can be refused (an expired or client-bound signature). Drop it and
-            // let mpv's own yt-dlp hook open the watch URL instead.
-            AppLog.Append("streaming.log", $"Direct stream failed for {displayName} ({ex.Message}); retrying through yt-dlp.");
             streaming.ForgetDirectAudio(path);
-            loaded = Load(engine, request with { Direct = null }, displayName);
+            throw;
         }
-        if (stream) AppLog.Append("streaming.log", $"mpv file loaded for {displayName}{(direct is null ? "" : " (direct stream)")}");
+        // An extracted stream can be refused (an expired or client-bound signature). The watch URL was opened instead then.
+        if (loaded.DirectProblem is { } problem)
+        {
+            AppLog.Append("streaming.log", $"Direct stream failed for {displayName} ({problem}); opened through yt-dlp.");
+            streaming.ForgetDirectAudio(path);
+        }
+        if (stream)
+            AppLog.Append("streaming.log", $"mpv file loaded for {displayName}{(direct is null || loaded.DirectProblem is not null ? "" : " (direct stream)")}");
         RenderDiagnostics.Write("file loaded");
 
         var artwork = kind == RiseMediaKind.AudioCd
@@ -479,7 +500,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         if (kind == RiseMediaKind.Stream)
         {
             isVideo = loaded.Features.Video > 0;
-            if (!isVideo) RenderVisualisation = visualisation;
+            if (!isVideo)
+            {
+                RenderVisualisation = visualisation;
+                if (visualisation == AudioVisualisation.AlbumArt)
+                    lock (gate) ReleaseRenderer();
+            }
         }
         var known = loaded.Metadata;
         return new MediaProperties(request.Path,
@@ -494,33 +520,24 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         };
     }
 
-    // What kind of thing a path is, and what mpv opens for it.
-    private static RiseLoadRequest Describe(string path, PreparedStream? source)
+    // What mpv opens for an item.
+    private static RiseLoadRequest Describe(MediaItem item, PreparedStream? source)
     {
-        if (source is not null)
+        var request = new RiseLoadRequest(item.Path) { Kind = item.Kind, Device = item.Device };
+        switch (item.Kind)
         {
             // A YouTube Music track keeps its watch URL as its identity; the direct URL only plays it.
-            return MediaSource.IsYouTubeMusic(path)
-                ? new RiseLoadRequest(path) { Kind = RiseMediaKind.Music, Direct = ToRise(source.Direct) }
-                : new RiseLoadRequest(source.MediaUrl) { Kind = RiseMediaKind.Stream, Referrer = source.Referer ?? "" };
+            case RiseMediaKind.Music:
+                return request with { Direct = ToRise(source?.Direct) };
+            case RiseMediaKind.Stream when source is not null:
+                return request with { Path = source.MediaUrl, Referrer = source.Referer ?? "" };
+            case RiseMediaKind.File:
+                // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
+                var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
+                return request with { AudioLanguages = audio, SubtitleLanguages = subtitles };
+            default:
+                return request;
         }
-        if (DiscHelper.IsAudioCdUri(path))
-        {
-            if (!DiscHelper.TryParseAudioCdUri(path, out _, out var trackNumber) || trackNumber is null)
-                throw new InvalidOperationException("Audio CD track URI is missing its track number.");
-            return new RiseLoadRequest(path) { Kind = RiseMediaKind.AudioCd };
-        }
-        if (MediaSource.IsDisc(path))
-        {
-            var (url, device, _) = DiscAddress.Read(path);
-            return new RiseLoadRequest(url) { Kind = RiseMediaKind.Disc, Device = string.IsNullOrEmpty(device) ? null : device };
-        }
-        if (Path.GetExtension(path).Equals(".iso", StringComparison.OrdinalIgnoreCase))
-            return new RiseLoadRequest("dvd://") { Kind = RiseMediaKind.Disc, Device = path };
-
-        // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
-        var (audio, subtitles) = PlayerSettingsStore.Instance.LoadPreferredTrackLanguages();
-        return new RiseLoadRequest(path) { AudioLanguages = audio, SubtitleLanguages = subtitles };
     }
 
     private static RiseLoaded Load(RisePlayer engine, RiseLoadRequest request, string displayName)
@@ -549,7 +566,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private RisePlayer EnsurePlayer()
     {
         if (player != null) return player;
-        gpuDevice ??= GpuRenderingEnabled ? GpuRenderDevice.TryCreate() : null;
         var created = new RisePlayer(MpvNative.RuntimePath, new RisePlayerSettings
         {
             Options = PlayerOptions(),
@@ -566,39 +582,57 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                 try { created.Command("load-script", script); }
                 catch (RiseCoreException ex) { Debug.WriteLine($"Failed to load mpv plugin '{script}': {ex.Message}"); }
             }
-            CreateRenderer(created.MpvHandle);
         }
         catch
         {
-            FreeRenderer();
             created.Dispose();
             throw;
         }
         player = created;
-        RendererCreated?.Invoke(this, EventArgs.Empty);
         return created;
+    }
+
+    // Held under the gate, as is ReleaseRenderer.
+    private void EnsureRenderer(RisePlayer engine)
+    {
+        if (renderContext != IntPtr.Zero) return;
+        gpuDevice = GpuRenderingEnabled ? GpuRenderDevice.TryCreate() : null;
+        try
+        {
+            CreateRenderer(engine.MpvHandle);
+            engine.Set("hwdec", rendersOnGpu ? "auto-copy" : "no");
+        }
+        catch
+        {
+            FreeRenderer();
+            throw;
+        }
+        RendererCreated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ReleaseRenderer()
+    {
+        if (renderContext == IntPtr.Zero) return;
+        FreeRenderer();
+        RendererReleased?.Invoke(this, EventArgs.Empty);
     }
 
     private Dictionary<string, string> PlayerOptions()
     {
         var settings = PlayerSettingsStore.Instance;
         var (screenWidth, screenHeight) = DisplayMetrics.DesktopSize();
-        var options = new Dictionary<string, string>
+        var ytDlp = StreamingShell.Client.YtDlp;
+        var options = PlaybackPlan.MpvOptions(new MpvChoices
         {
-            ["user-agent"] = StreamingShell.Client.YtDlp.UserAgent,
-            // The WinUI subtitle overlay is the only renderer, so mpv's own subtitle drawing stays off from the start.
-            ["sub-visibility"] = SubtitleStyle.MpvVisibility,
-            ["ytdl-raw-options"] = YtdlRawOptions(settings.LoadBrowserCookies()),
-        };
-        if (gpuDevice != null)
-        {
-            options["hwdec"] = "auto-copy";
-            options["gpu-api"] = "d3d11";
-        }
-        var format = StreamQualityRules.FormatSelector(settings.LoadStreamQuality(), screenWidth, screenHeight);
-        if (format.Length > 0) options["ytdl-format"] = format;
-        var device = settings.LoadAudioDevice();
-        if (device.Length > 0) options["audio-device"] = device;
+            UserAgent = ytDlp.UserAgent,
+            CacheFolder = ytDlp.CacheFolder,
+            CookiesFrom = settings.BrowserCookies ? "edge" : null,
+            Quality = settings.StreamQuality,
+            ScreenWidth = screenWidth,
+            ScreenHeight = screenHeight,
+            AudioDevice = settings.AudioDevice,
+        });
+        options["gpu-api"] = "d3d11";
         return options;
     }
 
@@ -627,6 +661,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                 if (error < 0)
                     throw new InvalidOperationException($"Unable to create software render context: {MpvNative.ErrorMessage(error)} (mpv error {error}).");
             }
+            frameReadyHandle = GCHandle.Alloc(frameReady);
+            unsafe { MpvNative.mpv_render_context_set_update_callback(renderContext, &OnFrameReady, GCHandle.ToIntPtr(frameReadyHandle)); }
             RenderDiagnostics.Write($"render context created gpu={rendersOnGpu}");
         }
     }
@@ -635,11 +671,26 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     {
         lock (renderGate)
         {
-            if (renderContext == IntPtr.Zero) return;
-            MpvNative.mpv_render_context_free(renderContext);
-            renderContext = IntPtr.Zero;
+            if (renderContext != IntPtr.Zero)
+            {
+                // Closes the video, if one is still open. The callback is not called any more once this returns.
+                MpvNative.mpv_render_context_free(renderContext);
+                renderContext = IntPtr.Zero;
+            }
+            if (frameReadyHandle.IsAllocated) frameReadyHandle.Free();
+            if (gpuFramebuffer != IntPtr.Zero) Marshal.FreeHGlobal(gpuFramebuffer);
+            if (gpuNoTimingWait != IntPtr.Zero) Marshal.FreeHGlobal(gpuNoTimingWait);
+            gpuFramebuffer = gpuNoTimingWait = IntPtr.Zero;
+            gpuRenderParameters = null;
+            rendersOnGpu = false;
+            gpuDevice?.Dispose();
+            gpuDevice = null;
         }
     }
+
+    // Comes on a thread of mpv's, which must not be called back from here.
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void OnFrameReady(IntPtr data) => ((AutoResetEvent)GCHandle.FromIntPtr(data).Target!).Set();
 
     public void ExecuteCommand(string command)
     {
@@ -737,14 +788,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
 
     // One list, so the cookies setting adds to the base options instead of replacing them. yt-dlp
     // keeps its player cache between runs, which saves a download and a challenge solve per track.
-    private static string YtdlRawOptions(bool browserCookies)
-    {
-        var options = new List<string> { "no-config=", "no-playlist=" };
-        options.Add(StreamingShell.Client.YtDlp.CacheFolder is { } cache ? $"cache-dir=[{cache}]" : "no-cache-dir=");
-        if (browserCookies) options.Add("cookies-from-browser=edge");
-        return string.Join(',', options);
-    }
-
     public PlaybackState GetState()
     {
         lock (gate)
@@ -815,11 +858,5 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         // Without the lock: this waits for the player's own thread, which may be telling a listener something.
         FreeRenderer();
         player?.Dispose();
-        gpuDevice?.Dispose();
-        gpuDevice = null;
-        if (gpuFramebuffer != IntPtr.Zero) Marshal.FreeHGlobal(gpuFramebuffer);
-        if (gpuNoTimingWait != IntPtr.Zero) Marshal.FreeHGlobal(gpuNoTimingWait);
-        gpuFramebuffer = IntPtr.Zero;
-        gpuNoTimingWait = IntPtr.Zero;
     }
 }

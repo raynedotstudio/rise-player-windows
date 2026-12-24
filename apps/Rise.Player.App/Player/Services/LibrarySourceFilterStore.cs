@@ -19,7 +19,7 @@ public enum LibrarySourceFilter
 /// </summary>
 internal static class LibrarySourceFilterStore
 {
-    private static LibrarySourceFilter current = PlayerSettings.LoadLibrarySourceFilter();
+    private static LibrarySourceFilter current = PlayerSettingsStore.Instance.LibrarySourceFilter;
 
     /// <summary>Raised on the UI thread after the filter changes, so every library page re-reads.</summary>
     internal static event EventHandler? Changed;
@@ -34,7 +34,7 @@ internal static class LibrarySourceFilterStore
     {
         if (filter == current) return;
         current = filter;
-        PlayerSettings.SaveLibrarySourceFilter(filter);
+        PlayerSettingsStore.Instance.LibrarySourceFilter = filter;
         Changed?.Invoke(null, EventArgs.Empty);
     }
 

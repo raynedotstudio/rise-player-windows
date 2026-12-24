@@ -8,6 +8,7 @@ use std::ffi::c_char;
 use std::sync::Mutex;
 
 use rise_core::playback::queue::Removal;
+use rise_core::playback::upcoming::Course;
 use rise_core::playback::{session, Gathered, PlaybackQueue, RepeatMode, TrackEndAction};
 
 use crate::abi::{
@@ -547,7 +548,8 @@ pub unsafe extern "C" fn rise_queue_next_index(
 }
 
 /// Decides what follows a track that finished on its own under `repeat` (0 = off, 1 = all,
-/// 2 = one). Nothing moves; on `Advance` the caller steps the queue itself.
+/// 2 = one), or once the user has asked to stop after it. Nothing moves; on `Advance` the caller
+/// steps the queue itself.
 ///
 /// # Safety
 /// `queue` must be a live handle; `out` writable.
@@ -556,44 +558,19 @@ pub unsafe extern "C" fn rise_queue_track_end_action(
     queue: *const RiseQueue,
     repeat: u8,
     shuffling: bool,
+    stops_after: bool,
     out: *mut RiseTrackEnd,
 ) -> RiseStatus {
     guard(|| {
-        let repeat = repeat_arg(repeat)?;
+        let course = Course {
+            repeat: repeat_arg(repeat)?,
+            is_shuffling: shuffling,
+            stops_after,
+        };
         // SAFETY: caller contract.
-        let action = unsafe {
-            with_queue(queue, |q| {
-                Ok(session::track_end_action(q, repeat, shuffling))
-            })
-        }?;
+        let action = unsafe { with_queue(queue, |q| Ok(q.at_end(course))) }?;
         // SAFETY: caller contract.
         unsafe { write_out(out, action.into(), "out") }
-    })
-}
-
-/// The track to preload for a gapless change under `repeat`: none while the current track
-/// repeats or when the next one is unknown. Writes `out_has` false when there is none.
-///
-/// # Safety
-/// `queue` must be a live handle; both out pointers writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_queue_preload_index(
-    queue: *const RiseQueue,
-    repeat: u8,
-    shuffling: bool,
-    out_has: *mut bool,
-    out_index: *mut usize,
-) -> RiseStatus {
-    guard(|| {
-        let repeat = repeat_arg(repeat)?;
-        // SAFETY: caller contract.
-        let next =
-            unsafe { with_queue(queue, |q| Ok(session::preload_index(q, repeat, shuffling))) }?;
-        // SAFETY: caller contract.
-        unsafe {
-            write_out(out_has, next.is_some(), "out_has")?;
-            write_out(out_index, next.unwrap_or_default(), "out_index")
-        }
     })
 }
 
@@ -608,6 +585,17 @@ pub enum RiseQueueRemoval {
     CurrentRemoved = 2,
     /// Every track was picked. The queue is as it was, for the player to close.
     Everything = 3,
+}
+
+impl From<Removal> for RiseQueueRemoval {
+    fn from(removal: Removal) -> Self {
+        match removal {
+            Removal::Nothing => Self::Nothing,
+            Removal::Removed => Self::Removed,
+            Removal::CurrentRemoved => Self::CurrentRemoved,
+            Removal::Everything => Self::Everything,
+        }
+    }
 }
 
 /// `rise_queue_arrange`, as an edit that can be undone. Writes false when that is the order
@@ -668,14 +656,8 @@ pub unsafe extern "C" fn rise_queue_remove(
         let picked: Vec<usize> = unsafe { json_arg(positions_json, "positions_json") }?;
         // SAFETY: caller contract.
         let removal = unsafe { with_queue(queue, |q| Ok(q.remove_all(&picked, shuffling)?)) }?;
-        let removal = match removal {
-            Removal::Nothing => RiseQueueRemoval::Nothing,
-            Removal::Removed => RiseQueueRemoval::Removed,
-            Removal::CurrentRemoved => RiseQueueRemoval::CurrentRemoved,
-            Removal::Everything => RiseQueueRemoval::Everything,
-        };
         // SAFETY: caller contract.
-        unsafe { write_out(out, removal, "out") }
+        unsafe { write_out(out, removal.into(), "out") }
     })
 }
 
@@ -702,6 +684,104 @@ pub unsafe extern "C" fn rise_queue_undo(
     })
 }
 
+/// Writes, as JSON, what to get ready while the current track plays: `next`, which follows without
+/// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `stops_after`
+/// is whether the user has asked to stop after this track.
+///
+/// # Safety
+/// `queue` must be a live handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_upcoming(
+    queue: *const RiseQueue,
+    repeat: u8,
+    shuffling: bool,
+    stops_after: bool,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        let course = Course {
+            repeat: repeat_arg(repeat)?,
+            is_shuffling: shuffling,
+            stops_after,
+        };
+        // SAFETY: caller contract.
+        let upcoming = unsafe { with_queue(queue, |q| Ok(q.upcoming(course))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, json_buffer(&upcoming)?, "out") }
+    })
+}
+
+/// Steps to `path`, which the player went on to by itself. Writes false, changing nothing, when
+/// that is not what follows any more.
+///
+/// # Safety
+/// `queue` must be a live handle; `path` a valid string; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_went_on_to(
+    queue: *const RiseQueue,
+    path: *const c_char,
+    repeat_all: bool,
+    shuffling: bool,
+    out: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let path = unsafe { str_arg(path, "path") }?;
+        // SAFETY: caller contract.
+        let moved =
+            unsafe { with_queue(queue, |q| Ok(q.went_on_to(path, repeat_all, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, moved, "out") }
+    })
+}
+
+/// Has the files of its folder (a JSON array) play around `path`, which was opened alone. Writes
+/// false, changing nothing, when the queue holds something else by now.
+///
+/// # Safety
+/// `queue` must be a live handle; `path` and `files_json` valid strings; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_fill_from_folder(
+    queue: *const RiseQueue,
+    path: *const c_char,
+    files_json: *const c_char,
+    shuffling: bool,
+    out: *mut bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let path = unsafe { str_arg(path, "path") }?;
+        // SAFETY: caller contract.
+        let files: Vec<String> = unsafe { json_arg(files_json, "files_json") }?;
+        // SAFETY: caller contract.
+        let filled =
+            unsafe { with_queue(queue, |q| Ok(q.fill_from_folder(path, files, shuffling))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, filled, "out") }
+    })
+}
+
+/// Takes out the tracks on a drive that is about to be ejected. Writes `Everything`, changing
+/// nothing, when the current track is on it: the player has to close it.
+///
+/// # Safety
+/// `queue` must be a live handle; `root` a valid string; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_drop_under(
+    queue: *const RiseQueue,
+    root: *const c_char,
+    out: *mut RiseQueueRemoval,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let root = unsafe { str_arg(root, "root") }?;
+        // SAFETY: caller contract.
+        let removal = unsafe { with_queue(queue, |q| Ok(q.drop_under(root))) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, removal.into(), "out") }
+    })
+}
+
 /// Writes the order tracks will play in as a JSON array of indices (the shuffle order when
 /// shuffling, otherwise 0..len).
 ///
@@ -725,6 +805,45 @@ pub unsafe extern "C" fn rise_queue_playback_order(
 mod tests {
     use super::*;
     use std::ffi::CString;
+
+    #[test]
+    fn a_queue_follows_the_player() {
+        let text = |text: &str| CString::new(text).expect("text");
+        let mut queue = std::ptr::null_mut();
+        let mut out = RiseBuffer::empty();
+        let mut did = false;
+        let mut removal = RiseQueueRemoval::Nothing;
+        let mut end = RiseTrackEnd::Stop;
+        // SAFETY: valid pointers; destroyed at the end.
+        unsafe {
+            assert_eq!(rise_queue_create(7, &mut queue), RiseStatus::Ok);
+            let paths = text(r#"["E:/b.mp3"]"#);
+            rise_queue_replace(queue, paths.as_ptr(), 0, &mut did);
+            let files = text(r#"["C:/a.mp3","E:/b.mp3","C:/c.mp3"]"#);
+            let path = text("E:/b.mp3");
+            rise_queue_fill_from_folder(queue, path.as_ptr(), files.as_ptr(), false, &mut did);
+            assert!(did);
+            assert_eq!(
+                rise_queue_upcoming(queue, 0, false, false, &mut out),
+                RiseStatus::Ok
+            );
+            let upcoming = std::slice::from_raw_parts(out.data, out.len).to_vec();
+            let expected = br#"{"next":"C:/c.mp3","previous":"C:/a.mp3","later":null}"#;
+            assert_eq!(upcoming, expected);
+            crate::abi::rise_buffer_free(out);
+            rise_queue_track_end_action(queue, 0, false, true, &mut end);
+            assert_eq!(end, RiseTrackEnd::Stop);
+            let root = text("E:/");
+            rise_queue_drop_under(queue, root.as_ptr(), &mut removal);
+            assert_eq!(removal, RiseQueueRemoval::Everything);
+            let next = text("C:/c.mp3");
+            rise_queue_went_on_to(queue, next.as_ptr(), false, false, &mut did);
+            assert!(did);
+            rise_queue_drop_under(queue, root.as_ptr(), &mut removal);
+            assert_eq!(removal, RiseQueueRemoval::Removed);
+            rise_queue_destroy(queue);
+        }
+    }
 
     #[test]
     fn queue_round_trip_through_the_abi() {

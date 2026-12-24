@@ -1,19 +1,20 @@
+use std::io::Write;
 use std::path::PathBuf;
 
 use super::*;
 
 /// A folder that goes away with the test.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let folder =
             std::env::temp_dir().join(format!("rise_details_{name}_{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("folder");
         Self(folder)
     }
 
-    fn file(&self, name: &str, data: &[u8]) -> PathBuf {
+    pub fn file(&self, name: &str, data: &[u8]) -> PathBuf {
         let path = self.0.join(name);
         std::fs::write(&path, data).expect("file");
         path
@@ -23,6 +24,30 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Cuts a file short, and changes each of its bytes: it may be refused, but nothing may panic.
+pub(super) fn survives_damage(name: &str, data: &[u8]) {
+    let folder = Folder::new(&format!("damage_{name}"));
+    let path = folder.file(name, data);
+    let mut file = open(&path, true).expect("opens");
+    let mut try_it = |data: &[u8]| {
+        file.set_len(0).expect("empties");
+        file.rewind().expect("rewinds");
+        file.write_all(data).expect("writes");
+        let _ = change(&path, &mut file, &full());
+        let _ = Tagged::read(&path, &mut file, false);
+    };
+    for length in 0..data.len() {
+        try_it(&data[..length]);
+    }
+    for place in 0..data.len() {
+        for value in [0, 0x7F, 0xFF] {
+            let mut data = data.to_vec();
+            data[place] = value;
+            try_it(&data);
+        }
     }
 }
 
@@ -65,7 +90,7 @@ fn older_tag(frames: &[(&str, &str)]) -> Vec<u8> {
     [&b"ID3\x03\0\0"[..], &size, &frames].concat()
 }
 
-fn full() -> Edit {
+pub(super) fn full() -> Edit {
     let some = |text: &str| Some(text.to_owned());
     Edit {
         title: some("Title"),

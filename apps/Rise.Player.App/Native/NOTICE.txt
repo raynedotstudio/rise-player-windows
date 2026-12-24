@@ -1,6 +1,6 @@
 GeneralUser GS
 
-Native\GeneralUser-GS.sf2 is GeneralUser GS v2.0.3 by S. Christian Collins, unchanged. Its license is in GeneralUser-GS-LICENSE.txt. See http://www.schristiancollins.com
+Native\GeneralUser-GS.flac is GeneralUser GS v2.0.3 by S. Christian Collins, unchanged but for its samples being stored as FLAC, which loses nothing. Its license is in GeneralUser-GS-LICENSE.txt. See http://www.schristiancollins.com
 
 libmpv runtime provenance
 

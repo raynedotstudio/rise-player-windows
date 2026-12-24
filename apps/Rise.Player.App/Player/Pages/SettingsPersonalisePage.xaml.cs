@@ -71,9 +71,9 @@ public sealed partial class SettingsPersonalisePage : UserControl
             var accentSetting = Preferences.AccentColour;
             var accentTag = accentSetting switch
             {
-                PlayerSettings.AccentColourAdaptive => "Adaptive",
-                PlayerSettings.AccentColourAlbumArt => "AlbumArt",
-                "" or PlayerSettings.AccentColourSystem => "System",
+                PlayerSettingsStore.AccentColourAdaptive => "Adaptive",
+                PlayerSettingsStore.AccentColourAlbumArt => "AlbumArt",
+                "" or PlayerSettingsStore.AccentColourSystem => "System",
                 _ => "Custom",
             };
             ComboBoxTagHelper.SelectByTag(AccentColourCombo, accentTag, selectFirstWhenMissing: true);
@@ -212,14 +212,14 @@ public sealed partial class SettingsPersonalisePage : UserControl
 
     internal event Action<ElementTheme>? ThemeChanged;
 
-    private string customAccentHex = PlayerSettings.DefaultCustomColour;
+    private string customAccentHex = PlayerSettingsStore.DefaultCustomColour;
 
     private void UpdateAccentColourUi(string savedSetting)
     {
         var isCustom = !string.IsNullOrEmpty(savedSetting) &&
-                       !string.Equals(savedSetting, PlayerSettings.AccentColourAdaptive, StringComparison.Ordinal) &&
-                       !string.Equals(savedSetting, PlayerSettings.AccentColourAlbumArt, StringComparison.Ordinal) &&
-                       !string.Equals(savedSetting, PlayerSettings.AccentColourSystem, StringComparison.Ordinal);
+                       !string.Equals(savedSetting, PlayerSettingsStore.AccentColourAdaptive, StringComparison.Ordinal) &&
+                       !string.Equals(savedSetting, PlayerSettingsStore.AccentColourAlbumArt, StringComparison.Ordinal) &&
+                       !string.Equals(savedSetting, PlayerSettingsStore.AccentColourSystem, StringComparison.Ordinal);
         if (isCustom) customAccentHex = savedSetting;
 
         var wasInitializing = initializing;
@@ -248,9 +248,9 @@ public sealed partial class SettingsPersonalisePage : UserControl
         var next = item.Tag?.ToString() switch
         {
             "Custom" => customAccentHex,
-            "Adaptive" => PlayerSettings.AccentColourAdaptive,
-            "AlbumArt" => PlayerSettings.AccentColourAlbumArt,
-            _ => PlayerSettings.AccentColourSystem,
+            "Adaptive" => PlayerSettingsStore.AccentColourAdaptive,
+            "AlbumArt" => PlayerSettingsStore.AccentColourAlbumArt,
+            _ => PlayerSettingsStore.AccentColourSystem,
         };
         Preferences.AccentColour = next;
         UpdateAccentColourUi(next);

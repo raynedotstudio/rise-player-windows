@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rise.App.Player.Services;
 using Rise.Library.Native;
 using static Rise.App.Player.CoreCall;
 
@@ -88,10 +89,18 @@ internal static class MediaSource
     internal static string ValidateStream(string source)
     {
         var (address, problem) = Ask("media.validateStream", With("address", source), Json.StreamAddressDto)!;
-        return address ?? throw new ArgumentException(problem == "hasCredentials"
-            ? "URLs with embedded credentials are not supported. Use a direct media URL without a username or password."
-            : "Enter an absolute HTTP, HTTPS, RTSP, RTMP, or RTMPS media URL.");
+        return address ?? throw new ArgumentException(Describe(problem == "hasCredentials" ? OpenRefusal.HasCredentials : OpenRefusal.NotAnAddress));
     }
+
+    internal static string Describe(OpenRefusal refusal) => refusal switch
+    {
+        OpenRefusal.NothingGiven => Strings.Get("Vm_No_Media_Supplied.Text"),
+        OpenRefusal.StreamingIsOff => Strings.Get("Vm_Streaming_Disabled.Text"),
+        OpenRefusal.NeedsYtDlp => Strings.Get("Vm_YtDlp_Missing.Text"),
+        OpenRefusal.HasCredentials => "URLs with embedded credentials are not supported. Use a direct media URL without a username or password.",
+        OpenRefusal.NotAnAddress => "Enter an absolute HTTP, HTTPS, RTSP, RTMP, or RTMPS media URL.",
+        _ => Strings.Get("Vm_Unsupported_Source.Text"),
+    };
 
     internal static bool IsSupported(string source) => RiseMedia.SourceOf(source).IsSupported;
 

@@ -3,11 +3,13 @@
 
 use std::borrow::Cow;
 use std::ffi::{c_char, c_int, c_void, CStr};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use rise_core::media::{formats, source};
-use rise_core::playback::midi::{self, MidiStream, SoundFont};
+use rise_core::playback::midi::MidiStream;
+use rise_core::playback::sound_font::{self, SoundFont};
 use rise_core::playback::wav::Source;
 use rise_core::{CoreError, CoreResult};
 use rise_system::cd::TrackStream;
@@ -30,7 +32,7 @@ static INSTRUMENTS: Mutex<Instruments> = Mutex::new(Instruments {
     loaded: Weak::new(),
 });
 
-/// Has MIDI files played with the instruments of a sound font (SF2). Without one none can be
+/// Has MIDI files played with the instruments of a sound font. Without one none can be
 /// played.
 pub fn use_sound_font(path: &Path) {
     let mut instruments = INSTRUMENTS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -47,7 +49,8 @@ fn instruments() -> CoreResult<Arc<SoundFont>> {
     }
     let path = instruments.path.as_ref();
     let path = path.ok_or_else(|| CoreError::Refused("There is no sound font.".into()))?;
-    let loaded = midi::read_sound_font(&read(path)?)?;
+    let file = File::open(path).map_err(|error| CoreError::io(path, error))?;
+    let loaded = sound_font::read(file)?;
     instruments.loaded = Arc::downgrade(&loaded);
     Ok(loaded)
 }
@@ -287,7 +290,7 @@ pub(crate) mod tests {
         mpv.command(&["loadfile", &address]).expect("load");
         wait(|event| matches!(event, Event::Broken(..)));
 
-        let font = "../assets/GeneralUser-GS.sf2";
+        let font = "../assets/GeneralUser-GS.flac";
         use_sound_font(&Path::new(env!("CARGO_MANIFEST_DIR")).join(font));
         mpv.command(&["loadfile", &address]).expect("load");
         wait(|event| matches!(event, Event::FileLoaded));

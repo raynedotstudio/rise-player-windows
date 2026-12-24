@@ -27,11 +27,13 @@ public sealed record TagDetails(
     double? Rating,
     byte[]? Artwork,
     long DurationMs,
-    int Kbps);
+    int Kbps,
+    int Width,
+    int Height);
 
 /// <summary>
 /// The editing of tags the player shares with its macOS and Linux versions (<c>native/rise-core/src/media/details</c>).
-/// It knows the usual sound files, and only touches what an edit changes.
+/// It knows the usual sound and video files, and only touches what an edit changes.
 /// </summary>
 public sealed class TagCore(IExtensionHost host)
 {
@@ -45,28 +47,29 @@ public sealed class TagCore(IExtensionHost host)
     public async Task<bool> WriteAsync(MediaTagUpdate update) => IsTrue(await CallAsync("tags.write", new
     {
         path = update.Path,
+        // What is null stays as it is. The window does not show these for a video.
         edit = new
         {
             update.Title,
             update.Subtitle,
             update.Artist,
-            update.Album,
+            Album = update.IsVideo ? null : update.Album,
             update.AlbumArtist,
             update.Composers,
-            update.Conductor,
+            Conductor = update.IsVideo ? null : update.Conductor,
             update.Genres,
-            update.Grouping,
+            Grouping = update.IsVideo ? null : update.Grouping,
             update.Copyright,
             update.Comment,
-            Lyrics = update.LyricsChanged ? update.Lyrics ?? "" : null,
+            Lyrics = update.LyricsChanged && !update.IsVideo ? update.Lyrics ?? "" : null,
             update.Year,
-            update.Track,
-            update.TrackCount,
-            update.Disc,
-            update.DiscCount,
-            update.BeatsPerMinute,
-            update.Rating,
-            Artwork = update.ArtworkChanged ? update.Artwork : null,
+            Track = update.IsVideo ? null : update.Track,
+            TrackCount = update.IsVideo ? null : update.TrackCount,
+            Disc = update.IsVideo ? null : update.Disc,
+            DiscCount = update.IsVideo ? null : update.DiscCount,
+            BeatsPerMinute = update.IsVideo ? null : update.BeatsPerMinute,
+            Rating = update.IsVideo ? null : (double?)update.Rating,
+            Artwork = update.ArtworkChanged && !update.IsVideo ? update.Artwork : null,
         },
     }).ConfigureAwait(false));
 

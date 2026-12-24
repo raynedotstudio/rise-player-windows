@@ -382,7 +382,7 @@ public sealed partial class MediaSidebar : UserControl
     private void Open()
     {
         var opening = Visibility != Visibility.Visible;
-        if (opening) Width = Math.Clamp(PlayerSettingsStore.Instance.LoadSidebarWidth(DefaultWidth), MinWidth, WidestWidth);
+        if (opening) Width = Math.Clamp(PlayerSettingsStore.Instance.SidebarWidth ?? DefaultWidth, MinWidth, WidestWidth);
         var before = ReservedWidth;
         Arrange();
         // Still sliding out: come back from there. Otherwise start just outside the window.
@@ -406,7 +406,7 @@ public sealed partial class MediaSidebar : UserControl
 
     private void RememberWidth()
     {
-        if (shownPage is not null && Width > 0) PlayerSettingsStore.Instance.SaveSidebarWidth(PanelWidth);
+        if (shownPage is not null && Width > 0) PlayerSettingsStore.Instance.SidebarWidth = PanelWidth;
     }
 
     private FrameworkElement PageFor(HubPlayerAction page)

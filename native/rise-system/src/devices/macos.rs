@@ -1,11 +1,142 @@
 //! What macOS says about a device that is plugged in, asked of the system's own tools.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use rise_core::devices::DeviceDescriptor;
 use serde_json::Value;
 
-use super::{Disk, Portable, UsbIdentity};
-use crate::unix::run;
+use super::files::Files;
+use super::{signs_of, About, Disk, Portable, Seen, UsbIdentity};
+use crate::unix::{mounts, run};
+
+const APPLE: &str = "05ac";
+
+/// Nobody tells of a change here, so it is looked for this often.
+pub const REST: Duration = Duration::from_secs(2);
+
+/// Would tell of a change at once.
+pub struct Bell;
+
+impl Bell {
+    pub fn new(_ring: impl Fn() + Send + Sync + 'static) -> Self {
+        Self
+    }
+}
+
+pub use crate::unix::space;
+
+/// The system has no way of its own to a device's files.
+pub fn files(_id: &str) -> Option<Box<dyn Files>> {
+    None
+}
+
+/// Whether an Apple product has media on it: iPods, iPhones and iPads, but no keyboards.
+fn is_apple_player(product: &str) -> bool {
+    let number = u16::from_str_radix(product, 16);
+    number.is_ok_and(|number| (0x1200..=0x12FF).contains(&number))
+}
+
+/// Differs once a device or a drive has come or gone. The list with everything about them takes far
+/// longer.
+pub fn signs() -> u64 {
+    signs_of(&(run("ioreg", &["-p", "IOUSB", "-w0"]), mounts()))
+}
+
+pub fn present() -> Option<Vec<Seen>> {
+    let all = connected()?;
+    let mut devices = Vec::new();
+    list(&all, &mut devices);
+    Some(devices.into_iter().filter_map(seen).collect())
+}
+
+/// Every device, and those that are plugged into it.
+fn list<'a>(value: &'a Value, all: &mut Vec<&'a Value>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| list(item, all)),
+        Value::Object(members) => {
+            if members.contains_key("product_id") {
+                all.push(value);
+            }
+            members.values().for_each(|item| list(item, all));
+        }
+        _ => {}
+    }
+}
+
+/// None for what has no way to be known again, or no media.
+fn seen(device: &Value) -> Option<Seen> {
+    let is_apple = vendor_of(device) == APPLE;
+    if is_apple && !is_apple_player(&identity_of(device).product) {
+        return None;
+    }
+    let disk = device["Media"].as_array().and_then(|disks| disks.first());
+    let serial = said(device, "serial_num");
+    let id = match disk {
+        Some(disk) => format!("/dev/{}", said(disk, "bsd_name")),
+        None if serial.is_empty() => return None,
+        None => serial.to_owned(),
+    };
+    Some(Seen {
+        id,
+        root: disk.and_then(mount_of),
+        is_drive: disk.is_some(),
+    })
+}
+
+/// Where a disk or the first part of it can be read.
+fn mount_of(disk: &Value) -> Option<PathBuf> {
+    let own = Some(said(disk, "mount_point")).filter(|mount| !mount.is_empty());
+    own.map(PathBuf::from).or_else(|| {
+        let parts = disk["volumes"].as_array()?;
+        parts.iter().find_map(mount_of)
+    })
+}
+
+/// The four digits in `0x04e8  (Samsung Electronics Co., Ltd.)`.
+fn vendor_of(device: &Value) -> String {
+    let vendor = said(device, "vendor_id");
+    if vendor.starts_with("apple") {
+        return APPLE.to_owned();
+    }
+    let digits = vendor.trim_start_matches("0x").split(' ').next();
+    digits.unwrap_or_default().to_ascii_lowercase()
+}
+
+pub fn about(seen: &Seen) -> About {
+    let all = connected().unwrap_or_default();
+    let device = find(&all, &|device| is_known_by(device, &seen.id));
+    let mut about = device.map(about_of).unwrap_or_default();
+    about.device.id.clone_from(&seen.id);
+    about.device.is_mass_storage = seen.is_drive;
+    about
+}
+
+/// Says it the way Windows does, whose words the rules for telling devices apart are about.
+fn about_of(device: &Value) -> About {
+    let name = said(device, "_name").to_owned();
+    let product = identity_of(device).product;
+    let hardware = format!(r"USB\VID_{}&PID_{product}", vendor_of(device));
+    let mut ids = vec![hardware];
+    if !device["Media"].is_null() {
+        ids.push(format!(
+            r"USBSTOR\DISK&VEN_{}&PROD_{name}",
+            said(device, "manufacturer")
+        ));
+    }
+    About {
+        device: DeviceDescriptor {
+            manufacturer: said(device, "manufacturer").to_owned(),
+            model: name.clone(),
+            name,
+            hardware_ids: ids,
+            ..DeviceDescriptor::default()
+        },
+        firmware: said(device, "bcd_device").to_owned(),
+        serial: said(device, "serial_num").to_owned(),
+        ..About::default()
+    }
+}
 
 /// Everything that is plugged in over USB.
 fn connected() -> Option<Value> {
@@ -178,6 +309,34 @@ mod tests {
             has_disk(&device["Media"], "mount_point", "/Volumes/Kitchen")
         });
         assert_eq!(ipod.map(|ipod| said(ipod, "bcd_device")), Some("1.30"));
+    }
+
+    #[test]
+    fn what_is_plugged_in_is_listed() {
+        let all = serde_json::json!({ "SPUSBDataType": [{ "_items": [
+            { "_name": "Keyboard", "product_id": "0x024f", "vendor_id": "apple_vendor_id", "serial_num": "1" },
+            { "_name": "iPhone", "product_id": "0x12a8", "vendor_id": "apple_vendor_id", "serial_num": "0000802700112233" },
+            { "_name": "WALKMAN", "product_id": "0x0ccd", "vendor_id": "0x054c  (Sony Corp.)", "manufacturer": "Sony",
+              "Media": [{ "bsd_name": "disk4", "volumes": [{ "bsd_name": "disk4s1", "mount_point": "/Volumes/WALKMAN" }] }] },
+        ]}]});
+        let mut devices = Vec::new();
+        list(&all, &mut devices);
+        let found: Vec<_> = devices.iter().filter_map(|device| seen(device)).collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            (&*found[0].id, found[0].is_drive),
+            ("0000802700112233", false)
+        );
+        assert_eq!(found[1].id, "/dev/disk4");
+        assert_eq!(found[1].root, Some("/Volumes/WALKMAN".into()));
+        let player = about_of(devices[2]).device;
+        assert_eq!(player.hardware_ids[0], r"USB\VID_054c&PID_0CCD");
+        let player = DeviceDescriptor {
+            id: found[1].id.clone(),
+            is_mass_storage: true,
+            ..player
+        };
+        assert!(rise_core::devices::classify(&player).is_some());
     }
 
     #[test]

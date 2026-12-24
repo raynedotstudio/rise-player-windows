@@ -495,11 +495,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void UpdateControls()
     {
-        var dismissSeconds = PlayerSettingsStore.Instance.LoadControlsDismissSeconds();
+        var dismissSeconds = PlayerSettingsStore.Instance.ControlsDismissSeconds;
         var reveal = ControlsRevealPolicy.ShouldReveal(new ControlsRevealInput(
             HasMedia: ViewModel.HasMedia,
             IsPlaying: ViewModel.IsPlaying,
-            ControlsShowWhenPaused: PlayerSettingsStore.Instance.LoadControlsShowWhenPaused(),
+            ControlsShowWhenPaused: PlayerSettingsStore.Instance.ControlsShowWhenPaused,
             PointerInside: pointerInside,
             Leaving: !pointerInside && leftTimestamp != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(leftTimestamp) < LeaveGrace,
             Active: dismissSeconds == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(lastInteraction) < TimeSpan.FromSeconds(dismissSeconds),
@@ -1303,7 +1303,10 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (isOnScreen == onScreen) return;
         isOnScreen = onScreen;
         sidebar.SetActive(onScreen);
-        if (onScreen) RefreshChromeSoon();
+        SyncTimers();
+        if (!onScreen) return;
+        if (ViewModel.HasMedia) UpdateHover();
+        RefreshChromeSoon();
     }
 
     // A new song changes half a dozen things at once, and each used to lay the page out again. Now they are all
@@ -1435,7 +1438,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             timer.Stop();
         }
 
-        if (active)
+        // Behind the hub there are no controls to show or hide.
+        if (active && isOnScreen)
         {
             if (!hoverTimer.IsRunning) hoverTimer.Start();
         }

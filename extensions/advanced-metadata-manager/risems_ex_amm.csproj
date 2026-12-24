@@ -18,13 +18,12 @@
     <PackageReference Include="CommunityToolkit.Labs.WinUI.Controls.TitleBar" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="TagLibSharp" Private="true" />
   </ItemGroup>
 
   <PropertyGroup>
     <RmpxPackageName>risems-ex-amm</RmpxPackageName>
     <RmpxAssemblies>risems-ex-amm</RmpxAssemblies>
-    <RmpxExtras>TagLibSharp.dll;CommunityToolkit.WinUI.Controls.Segmented.dll;CommunityToolkit.WinUI.Controls.TitleBar.dll</RmpxExtras>
+    <RmpxExtras>CommunityToolkit.WinUI.Controls.Segmented.dll;CommunityToolkit.WinUI.Controls.TitleBar.dll</RmpxExtras>
   </PropertyGroup>
   <Import Project="..\tools\Rmpx.targets" />
 </Project>

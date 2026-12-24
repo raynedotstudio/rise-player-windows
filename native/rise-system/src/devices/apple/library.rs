@@ -20,8 +20,8 @@ macro_rules! functions {
     ($(#[$about:meta])* $group:ident { $($name:ident($($argument:ty),*) $(-> $result:ty)?;)* }) => {
         $(#[$about])*
         #[derive(Clone, Copy)]
-        pub(super) struct $group {
-            $(pub(super) $name: unsafe extern "C" fn($($argument),*) $(-> $result)?,)*
+        pub(crate) struct $group {
+            $(pub(crate) $name: unsafe extern "C" fn($($argument),*) $(-> $result)?,)*
         }
 
         impl $group {
@@ -109,7 +109,7 @@ functions! {
 }
 
 /// The libraries, once they are loaded. They stay so.
-pub(super) struct Api {
+pub(crate) struct Api {
     plist: Plist,
     mobile: Mobile,
     afc: Afc,
@@ -117,7 +117,7 @@ pub(super) struct Api {
 
 impl Api {
     /// Those in a folder, on Windows; other systems have their own. `None` when they are not there.
-    pub(super) fn load(folder: &Path) -> Option<&'static Self> {
+    pub(crate) fn load(folder: &Path) -> Option<&'static Self> {
         static LOADED: OnceLock<Mutex<HashMap<PathBuf, &'static Api>>> = OnceLock::new();
         let mut loaded = LOADED
             .get_or_init(Mutex::default)
@@ -141,7 +141,7 @@ impl Api {
     }
 
     /// Connects to the device with this identifier, or else the first there is.
-    pub(super) fn device(&'static self, udid: &str) -> Option<Device> {
+    pub(crate) fn device(&'static self, udid: &str) -> Option<Device> {
         let udid = with_dash(udid);
         let connect = |udid: Text| {
             self.owned(self.mobile.idevice_free, |device| {
@@ -340,14 +340,14 @@ impl List {
 }
 
 /// A device that is connected. Each connection is used by one thread.
-pub(super) struct Device {
+pub(crate) struct Device {
     api: &'static Api,
     device: Owned,
 }
 
 impl Device {
     /// Starts a session with a device that trusts this computer.
-    pub(super) fn session(&self) -> Option<Session<'_>> {
+    pub(crate) fn session(&self) -> Option<Session<'_>> {
         let mobile = &self.api.mobile;
         let client = self.api.owned(mobile.lockdownd_client_free, |client| {
             // SAFETY: the device is live.
@@ -362,7 +362,7 @@ impl Device {
     }
 
     /// Has the device ask its owner whether to trust this computer.
-    pub(super) fn pair(&self) -> bool {
+    pub(crate) fn pair(&self) -> bool {
         let mobile = &self.api.mobile;
         let client = self.api.owned(mobile.lockdownd_client_free, |client| {
             // SAFETY: the device is live.
@@ -376,7 +376,7 @@ impl Device {
     }
 
     /// The apps from the store, as a property list.
-    pub(super) fn apps(&self) -> Option<String> {
+    pub(crate) fn apps(&self) -> Option<String> {
         const WANTED: [&CStr; 8] = [
             c"CFBundleIdentifier",
             c"CFBundleDisplayName",
@@ -413,7 +413,7 @@ impl Device {
     }
 
     /// The home screen, for its pictures.
-    pub(super) fn home_screen(&self) -> Option<HomeScreen<'_>> {
+    pub(crate) fn home_screen(&self) -> Option<HomeScreen<'_>> {
         let mobile = &self.api.mobile;
         let client = self.api.owned(mobile.sbservices_client_free, |client| {
             // SAFETY: the device is live.
@@ -428,7 +428,7 @@ impl Device {
     }
 
     /// The device's media folder.
-    pub(super) fn media(&self) -> Option<Folder> {
+    pub(crate) fn media(&self) -> Option<Folder> {
         let afc = self.api.afc;
         let client = self.api.owned(afc.afc_client_free, |client| {
             // SAFETY: the device is live.
@@ -443,7 +443,7 @@ impl Device {
 
     /// The documents an app shares, which are in `/Documents`. `None` for an app that does not, or
     /// when the device is locked.
-    pub(super) fn documents(self, app: &str) -> Option<Folder> {
+    pub(crate) fn documents(self, app: &str) -> Option<Folder> {
         let mobile = &self.api.mobile;
         let app = CString::new(app).ok()?;
         let house = self.api.owned(mobile.house_arrest_client_free, |client| {
@@ -478,7 +478,7 @@ impl Device {
 }
 
 /// A session with a device's `lockdownd`, which knows its settings and starts its services.
-pub(super) struct Session<'a> {
+pub(crate) struct Session<'a> {
     device: &'a Device,
     client: Owned,
 }
@@ -502,16 +502,16 @@ impl Session<'_> {
     }
 
     /// A setting that is a text, such as `ProductVersion`.
-    pub(super) fn text(&self, key: &CStr) -> Option<String> {
+    pub(crate) fn text(&self, key: &CStr) -> Option<String> {
         self.value(None, Some(key))?.text(None)
     }
 
     /// Everything of a kind, as a property list.
-    pub(super) fn domain(&self, domain: &CStr) -> Option<String> {
+    pub(crate) fn domain(&self, domain: &CStr) -> Option<String> {
         self.value(Some(domain), None).map(|value| value.xml())
     }
 
-    pub(super) fn set_text(&self, key: &CStr, text: &str) -> bool {
+    pub(crate) fn set_text(&self, key: &CStr, text: &str) -> bool {
         let api = self.device.api;
         let Ok(text) = CString::new(text) else {
             return false;
@@ -534,7 +534,7 @@ impl Session<'_> {
     }
 
     /// Connects to a service that is not one of the library's own.
-    pub(super) fn connect(&self, name: &CStr) -> Option<Connection> {
+    pub(crate) fn connect(&self, name: &CStr) -> Option<Connection> {
         let mobile = &self.device.api.mobile;
         let service = self.service(name)?;
         // SAFETY: a descriptor starts so.
@@ -556,7 +556,7 @@ impl Session<'_> {
     }
 
     /// The wallpaper of the lock screen as it is shown, with the clock on it, as a PNG.
-    pub(super) fn lock_screen(&self) -> Option<Vec<u8>> {
+    pub(crate) fn lock_screen(&self) -> Option<Vec<u8>> {
         const TIMEOUT_MS: c_uint = 10_000;
         let api = self.device.api;
         let mobile = &api.mobile;
@@ -586,14 +586,14 @@ impl Session<'_> {
 }
 
 /// A connection to a service, which is only listened to.
-pub(super) struct Connection {
+pub(crate) struct Connection {
     api: &'static Api,
     connection: Owned,
 }
 
 impl Connection {
     /// The next message: its `Command`, and all of it as a property list.
-    pub(super) fn message(&self) -> Option<(Option<String>, String)> {
+    pub(crate) fn message(&self) -> Option<(Option<String>, String)> {
         const MOST_BYTES: usize = 16 * 1024 * 1024;
         let mut length = [0; 4];
         self.receive(&mut length)?;
@@ -633,14 +633,14 @@ impl Connection {
 }
 
 /// The part of iOS that draws the home screen.
-pub(super) struct HomeScreen<'a> {
+pub(crate) struct HomeScreen<'a> {
     device: &'a Device,
     client: Owned,
 }
 
 impl HomeScreen<'_> {
     /// The icon of an app, as a PNG.
-    pub(super) fn icon(&self, app: &str) -> Option<Vec<u8>> {
+    pub(crate) fn icon(&self, app: &str) -> Option<Vec<u8>> {
         const MOST_BYTES: usize = 4 * 1024 * 1024;
         let app = CString::new(app).ok()?;
         self.device.api.bytes(MOST_BYTES, |png, size| {
@@ -651,7 +651,7 @@ impl HomeScreen<'_> {
     }
 
     /// Its wallpaper, as a PNG. iOS 16 and later do not give it.
-    pub(super) fn wallpaper(&self) -> Option<Vec<u8>> {
+    pub(crate) fn wallpaper(&self) -> Option<Vec<u8>> {
         let mobile = &self.device.api.mobile;
         self.device.api.bytes(usize::MAX, |png, size| {
             // SAFETY: the client is live.
@@ -663,7 +663,7 @@ impl HomeScreen<'_> {
 }
 
 /// A folder of a device, with all that is in it.
-pub(super) struct Folder {
+pub(crate) struct Folder {
     afc: Afc,
     client: Owned,
     /// What it was made from, freed after it.
@@ -672,7 +672,7 @@ pub(super) struct Folder {
 
 /// How a file is opened, as AFC numbers the ways.
 #[derive(Clone, Copy)]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     Read = 1,
     /// Makes the file, or empties it.
     Write = 3,
@@ -702,7 +702,7 @@ impl Folder {
     }
 
     /// The names in a folder.
-    pub(super) fn names(&self, path: &str) -> Option<Vec<String>> {
+    pub(crate) fn names(&self, path: &str) -> Option<Vec<String>> {
         let path = CString::new(path).ok()?;
         // SAFETY: the client is live, and the path terminated.
         let read =
@@ -713,7 +713,7 @@ impl Folder {
     }
 
     /// What is known of a file or folder, as names and values.
-    pub(super) fn about(&self, path: &str) -> Option<Vec<(String, String)>> {
+    pub(crate) fn about(&self, path: &str) -> Option<Vec<(String, String)>> {
         let path = CString::new(path).ok()?;
         // SAFETY: as above.
         let read =
@@ -722,7 +722,7 @@ impl Folder {
         Some(std::iter::from_fn(|| texts.next().zip(texts.next())).collect())
     }
 
-    pub(super) fn open(&self, path: &str, mode: Mode) -> Option<OpenFile<'_>> {
+    pub(crate) fn open(&self, path: &str, mode: Mode) -> Option<OpenFile<'_>> {
         let path = CString::new(path).ok()?;
         let mut file = 0;
         // SAFETY: as above.
@@ -733,7 +733,7 @@ impl Folder {
     }
 
     /// Deletes a file, or a folder with all that is in it.
-    pub(super) fn delete(&self, path: &str) -> bool {
+    pub(crate) fn delete(&self, path: &str) -> bool {
         // SAFETY: as above.
         CString::new(path).is_ok_and(|path| unsafe {
             (self.afc.afc_remove_path_and_contents)(self.client.0, path.as_ptr()) == 0
@@ -742,14 +742,14 @@ impl Folder {
 }
 
 /// A file that is open on a device.
-pub(super) struct OpenFile<'a> {
+pub(crate) struct OpenFile<'a> {
     folder: &'a Folder,
     file: u64,
 }
 
 impl OpenFile<'_> {
     /// Fills some of the buffer, or none of it at the end of the file.
-    pub(super) fn read(&self, buffer: &mut [u8]) -> Option<usize> {
+    pub(crate) fn read(&self, buffer: &mut [u8]) -> Option<usize> {
         let mut count = 0;
         // SAFETY: the client is live, the file open, and the buffer as long as is said.
         let failed = unsafe {
@@ -765,7 +765,7 @@ impl OpenFile<'_> {
     }
 
     /// Writes all of the bytes.
-    pub(super) fn write(&self, mut bytes: &[u8]) -> Option<()> {
+    pub(crate) fn write(&self, mut bytes: &[u8]) -> Option<()> {
         while !bytes.is_empty() {
             let mut count = 0;
             // SAFETY: as above.
@@ -796,7 +796,7 @@ impl Drop for OpenFile<'_> {
 
 /// A device's files that are in a folder of this computer, for tests: the same calls, answered here.
 #[cfg(test)]
-pub(super) mod pretend {
+pub(crate) mod pretend {
     use std::fs::{self, File};
     use std::io::{Read, Write};
 

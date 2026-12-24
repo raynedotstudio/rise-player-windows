@@ -32,6 +32,15 @@ public enum SettingsOpened
     Recovered = 2,
 }
 
+/// <summary>What a view that changes a setting has to know of it.</summary>
+/// <param name="Choices">All it can be; empty when that is not a list.</param>
+public sealed record SettingRule(JsonElement Default, int? Min, int? Max, int? Step, JsonElement[] Choices)
+{
+    /// <param name="key">One of <see cref="SettingKey"/>.</param>
+    public static SettingRule Of(string key) =>
+        RiseCall.Invoke("settings.rule", new RiseArguments().Add("key", key), [], RiseJsonContext.Default.SettingRule)!;
+}
+
 /// <summary>
 /// The persistent settings file. Every known key has its default and rules (ranges, allowed
 /// values) in the shared core, so reads never need a fallback and writes are clamped or refused

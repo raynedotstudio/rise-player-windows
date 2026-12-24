@@ -30,7 +30,7 @@ internal static class ShellContextMenuRegistrar
         try
         {
             var exe = Environment.ProcessPath;
-            var (showMenu, showProps, showConv) = PlayerSettingsStore.Instance.LoadAmmContextMenu();
+            var (showMenu, showProps, showConv) = PlayerSettingsStore.Instance.AmmContextMenu;
             var installed = IsAmmInstalled() && !string.IsNullOrEmpty(exe) && showMenu && (showProps || showConv);
 
             foreach (var ext in MediaFormats.Extensions)

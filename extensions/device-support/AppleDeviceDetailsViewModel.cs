@@ -35,6 +35,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 {
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(30);
 
+    // A device reads one file after another, so asking for all pictures at once would only hold up threads.
+    private readonly SemaphoreSlim pictureTurns = new(2);
     private readonly IMediaDeviceService service;
     private readonly DeviceHostBridge bridge;
     private readonly MediaDeviceItemViewModel device;
@@ -205,8 +207,8 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             timeoutCts.CancelAfter(LoadTimeout);
-            var snapshot = await AppleDeviceLibraryService.LoadAsync(bridge.Core, device.Id, device.Name, device.Model, device.RootPath,
-                Path.Combine(bridge.DataFolder, AppleDeviceWallpapers.FolderName), device.Hardware, timeoutCts.Token);
+            var snapshot = await AppleDeviceLibraryService.LoadAsync(bridge.Core, device.Id, device.Name, device.RootPath,
+                Path.Combine(bridge.DataFolder, AppleDeviceWallpapers.FolderName), KnownHardware, timeoutCts.Token);
             if (cts.IsCancellationRequested) return;
             if (service.GetDevice(device.Id) is null)
             {
@@ -224,7 +226,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             {
                 BuildDetailRows(new AppleDeviceLibrarySnapshot(
                     DeviceName,
-                    device.Hardware ?? new AppleDeviceHardwareInfo(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty),
+                    KnownHardware,
                     Array.Empty<AppleDeviceMediaItem>(),
                     Array.Empty<AppleDeviceMediaItem>(),
                     Array.Empty<AppleDeviceMediaItem>(),
@@ -247,6 +249,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             }
         }
     }
+
+    private AppleDeviceHardwareInfo KnownHardware =>
+        device.Hardware ?? new(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
     private void CancelLoad()
     {
@@ -410,16 +415,20 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             return;
         }
 
-        if (item.StorageFile is not null)
-            await LaunchAsync(() => Task.FromResult(item.StorageFile));
+        if (item.DeviceFile is { } file)
+            await LaunchAsync(() => CopyAsync(file));
     }
 
-    // Opens a file in its default app. A device unplugged meanwhile fails with any HRESULT, and nothing opens.
-    private static async Task LaunchAsync(Func<Task<StorageFile>> getFile)
+    // Other apps cannot open a file on the device itself. Each copy has its own folder, as names are used again.
+    private Task<string> CopyAsync(AppleDeviceFile file) =>
+        bridge.Core.CopyFileAsync(file, Directory.CreateTempSubdirectory("rise-device-").FullName);
+
+    // Opens a file in its default app. A device unplugged meanwhile fails in many ways, and nothing opens.
+    private static async Task LaunchAsync(Func<Task<string>> getPath)
     {
         try
         {
-            await Windows.System.Launcher.LaunchFileAsync(await getFile());
+            await Windows.System.Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(await getPath()));
         }
         catch (Exception ex)
         {
@@ -428,12 +437,20 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     }
 
     [RelayCommand]
-    private static async Task OpenPhotoAsync(AppleDevicePhotoItem? photo)
+    private async Task OpenPhotoAsync(AppleDevicePhotoItem? photo)
     {
-        if (photo?.StorageFile is { } file)
-            await LaunchAsync(() => Task.FromResult(file));
+        if (photo?.DeviceFile is { } file)
+            await LaunchAsync(() => CopyAsync(file));
         else if (photo?.FilePath is { } path)
-            await LaunchAsync(() => StorageFile.GetFileFromPathAsync(path).AsTask());
+            await LaunchAsync(() => Task.FromResult(path));
+    }
+
+    /// <summary>A picture of a photo that is only on the device. Null when it cannot be read, or is no longer wanted.</summary>
+    internal async Task<byte[]?> ReadPictureAsync(AppleDeviceFile file, Func<bool> isWanted)
+    {
+        await pictureTurns.WaitAsync();
+        try { return isWanted() ? await bridge.Core.ReadPictureAsync(file) : null; }
+        finally { pictureTurns.Release(); }
     }
 
     [RelayCommand]
@@ -478,14 +495,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         var ct = BeginFirmwareOperation($"Preparing download for {updateInfo.LatestVersion}...", indeterminate: false);
         try
         {
-            var fileName = Path.GetFileName(new Uri(updateInfo.DownloadUrl).LocalPath);
-            if (string.IsNullOrWhiteSpace(fileName))
-                fileName = $"{ProductType}_{updateInfo.LatestVersion}_{updateInfo.BuildId}.ipsw";
-            var destPath = Path.Combine(bridge.DataFolder, "firmware", fileName);
-
-            var progress = CreateFirmwareProgress();
-            await AppleFirmwareService.DownloadIpswAsync(updateInfo.DownloadUrl, destPath, progress, ct);
-            await RunRestoreCoreAsync(destPath, eraseRestore: false, progress, ct);
+            var update = new AppleFirmwareDownload(updateInfo.DownloadUrl, Path.Combine(bridge.DataFolder, "firmware"),
+                ProductType, updateInfo.LatestVersion, updateInfo.BuildId);
+            await RunFirmwareCoreAsync(null, eraseRestore: false, update, ct);
         }
         catch (OperationCanceledException)
         {
@@ -508,7 +520,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         var ct = BeginFirmwareOperation(label, indeterminate: true);
         try
         {
-            await RunRestoreCoreAsync(ipswPath, eraseRestore, CreateFirmwareProgress(), ct);
+            await RunFirmwareCoreAsync(ipswPath, eraseRestore, null, ct);
         }
         catch (OperationCanceledException)
         {
@@ -537,13 +549,13 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         await firmwareEnded.Task;
     }
 
-    private async Task RunRestoreCoreAsync(string? ipswPath, bool eraseRestore, IProgress<AppleFirmwareProgress> progress, CancellationToken ct)
+    private async Task RunFirmwareCoreAsync(string? ipswPath, bool eraseRestore, AppleFirmwareDownload? update, CancellationToken ct)
     {
-        IsRestoreRunning = true;
-        var (ok, message) = await AppleFirmwareService.RunRestoreAsync(ActiveHardware?.Udid, ipswPath, eraseRestore, progress, ct);
-        await bridge.ShowNoticeAsync(message, ok ? "\uE73E" : "\uE783");
+        IsRestoreRunning = update is null;
+        await bridge.Core.RunFirmwareAsync(ActiveHardware?.Udid, eraseRestore, ipswPath, update, CreateFirmwareProgress(), ct);
+        await bridge.ShowNoticeAsync(eraseRestore ? "Device restore completed." : "Device update completed.", "\uE73E");
         // Leaving the page cancels the token, and a page that is gone must not be loaded again.
-        if (ok && !ct.IsCancellationRequested) _ = LoadAsync();
+        if (!ct.IsCancellationRequested) _ = LoadAsync();
     }
 
     private CancellationToken BeginFirmwareOperation(string status, bool indeterminate)
@@ -574,6 +586,9 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
     private IProgress<AppleFirmwareProgress> CreateFirmwareProgress() =>
         new Progress<AppleFirmwareProgress>(p =>
         {
+            // One that was on its way when the work ended.
+            if (!IsFirmwareBusy) return;
+            IsRestoreRunning = p.Step == AppleFirmwareStep.Restoring;
             if (p.Percent is double pct)
             {
                 IsFirmwareProgressIndeterminate = false;
@@ -583,7 +598,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
             {
                 IsFirmwareProgressIndeterminate = true;
             }
-            FirmwareStatusText = p.Status;
+            if (p.Status.Length > 0) FirmwareStatusText = p.Status;
             RaiseStateChanged();
         });
 

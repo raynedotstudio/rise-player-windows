@@ -192,17 +192,38 @@ public sealed class RiseQueue : IDisposable
     }
 
     /// <summary>What follows a track that finished on its own. <paramref name="repeat"/> is 0 = off, 1 = all, 2 = one.</summary>
-    public TrackEndAction TrackEndAction(byte repeat, bool shuffling)
+    public TrackEndAction TrackEndAction(byte repeat, bool shuffling, bool stopsAfter)
     {
-        Check(RiseNative.rise_queue_track_end_action(_handle, repeat, shuffling, out var action));
+        Check(RiseNative.rise_queue_track_end_action(_handle, repeat, shuffling, stopsAfter, out var action));
         return action;
     }
 
-    /// <summary>The track to preload for a gapless change, or -1 while the current track repeats or the next is unknown.</summary>
-    public int PreloadIndex(byte repeat, bool shuffling)
+    /// <summary>What to get ready while the current track plays.</summary>
+    public QueueUpcoming Upcoming(byte repeat, bool shuffling, bool stopsAfter)
     {
-        Check(RiseNative.rise_queue_preload_index(_handle, repeat, shuffling, out var has, out var index));
-        return has ? checked((int)index) : -1;
+        Check(RiseNative.rise_queue_upcoming(_handle, repeat, shuffling, stopsAfter, out var json));
+        return TakeJson(json, RiseJsonContext.Default.QueueUpcoming);
+    }
+
+    /// <summary>The player went on to a track by itself. False when that is not what follows any more.</summary>
+    public bool WentOnTo(string path, bool repeatAll, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_went_on_to(_handle, path, repeatAll, shuffling, out var moved));
+        return moved;
+    }
+
+    /// <summary>Has the files of its folder play around a file that was opened alone. False when nothing changed.</summary>
+    public bool FillFromFolder(string path, IReadOnlyList<string> files, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_fill_from_folder(_handle, path, Paths(files), shuffling, out var filled));
+        return filled;
+    }
+
+    /// <summary>Takes out what is on a drive. Everything when the current track is on it, and the queue is as it was.</summary>
+    public QueueRemoval DropUnder(string root)
+    {
+        Check(RiseNative.rise_queue_drop_under(_handle, root, out var removal));
+        return removal;
     }
 
     /// <summary>The order tracks play in: the shuffle order when shuffling, otherwise list order.</summary>

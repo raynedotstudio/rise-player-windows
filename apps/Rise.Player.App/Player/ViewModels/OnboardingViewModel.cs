@@ -23,7 +23,7 @@ internal sealed partial class OnboardingViewModel : ObservableObject
 
     // In the order their lists show them.
     private static readonly string[] AccentModes =
-        [PlayerSettings.AccentColourAdaptive, PlayerSettings.AccentColourAlbumArt, PlayerSettings.AccentColourSystem];
+        [PlayerSettingsStore.AccentColourAdaptive, PlayerSettingsStore.AccentColourAlbumArt, PlayerSettingsStore.AccentColourSystem];
     private static readonly string[] Materials = ["Tabbed", "Mica", "Acrylic"];
 
     private readonly PlayerViewModel player;
@@ -38,7 +38,7 @@ internal sealed partial class OnboardingViewModel : ObservableObject
         this.dispatcher = dispatcher;
         ThemeIndex = (int)settings.Theme;
         var accent = Array.IndexOf(AccentModes, settings.AccentColour);
-        CustomAccent = SubtitleStyling.ParseColour(accent < 0 ? settings.AccentColour : PlayerSettings.DefaultCustomColour);
+        CustomAccent = SubtitleStyling.ParseColour(accent < 0 ? settings.AccentColour : PlayerSettingsStore.DefaultCustomColour);
         AccentIndex = accent < 0 ? CustomAccentIndex : accent;
         MaterialIndex = Array.IndexOf(Materials, settings.HubMaterial);
         ArtistInfo = settings.InternetArtistArt;
@@ -173,7 +173,7 @@ internal sealed partial class OnboardingViewModel : ObservableObject
         player.LibraryIndexer.IndexingStarted -= OnIndexingChanged;
         player.LibraryIndexer.IndexingFinished -= OnIndexingChanged;
         player.LibraryIndexer.IndexChanged -= OnIndexingChanged;
-        settings.SaveHasSeenWelcome();
+        settings.HasSeenWelcome = true;
         Finished?.Invoke(this, EventArgs.Empty);
     }
 }

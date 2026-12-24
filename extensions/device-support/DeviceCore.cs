@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
@@ -19,21 +20,6 @@ public sealed record AppleDeviceHardwareInfo(
     string BoardName,
     string Udid = "",
     string IconPath = "");
-
-/// <summary>What Windows knows of an Apple device from finding it. Any of it can be empty.</summary>
-/// <param name="Root">Where its drive is, for one that shows up as a drive.</param>
-internal sealed record AppleDeviceFound(
-    string Id,
-    string? Root,
-    string Name,
-    string Model,
-    string ModelNumber = "",
-    string Firmware = "",
-    string Serial = "",
-    IReadOnlyList<string>? HardwareIds = null);
-
-/// <summary>What an Apple device is. The sizes are null when it does not say.</summary>
-internal sealed record AppleDeviceDescription(string Name, AppleDeviceHardwareInfo Hardware, long? TotalBytes, long? FreeBytes);
 
 internal enum AppleDeviceMediaCategory
 {
@@ -54,6 +40,15 @@ internal sealed record IpodLibrary(
     long AudioBytes,
     long VideoBytes,
     long PhotoBytes);
+
+/// <param name="Id">What the device knows the file by.</param>
+/// <param name="Name">With its extension.</param>
+/// <param name="Subtitle">The folder it is in.</param>
+internal sealed record PortableItem(string Id, string Name, string Title, string Subtitle, AppleDeviceMediaCategory Category);
+
+internal sealed record PortablePhoto(string Id, string Name);
+
+internal sealed record PortableMedia(IReadOnlyList<PortableItem> Media, IReadOnlyList<PortablePhoto> Photos);
 
 internal sealed record AppleIosDiskUsage(
     long TotalBytes,
@@ -86,6 +81,24 @@ internal sealed record AppleAppFileEntry(string Name, string Path, bool IsFolder
 
 internal sealed record AppleFirmwareUpdateInfo(string LatestVersion, string BuildId, string DownloadUrl, long FileSizeBytes, bool IsUpdateAvailable);
 
+/// <summary>Software to download before it is put on a device.</summary>
+/// <param name="Folder">Where it is kept.</param>
+internal sealed record AppleFirmwareDownload(string Url, string Folder, string ProductType, string Version, string Build);
+
+internal enum AppleFirmwareStep
+{
+    Downloading,
+    /// <summary>The device must not be unplugged from here on.</summary>
+    Restoring,
+    Done,
+    Stopped,
+    Failed,
+}
+
+/// <param name="Percent">Null while that is not known.</param>
+/// <param name="Status">What is being done, or why it failed.</param>
+internal sealed record AppleFirmwareProgress(AppleFirmwareStep Step, double? Percent, string Status);
+
 /// <summary>
 /// Connected devices, which the player's shared core talks to: telling them apart (<c>native/rise-core/src/devices</c>)
 /// and asking them and Windows about themselves (<c>native/rise-system/src/devices</c>).
@@ -100,18 +113,37 @@ internal sealed class DeviceCore(IExtensionHost host)
     // Where the libimobiledevice DLLs are.
     private static readonly string Libraries = Path.GetDirectoryName(typeof(DeviceCore).Assembly.Location) ?? string.Empty;
 
-    /// <summary>What kind of media device this is; null when it is not one, such as a plain drive.</summary>
-    internal async Task<MediaDeviceKind?> ClassifyAsync(MediaDeviceProbe device) =>
-        Take<MediaDeviceKind?>(await CallAsync("devices.classify", new { device }).ConfigureAwait(false));
+    /// <summary>Starts to look for media devices. Gives the number the watch is known by.</summary>
+    /// <param name="icons">Where the system's pictures of devices are kept.</param>
+    internal async Task<uint> StartWatchAsync(string icons) =>
+        Take<uint>(await CallAsync("devices.watch.start", new { places = new { libraries = Libraries, icons } }).ConfigureAwait(false));
 
-    /// <summary>Describes an Apple device from all that knows something about it. It takes a few seconds when the device does not answer.</summary>
-    internal async Task<AppleDeviceDescription> DescribeAsync(AppleDeviceFound device) =>
-        Take<AppleDeviceDescription>(await CallAsync("devices.describe", new { device = device with { HardwareIds = device.HardwareIds ?? [] }, libraries = Libraries }).ConfigureAwait(false))
-        ?? throw new InvalidOperationException("The player did not describe the device.");
+    /// <summary>The devices once they differ from those of a version, or after a while. Null when the watch was stopped.</summary>
+    internal async Task<MediaDevicesNow?> WaitForDevicesAsync(uint number, ulong version) =>
+        Take<MediaDevicesNow>(await CallAsync("devices.watch.after", new { number, version }).ConfigureAwait(false));
 
-    /// <summary>The system's picture for a kind of device, kept in a folder. Null when it has none.</summary>
-    internal async Task<string?> SystemIconAsync(MediaDeviceKind kind, string folder) =>
-        Take<string>(await CallAsync("devices.icon", new { kind, folder }).ConfigureAwait(false));
+    /// <summary>Leaves out a device that was ejected, until it is plugged in again.</summary>
+    internal Task EjectWatchedAsync(uint number, string id) => CallAsync("devices.watch.eject", new { number, id });
+
+    /// <summary>Lists a device by the name it was just given.</summary>
+    internal Task RenameWatchedAsync(uint number, string id, string name) => CallAsync("devices.watch.rename", new { number, id, name });
+
+    internal Task StopWatchAsync(uint number) => CallAsync("devices.watch.stop", new { number });
+
+    /// <summary>The songs, videos and photos on a device that is no drive, as far as they are found in a short time.</summary>
+    internal async Task<PortableMedia> FindMediaAsync(string id, string udid) =>
+        Take<PortableMedia>(await CallAsync("devices.files.media", new { place = PlaceOf(id, udid) }).ConfigureAwait(false)) ?? new([], []);
+
+    /// <summary>A picture of a photo: a small one when the device has it. Null when it cannot be read.</summary>
+    internal async Task<byte[]?> ReadPictureAsync(AppleDeviceFile file) =>
+        Take<byte[]>(await CallAsync("devices.files.picture", new { place = PlaceOf(file.DeviceId, file.Udid), id = file.Id }).ConfigureAwait(false));
+
+    /// <summary>Copies a file into a folder of the PC, and gives where it is then.</summary>
+    internal async Task<string> CopyFileAsync(AppleDeviceFile file, string folder) =>
+        Take<string>(await CallAsync("devices.files.copy", new { place = PlaceOf(file.DeviceId, file.Udid), id = file.Id, name = file.Name, folder }).ConfigureAwait(false))
+        ?? throw new InvalidOperationException("The file was not copied.");
+
+    private static object PlaceOf(string id, string udid) => new { id, udid, libraries = Libraries };
 
     /// <summary>Makes a device safe to unplug. False when something still uses it.</summary>
     internal async Task<bool> EjectAsync(string id, string? path) =>
@@ -149,6 +181,32 @@ internal sealed class DeviceCore(IExtensionHost host)
     /// <summary>The newest software Apple signs for a device. Null when nobody knows, or nobody could be asked.</summary>
     internal async Task<AppleFirmwareUpdateInfo?> FindFirmwareAsync(string productType, string current) =>
         Take<AppleFirmwareUpdateInfo>(await RequestAsync("core.ask", "devices.firmware", new { productType, current }).ConfigureAwait(false));
+
+    /// <summary>
+    /// Updates a device, or erases it as well, and waits until that is over. Without a file or a download it gets the newest software.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">It was stopped, and has let go of the device.</exception>
+    /// <exception cref="InvalidOperationException">It failed. The message can be shown.</exception>
+    internal async Task RunFirmwareAsync(string? udid, bool isErased, string? file, AppleFirmwareDownload? update,
+        IProgress<AppleFirmwareProgress> progress, CancellationToken cancellationToken)
+    {
+        var order = new { libraries = Libraries, udid = udid ?? string.Empty, isErased, file, update };
+        var number = Take<uint>(await CallAsync("devices.firmware.start", new { order }).ConfigureAwait(false));
+        await using var stop = cancellationToken.Register(() => _ = CallAsync("devices.firmware.stop", new { number })).ConfigureAwait(false);
+        AppleFirmwareProgress? last = null;
+        while (true)
+        {
+            var now = Take<AppleFirmwareProgress>(await CallAsync("devices.firmware.progress", new { number }).ConfigureAwait(false))!;
+            switch (now.Step)
+            {
+                case AppleFirmwareStep.Done: return;
+                case AppleFirmwareStep.Stopped: throw new OperationCanceledException(cancellationToken);
+                case AppleFirmwareStep.Failed: throw new InvalidOperationException(now.Status);
+            }
+            if (now != last) progress.Report(last = now);
+            await Task.Delay(150, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     internal Task<JsonElement?> CallAsync(string method, object args) => RequestAsync("core.call", method, args);
 

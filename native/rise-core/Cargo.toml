@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 midly.workspace = true
 rustysynth.workspace = true
+claxon.workspace = true
 flate2.workspace = true
 lofty.workspace = true
 memchr.workspace = true

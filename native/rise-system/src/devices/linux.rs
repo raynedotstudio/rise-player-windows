@@ -3,11 +3,160 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use super::{Disk, Portable, UsbIdentity};
-use crate::unix::{device_of, run};
+use rise_core::devices::DeviceDescriptor;
+
+use super::files::Files;
+use super::{signs_of, About, Disk, Portable, Seen, UsbIdentity};
+use crate::unix::{device_of, mounts, run};
 
 const APPLE: &str = "05ac";
+/// As USB numbers the kinds of devices.
+const HUB: &str = "09";
+const DRIVE: &str = "08";
+const USB: &str = "/sys/bus/usb/devices";
+
+/// Nobody tells of a change here, so it is looked for this often.
+pub const REST: Duration = Duration::from_secs(2);
+
+/// Would tell of a change at once.
+pub struct Bell;
+
+impl Bell {
+    pub fn new(_ring: impl Fn() + Send + Sync + 'static) -> Self {
+        Self
+    }
+}
+
+pub use crate::unix::space;
+
+/// The system has no way of its own to a device's files.
+pub fn files(_id: &str) -> Option<Box<dyn Files>> {
+    None
+}
+
+/// Whether an Apple product has media on it: iPods, iPhones and iPads, but no keyboards.
+fn is_apple_player(product: &str) -> bool {
+    let number = u16::from_str_radix(product, 16);
+    number.is_ok_and(|number| (0x1200..=0x12FF).contains(&number))
+}
+
+/// Differs once a device or a drive has come or gone.
+pub fn signs() -> u64 {
+    let names = fs::read_dir(USB).into_iter().flatten();
+    let names = names.filter_map(|entry| Some(entry.ok()?.file_name()));
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    signs_of(&(names, mounts()))
+}
+
+pub fn present() -> Option<Vec<Seen>> {
+    let folders = fs::read_dir(USB).ok()?;
+    let folders = folders.filter_map(|entry| fs::canonicalize(entry.ok()?.path()).ok());
+    let folders: Vec<_> = folders.collect();
+    Some(present_in(&folders, &drives()))
+}
+
+/// The drives that can be read now, with the USB devices they are of.
+fn drives() -> Vec<(PathBuf, String, PathBuf)> {
+    let drive = |(device, root): (String, PathBuf)| {
+        let name = device.strip_prefix("/dev/")?;
+        let block = fs::canonicalize(Path::new("/sys/class/block").join(name)).ok()?;
+        Some((usb_folder_above(&block)?, device, root))
+    };
+    mounts().into_iter().filter_map(drive).collect()
+}
+
+fn present_in(folders: &[PathBuf], drives: &[(PathBuf, String, PathBuf)]) -> Vec<Seen> {
+    let mut all = Vec::new();
+    for folder in folders {
+        // The parts of a device are in the list too.
+        if !folder.join("idProduct").is_file() || said(folder, "bDeviceClass") == HUB {
+            continue;
+        }
+        if said(folder, "idVendor") == APPLE && !is_apple_player(&said(folder, "idProduct")) {
+            continue;
+        }
+        let of_it = drives.iter().filter(|(usb, _, _)| usb == folder);
+        let mut of_it: Vec<_> = of_it
+            .map(|(_, device, root)| Seen {
+                id: device.clone(),
+                root: Some(root.clone()),
+                is_drive: true,
+            })
+            .collect();
+        // The same drive can be in several places.
+        of_it.dedup_by(|a, b| a.id == b.id);
+        if of_it.is_empty() {
+            of_it.push(Seen {
+                id: folder.to_string_lossy().into_owned(),
+                root: None,
+                is_drive: parts(folder).any(|part| said(&part, "bInterfaceClass") == DRIVE),
+            });
+        }
+        all.append(&mut of_it);
+    }
+    all
+}
+
+/// The folders of what a device can do, which are inside its own.
+fn parts(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten();
+    let paths = entries.filter_map(|entry| Some(entry.ok()?.path()));
+    paths.filter(|path| path.join("bInterfaceClass").is_file())
+}
+
+pub fn about(seen: &Seen) -> About {
+    let Some(folder) = usb_folder(&seen.id) else {
+        return About::default();
+    };
+    let mut about = about_in(&folder);
+    // What its chip says, which can be more than the USB connection does.
+    let chip = seen.id.strip_prefix("/dev/").and_then(|name| {
+        let drive = fs::canonicalize(Path::new("/sys/class/block").join(name)).ok()?;
+        let mut chips = drive.ancestors().map(|folder| folder.join("device"));
+        chips.find(|folder| folder.join("rev").is_file())
+    });
+    if let Some(chip) = chip {
+        let (vendor, model) = (said(&chip, "vendor"), said(&chip, "model"));
+        let id = format!(r"USBSTOR\DISK&VEN_{vendor}&PROD_{model}");
+        about.device.hardware_ids.push(id);
+    }
+    about.device.id.clone_from(&seen.id);
+    about.device.is_mass_storage = seen.is_drive;
+    about
+}
+
+/// Says it the way Windows does, whose words the rules for telling devices apart are about.
+fn about_in(folder: &Path) -> About {
+    let name = said(folder, "product");
+    let hardware = format!(
+        r"USB\VID_{}&PID_{}&REV_{}",
+        said(folder, "idVendor"),
+        said(folder, "idProduct"),
+        said(folder, "bcdDevice")
+    );
+    let kinds = parts(folder).map(|part| {
+        if said(&part, "interface") == "MTP" {
+            r"USB\MS_COMP_MTP".to_owned()
+        } else {
+            format!(r"USB\Class_{}", said(&part, "bInterfaceClass"))
+        }
+    });
+    About {
+        device: DeviceDescriptor {
+            manufacturer: said(folder, "manufacturer"),
+            model: name.clone(),
+            name,
+            hardware_ids: vec![hardware],
+            compatible_ids: kinds.collect(),
+            ..DeviceDescriptor::default()
+        },
+        serial: portable_in(folder).serial,
+        ..About::default()
+    }
+}
 
 /// The folder of the USB device that something belongs to. `id` is such a folder, the name of one
 /// (`1-4`), or a drive (`/dev/sdb1`).
@@ -79,6 +228,7 @@ fn portable_in(folder: &Path) -> Portable {
         } else {
             said(folder, "serial")
         },
+        ..Portable::default()
     }
 }
 
@@ -183,6 +333,57 @@ mod tests {
         assert_eq!(portable_in(&usb).serial, "0000802700112233");
         fs::remove_dir_all(&top).expect("remove");
         assert_eq!(usb_folder_above(&part), None);
+    }
+
+    #[test]
+    fn what_is_plugged_in_is_listed() {
+        let top = std::env::temp_dir().join(format!("rise-usb-list-{}", std::process::id()));
+        let device = |name: &str, files: &[(&str, &str)], kind: &str| {
+            let folder = top.join(name);
+            let part = folder.join(format!("{name}:1.0"));
+            fs::create_dir_all(&part).expect("folders");
+            fs::write(part.join("bInterfaceClass"), kind).expect("write");
+            for (name, text) in files {
+                fs::write(folder.join(name), text).expect("write");
+            }
+            folder
+        };
+        let ids = |vendor, product| [("idVendor", vendor), ("idProduct", product)];
+        let hub = [("bDeviceClass", "09"), ("idProduct", "0002")];
+        let folders = [
+            device("1-1", &hub, "09"),
+            device("1-2", &ids("05ac", "024f"), "03"),
+            device("1-3", &ids("05ac", "12a8"), "06"),
+            device("1-4", &ids("05ac", "1261"), "08"),
+            device("1-5", &ids("0781", "5567"), "08"),
+        ];
+        let root = PathBuf::from("/media/iPod");
+        let drives = [(folders[3].clone(), "/dev/sdb2".to_owned(), root.clone())];
+        let seen = present_in(&folders, &drives);
+        let seen: Vec<_> = seen
+            .iter()
+            .map(|s| (s.id.rsplit('/').next().unwrap_or(""), &s.root, s.is_drive))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("1-3", &None, false),
+                ("sdb2", &Some(root), true),
+                ("1-5", &None, true)
+            ]
+        );
+        let phone = about_in(&folders[2]).device;
+        assert_eq!(phone.compatible_ids, [r"USB\Class_06"]);
+        let phone = DeviceDescriptor {
+            id: "1-3".into(),
+            ..phone
+        };
+        assert_eq!(
+            rise_core::devices::classify(&phone),
+            Some(rise_core::devices::MediaDeviceKind::AppleDevice)
+        );
+        fs::remove_dir_all(&top).expect("remove");
+        assert_eq!(signs(), signs());
     }
 
     #[test]

@@ -100,7 +100,7 @@ It also uses these projects:
 - [Unison](https://github.com/better-lyrics/unison), [lrcmux](https://lrcmux.dev) and [LRCLIB](https://github.com/tranxuanthang/lrclib) provide lyrics.
 - [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org) provide CD info, artwork and song credits.
 - [libimobiledevice](https://libimobiledevice.org) is used for Apple devices.
-- [TagLib#](https://github.com/mono/taglib-sharp) and the [Windows Community Toolkit](https://github.com/CommunityToolkit/Windows) are used throughout the app.
+- The [Windows Community Toolkit](https://github.com/CommunityToolkit/Windows) is used throughout the app.
 
 Our icon was designed by Blaze at GJ Jet Photos.
 

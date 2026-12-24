@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::fs::File;
+use std::io::Seek;
 
 use lofty::config::WriteOptions;
 use lofty::error::FileEncodingError;
@@ -9,7 +10,11 @@ use lofty::mp4::{Atom, AtomData, AtomIdent, DataType, Ilst};
 use lofty::picture::Picture;
 use lofty::tag::TagExt;
 
-use super::{leading_number, stars_of, Fields, Number, Text, BETWEEN};
+use super::room::length_of;
+use super::{leading_number, movie, stars_of, Fields, Number, Text, BETWEEN};
+
+/// A larger file is not written again whole.
+const SMALL: u64 = 64 << 20;
 
 const TEMPO: AtomIdent<'static> = AtomIdent::Fourcc(*b"tmpo");
 const YEAR: AtomIdent<'static> = AtomIdent::Fourcc(*b"\xA9day");
@@ -185,6 +190,14 @@ impl Fields for Apple {
     }
 
     fn save(&self, file: &mut File, options: WriteOptions) -> Result<(), FileEncodingError> {
+        if length_of(file)? > SMALL {
+            let mut data = Vec::new();
+            if !self.0.is_empty() {
+                self.0.dump_to(&mut data, options)?;
+            }
+            return Ok(movie::write(file, &data)?);
+        }
+        file.rewind()?;
         self.0.save_to(file, options)
     }
 }

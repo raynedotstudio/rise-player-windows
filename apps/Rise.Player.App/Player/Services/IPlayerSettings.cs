@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml;
 
 namespace Rise.App.Player.Services;
 
-// The persisted preferences the settings pages and view models read and write. Lets them be tested without the app's local settings store.
+// The settings that the settings pages and view models read and write. Lets them be tested without the app's local settings store.
 internal interface IPlayerSettings
 {
     int MinCrossfadeSeconds { get; }
@@ -32,7 +32,7 @@ internal interface IPlayerSettings
     string VisualiserColourSource { get; set; }
     (bool ShowMenu, bool ShowProperties, bool ShowConvert) AmmContextMenu { get; set; }
     List<string> CustomVisualiserColours { get; set; }
-    string Language { get; }
+    string Language { get; set; }
     bool AdaptiveAppTheme { get; set; }
     string AccentColour { get; set; }
     bool AnimatedArt { get; set; }
@@ -60,9 +60,6 @@ internal interface IPlayerSettings
     List<SidebarSection> SidebarLayout { get; set; }
 
     void NotifyInternetArtistArtChanged();
-    void SaveLanguage(string tag);
-    void SaveCustomVisualiserColours(IEnumerable<string> colours);
-    void SaveAmmContextMenu(bool showMenu, bool showProperties, bool showConvert);
     event Action<ElementTheme>? AppThemeChanged;
     event Action<bool>? NoticePositionChanged;
     event Action? SidebarLayoutChanged;

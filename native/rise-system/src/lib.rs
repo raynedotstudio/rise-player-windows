@@ -4,6 +4,7 @@
 
 pub mod cd;
 pub mod devices;
+pub mod folders;
 pub mod proxy;
 pub mod secrets;
 

@@ -313,6 +313,49 @@ fn a_song_that_is_ready_opens_when_asked_for() {
 }
 
 #[test]
+fn an_address_that_is_refused_is_looked_up_again() {
+    let Some(stage) = Stage::new("refused", &Settings::default()) else {
+        return;
+    };
+    let song = stage.song("A.wav", 1.0, 0.2);
+    let mut with_direct = request(&song);
+    with_direct.direct = Some(Direct {
+        url: format!("{song}.gone"),
+        user_agent: None,
+    });
+    let loaded = stage.player.load(&with_direct).expect("opened");
+    assert!(loaded.direct_problem.is_some());
+    assert_eq!(loaded.metadata.media_title, "A.wav");
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+    let loaded = stage.player.load(&request(&song)).expect("opened");
+    assert_eq!(loaded.direct_problem, None);
+    with_direct.path = format!("{song}.gone");
+    assert!(matches!(
+        stage.player.load(&with_direct),
+        Err(LoadError::Failed(_))
+    ));
+}
+
+#[test]
+fn a_video_gets_what_its_size_needs() {
+    let Some(stage) = Stage::new("threads", &Settings::default()) else {
+        return;
+    };
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    for (size, wanted, chroma) in [
+        ("640x360", 2, ""),
+        ("3840x2160", 4, "bilinear"),
+        ("1920x1080", 2, ""),
+    ] {
+        let video = format!("av://lavfi:testsrc2=size={size}:rate=30:duration=1");
+        stage.player.load(&request(&video)).expect("opened");
+        let threads = stage.player.mpv().text("vd-lavc-threads");
+        assert_eq!(threads, wanted.min(cores).to_string(), "{size}");
+        assert_eq!(stage.player.mpv().text("cscale"), chroma, "{size}");
+    }
+}
+
+#[test]
 fn songs_fade_into_each_other() {
     let settings = Settings {
         crossfade_seconds: 1,

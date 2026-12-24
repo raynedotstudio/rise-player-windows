@@ -2,7 +2,8 @@
 //! Reading its answers is in `rise_core::devices::telemetry`.
 
 pub mod documents;
-mod library;
+pub mod firmware;
+pub(super) mod library;
 
 use std::collections::BTreeMap;
 use std::ffi::CStr;

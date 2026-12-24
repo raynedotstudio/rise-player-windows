@@ -44,6 +44,23 @@ pub fn chapters(starts: Vec<ChapterStart>, duration_ms: f64) -> Vec<Chapter> {
         .collect()
 }
 
+/// A start closer than this to where playback is counts as the one it is at.
+const NEAR_MS: f64 = 1000.0;
+
+/// Where a jump to the next or the previous of these starts goes. `None` past the last or first.
+pub fn jump(starts_ms: &[f64], position_ms: f64, is_forward: bool) -> Option<f64> {
+    let starts = starts_ms.iter().copied();
+    if is_forward {
+        starts
+            .filter(|start| *start > position_ms + NEAR_MS)
+            .reduce(f64::min)
+    } else {
+        starts
+            .filter(|start| *start < position_ms - NEAR_MS)
+            .reduce(f64::max)
+    }
+}
+
 fn is_intro_title(title: &str) -> bool {
     let title = title.to_lowercase();
     title.contains("intro") || title.contains("opening")
@@ -52,6 +69,16 @@ fn is_intro_title(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_jump_goes_to_the_nearest_start() {
+        let starts = [10_000.0, 20_000.0, 30_000.0];
+        assert_eq!(jump(&starts, 15_000.0, true), Some(20_000.0));
+        assert_eq!(jump(&starts, 19_500.0, true), Some(30_000.0));
+        assert_eq!(jump(&starts, 20_500.0, false), Some(10_000.0));
+        assert_eq!(jump(&starts, 30_000.0, true), None);
+        assert_eq!(jump(&starts, 5_000.0, false), None);
+    }
 
     #[test]
     fn each_chapter_runs_until_the_next() {

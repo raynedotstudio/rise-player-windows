@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rise_core::streaming::client::{Request, Response};
-use rise_http::{Http, ProxyScript};
+use rise_http::{download, Failure, Http, ProxyScript};
 
 /// Answers each connection's first request, which it is given whole.
 fn serve(answer: impl Fn(&str, &mut TcpStream) + Send + Sync + 'static) -> SocketAddr {
@@ -239,4 +239,50 @@ fn a_script_can_choose_the_proxy() {
         asked.starts_with("GET http://elsewhere.invalid/page HTTP/1.1"),
         "{asked}"
     );
+}
+
+#[test]
+fn a_large_file_is_downloaded_or_leaves_nothing() {
+    let folder = std::env::temp_dir().join(format!("rise-download-{}", std::process::id()));
+    let (path, part) = (
+        folder.join("in").join("a.ipsw"),
+        folder.join("in").join("a.ipsw.part"),
+    );
+    let whole: Vec<u8> = (0..3_000_000_u32).map(|n| n.to_le_bytes()[0]).collect();
+    let body = whole.clone();
+    let server = serve(move |asked, stream| match asked {
+        asked if asked.contains("/whole") => reply(stream, "200 OK", "", &body),
+        asked if asked.contains("/cut") => {
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\nshort");
+        }
+        asked if asked.contains("/quiet") => std::thread::sleep(Duration::from_secs(5)),
+        _ => reply(stream, "404 Not Found", "", b"no"),
+    });
+    let at = |page: &str| format!("http://{server}/{page}");
+
+    let mut last = (0, None);
+    let done = download(&at("whole"), &path, None, |received, total| {
+        assert!(received >= last.0);
+        last = (received, total);
+        true
+    });
+    assert_eq!(done, Ok(()));
+    assert_eq!(last, (3_000_000, Some(3_000_000)));
+    assert!(std::fs::read(&path).expect("the file") == whole);
+
+    for page in ["cut", "gone"] {
+        let failed = download(&at(page), &path, None, |_, _| true);
+        assert!(matches!(failed, Err(Failure::Failed(why)) if !why.contains("127.0.0.1")));
+        assert!(!part.exists());
+    }
+    let since = Instant::now();
+    let stopped = download(&at("quiet"), &path, None, |_, _| false);
+    assert_eq!(stopped, Err(Failure::Stopped));
+    assert!(since.elapsed() < Duration::from_secs(3));
+    let stopped = download(&at("whole"), &path, None, |received, _| received == 0);
+    assert_eq!(stopped, Err(Failure::Stopped));
+    assert!(!part.exists());
+    // What was there before is still whole.
+    assert!(std::fs::read(&path).expect("the file") == whole);
+    std::fs::remove_dir_all(&folder).expect("removed");
 }

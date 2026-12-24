@@ -129,7 +129,7 @@ public sealed partial class SongRowControl : UserControl
             ? remoteArt
             : source.Paths.Count == 0
                 ? null
-                : await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.LoadCacheAlbumArt());
+                : await AlbumCardArtwork.LoadForPathAsync(source.Paths[0], PlayerSettingsStore.Instance.CacheAlbumArt);
         if (uri is null || !ReferenceEquals(entry, source)) return;
         var picture = LibraryHubController.ToBitmap(uri, ArtDecodeSize);
         ArtImage.Source = picture;

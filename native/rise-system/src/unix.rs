@@ -116,6 +116,22 @@ pub fn device_of(root: &Path) -> Option<String> {
     device.starts_with("/dev/").then_some(device)
 }
 
+/// All the space where a folder is, and what is free of it.
+pub fn space(root: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
+    // SAFETY: zeros are a valid value, which the call replaces.
+    let mut about: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the path is terminated, and the structure writable.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut about) } != 0 {
+        return None;
+    }
+    // Their widths differ between systems.
+    #[allow(clippy::unnecessary_cast, clippy::cast_lossless)]
+    let of = |blocks| (blocks as u64).saturating_mul(about.f_frsize as u64);
+    Some((of(about.f_blocks), of(about.f_bavail)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +153,13 @@ mod tests {
     fn a_folder_that_is_no_mount_has_no_device() {
         assert_eq!(device_of(Path::new("/no such folder")), None);
         assert_eq!(folder_of("/dev/none"), None);
+    }
+
+    #[test]
+    fn a_folder_has_space() {
+        let (all, free) = space(Path::new("/")).expect("space");
+        assert!(all > 0 && free <= all);
+        assert_eq!(space(Path::new("/no such folder")), None);
     }
 
     #[test]

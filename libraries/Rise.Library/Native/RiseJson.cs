@@ -44,6 +44,11 @@ public sealed record ScanSummary(int Added, int Updated, int Removed, int Unread
 
 internal sealed record QueueSnapshotDto(ulong Revision, string[]? Files, int Index, int[] ShuffleOrder, int ShufflePosition, bool CanUndo);
 
+/// <summary>What to get ready while a track plays, so that a skip starts at once.</summary>
+/// <param name="Next">What follows by itself, without a gap.</param>
+/// <param name="Later">The stream after the next, whose address takes a while to look up.</param>
+public sealed record QueueUpcoming(string? Next, string? Previous, string? Later);
+
 internal sealed record StreamingLinkDto(string Service, string? LookupId, string? Kind, string? Id);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -55,6 +60,7 @@ internal sealed record StreamingLinkDto(string Service, string? LookupId, string
 [JsonSerializable(typeof(ScanRequestDto))]
 [JsonSerializable(typeof(ScanSummary))]
 [JsonSerializable(typeof(QueueSnapshotDto))]
+[JsonSerializable(typeof(QueueUpcoming))]
 [JsonSerializable(typeof(StreamingLinkDto))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int[]))]
@@ -62,6 +68,7 @@ internal sealed record StreamingLinkDto(string Service, string? LookupId, string
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(RecentItem))]
+[JsonSerializable(typeof(SettingRule))]
 [JsonSerializable(typeof(RecentItem[]))]
 [JsonSerializable(typeof(HubEntry))]
 [JsonSerializable(typeof(HubEntry[]))]

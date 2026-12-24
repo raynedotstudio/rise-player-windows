@@ -236,12 +236,22 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_queue_track_end_action(
-        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, out TrackEndAction action);
+        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] bool stopsAfter, out TrackEndAction action);
 
     [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_queue_preload_index(
-        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling,
-        [MarshalAs(UnmanagedType.U1)] out bool has, out nuint index);
+    internal static partial RiseStatus rise_queue_upcoming(
+        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] bool stopsAfter, out RiseBuffer upcomingJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_went_on_to(
+        QueueHandle queue, string path, [MarshalAs(UnmanagedType.U1)] bool repeatAll, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool moved);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_fill_from_folder(
+        QueueHandle queue, string path, string filesJson, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool filled);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_drop_under(QueueHandle queue, string root, out QueueRemoval removal);
 
     // Library hub
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

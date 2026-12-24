@@ -195,7 +195,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
     private void AddCustomColour()
     {
         if (!CanAddCustomColour) return;
-        var colours = new List<string>(CustomVisualiserColours) { PlayerSettings.DefaultCustomColour };
+        var colours = new List<string>(CustomVisualiserColours) { PlayerSettingsStore.DefaultCustomColour };
         SaveCustomColours(colours);
     }
 
@@ -222,7 +222,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public void ResetAppearance()
     {
         Theme = ElementTheme.Default;
-        settings.HubMaterial = PlayerSettings.DefaultHubMaterial;
+        settings.HubMaterial = PlayerSettingsStore.DefaultHubMaterial;
         VisualiserColourSource = "BuiltIn";
     }
 
@@ -230,7 +230,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public void SetLanguage(string tag, string displayName)
     {
         if (tag == Language) return;
-        settings.SaveLanguage(tag);
+        settings.Language = tag;
         player.RequestRestart(Strings.Format("Settings_Language_RestartBar.Title", displayName));
     }
 

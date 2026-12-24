@@ -34,7 +34,7 @@ public sealed partial class SettingsWindow : Window
             presenter.PreferredMinimumHeight = WindowDpi.Scaled(480, scale);
         }
 
-        RootGrid.RequestedTheme = PlayerSettingsStore.Instance.LoadTheme();
+        RootGrid.RequestedTheme = PlayerSettingsStore.Instance.Theme;
         settingsView = new SettingsView(viewModel, theme =>
         {
             RootGrid.RequestedTheme = theme;

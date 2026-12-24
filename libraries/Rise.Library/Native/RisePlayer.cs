@@ -64,7 +64,8 @@ public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapt
 /// <summary>What the open item says about itself. <see cref="MediaTitle"/> falls back to the file name.</summary>
 public sealed record RiseMetadata(string Title, string MediaTitle, string Artist, string Album, string[] Tracks);
 
-public sealed record RiseLoaded(RiseFeatures Features, RiseMetadata Metadata);
+/// <param name="DirectProblem">Why <see cref="RiseLoadRequest.Direct"/> could not be played, and the path itself was opened.</param>
+public sealed record RiseLoaded(RiseFeatures Features, RiseMetadata Metadata, string? DirectProblem);
 
 public enum RiseTrackKind { Audio, Subtitle, Video }
 

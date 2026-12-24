@@ -59,16 +59,15 @@ public sealed partial class PlayerViewModel
             var tracks = await getTracks(token);
             if (disposed || token.IsCancellationRequested || tracks.Count == 0) return;
 
-            var firstIndex = Math.Clamp(startIndex, 0, tracks.Count - 1);
-            var firstPath = await ResolvePlayableSafeAsync(tracks[firstIndex], token);
-            for (var i = 0; i < tracks.Count && firstPath is null; i++)
+            string? firstPath = null;
+            var firstIndex = 0;
+            foreach (var place in PlaybackPlan.Tries(startIndex, tracks.Count))
             {
+                firstIndex = place;
+                firstPath = await ResolvePlayableSafeAsync(tracks[place], token);
                 if (disposed || token.IsCancellationRequested) return;
-                if (i == startIndex) continue;
-                firstPath = await ResolvePlayableSafeAsync(tracks[i], token);
-                firstIndex = i;
+                if (firstPath is not null) break;
             }
-            if (disposed || token.IsCancellationRequested) return;
             if (firstPath is null)
             {
                 Error = tracks is [{ IsVideo: true }] ? MusicVideoUnavailableMessage() : "No playable tracks were found.";
@@ -205,14 +204,8 @@ public sealed partial class PlayerViewModel
             }
         });
 
-        if (disposed || scanToken != folderScanVersion || folderFiles.Length <= 1) return;
-        if (queue.Count != 1 || !string.Equals(queue.Files[0], targetFile, StringComparison.OrdinalIgnoreCase)) return;
-
-        var foundIndex = Array.FindIndex(folderFiles, p => string.Equals(p, targetFile, StringComparison.OrdinalIgnoreCase));
-        if (foundIndex < 0) return;
-
-        queue.Replace(folderFiles, foundIndex);
-        queue.RefreshShuffleAfterChange(IsShuffling);
+        if (disposed || scanToken != folderScanVersion) return;
+        if (!queue.FillFromFolder(targetFile, folderFiles, IsShuffling)) return;
         RebuildQueueItems();
         NotifyNavigation();
     }
@@ -226,21 +219,11 @@ public sealed partial class PlayerViewModel
         var openVersion = ++currentOpenVersion;
         string? fallbackPath = null;
         var fallbackReason = "";
-        if (!PlayerSettingsStore.Instance.StreamingEnabled && MediaSource.IsOnline(path))
+        if (PlaybackPlan.Obstacle(path, PlayerSettingsStore.Instance.StreamingEnabled, streaming.IsYouTubeResolverAvailable) is { } obstacle)
         {
             HasMedia = false;
             Properties = null;
-            Error = Strings.Get("Vm_Streaming_Disabled.Text");
-            SyncCurrentQueueItem();
-            NotifyNavigation();
-            IsBusy = false;
-            return;
-        }
-        if (MediaSource.IsYouTube(path) && !streaming.IsYouTubeResolverAvailable)
-        {
-            HasMedia = false;
-            Properties = null;
-            Error = Strings.Get("Vm_YtDlp_Missing.Text");
+            Error = MediaSource.Describe(obstacle);
             SyncCurrentQueueItem();
             NotifyNavigation();
             IsBusy = false;

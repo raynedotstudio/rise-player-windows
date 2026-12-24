@@ -24,7 +24,7 @@ internal static class RecentlyPlayedStore
     {
         try
         {
-            return PlayerSettings.Store.Recent()
+            return PlayerSettingsStore.File.Recent()
                 .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo))
                 .ToArray();
         }
@@ -46,7 +46,7 @@ internal static class RecentlyPlayedStore
     {
         try
         {
-            change(PlayerSettings.Store);
+            change(PlayerSettingsStore.File);
         }
         catch (Exception ex)
         {

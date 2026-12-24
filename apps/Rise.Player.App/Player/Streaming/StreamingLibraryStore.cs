@@ -51,7 +51,7 @@ internal static class StreamingLibraryStore
 
     /// <summary>Call after the fused library or streaming is turned on or off, or saved artwork is.</summary>
     internal static void SettingsChanged() => StreamingShell.Client.FuseLibrary(
-        IsOn, ArtworkCache.FolderFor(ArtworkCache.AlbumFolder, PlayerSettingsStore.Instance.LoadCacheAlbumArt()));
+        IsOn, ArtworkCache.FolderFor(ArtworkCache.AlbumFolder, PlayerSettingsStore.Instance.CacheAlbumArt));
 
     private static bool IsOn => PlayerSettingsStore.Instance.FusedLibrary && PlayerSettingsStore.Instance.StreamingEnabled;
 

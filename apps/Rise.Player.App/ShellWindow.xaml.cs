@@ -62,7 +62,7 @@ public sealed partial class ShellWindow : Window
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
         updates.ExtensionUpdatesAvailable += OnExtensionUpdatesAvailable;
         updates.ExtensionUpdatesCleared += OnExtensionUpdatesCleared;
-        SetNoticeAtBottom(PlayerSettingsStore.Instance.LoadNoticeAtBottom());
+        SetNoticeAtBottom(PlayerSettingsStore.Instance.NoticeAtBottom);
         PlayerSettingsStore.Instance.NoticePositionChanged += atBottom => DispatcherQueue.TryEnqueue(() => SetNoticeAtBottom(atBottom));
         playerPage = new PlayerPage(ViewModel, handle);
         WindowBackdropService.Apply(this, WindowBackground);
@@ -101,7 +101,7 @@ public sealed partial class ShellWindow : Window
             mediaControls.CommandRequested += (_, command) => DispatcherQueue.TryEnqueue(async () => await ViewModel.HandleTransportCommandAsync(command));
             ViewModel.TransportStateChanged += (_, _) => UpdateMediaControls();
         }
-        WindowLayout.RequestedTheme = PlayerSettingsStore.Instance.LoadTheme();
+        WindowLayout.RequestedTheme = PlayerSettingsStore.Instance.Theme;
         PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
         WindowLayout.ActualThemeChanged += OnWindowActualThemeChanged;
         AppWindow.Changed += OnAppWindowChanged;
@@ -112,7 +112,7 @@ public sealed partial class ShellWindow : Window
         var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
         if (System.IO.File.Exists(iconPath))
             AppWindow.SetIcon(iconPath);
-        var savedSize = PlayerSettingsStore.Instance.LoadWindowSize();
+        var savedSize = PlayerSettingsStore.Instance.WindowSize;
         AppWindow.Resize(savedSize is { } size
             ? new Windows.Graphics.SizeInt32(size.Width, size.Height)
             : new Windows.Graphics.SizeInt32(1200, 820));
@@ -262,7 +262,7 @@ public sealed partial class ShellWindow : Window
         var now = DateTime.UtcNow;
         var elapsed = now - noticeLastTick;
         noticeLastTick = now;
-        var timeoutMs = PlayerSettingsStore.Instance.LoadNoticeTimeoutSeconds() * 1000.0;
+        var timeoutMs = PlayerSettingsStore.Instance.NoticeTimeoutSeconds * 1000.0;
         if (timeoutMs <= 0 || NotificationList is not { ItemsSource: List<NoticeItem> items })
         {
             StopNoticeTimer();
@@ -443,7 +443,7 @@ public sealed partial class ShellWindow : Window
         }
 
         // Errors and restart prompts stay until closed; the timeout applies to the rest.
-        var timeoutSeconds = PlayerSettingsStore.Instance.LoadNoticeTimeoutSeconds();
+        var timeoutSeconds = PlayerSettingsStore.Instance.NoticeTimeoutSeconds;
         foreach (var item in items)
         {
             if (item.IsWorking)
@@ -596,7 +596,7 @@ public sealed partial class ShellWindow : Window
         {
             // Setup runs once, so its page is let go.
             welcomePage = null;
-            if (PlayerSettingsStore.Instance.LoadStartInContentHub()) OpenContentHub();
+            if (PlayerSettingsStore.Instance.StartInContentHub) OpenContentHub();
             else ShowPage();
         };
         return welcomePage;
@@ -793,7 +793,7 @@ public sealed partial class ShellWindow : Window
         object targetPage = inShellSettingsOpen && inShellSettingsHost != null ? inShellSettingsHost
             : ViewModel.HasMedia ? playerPage
             : !startupComplete || ViewModel.IsBusy ? LoadingRing
-            : !PlayerSettingsStore.Instance.LoadHasSeenWelcome() ? EnsureWelcomePage()
+            : !PlayerSettingsStore.Instance.HasSeenWelcome ? EnsureWelcomePage()
             : EnsureHomePage();
         // The hub replaces the page host while it is open. Its page content is left in place so it is restored on close.
         var hubShown = contentHubOpen && !inShellSettingsOpen;
@@ -1226,7 +1226,7 @@ public sealed partial class ShellWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            var mode = PlayerSettingsStore.Instance.LoadAutoResize();
+            var mode = PlayerSettingsStore.Instance.AutoResize;
             if (mode == "never")
                 return;
             if (mode == "launch")
