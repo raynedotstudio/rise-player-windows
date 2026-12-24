@@ -73,6 +73,12 @@
                     <TextBlock x:Name="VolumeBoostLabel" x:FieldModifier="internal" MinWidth="70" VerticalAlignment="Center" TextAlignment="Right" />
                 </playerctl:WrapPanel>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SmartVolume">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9D9;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.SmartVolume, Mode=TwoWay}" />
+            </controls:SettingsCard>
             <!-- Only there with the equaliser extension. -->
             <StackPanel x:Name="EqualiserSection" Spacing="2">
                 <controls:SettingsCard x:Uid="Settings_SoundProfile">

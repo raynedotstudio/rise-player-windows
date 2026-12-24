@@ -25,7 +25,7 @@ public sealed class DeviceSupportExtension : IRiseExtension
     {
         uiQueue = DispatcherQueue.GetForCurrentThread();
         bridge = new DeviceHostBridge(host);
-        service = new MediaDeviceService();
+        service = new MediaDeviceService(bridge.Core);
         devicesViewModel = new DevicesViewModel(service, bridge, uiQueue);
         devicesViewModel.AppleDeviceRequested += (_, device) => _ = OpenAppleDeviceDetailsAsync(device);
 

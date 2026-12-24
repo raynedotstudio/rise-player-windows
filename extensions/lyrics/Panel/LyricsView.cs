@@ -40,6 +40,9 @@ internal interface ILyricsPanelHost
     /// <summary>Opens the player's settings at the lyrics options, which has more than the Customise menu.</summary>
     void ShowSettings();
 
+    /// <summary>Gives the sidebar a column of its own beside the content, or lays it over the content again.</summary>
+    void TogglePin();
+
     void Close();
 }
 
@@ -114,6 +117,9 @@ internal sealed partial class LyricsView
         Root.Loaded += (_, _) =>
         {
             WatchVisibility(Root.XamlRoot);
+            // WinUI stops raising it once the panel has moved between the player and the hub, until it is attached again.
+            Root.ActualThemeChanged -= OnThemeChanged;
+            Root.ActualThemeChanged += OnThemeChanged;
             // The theme is only known here.
             if (isOpen) Rebuild(isEntrance: false);
         };
@@ -124,8 +130,9 @@ internal sealed partial class LyricsView
             WatchVisibility(null);
             UpdateDrawing();
         };
-        Root.ActualThemeChanged += (_, _) => Rebuild(isEntrance: false);
     }
+
+    private void OnThemeChanged(FrameworkElement sender, object args) => Rebuild(isEntrance: false);
 
     /// <summary>A plain Grid, not a class of the extension's own, so WinUI can find its XAML metadata.</summary>
     internal Grid Root { get; } = new() { Background = new SolidColorBrush(Colors.Transparent) };
@@ -279,7 +286,7 @@ internal sealed partial class LyricsView
         lastDraw = now;
         var position = host.PositionMs;
         var beat = pulse.Next(meter.Peak, elapsedMs);
-        var active = LyricTimeline.ActiveIndex(state.Rows, position);
+        var active = state.ActiveIndex(position);
         if (active != current)
         {
             MoveTo(active);

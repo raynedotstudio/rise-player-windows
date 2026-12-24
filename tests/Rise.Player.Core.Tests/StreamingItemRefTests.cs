@@ -70,16 +70,4 @@ public sealed class StreamingItemRefTests
         Assert.IsFalse(new StreamingItemRef(StreamingProvider.AppleMusic, StreamingRefKind.Song, "1499378115").IsLibraryId);
         Assert.IsFalse(new StreamingItemRef(StreamingProvider.Spotify, StreamingRefKind.Song, "4cOdK2wGLETKBW3PvgPWqT").IsLibraryId);
     }
-
-    [TestMethod]
-    public void CacheKey_TellsServicesAndKindsApart()
-    {
-        var song = new StreamingItemRef(StreamingProvider.AppleMusic, StreamingRefKind.Song, "1499378115", "us");
-        var sameSongElsewhere = song with { Storefront = "gb" };
-        var album = song with { Kind = StreamingRefKind.Album };
-
-        Assert.AreEqual("AppleMusic:Song:1499378115", song.CacheKey);
-        Assert.AreEqual(song.CacheKey, sameSongElsewhere.CacheKey);
-        Assert.AreNotEqual(song.CacheKey, album.CacheKey);
-    }
 }

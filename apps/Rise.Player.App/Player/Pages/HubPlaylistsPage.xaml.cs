@@ -127,8 +127,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         try
         {
             // Both the question and the sign-in are answered from disk.
-            var wanted = await Task.Run(() => AppleMusicPlaylists.AreWanted);
-            var playlists = wanted ? await Task.Run(() => AppleMusicPlaylists.LoadAsync(cts.Token), cts.Token) : [];
+            var wanted = await Task.Run(() => StreamingLibraryStore.HasAppleMusic);
+            var playlists = wanted ? await StreamingShell.Client.LibraryPlaylistsAsync(cts.Token) : [];
             if (cts.IsCancellationRequested) return;
             // Without an answer the ones already shown stay.
             if (playlists is not null)

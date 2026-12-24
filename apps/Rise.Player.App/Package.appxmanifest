@@ -16,7 +16,7 @@
 	<Identity
 	  Name="rayne.studio.RisePlayer"
 	  Publisher="CN=DCE90DD1-48AA-41EA-87D4-2F8B0622F1E2"
-	  Version="0.3.0.0" />
+	  Version="0.3.2.0" />
 
 	<mp:PhoneIdentity PhoneProductId="ec93d713-24a1-4e24-8f83-262c79bfe339" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

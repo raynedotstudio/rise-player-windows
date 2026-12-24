@@ -1,0 +1,425 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Rise.Library.Native;
+using static Rise.App.Player.CoreCall;
+
+namespace Rise.App.Player;
+
+/// <summary>Why a link gave nothing to play.</summary>
+public enum StreamingProblem
+{
+    /// <summary>Not a link this service has.</summary>
+    NotSupported,
+    /// <summary>Playlists, mixes and library items need a sign-in.</summary>
+    SignIn,
+    SignInForStation,
+    SignInForVideo,
+    SessionExpired,
+    NoTracks,
+    StationUnavailable,
+    VideoNotFound,
+}
+
+/// <summary>What a link plays. <paramref name="Problem"/> is set when that is nothing.</summary>
+public sealed record StreamingResolution(MusicTrack[] Tracks, StreamingProblem? Problem);
+
+/// <summary>The sound behind a YouTube link, and the browser name its address was signed for.</summary>
+public sealed record DirectStream(string Url, string? UserAgent);
+
+/// <summary>Why a stream cannot be opened.</summary>
+public enum StreamFailureKind
+{
+    /// <summary>The server answered with the HTTP status in <see cref="StreamFailure.Status"/>.</summary>
+    Refused,
+    Unreachable,
+    Protected,
+    ProtectedSmoothStreaming,
+}
+
+public sealed record StreamFailure(StreamFailureKind Kind, int Status = 0);
+
+/// <summary>What to open for a stream's address.</summary>
+/// <param name="RefererUrl">The page the media was found on, which its server may want to be named.</param>
+public sealed record OpenedStream(string MediaUrl, string? RefererUrl, StreamFailure? Failure);
+
+/// <summary>The listener's copy of yt-dlp, as the player engine needs to know it.</summary>
+/// <param name="CacheFolder">yt-dlp's own cache, which saves work for every video; null when it cannot be used.</param>
+/// <param name="UserAgent">What the app calls itself when it asks for a stream.</param>
+public sealed record YtDlpInfo(bool IsInstalled, string? CacheFolder, string UserAgent);
+
+/// <summary>What waits for a public page: a page the user has open comes before a long list filling in its pictures.</summary>
+public enum RequestPriority
+{
+    Page,
+    List
+}
+
+/// <summary>A picture an artist's page has.</summary>
+public enum ApplePicture
+{
+    Photo,
+    Logo
+}
+
+/// <summary>
+/// What the fused library is doing: reading a service's library, how many songs it has (or has read so far), or that the
+/// last read failed. <paramref name="Total"/> is how many a read will bring, or 0 while that is not known.
+/// </summary>
+/// <param name="Provider">Whose library it is; null while it adds nothing.</param>
+public sealed record StreamingLibraryStatus(StreamingProvider? Provider, int SongCount, bool IsReading, bool ReadFailed, int Total = 0);
+
+/// <summary>A version of the app, and the page to get it from.</summary>
+public sealed record AppRelease(string Version, string PageUrl);
+
+/// <summary>
+/// Who is signed in to the streaming services, and everything asked of them. What to ask and what the answers mean is
+/// shared with the macOS and Linux apps. The questions may be asked from any thread, and
+/// none does its work on the one that asks. Null is a service that gave no answer, or nobody signed in to it.
+/// <para>
+/// A question can throw <see cref="UnauthorizedAccessException"/> when the sign-in has expired, and
+/// <see cref="InvalidOperationException"/> for an answer that makes no sense, only where its summary says so.
+/// </para>
+/// </summary>
+public sealed class StreamingClient : IDisposable
+{
+    private readonly RiseClient client;
+
+    /// <param name="folder">Where the sign-ins and the library are kept.</param>
+    /// <param name="cacheFolder">Where to keep what can be found again.</param>
+    /// <param name="coreDoes">What <paramref name="shell"/> is not asked to do.</param>
+    public StreamingClient(string folder, string cacheFolder, IRiseClientShell shell, RiseCoreTasks coreDoes = RiseCoreTasks.None)
+    {
+        client = new RiseClient(folder, cacheFolder, shell, coreDoes);
+        client.SessionChanged += provider => SessionChanged?.Invoke(this, JsonSerializer.Deserialize(provider, Json.StreamingProvider));
+        client.LibraryChanged += () => LibraryChanged?.Invoke(this, EventArgs.Empty);
+        client.LibraryStatusChanged += () => LibraryStatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Raised after somebody signed in to a service, or out of it.</summary>
+    public event EventHandler<StreamingProvider>? SessionChanged;
+
+    /// <summary>Raised, on any thread, when the songs of the fused library are not the ones they were.</summary>
+    public event EventHandler? LibraryChanged;
+
+    /// <summary>Raised, on any thread, when <see cref="LibraryStatus"/> changes.</summary>
+    public event EventHandler? LibraryStatusChanged;
+
+    /// <summary>For a library catalogue that is to have the fused songs in it.</summary>
+    public RiseClient Core => client;
+
+    public void Dispose() => client.Dispose();
+
+    /// <summary>
+    /// Whether the computer has internet access. While it has none, the core does not try the requests that only add to
+    /// what is shown.
+    /// </summary>
+    public void SetOnline(bool isOnline) => Do("setOnline", With("isOnline", isOnline, Json.Boolean));
+
+    /// <summary>
+    /// The service's own player, running in <paramref name="view"/>. There is one of each service at a time; it closes
+    /// when it is disposed.
+    /// </summary>
+    public ServicePlayer OpenPlayer(StreamingProvider provider, IServiceWebView view) => new(client, provider, view);
+
+    // The sign-ins. These read a file and decrypt it when it has changed.
+
+    /// <summary>The session of a service; null when nobody is signed in, or it has run out.</summary>
+    public StreamingSession? Session(StreamingProvider provider) => client.Call("session", Of(provider), Json.StreamingSession);
+
+    /// <summary>Whether somebody signed in, even if the token has run out since and has to be renewed.</summary>
+    public bool HasSignedIn(StreamingProvider provider) => client.Call("hasSignedIn", Of(provider), Json.Boolean);
+
+    /// <summary>The one service that is signed in to. Signing in to another first needs a sign-out.</summary>
+    public StreamingProvider? SignedInProvider => client.Call("signedInProvider", null, Json.NullableStreamingProvider);
+
+    public void SignIn(StreamingSession session) => Do("signIn", With("session", session, Json.StreamingSession));
+
+    /// <summary>
+    /// Replaces a session with a fresher one of the same listener, so nobody is told. Ignored after a sign-out.
+    /// </summary>
+    public void Renew(StreamingSession session) => Do("renew", With("session", session, Json.StreamingSession));
+
+    public void SignOut(StreamingProvider provider) => Do("signOut", Of(provider));
+
+    /// <summary>Keeps one service signed in. Early versions allowed both at once.</summary>
+    public void KeepOneService() => Do("keepOneService", null);
+
+    // What a link plays, and what a playlist's page shows.
+
+    /// <summary>What an Apple Music or Spotify link plays. An album is read once a session.</summary>
+    public async Task<StreamingResolution> CollectionAsync(string url, CancellationToken cancellationToken = default) =>
+        (await AskAsync("collection", With("url", url), Json.StreamingResolution, cancellationToken).ConfigureAwait(false))!;
+
+    public Task<StreamingPlaylistDetails?> PlaylistDetailsAsync(string url, CancellationToken cancellationToken = default) =>
+        AskAsync("playlistDetails", With("url", url), Json.StreamingPlaylistDetails, cancellationToken);
+
+    // Songs and albums from anywhere.
+
+    /// <summary>
+    /// The album and artist a song or album belongs to, by its queue path or its link. A song that its service has
+    /// nothing to say about is searched for by its <see cref="TrackDetails"/>, here and below.
+    /// </summary>
+    public Task<StreamingItemOrigin?> OriginAsync(string pathOrUrl, CancellationToken cancellationToken = default) =>
+        AskAsync("origin", With("pathOrUrl", pathOrUrl), Json.StreamingItemOrigin, cancellationToken);
+
+    /// <summary>
+    /// The catalogue id of a song in the listener's Apple Music library: the one Apple names, or else the same recording
+    /// found by searching. Null when there is none, as for the listener's own upload. Throws as the class says.
+    /// </summary>
+    public Task<string?> CatalogSongIdAsync(string libraryId, CancellationToken cancellationToken = default) =>
+        AskAsync("catalogSongId", With("libraryId", libraryId), Json.String, cancellationToken);
+
+    /// <summary>
+    /// The music videos Apple Music lists for an album, which is found by one of its <paramref name="paths"/> (its link,
+    /// or a song of it) or else by its name. Empty for one of Spotify's.
+    /// </summary>
+    public async Task<IReadOnlyList<StreamingHomeItem>> AlbumVideosAsync(
+        string title, string artist, IEnumerable<string> paths, CancellationToken cancellationToken = default) =>
+        await AskAsync("albumVideos", Named(title, artist).Add("paths", paths.ToArray(), Json.StringArray),
+            Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>The looping video Spotify shows for an album from any service.</summary>
+    public Task<string?> CanvasAsync(string title, string artist, string? albumUrl, CancellationToken cancellationToken = default) =>
+        AskAsync("canvas", Named(title, artist).Add("albumUrl", albumUrl), Json.String, cancellationToken);
+
+    /// <summary>The page that sells an Apple Music song in the iTunes Store. Throws as the class says.</summary>
+    public Task<string?> StorePageAsync(string path, CancellationToken cancellationToken = default) =>
+        AskAsync("storePage", With("path", path), Json.String, cancellationToken);
+
+    /// <summary>A Deezer page to share; null when Deezer does not have it, or does not answer soon.</summary>
+    public Task<string?> DeezerPageAsync(DeezerItemKind kind, string title, string artist, CancellationToken cancellationToken = default) =>
+        AskAsync("deezerPage", Named(title, artist).Add("kind", kind, Json.DeezerItemKind), Json.String, cancellationToken);
+
+    /// <summary>
+    /// Up to <paramref name="count"/> songs to play after <paramref name="seed"/>. <paramref name="exclude"/> holds the
+    /// paths and <see cref="SongTraits.SongKey"/>s of songs not to give. Spotify is asked only while its songs can play here.
+    /// </summary>
+    public async Task<IReadOnlyList<MusicTrack>> RecommendAsync(
+        SongTraits seed, IEnumerable<string> exclude, int count, CancellationToken cancellationToken = default) =>
+        await AskAsync("recommend", With("seed", new SeedDto(seed.Path, seed.Title, seed.Artist), Json.SeedDto)
+            .Add("exclude", exclude.ToArray(), Json.StringArray).Add("count", count),
+            Json.MusicTrackArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>What MusicBrainz knows of the audio CD with this disc id.</summary>
+    public Task<CdLookupRelease?> DiscReleaseAsync(string discId, int trackCount, CancellationToken cancellationToken = default) =>
+        AskAsync("discRelease", With("discId", discId).Add("trackCount", trackCount), Json.CdLookupRelease, cancellationToken);
+
+    /// <summary>The front cover of a MusicBrainz release; null when there is none, or it does not come in time.</summary>
+    public Task<byte[]?> DiscCoverAsync(string releaseId, CancellationToken cancellationToken = default) =>
+        FileAsync("discCover", With("releaseId", releaseId), cancellationToken);
+
+    /// <summary>A file at a public address; null when there is none, or it is larger than <paramref name="maxBytes"/>.</summary>
+    public Task<byte[]?> DownloadAsync(string url, int maxBytes, CancellationToken cancellationToken = default) =>
+        FileAsync("download", With("url", url).Add("maxBytes", maxBytes), cancellationToken);
+
+    /// <summary>The whole video behind a playlist that <see cref="ArtworkStreamAsync"/> gave.</summary>
+    /// <exception cref="InvalidOperationException">The video is in several files, or could not be downloaded.</exception>
+    public Task<byte[]> ArtworkFileAsync(Uri playlist, CancellationToken cancellationToken = default) =>
+        client.AskForBytesAsync("artworkFile", With("playlist", playlist.AbsoluteUri), cancellationToken);
+
+    private async Task<byte[]?> FileAsync(string method, RiseArguments arguments, CancellationToken cancellationToken) =>
+        await client.AskForBytesAsync(method, arguments, cancellationToken).ConfigureAwait(false) is { Length: > 0 } file ? file : null;
+
+    /// <summary>The app's latest release when that is newer than <paramref name="current"/>.</summary>
+    public Task<AppRelease?> NewerReleaseAsync(Version current) =>
+        AskAsync("newerRelease", With("current", current.ToString()), Json.AppRelease, CancellationToken.None);
+
+    // See ExtensionPackages.
+    internal async Task<CatalogEntry[]> NewerExtensionsAsync(ExtensionHostDto host, bool withMissing) =>
+        await AskAsync("newerExtensions", With("host", host, Json.ExtensionHostDto).Add("withMissing", withMissing), Json.CatalogEntryArray, CancellationToken.None).ConfigureAwait(false) ?? [];
+
+    internal async Task<ExtensionListing> InstallExtensionAsync(ExtensionHostDto host, string url) =>
+        (await AskAsync("installExtension", With("host", host, Json.ExtensionHostDto).Add("url", url), Json.ExtensionListing, CancellationToken.None).ConfigureAwait(false))!;
+
+    // What plays an item.
+
+    /// <summary>
+    /// A path that plays a song or video in full where that can be had, or else its preview clip: from the library, a
+    /// service's own player, or its upload on YouTube. Null when nothing plays it.
+    /// </summary>
+    public Task<string?> PlayableAsync(MusicTrack track, CancellationToken cancellationToken = default) =>
+        AskAsync("playable", With("track", track, Json.MusicTrack), Json.String, cancellationToken);
+
+    /// <summary>Another path for a song that its service's own player could not play.</summary>
+    public Task<string?> FallbackAsync(string path, CancellationToken cancellationToken = default) =>
+        AskAsync("fallback", With("path", path), Json.String, cancellationToken);
+
+    public YtDlpInfo YtDlp => client.Call("ytDlp", null, Json.YtDlpInfo)!;
+
+    /// <summary>The stream behind a YouTube link, for the engine to open at once; null when yt-dlp cannot find one.</summary>
+    public Task<DirectStream?> DirectStreamAsync(string watchUrl, bool isUrgent, CancellationToken cancellationToken = default) =>
+        AskAsync("directStream", With("url", watchUrl).Add("isUrgent", isUrgent), Json.DirectStream, cancellationToken);
+
+    /// <summary>The stream behind a YouTube link when it is here already.</summary>
+    public DirectStream? ReadyStream(string watchUrl) => client.Call("readyStream", With("url", watchUrl), Json.DirectStream);
+
+    /// <summary>Forgets a stream that did not play.</summary>
+    public void ForgetStream(string watchUrl) => Do("forgetStream", With("url", watchUrl));
+
+    /// <summary>Finds out what to open for any other stream's address.</summary>
+    public async Task<OpenedStream> OpenStreamAsync(string url, CancellationToken cancellationToken = default) =>
+        (await AskAsync("openStream", With("url", url), Json.OpenedStream, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>What a YouTube link is called.</summary>
+    public Task<RemoteTrackInfo?> StreamInfoAsync(string url, CancellationToken cancellationToken = default) =>
+        AskAsync("streamInfo", With("url", url), Json.RemoteTrackInfo, cancellationToken);
+
+    // What songs without a file are called, by the path that plays them.
+
+    /// <summary>Notes what the song at <paramref name="path"/> is called.</summary>
+    public void SetTrackDetails(string path, RemoteTrackInfo details) =>
+        Do("setTrackDetails", At(path).Add("details", details, Json.RemoteTrackInfo));
+
+    /// <summary>What the song at <paramref name="path"/> is called: what was noted, or else what the fused library says.</summary>
+    public RemoteTrackInfo? TrackDetails(string path) => client.Call("trackDetails", At(path), Json.RemoteTrackInfo);
+
+    /// <summary>The picture of the song at <paramref name="path"/> when it is here already.</summary>
+    public byte[]? ReadyArtwork(string path) => ArtworkOf(path) is not { } url ? null
+        : Shared(url) ?? Share(url, client.CallForBytes("readyArtwork", At(path)));
+
+    /// <summary>The picture of the song at <paramref name="path"/>. The songs of an album share one download.</summary>
+    public async Task<byte[]?> TrackArtworkAsync(string path, CancellationToken cancellationToken = default) => ArtworkOf(path) is not { } url ? null
+        : Shared(url) ?? Share(url, await client.AskForBytesAsync("trackArtwork", At(path), cancellationToken).ConfigureAwait(false));
+
+    private string? ArtworkOf(string path) => TrackDetails(path)?.ArtworkUrl is { Length: > 0 } url ? url : null;
+
+    // A long queue shows the picture of an album many times, which must not be as many copies of it.
+    private readonly ConcurrentDictionary<string, WeakReference<byte[]>> pictures = new();
+
+    private byte[]? Shared(string url) => pictures.TryGetValue(url, out var known) && known.TryGetTarget(out var picture) ? picture : null;
+
+    private byte[]? Share(string url, byte[] picture)
+    {
+        if (picture.Length == 0) return null;
+        if (pictures.Count >= 256)
+            foreach (var (gone, known) in pictures)
+                if (!known.TryGetTarget(out _)) pictures.TryRemove(gone, out _);
+        pictures[url] = new WeakReference<byte[]>(picture);
+        return picture;
+    }
+
+    // Apple Music's public pages, which need no sign-in. Those without a folder are not kept on disk. Null is a request
+    // that failed; an artist or album Apple does not have gives an empty page.
+
+    /// <summary>The page of the artist with exactly this name. The artist's Apple Music id saves a search.</summary>
+    public Task<AppleMusicPage?> ArtistPageAsync(string name, string? id, RequestPriority priority, string? folder, CancellationToken cancellationToken = default) =>
+        AskAsync("artistPage", With("name", name).Add("id", id).Add("priority", priority, Json.RequestPriority).Add("folder", folder), Json.AppleMusicPage, cancellationToken);
+
+    /// <summary>The page at <paramref name="url"/> when that is known, or else of the album with exactly this title.</summary>
+    public Task<AppleMusicPage?> AlbumPageAsync(string title, string artist, string? url, string? folder, CancellationToken cancellationToken = default) =>
+        AskAsync("albumPage", Named(title, artist).Add("url", url).Add("folder", folder), Json.AppleMusicPage, cancellationToken);
+
+    public Task<string?> ArtistUrlAsync(string name) => AskAsync("artistUrl", With("name", name), Json.String, CancellationToken.None);
+
+    public Task<string?> AlbumUrlAsync(string title, string artist) => AskAsync("albumUrl", Named(title, artist), Json.String, CancellationToken.None);
+
+    /// <summary>An artist's albums from the public search, in every edition.</summary>
+    public async Task<IReadOnlyList<CatalogAlbum>?> PublicArtistAlbumsAsync(string name, CancellationToken cancellationToken = default) =>
+        await AskAsync("publicArtistAlbums", With("name", name), Json.CatalogAlbumArray, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The stream of a page's motion artwork that suits the size it is shown at, in physical pixels.</summary>
+    public async Task<Uri> ArtworkStreamAsync(Uri playlist, int shownSize, CancellationToken cancellationToken = default) =>
+        new((await AskAsync("artworkStream", With("url", playlist.AbsoluteUri).Add("shownSize", shownSize), Json.String, cancellationToken).ConfigureAwait(false))!);
+
+    /// <summary>An artist's picture as a file in <paramref name="folder"/>; null when Apple has none.</summary>
+    public Task<string?> ArtistPictureAsync(string name, ApplePicture picture, string? id, RequestPriority priority, string folder, string? pagesFolder) =>
+        AskAsync("artistPicture", With("name", name).Add("picture", picture, Json.ApplePicture).Add("id", id)
+            .Add("priority", priority, Json.RequestPriority).Add("folder", folder).Add("pagesFolder", pagesFolder), Json.String, CancellationToken.None);
+
+    /// <summary>Forgets the pages and pictures read this session, after the ones on disk were cleared.</summary>
+    public void ForgetPages() => Do("forgetPages", null);
+
+    // The whole catalogue of the service signed in to.
+
+    public Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken = default) =>
+        AskAsync("search", With("term", term), Json.StreamingSearchResults, cancellationToken);
+
+    /// <summary>The next results of one kind after the <paramref name="first"/> that <see cref="SearchAsync"/> gave.</summary>
+    public async Task<IReadOnlyList<StreamingHomeItem>?> SearchFurtherAsync(
+        string term, SearchCategory category, IEnumerable<StreamingHomeItem> first, CancellationToken cancellationToken = default) =>
+        await AskAsync("searchFurther", With("term", term).Add("category", category, Json.SearchCategory)
+            .Add("known", first.Select(item => item.Id).ToArray(), Json.StringArray), Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// The catalogue's page for an artist. <paramref name="known"/> is the artist a page was opened from; without it, or
+    /// when that is on another service, the artist is found by exact name.
+    /// </summary>
+    public async Task<StreamingArtistPage?> ArtistAsync(string name, StreamingArtistRef? known, CancellationToken cancellationToken = default)
+    {
+        var arguments = With("name", name).Add("known", known, Json.StreamingArtistRef!);
+        if (await AskAsync("artist", arguments, Json.ArtistStartDto, cancellationToken).ConfigureAwait(false) is not { } found) return null;
+        return new StreamingArtistPage(found.Start, found.HasMore ? WholeAsync(found) : Task.FromResult(found.Start));
+    }
+
+    private async Task<StreamingArtistCatalog> WholeAsync(ArtistStartDto artist)
+    {
+        try
+        {
+            return await AskAsync("artistWhole", With("key", artist.Key), Json.StreamingArtistCatalog, CancellationToken.None).ConfigureAwait(false) ?? artist.Start;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The app is closing.
+            return artist.Start;
+        }
+    }
+
+    /// <summary>The albums of an artist, who is the one of <paramref name="albumUrl"/> when that is known.</summary>
+    public async Task<IReadOnlyList<CatalogAlbum>?> ArtistAlbumsAsync(string artist, string? albumUrl, CancellationToken cancellationToken = default) =>
+        await AskAsync("artistAlbums", With("artist", artist).Add("albumUrl", albumUrl), Json.CatalogAlbumArray, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The songs of an artist's releases, release by release.</summary>
+    public async Task<IReadOnlyList<StreamingAlbumSongs>?> SongsOfAsync(StreamingArtistCatalog artist, CancellationToken cancellationToken = default) =>
+        await AskAsync("songsOf", With("releases", artist.Releases.ToArray(), Json.StreamingHomeItemArray), Json.StreamingAlbumSongsArray, cancellationToken).ConfigureAwait(false);
+
+    // The listener's own pages, library and account.
+
+    /// <summary>What a tab of the Explore page shows. <paramref name="country"/> is for the public pages. Throws as the class says.</summary>
+    public async Task<StreamingHomeFeed> HomeAsync(
+        StreamingProvider provider, ExploreTab tab, string country, StreamingHomeTitles titles, CancellationToken cancellationToken = default) =>
+        (await AskAsync("home", Of(provider).Add("tab", tab, Json.ExploreTab).Add("country", country).Add("titles", titles, Json.StreamingHomeTitles),
+            Json.StreamingHomeFeed, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>
+    /// Turns the fused library on or off: the songs saved in the signed-in service's library, which join the app's own.
+    /// They are read in the background and kept for the next start. The first call reads the ones that were kept, so
+    /// make it off the UI thread.
+    /// </summary>
+    /// <param name="coverFolder">Where to keep pictures whose links would stop working.</param>
+    public void FuseLibrary(bool isOn, string coverFolder) => Do("fuseLibrary", With("isOn", isOn, Json.Boolean).Add("coverFolder", coverFolder));
+
+    public StreamingLibraryStatus LibraryStatus => client.Call("libraryStatus", null, Json.StreamingLibraryStatus)!;
+
+    /// <summary>The service whose songs are in the library now, or null when the fused library adds none.</summary>
+    public StreamingProvider? FusedProvider => client.Call("fusedProvider", null, Json.NullableStreamingProvider);
+
+    /// <summary>The cover of a song that is or was in the fused library.</summary>
+    public string? LibraryCover(string path) => client.Call("libraryCover", At(path), Json.String);
+
+    /// <summary>The playlists in the listener's Apple Music library, in Apple's order.</summary>
+    public async Task<IReadOnlyList<StreamingHomeItem>?> LibraryPlaylistsAsync(CancellationToken cancellationToken = default) =>
+        await AskAsync("libraryPlaylists", null, Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The plan of an account that is signing in.</summary>
+    public Task<SpotifyPlan> SpotifyPlanAsync(StreamingSession session, CancellationToken cancellationToken = default) =>
+        AskAsync("spotifyPlan", With("session", session, Json.StreamingSession), Json.SpotifyPlan, cancellationToken);
+
+    /// <summary>
+    /// Asks for something by the name it has in <c>native/rise-ffi/src/client.rs</c>, for an extension that knows what
+    /// it asked for. Throws as the class says.
+    /// </summary>
+    public Task<JsonElement> AskAsync(string method, JsonElement arguments, CancellationToken cancellationToken = default) =>
+        AskAsync(method, RiseArguments.Of(arguments), Json.JsonElement, cancellationToken);
+
+    private void Do(string method, RiseArguments? arguments) => client.Call(method, arguments, Json.String);
+
+    private Task<T?> AskAsync<T>(string method, RiseArguments? arguments, JsonTypeInfo<T> type, CancellationToken cancellationToken) =>
+        client.AskAsync(method, arguments, type, cancellationToken);
+
+    private static RiseArguments Of(StreamingProvider provider) => With("provider", provider, Json.StreamingProvider);
+
+    private static RiseArguments Named(string title, string artist) => With("title", title).Add("artist", artist);
+
+    private static RiseArguments At(string path) => With("path", path);
+}

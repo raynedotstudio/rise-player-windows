@@ -42,46 +42,44 @@ public sealed record ScanSummary(int Added, int Updated, int Removed, int Unread
     public bool Changed => Added + Updated + Removed > 0;
 }
 
-/// <summary>A playlist read from disk; every entry is something the player can open.</summary>
-public sealed record PlaylistFile(string Format, string[] Entries, string? Description, int Skipped);
-
-internal sealed record QueueSnapshotDto(ulong Revision, string[]? Files, int Index, int[] ShuffleOrder, int ShufflePosition);
+internal sealed record QueueSnapshotDto(ulong Revision, string[]? Files, int Index, int[] ShuffleOrder, int ShufflePosition, bool CanUndo);
 
 internal sealed record StreamingLinkDto(string Service, string? LookupId, string? Kind, string? Id);
 
-internal sealed record YouTubeTrackDto(string Title, string Artist);
+/// <summary>A track in a CD's table of contents.</summary>
+public sealed record CdTocTrackDto(int Number, int StartLba, int SectorCount, bool IsAudio);
 
-/// <summary>A track listed by a streaming service.</summary>
-public sealed record CatalogTrack(
-    string Title, string Artist, string Album, string? ArtworkUrl, string? PreviewUrl, long DurationMs, string? TrackId);
+/// <summary>A CD's table of contents.</summary>
+public sealed record CdTocDto(int FirstTrack, int LastTrack, int LeadOutLba, CdTocTrackDto[] Tracks);
 
-internal sealed record CdTocTrackDto(int Number, int StartLba, int SectorCount, bool IsAudio);
+/// <summary>A track's CD-TEXT; empty where the disc has none.</summary>
+public sealed record CdTextTrackDto(int TrackNumber, string Title, string Artist);
 
-internal sealed record CdTocDto(int FirstTrack, int LastTrack, int LeadOutLba, CdTocTrackDto[] Tracks);
+/// <summary>A disc's CD-TEXT; empty where it has none.</summary>
+public sealed record CdTextDto(string Title, string Artist, CdTextTrackDto[] Tracks);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FormatTablesDto))]
-[JsonSerializable(typeof(ExtensionManifestDto))]
 [JsonSerializable(typeof(MediaTagsDto))]
 [JsonSerializable(typeof(TagEdit))]
 [JsonSerializable(typeof(ItemPageDto))]
 [JsonSerializable(typeof(ScanRequestDto))]
 [JsonSerializable(typeof(ScanSummary))]
-[JsonSerializable(typeof(PlaylistFile))]
 [JsonSerializable(typeof(QueueSnapshotDto))]
 [JsonSerializable(typeof(StreamingLinkDto))]
-[JsonSerializable(typeof(YouTubeTrackDto))]
-[JsonSerializable(typeof(CatalogTrack[]))]
 [JsonSerializable(typeof(CdTocDto))]
-[JsonSerializable(typeof(RemoteLibrarySong[]))]
+[JsonSerializable(typeof(CdTextDto))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int[]))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(RecentItem))]
 [JsonSerializable(typeof(RecentItem[]))]
+[JsonSerializable(typeof(HubEntry))]
 [JsonSerializable(typeof(HubEntry[]))]
+[JsonSerializable(typeof(HubSong))]
 [JsonSerializable(typeof(HubEntriesRequestDto))]
 [JsonSerializable(typeof(HubSearchRequestDto))]
 [JsonSerializable(typeof(HubSearchSectionDto[]))]

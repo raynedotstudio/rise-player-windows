@@ -188,7 +188,7 @@ internal sealed unsafe class NativeExtension
         ExtensionShortcut? shortcut = null;
         if (item.TryGetProperty("shortcut", out var keys) && keys.ValueKind == JsonValueKind.Object && Text(keys, "key") is { Length: > 0 } key)
             shortcut = new ExtensionShortcut(key, Flag(keys, "ctrl"), Flag(keys, "shift"));
-        return new ExtensionMenuItem(title, command, RiseExtensions.Glyph(Text(item, "glyph")), shortcut);
+        return new ExtensionMenuItem(title, command, ExtensionPackages.Glyph(Text(item, "glyph")), shortcut);
 
         static string? Text(JsonElement element, string name) =>
             element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

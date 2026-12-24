@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Rise.App.Player.Services;
 using Rise.Library;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -17,11 +18,9 @@ public enum QueueSort { Title, Artist, Album, Length }
 // (QueueEdits), so each works the same with shuffle on, and each can be undone.
 public sealed partial class PlayerViewModel
 {
-    private const int UndoLimit = 20;
     // Above this many changed rows the list is refilled at once instead of row by row.
     private const int RowChangeLimit = 120;
 
-    private readonly Stack<QueueBackup> queueUndo = new();
     // Songs Smart queue put in the queue, which the list marks.
     private readonly HashSet<string> suggestedPaths = new(StringComparer.OrdinalIgnoreCase);
 
@@ -59,7 +58,7 @@ public sealed partial class PlayerViewModel
     /// <summary>How many other songs in the queue, played or not, are from the album that is playing.</summary>
     [ObservableProperty] public partial int AlbumCount { get; set; }
 
-    public bool CanUndoQueue => queueUndo.TryPeek(out var last) && ReferenceEquals(last.FilesAfter, queue.Files);
+    public bool CanUndoQueue => queue.CanUndo;
 
     /// <summary>Adds similar songs when the queue runs out. The same setting as on the Playback page.</summary>
     public bool SmartQueueEnabled
@@ -222,45 +221,24 @@ public sealed partial class PlayerViewModel
     {
         var picked = Positions(items).ToHashSet();
         if (disposed || picked.Count == 0) return;
-        if (!picked.Contains(queue.Index))
-        {
-            ArrangeQueue(QueueEdits.Remove(QueueOrder(), queue.Index, picked), RemovedText(picked.Count));
-            return;
-        }
-
-        if (IsBusy) return;
-        var order = QueueOrder();
-        var at = Array.IndexOf(order, queue.Index);
-        var next = order.Skip(at).Concat(order.Take(at).Reverse()).Where(i => !picked.Contains(i)).Select(i => (int?)i).FirstOrDefault();
-        if (next is not { } successor)
+        // Another song is about to start, and only one can at a time.
+        if (picked.Contains(queue.Index) && IsBusy) return;
+        var removal = queue.Remove(picked, IsShuffling);
+        if (removal == QueueRemoval.Everything)
         {
             await CloseMediaAsync();
             return;
         }
-        var backup = BackUpQueue(RemovedText(picked.Count));
-        queue.JumpTo(successor, IsShuffling);
-        queue.Arrange(QueueEdits.Remove(order, successor, picked), IsShuffling);
-        FinishQueueEdit(backup);
-        await OpenCurrentAsync();
+        if (removal == QueueRemoval.Nothing) return;
+        FinishQueueEdit(RemovedText(picked.Count));
+        if (removal == QueueRemoval.CurrentRemoved) await OpenCurrentAsync();
     }
 
     [RelayCommand]
     private void UndoQueue()
     {
-        if (disposed || !CanUndoQueue) return;
-        var backup = queueUndo.Pop();
-        // The song playing carries on, even when it is not the one that was playing then.
-        var playing = queue.Current;
-        var index = string.Equals(backup.Files[backup.Index], playing, StringComparison.OrdinalIgnoreCase)
-            ? backup.Index
-            : backup.Files.ToList().FindIndex(path => string.Equals(path, playing, StringComparison.OrdinalIgnoreCase));
-        if (index < 0) return;
-        queue.Replace(backup.Files, index);
-        // Shuffle may have been turned on or off since, which leaves nothing to put the old order back into.
-        if (IsShuffling == backup.WasShuffling) queue.Arrange(backup.Order, IsShuffling);
-        else IsShuffling = queue.RefreshShuffleAfterChange(IsShuffling);
-        // An earlier change can be undone next: the queue is now as that change left it.
-        if (queueUndo.TryPeek(out var earlier)) earlier.FilesAfter = queue.Files;
+        if (disposed || queue.Undo(IsShuffling) is not { } shuffling) return;
+        IsShuffling = shuffling;
         QueueUndoText = "";
         ShowQueueEdit();
     }
@@ -282,12 +260,7 @@ public sealed partial class PlayerViewModel
     // Joins songs to the queue without disturbing the order of those already in it, shuffled or not.
     private void AddToQueue(IReadOnlyList<string> paths, bool playNext)
     {
-        var first = queue.Count;
-        var order = QueueOrder();
-        queue.Append(paths);
-        var added = Enumerable.Range(first, paths.Count);
-        int[] all = [.. order, .. added];
-        queue.Arrange(playNext ? QueueEdits.PlayNext(all, queue.Index, added) : all, IsShuffling);
+        queue.Add(paths, playNext, IsShuffling);
         ShowQueueEdit();
     }
 
@@ -309,30 +282,15 @@ public sealed partial class PlayerViewModel
 
     private void ArrangeQueue(int[] order, Func<string> done)
     {
-        if (disposed || queue.Count == 0 || order.SequenceEqual(QueueOrder())) return;
-        var backup = BackUpQueue("");
-        queue.Arrange(order, IsShuffling);
-        FinishQueueEdit(backup with { Text = done() });
+        if (!disposed && queue.Count > 0 && queue.Edit(order, IsShuffling)) FinishQueueEdit(done());
     }
 
-    private QueueBackup BackUpQueue(string text) => new(queue.Files, QueueOrder(), queue.Index, IsShuffling, text);
-
-    private void FinishQueueEdit(QueueBackup backup)
+    private void FinishQueueEdit(string done)
     {
-        backup.FilesAfter = queue.Files;
-        // Backups made before some other change to the queue can no longer be reached.
-        if (queueUndo.TryPeek(out var last) && !ReferenceEquals(last.FilesAfter, backup.Files)) queueUndo.Clear();
-        if (queueUndo.Count >= UndoLimit)
-        {
-            var kept = queueUndo.Take(UndoLimit - 1).Reverse().ToArray();
-            queueUndo.Clear();
-            foreach (var entry in kept) queueUndo.Push(entry);
-        }
-        queueUndo.Push(backup);
         ShowQueueEdit();
         // Cleared first, so the same change made twice is announced twice.
         QueueUndoText = "";
-        QueueUndoText = backup.Text;
+        QueueUndoText = done;
     }
 
     private void ShowQueueEdit()
@@ -355,11 +313,4 @@ public sealed partial class PlayerViewModel
     private IEnumerable<int> Positions(IEnumerable<QueueItem> items) => items.Where(IsQueued).Select(item => item.Index);
 
     private static string RemovedText(int count) => count == 1 ? Strings.Get("Queue_Done_RemovedOne") : Strings.Format("Queue_Done_Removed", count);
-
-    // The queue as it was before a change. FilesAfter is the list the change left: undo is offered only while the
-    // queue still holds exactly that, so it can never throw away songs added since.
-    private sealed record QueueBackup(IReadOnlyList<string> Files, int[] Order, int Index, bool WasShuffling, string Text)
-    {
-        public IReadOnlyList<string>? FilesAfter { get; set; }
-    }
 }

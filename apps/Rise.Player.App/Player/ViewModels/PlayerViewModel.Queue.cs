@@ -109,14 +109,14 @@ public sealed partial class PlayerViewModel
         var duration = TimeSpan.Zero;
         needsTags = false;
 
-        if (streaming.TryGet(path, out var remote))
+        if (streaming.Find(path) is { } remote)
         {
             title = remote.Title;
             artist = remote.Artist;
             album = remote.Album;
             duration = remote.Duration;
             artwork = streaming.GetCachedArtwork(path);
-            // Ask for missing artwork once per track; repeated queue rebuilds use the cached result.
+            // Ask for missing artwork once at a time; repeated queue rebuilds use the cached result.
             if (artwork is null && remote.ArtworkUrl is not null && remoteArtworkRequested.Add(path))
                 _ = LoadRemoteArtworkAsync(path);
         }
@@ -207,6 +207,8 @@ public sealed partial class PlayerViewModel
         dispatcher.Enqueue(() =>
         {
             if (disposed) return;
+            // Only a picture that could not be had is not asked for again: this one may be let go of before the next rebuild.
+            remoteArtworkRequested.Remove(path);
             foreach (var item in QueueItems.Where(item => item.Path == path))
                 item.Artwork = artwork;
         });

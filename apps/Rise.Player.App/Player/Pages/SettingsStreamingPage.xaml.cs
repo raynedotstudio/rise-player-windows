@@ -30,7 +30,7 @@ public sealed partial class SettingsStreamingPage : UserControl
 
     internal void SyncFromState()
     {
-        var ytDlpMissing = !YtDlp.IsInstalled();
+        var ytDlpMissing = !StreamingShell.Client.YtDlp.IsInstalled;
         StreamingYtDlpInfo.IsOpen = ytDlpMissing;
         StreamingYtDlpInfo.Visibility = ytDlpMissing.ToVisibility();
         StreamingServices.Refresh();

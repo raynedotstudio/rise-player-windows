@@ -1,6 +1,7 @@
 <Window x:Class="Rise.App.Player.SettingsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:local="using:Rise.App.Player"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     x:Uid="SettingsWindow">
@@ -12,16 +13,17 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <controls:TitleBar
+        <SystemBackdropElement x:Name="WindowBackground" Grid.RowSpan="3" IsHitTestVisible="False" />
+        <playerctl:AppTitleBar
             x:Name="SettingsTitleBar"
             x:Uid="ContentHub_TitleBar"
             Height="48"
             FontFamily="{ThemeResource ContentControlThemeFontFamily}"
             DisplayMode="Tall">
-            <controls:TitleBar.Icon>
+            <playerctl:AppTitleBar.Icon>
                 <BitmapIcon UriSource="ms-appx:///Assets/App/App.ico" ShowAsMonochrome="False" />
-            </controls:TitleBar.Icon>
-        </controls:TitleBar>
+            </playerctl:AppTitleBar.Icon>
+        </playerctl:AppTitleBar>
 
         <Grid Grid.Row="1" Padding="36,8,36,12">
             <TextBlock

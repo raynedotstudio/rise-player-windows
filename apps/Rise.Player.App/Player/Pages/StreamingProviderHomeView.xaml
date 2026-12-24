@@ -16,6 +16,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <GridView
+                    playerctl:RestingList.IsEnabled="True"
                     ItemsSource="{x:Bind ShownItems}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
@@ -38,6 +39,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <GridView
+                    playerctl:RestingList.IsEnabled="True"
                     ItemsSource="{x:Bind ShownItems}"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
@@ -82,6 +84,7 @@
                     <TextBlock Text="{x:Bind Subtitle}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind SubtitleVisibility}" />
                 </StackPanel>
                 <ListView
+                    playerctl:RestingList.IsEnabled="True"
                     ItemsSource="{x:Bind ShownItems}"
                     Style="{StaticResource MediaListViewStyle}"
                     SelectionMode="None"

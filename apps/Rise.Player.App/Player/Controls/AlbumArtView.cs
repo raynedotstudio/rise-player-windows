@@ -24,14 +24,18 @@ public sealed partial class AlbumArtView : UserControl
     private const string AlbumArtGlyph = "\uE8D6";
     private readonly OnScreenWatcher onScreen;
     private int request;
-    private AnimatedCover? animatedCover;
+    private ICoverVideo? animatedCover;
     // A stream that drops out is opened again a few times, with a growing pause, before the still cover returns.
     private static readonly TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8) };
     private int failures;
     private byte[]? lastArtworkData;
     // The media bar and the compact card show the cover at about 100 pixels.
     private const int CompactDecodeSize = 120;
-    private const int FullDecodeSize = 640;
+    // The most the now playing page gives its cover (see MusicNowPlayingLayout).
+    private const int FullDecodeSize = 320;
+
+    /// <summary>The largest a cover is shown at, in physical pixels.</summary>
+    internal static int LargestShownPixels() => (int)Math.Ceiling(FullDecodeSize * DisplayMetrics.SystemScale());
 
     public static readonly DependencyProperty ArtworkProperty = DependencyProperty.Register(
         nameof(Artwork), typeof(byte[]), typeof(AlbumArtView), new PropertyMetadata(null, OnArtworkChanged));
@@ -115,11 +119,13 @@ public sealed partial class AlbumArtView : UserControl
 
     // Plays animated art over the still cover, which stays until the first frame is ready. Paused media keeps the still
     // cover until playback starts; after that, pausing holds the current frame.
-    private void StartAnimatedArt(Uri source)
+    private void StartAnimatedArt(Uri source, bool useSystemPlayer = false)
     {
         StopAnimatedArt();
         // The small size is in logical pixels, so it is doubled for screens that draw at up to 200%.
-        var cover = new AnimatedCover(source, Compact ? CompactDecodeSize * 2 : FullDecodeSize);
+        ICoverVideo cover = !useSystemPlayer && LoopingCover.CanPlay(source)
+            ? new LoopingCover(source)
+            : new AnimatedCover(source, Compact ? CompactDecodeSize * 2 : LargestShownPixels());
         cover.Shown += () =>
         {
             if (cover != animatedCover) return;
@@ -128,7 +134,14 @@ public sealed partial class AlbumArtView : UserControl
         };
         cover.Failed += error =>
         {
-            if (cover == animatedCover) _ = RetryAnimatedArtAsync(source, error);
+            if (cover != animatedCover) return;
+            if (cover is LoopingCover)
+            {
+                AppLog.Append("render.log", $"Animated art needs the system's player: {error}");
+                StartAnimatedArt(source, useSystemPlayer: true);
+                return;
+            }
+            _ = RetryAnimatedArtAsync(source, error);
         };
         animatedCover = cover;
         if (IsAnimating) cover.SetPlaying(true);
@@ -191,7 +204,7 @@ public sealed partial class AlbumArtView : UserControl
             var bitmap = new BitmapImage
             {
                 DecodePixelWidth = Compact ? CompactDecodeSize : FullDecodeSize,
-                DecodePixelType = Compact ? DecodePixelType.Logical : DecodePixelType.Physical,
+                DecodePixelType = DecodePixelType.Logical,
             };
             await bitmap.SetSourceAsync(stream);
             if (version != request) return;

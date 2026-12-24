@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
 /// <summary>
 /// Decides whether an album someone names, by title and artist, is a given album. Pure and culture-independent.
 /// </summary>
-public static partial class AlbumIdentity
+public static class AlbumIdentity
 {
     /// <summary>
     /// True when <paramref name="title"/> and <paramref name="artist"/> name the album. Titles compare whole, without
@@ -33,27 +33,6 @@ public static partial class AlbumIdentity
     /// album credits the main one, so one whole name in common is enough. Part of a name is not: "Eagles" is not
     /// "Eagles of Death Metal".
     /// </summary>
-    public static bool ShareAnArtist(string first, string second)
-    {
-        var names = new HashSet<string>(Names(first), StringComparer.OrdinalIgnoreCase);
-        foreach (var name in Names(second))
-        {
-            if (names.Contains(name)) return true;
-        }
-        return false;
-    }
-
-    // A band whose own name holds a separator ("Earth, Wind & Fire") splits the same way on both sides, so it still
-    // matches itself.
-    internal static IEnumerable<string> Names(string credit)
-    {
-        foreach (var name in CreditSeparator().Split(credit))
-        {
-            var trimmed = name.Trim();
-            if (trimmed.Length > 0) yield return trimmed;
-        }
-    }
-
-    [GeneratedRegex(@"[,;&/]|\s(?:feat\.?|ft\.?|featuring)\s", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex CreditSeparator();
+    public static bool ShareAnArtist(string first, string second) =>
+        Ask("albums.shareAnArtist", With("first", first).Add("second", second), Json.Boolean);
 }

@@ -11,9 +11,13 @@
 #![forbid(unsafe_code)]
 
 pub mod cd;
+pub mod cd_metadata;
+pub mod cd_rip;
+pub mod colour;
 pub mod devices;
 pub mod error;
 pub mod extensions;
+pub mod files;
 pub mod imaging;
 pub mod library;
 pub mod lyrics;
@@ -22,5 +26,9 @@ pub mod playback;
 pub mod playlists;
 pub mod settings;
 pub mod streaming;
+pub mod tasks;
+pub mod text;
+pub mod transport;
+pub mod visualiser;
 
 pub use error::{CoreError, CoreResult};

@@ -1901,6 +1901,12 @@ Song by {1}</value>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve">
     <value>More options</value>
   </data>
+  <data name="Sidebar_Pin.AutomationProperties.Name" xml:space="preserve">
+    <value>Pin to the side</value>
+  </data>
+  <data name="Sidebar_Pin.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Pin to the side</value>
+  </data>
   <data name="Queue_Close.AutomationProperties.Name" xml:space="preserve">
     <value>Close queue</value>
   </data>
@@ -3198,7 +3204,13 @@ Song by {1}</value>
     <value>Add to queue</value>
   </data>
   <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
-    <value>Apple Music protects its audio, so visualisers and sound effects aren't available</value>
+    <value>This song's audio is protected, so visualisers and sound effects aren't available</value>
+  </data>
+  <data name="Settings_SmartVolume.Header" xml:space="preserve">
+    <value>Smart volume</value>
+  </data>
+  <data name="Settings_SmartVolume.Description" xml:space="preserve">
+    <value>Play my music at a similar loudness, so I don't need to adjust the volume between songs. On Apple Music, loud songs are turned down but quiet ones aren't turned up</value>
   </data>
   <data name="Settings_SmartQueue.Header" xml:space="preserve">
     <value>Smart queue</value>

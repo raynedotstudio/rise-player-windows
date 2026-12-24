@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using static Rise.Library.Native.RiseInterop;
 
 namespace Rise.Library.Native;
@@ -20,7 +20,8 @@ internal sealed class HubCatalogHandle : SafeHandle
 
 /// <summary>
 /// One row on a library page: a single file for songs and videos, a group of files for albums and
-/// artists. Times are Unix epoch milliseconds.
+/// artists. Times are Unix epoch milliseconds. <see cref="ArtworkUrl"/> is the cover of a song or album from a streaming
+/// service, which has no file to read one from.
 /// </summary>
 public sealed record HubEntry(
     string Title,
@@ -36,16 +37,26 @@ public sealed record HubEntry(
     double? Rating,
     string FileName,
     string[] Paths,
-    bool IsVideo);
+    bool IsVideo,
+    string? ArtworkUrl);
 
-/// <summary>Narrows a section to one artist's files or to a fixed set of files (both compared without regard to case).</summary>
-public sealed record HubScope(string? Artist = null, IReadOnlyCollection<string>? Paths = null);
+/// <summary>Where songs are.</summary>
+public enum HubSource
+{
+    /// <summary>Files on this computer.</summary>
+    Local,
+    /// <summary>The listener's library on a streaming service.</summary>
+    Streaming,
+}
+
+/// <summary>Narrows a section to one artist's files, to a fixed set of files (both compared without regard to case) or to one source.</summary>
+public sealed record HubScope(string? Artist = null, IReadOnlyCollection<string>? Paths = null, HubSource? Source = null);
+
+/// <summary>What Smart queue goes by to find songs like this one.</summary>
+public sealed record HubSong(string Title, string Artist, string Genre, uint Year);
 
 /// <summary>The matches in one section, as positions into that section's unsorted <see cref="RiseHubCatalog.Entries"/>.</summary>
 public sealed record HubSearchSection(LibraryHubKind Kind, int[] Entries);
-
-/// <summary>A distinct title, album or artist matching what is being typed.</summary>
-public sealed record HubSuggestion(string Text, LibraryHubKind Kind);
 
 /// <summary>
 /// The library as its pages see it: songs, albums, artists and videos built from the index once
@@ -57,13 +68,12 @@ public sealed class RiseHubCatalog : IDisposable
 
     private RiseHubCatalog(HubCatalogHandle handle) => _handle = handle;
 
-    internal static RiseHubCatalog Open(LibraryIndexHandle library, IEnumerable<string> hiddenPaths, IEnumerable<RemoteLibrarySong> extraSongs)
+    internal static RiseHubCatalog Open(LibraryIndexHandle library, IEnumerable<string> hiddenPaths, RiseClient? client)
     {
-        Check(RiseNative.rise_hub_catalog_open(
-            library,
-            Json(hiddenPaths.ToArray(), RiseJsonContext.Default.StringArray),
-            Json(extraSongs.ToArray(), RiseJsonContext.Default.RemoteLibrarySongArray),
-            out var raw));
+        var hidden = Json(hiddenPaths.ToArray(), RiseJsonContext.Default.StringArray);
+        Check(client is null
+            ? RiseNative.rise_hub_catalog_open(library, hidden, 0, out var raw)
+            : RiseNative.rise_hub_catalog_open(library, hidden, client.Owned, out raw));
         var handle = new HubCatalogHandle();
         Marshal.InitHandle(handle, raw);
         return new RiseHubCatalog(handle);
@@ -79,7 +89,7 @@ public sealed class RiseHubCatalog : IDisposable
             Wire(kind),
             sort is { } field ? Wire(field) : null,
             descending,
-            scope is null ? null : new HubScopeDto(scope.Artist, scope.Paths?.ToArray()));
+            scope is null ? null : new HubScopeDto(scope.Artist, scope.Paths?.ToArray(), scope.Source is { } source ? Wire(source) : null));
         Check(RiseNative.rise_hub_catalog_entries(_handle, Json(request, RiseJsonContext.Default.HubEntriesRequestDto), out var json));
         return TakeJson(json, RiseJsonContext.Default.HubEntryArray);
     }
@@ -101,6 +111,38 @@ public sealed class RiseHubCatalog : IDisposable
         return TakeJson(json, RiseJsonContext.Default.StringArray);
     }
 
+    /// <summary>The album that holds any of these songs, or else the one of this name.</summary>
+    public HubEntry? FindAlbum(IEnumerable<string> songs, string title, string artist) =>
+        Ask("findAlbum", Songs(songs).Add("title", title).Add("artist", artist), RiseJsonContext.Default.HubEntry);
+
+    /// <summary>The artist whose page a song opens when it credits several; null when it is not in the library.</summary>
+    public string? LeadArtist(IEnumerable<string> songs, string credit) =>
+        Ask("leadArtist", Songs(songs).Add("credit", credit), RiseJsonContext.Default.String);
+
+    /// <summary>Whether any song credits this artist.</summary>
+    public bool HasArtist(string name) => Ask("hasArtist", new RiseArguments().Add("name", name), RiseJsonContext.Default.Boolean);
+
+    /// <summary>
+    /// Songs like <paramref name="song"/>, best first with some variety, or any songs when none is alike.
+    /// <paramref name="exclude"/> holds the paths and song keys of those to leave out.
+    /// </summary>
+    public HubEntry[] Similar(HubSong song, IEnumerable<string> exclude, int count, long seed) => Ask("similar",
+        new RiseArguments().Add("song", song, RiseJsonContext.Default.HubSong)
+            .Add("exclude", exclude.ToArray(), RiseJsonContext.Default.StringArray)
+            .Add("count", count).Add("seed", seed), RiseJsonContext.Default.HubEntryArray)!;
+
+    private static RiseArguments Songs(IEnumerable<string> paths) =>
+        new RiseArguments().Add("songs", paths.ToArray(), RiseJsonContext.Default.StringArray);
+
+    private unsafe T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> type)
+    {
+        fixed (byte* args = arguments.Finish())
+        {
+            Check(RiseNative.rise_hub_catalog_call(_handle, method, args, out var answer));
+            return TakeJson(answer, type);
+        }
+    }
+
     /// <summary>
     /// Matches <paramref name="query"/> against the sections <paramref name="filter"/> includes. On
     /// <see cref="LibrarySearchFilter.All"/> sections and entries are ranked by relevance; otherwise entries follow the sort.
@@ -119,15 +161,6 @@ public sealed class RiseHubCatalog : IDisposable
     {
         Check(RiseNative.rise_hub_catalog_available_filters(_handle, query, out var json));
         return TakeJson(json, RiseJsonContext.Default.StringArray).Select(Parse<LibrarySearchFilter>).ToHashSet();
-    }
-
-    /// <summary>Up to eight matching titles, then albums, then artists.</summary>
-    public HubSuggestion[] Suggest(string query)
-    {
-        Check(RiseNative.rise_hub_catalog_suggest(_handle, query, out var json));
-        return TakeJson(json, RiseJsonContext.Default.HubSuggestionDtoArray)
-            .Select(s => new HubSuggestion(s.Text, Parse<LibraryHubKind>(s.Kind)))
-            .ToArray();
     }
 
     /// <summary>Records lyrics for a song so search can match them. LRC timestamps are ignored; blank text forgets them.</summary>
@@ -155,7 +188,7 @@ public sealed class RiseHubCatalog : IDisposable
     private static T Parse<T>(string value) where T : struct, Enum => Enum.Parse<T>(value, ignoreCase: true);
 }
 
-internal sealed record HubScopeDto(string? Artist, string[]? Paths);
+internal sealed record HubScopeDto(string? Artist, string[]? Paths, string? Source);
 
 internal sealed record HubEntriesRequestDto(
     string Kind,

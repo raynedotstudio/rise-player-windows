@@ -1,0 +1,169 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml.Controls;
+using Rise.App.Player.Services;
+
+namespace Rise.App.Player;
+
+/// <summary>
+/// Plays a streaming service's songs in full, for a signed-in listener, through the service's own web player running
+/// out of sight. The player itself is driven by the shared core (see <see cref="ServicePlayer"/>); this gives it a web
+/// view and has the words for what goes wrong. The sound is protected inside the browser, out of reach of the app
+/// (Windows also silences it in loopback capture), so visualisers and the equaliser cannot work with it.
+/// </summary>
+internal abstract class ServicePlaybackService : IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource
+{
+    private readonly string service;
+    private readonly ServiceWebView view;
+    private int volume = 100;
+    private bool isMuted;
+    private bool disposed;
+
+    protected ServicePlaybackService(StreamingProvider provider, Panel container)
+    {
+        service = StreamingProviderNames.Of(provider);
+        view = new ServiceWebView(service, container);
+        Player = StreamingShell.Client.OpenPlayer(provider, view);
+        view.Attach(Player);
+        Player.Completed += (_, _) => Completed?.Invoke(this, EventArgs.Empty);
+        Player.Stopped += (_, stop) => Failed?.Invoke(this, stop.IsPreview
+            ? $"{service} only offered a short preview. Check that your {service} subscription is active, then sign in again in Settings > Streaming services."
+            : $"{service} stopped playing: {stop.Detail}");
+    }
+
+    protected ServicePlayer Player { get; }
+
+    public event EventHandler<string>? Failed;
+    public event EventHandler? Completed;
+
+    public abstract bool Plays(string path);
+
+    // Reading the sign-in can mean decrypting it.
+    public void WarmUp() => _ = Task.Run(Player.WarmUp);
+
+    public async Task<MediaProperties> OpenAsync(string path)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var opened = await Player.OpenAsync(path);
+        return opened.Problem is { } problem
+            ? throw Describe(problem, opened.Detail)
+            : new MediaProperties(path, opened.Title, opened.Artist, opened.Album, 0, service) { IsStream = true };
+    }
+
+    // A song that is StreamingPlaybackUnavailableException is played from another source instead.
+    private Exception Describe(ServicePlayerProblem problem, string detail) => problem switch
+    {
+        ServicePlayerProblem.NotSupported => new NotSupportedException($"This is not a song {service} can play."),
+        ServicePlayerProblem.NotStarted => new TimeoutException($"{service} did not start. Check your connection and try again."),
+        ServicePlayerProblem.SignIn => new InvalidOperationException(
+            $"{service} needs you to sign in again before it can play full songs. Open Settings > Streaming services and sign in to {service}."),
+        ServicePlayerProblem.TooSlow => TooSlow(detail),
+        ServicePlayerProblem.StationFailed => new InvalidOperationException($"{service} could not play this station: {detail}"),
+        ServicePlayerProblem.SongFailed => new StreamingPlaybackUnavailableException($"{service} couldn't play this song{SongDetail(detail)}"),
+        ServicePlayerProblem.Unavailable => new StreamingPlaybackUnavailableException(detail),
+        _ => new InvalidOperationException($"The {service} player could not be opened: {detail}"),
+    };
+
+    protected virtual Exception TooSlow(string kind) =>
+        new TimeoutException($"{service} took too long to start this {kind}. Check your connection and try again.");
+
+    // Apple's reasons are error codes, which tell a listener nothing. They are in the log.
+    protected virtual string SongDetail(string detail) => ".";
+
+    public Task TogglePauseAsync() => Do(Player.Toggle);
+
+    public Task StopAsync() => Do(Player.Stop);
+
+    public void Seek(long milliseconds) => Player.Seek(milliseconds);
+
+    public bool CanSetVolume => true;
+
+    public int Volume
+    {
+        get => volume;
+        set => Player.SetVolume(volume = Math.Max(0, value), isMuted);
+    }
+
+    public bool IsMuted
+    {
+        get => isMuted;
+        set => Player.SetVolume(volume, isMuted = value);
+    }
+
+    public PlaybackState GetState()
+    {
+        var state = Player.State;
+        return new PlaybackState(state.IsPlaying, state.HasMedia && state.DurationMs > 0, state.PositionMs, state.DurationMs);
+    }
+
+    protected static Task Do(Action action)
+    {
+        action();
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        Player.Dispose();
+        view.Dispose();
+    }
+}
+
+/// <summary>
+/// Apple Music songs (<c>applemusic://song/{id}</c>) and radio stations (<c>applemusic://station/{id}</c>). A station is
+/// one queue item that reports each song it moves on to.
+/// </summary>
+internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback, ICrossfadePlayback, INextItemPlayback, ISmartVolumePlayback
+{
+    private int crossfadeSeconds;
+    private bool smartVolume;
+
+    internal AppleMusicPlaybackService(Panel container) : base(StreamingProvider.AppleMusic, container) =>
+        Player.StationSongChanged += (_, song) => NowPlayingChanged?.Invoke(this, ChangeTo(song));
+
+    public event EventHandler<NowPlayingChange>? NowPlayingChanged;
+
+    public override bool Plays(string path) => MediaSource.IsAppleMusic(path);
+
+    public bool CanSkip => Player.State is { HasMedia: true, IsStation: true };
+
+    public NowPlayingChange? NowPlaying => Player.StationSong is { } song ? ChangeTo(song) : null;
+
+    public Task SkipAsync() => Do(Player.Skip);
+
+    public void PrepareNext(string path) => Player.Prepare(path);
+
+    /// <summary>Songs fade out and the next one fades in, but they do not overlap as local files do: there is one player.</summary>
+    public int CrossfadeSeconds
+    {
+        get => crossfadeSeconds;
+        set => Player.SetCrossfade(crossfadeSeconds = value);
+    }
+
+    /// <summary>
+    /// Only turns loud songs down, by an estimate from Apple's preview of each song: the player's volume cannot go above 1.
+    /// </summary>
+    public bool SmartVolume
+    {
+        get => smartVolume;
+        set => Player.SetSmartVolume(smartVolume = value);
+    }
+
+    private static NowPlayingChange ChangeTo(StationSong song) => new(song.Path, song.Title, song.Artist, song.Album, song.ArtworkUrl);
+}
+
+/// <summary>
+/// Spotify tracks (<c>spotify:track:{id}</c>), for a Premium listener. They start on the page's own player only; the
+/// listener's other Spotify apps and devices are never controlled.
+/// </summary>
+internal sealed class SpotifyPlaybackService(Panel container) : ServicePlaybackService(StreamingProvider.Spotify, container)
+{
+    public override bool Plays(string path) => MediaSource.IsSpotify(path);
+
+    protected override string SongDetail(string detail) => $": {detail}";
+
+    protected override Exception TooSlow(string kind) =>
+        new StreamingPlaybackUnavailableException("Spotify took too long to start this song.");
+}

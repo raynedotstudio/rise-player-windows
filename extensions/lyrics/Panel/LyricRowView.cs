@@ -250,7 +250,7 @@ internal sealed class LyricWordsView : LyricRowView
             if (state == WordState.Waiting) next = Math.Min(next, word.Timing.StartMs);
             if (state != WordState.Singing) continue;
             // A line that has just been made has no size to sweep across until it is laid out.
-            next = Math.Min(next, word.Block.ActualWidth > 0 ? word.Timing.EndMs : positionMs + 16);
+            next = Math.Min(next, WordSweep.CanSweep(word.Block) ? word.Timing.EndMs : positionMs + 16);
             sweep.Follow(word.Block, word.Timing, positionMs, isPlaying);
         }
         return next;

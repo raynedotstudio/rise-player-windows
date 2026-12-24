@@ -25,6 +25,29 @@ public sealed record MediaFormatTables(
     IReadOnlySet<string> Subtitle,
     IReadOnlySet<string> Midi);
 
+/// <summary>What a queue path is, going by its look alone. Mirrors <c>RiseMediaSource</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct RiseMediaSource
+{
+    private readonly byte stream, disc, appleMusic, spotify, youTube, youTubeMusic, midi, supported;
+
+    /// <summary>What a menu may offer for it: the values of <c>RiseMediaAction</c>, added up.</summary>
+    public readonly uint Actions;
+
+    /// <summary>An address on a network.</summary>
+    public bool IsStream => stream != 0;
+    public bool IsDisc => disc != 0;
+    /// <summary>Played by Apple Music's own player.</summary>
+    public bool IsAppleMusic => appleMusic != 0;
+    /// <summary>Played by Spotify's own player.</summary>
+    public bool IsSpotify => spotify != 0;
+    public bool IsYouTube => youTube != 0;
+    public bool IsYouTubeMusic => youTubeMusic != 0;
+    /// <summary>A MIDI file, which libmpv cannot play.</summary>
+    public bool IsMidi => midi != 0;
+    public bool IsSupported => supported != 0;
+}
+
 /// <summary>Media files: formats, embedded tags and container facts.</summary>
 public static unsafe class RiseMedia
 {
@@ -32,6 +55,13 @@ public static unsafe class RiseMedia
 
     /// <summary>Lowercase extensions with the leading dot, compared case-insensitively.</summary>
     public static MediaFormatTables Formats => Tables.Value;
+
+    /// <summary>What a queue path is. Cheap enough to ask for each row of a list.</summary>
+    public static RiseMediaSource SourceOf(string path)
+    {
+        Check(RiseNative.rise_media_source(path, out var source));
+        return source;
+    }
 
     /// <summary>
     /// Reads a file's tags, or returns false when the file is missing, unsupported or has no
@@ -147,18 +177,6 @@ public static unsafe class RiseImaging
             if (status == RiseStatus.InvalidArgument) return true;
             Check(status);
             return light;
-        }
-    }
-
-    /// <summary>The dominant colour of a BGRA image, or false when it is fully transparent.</summary>
-    public static bool TryDominantColour(ReadOnlySpan<byte> pixels, int width, int height, out Rgb colour)
-    {
-        fixed (byte* p = pixels)
-        {
-            var status = RiseNative.rise_imaging_dominant_colour(p, (nuint)pixels.Length, (nuint)width, (nuint)height, out colour);
-            if (status == RiseStatus.NotFound) return false;
-            Check(status);
-            return true;
         }
     }
 }

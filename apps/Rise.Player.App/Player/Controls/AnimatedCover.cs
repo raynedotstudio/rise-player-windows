@@ -18,7 +18,7 @@ namespace Rise.App.Player;
 /// rounded like any still cover. Frames stay on the graphics card all the way: the player draws into a texture, which is
 /// copied into the picture. All members are for the UI thread.
 /// </summary>
-internal sealed class AnimatedCover : IDisposable
+internal sealed class AnimatedCover : ICoverVideo
 {
     private readonly DispatcherQueue ui = DispatcherQueue.GetForCurrentThread();
     private readonly MediaPlayer player;
@@ -57,17 +57,17 @@ internal sealed class AnimatedCover : IDisposable
     }
 
     /// <summary>What to show; null until <see cref="Shown"/>.</summary>
-    internal ImageSource? Picture => picture;
+    public ImageSource? Picture => picture;
 
     internal bool IsPlaying { get; private set; }
 
     /// <summary>The first frame is on the picture, or on a new one after the graphics card was reset.</summary>
-    internal event Action? Shown;
+    public event Action? Shown;
 
-    internal event Action<string>? Failed;
+    public event Action<string>? Failed;
 
     /// <summary>Plays, or holds the current frame.</summary>
-    internal void SetPlaying(bool isPlaying)
+    public void SetPlaying(bool isPlaying)
     {
         IsPlaying = isPlaying;
         if (isPlaying) player.Play();

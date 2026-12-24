@@ -4,6 +4,7 @@
 #              streaming, lyrics, CD, devices). No FFI, no `unsafe`. Every platform shares it.
 #   rise-ffi   The C ABI over rise-core, built as `rise_core.dll` / `librise_core.{so,dylib}`.
 #              The only crate that crosses a language boundary; generates include/rise_core.h.
+#   rise-http  The streaming client's network requests, for shells that do not make them themselves.
 #   rise-mpv   Runtime binding to libmpv (dynamic loading), kept apart so rise-core stays safe.
 #   rise-extension         SDK for native extensions: the C ABI (include/rise_extension.h) and a
 #                          safe Rust wrapper. Extensions depend on it, never on rise-core.
@@ -12,7 +13,7 @@
 # Platform UIs (WinUI today; SwiftUI / Compose later) talk only to rise-ffi.
 [workspace]
 resolver = "2"
-members = ["rise-core", "rise-ffi", "rise-mpv", "rise-extension", "rise-extension-sample"]
+members = ["rise-core", "rise-ffi", "rise-http", "rise-mpv", "rise-extension", "rise-extension-sample"]
 
 [workspace.package]
 version = "0.2.0"
@@ -23,17 +24,37 @@ publish = false
 
 [workspace.dependencies]
 rise-core = { path = "rise-core" }
+rise-http = { path = "rise-http" }
 rise-mpv = { path = "rise-mpv" }
 
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 lofty = "0.26"
-quick-xml = "0.37"
+percent-encoding = "2.3"
+quick-xml = { version = "0.37", features = ["escape-html"] }
 rayon = "1.10"
+regex = { version = "1.11", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "http2", "system-proxy"] }
+rsa = { version = "0.9", default-features = false, features = ["std", "sha2"] }
 rusqlite = { version = "0.34", features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+sha2 = "0.10"
+memchr = "2"
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "time"] }
+unicode-normalization = "0.1"
 url = "2.5"
 walkdir = "2.5"
+windows = { version = "0.58", features = [
+    "Win32_Media_MediaFoundation",
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+] }
 
 cbindgen = { version = "0.28", default-features = false }
 

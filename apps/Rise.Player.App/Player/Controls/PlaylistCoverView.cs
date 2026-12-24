@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Rise.App.Player.Playlists;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player.Controls;
@@ -108,7 +107,7 @@ public sealed partial class PlaylistCoverView : UserControl
         IReadOnlyList<string> paths;
         try
         {
-            paths = PlaylistParser.Parse(playlist.FilePath);
+            paths = PlaylistStore.Instance.Entries(playlist);
         }
         catch (Exception)
         {

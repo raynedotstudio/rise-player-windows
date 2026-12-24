@@ -17,7 +17,7 @@ internal sealed record AppleAppFileItem(AppleAppFileEntry Entry)
 {
     public string Name => Entry.Name;
     public string Glyph => Entry.IsFolder ? "\uE8B7" : "\uE8A5";
-    public string SizeText => Entry.IsFolder ? string.Empty : MediaDeviceClassifier.FormatBytes((ulong)Entry.Size);
+    public string SizeText => Entry.IsFolder ? string.Empty : DeviceStorageText.OfBytes((ulong)Entry.Size);
     public string ModifiedText => Entry.Modified?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
 }
 

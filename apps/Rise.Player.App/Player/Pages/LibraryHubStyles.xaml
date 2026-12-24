@@ -335,10 +335,10 @@
                 <StackPanel Padding="4,0" Spacing="0">
                     <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                     <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.ArtistVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
-                    <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
+                    <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock x:Name="YearLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.YearVisibility), Mode=OneWay}" Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <RatingControl x:Name="RatingLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RatingVisibility), Mode=OneWay}" IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" />
                 </StackPanel>
             </Grid>
         </Grid>
@@ -405,7 +405,7 @@
                 </StackPanel>
                 <StackPanel Padding="4,0" Spacing="0">
                     <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
+                    <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" />
                 </StackPanel>
             </Grid>
         </Grid>
@@ -427,7 +427,7 @@
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" />
             </StackPanel>
         </Grid>
     </DataTemplate>
@@ -449,10 +449,10 @@
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                 <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.RuntimeVisibility, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.YearVisibility, Mode=OneWay}" />
-                <RatingControl IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" Visibility="{x:Bind Card.RatingVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="YearLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.YearVisibility), Mode=OneWay}" Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <RatingControl x:Name="RatingLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RatingVisibility), Mode=OneWay}" IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" />
             </StackPanel>
         </Grid>
     </DataTemplate>
@@ -494,7 +494,7 @@
                 <StackPanel Padding="4,0" Spacing="0" HorizontalAlignment="Stretch">
                     <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                     <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="40" Margin="0,4,0,0" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
+                    <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" />
                 </StackPanel>
             </Grid>
         </Grid>
@@ -530,7 +530,7 @@
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
                 <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
                 <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="32" HorizontalAlignment="Left" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Visibility="{x:Bind Card.TrackCountVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                 <!-- When the Artists page hides photos this card has no art column, so the logo goes under the name. -->
                 <Border HorizontalAlignment="Left" Visibility="{x:Bind Card.InlineSourceVisibility, Mode=OneWay}">
                     <playerctl:SourcePill Margin="0,4,0,0" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />

@@ -95,7 +95,7 @@ public sealed partial class CollectionDetailsPage
         var cover = LoadStreamingPlaylistDetailsAsync(streamingPlaylist, url, ct);
         // Apple Music gives some playlists their own animated art, on the playlist's page.
         var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
-            ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, ct)
+            ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, cancellationToken: ct)
             : NoAnimatedArt();
 
         var collection = await StreamingService.Instance.ResolveCollectionAsync(url, ct);
@@ -175,7 +175,7 @@ public sealed partial class CollectionDetailsPage
 
     private async Task LoadFeaturedArtistPhotoAsync(LibraryHubEntry artist, CancellationToken ct)
     {
-        var photo = await ArtistCardArtwork.LoadAsync(artist.Title, ArtistArtKind.Photo, settings);
+        var photo = await ArtistCardArtwork.LoadAsync(artist.Title, ApplePicture.Photo, settings);
         if (photo is not null && !ct.IsCancellationRequested) LibraryHubController.ApplyCover(artist.Card, photo);
     }
 

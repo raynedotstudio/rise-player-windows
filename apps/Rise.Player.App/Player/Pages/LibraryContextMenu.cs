@@ -242,7 +242,7 @@ public static class LibraryContextMenu
         }
         else if (service == MusicLinkService.Deezer)
         {
-            url = await DeezerPages.FindUrlAsync(kind switch
+            url = await StreamingShell.Client.DeezerPageAsync(kind switch
             {
                 LibraryHubKind.Albums => DeezerItemKind.Album,
                 LibraryHubKind.Artists => DeezerItemKind.Artist,

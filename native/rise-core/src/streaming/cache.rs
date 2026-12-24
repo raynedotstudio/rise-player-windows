@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
+use crate::files;
 
 /// The most tracks remembered. The oldest are forgotten first.
 pub const MAX_ENTRIES: usize = 5000;
@@ -131,9 +132,7 @@ impl ResolutionCache {
     fn save(&self) -> CoreResult<()> {
         let json = serde_json::to_vec(&self.entries)
             .map_err(|e| CoreError::parse("resolution cache", &e))?;
-        let temp = self.path.with_extension("json.tmp");
-        fs::write(&temp, json).map_err(|e| CoreError::io(&temp, e))?;
-        fs::rename(&temp, &self.path).map_err(|e| CoreError::io(&self.path, e))
+        files::write_whole(&self.path, &json).map_err(|e| CoreError::io(&self.path, e))
     }
 }
 

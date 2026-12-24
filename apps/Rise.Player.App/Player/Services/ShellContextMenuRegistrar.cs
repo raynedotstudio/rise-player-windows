@@ -23,7 +23,7 @@ internal static class ShellContextMenuRegistrar
 
     internal static bool IsAmmInstalled() =>
         PlayerSettingsStore.Instance.IsComponentEnabled("Amm") &&
-        Player.Extensions.ExtensionStore.ListInstalled().Any(manifest => manifest.Id == AmmManifestId);
+        Player.Extensions.ExtensionStore.Packages.Installed().Any(manifest => manifest.Id == AmmManifestId);
 
     internal static void Register()
     {

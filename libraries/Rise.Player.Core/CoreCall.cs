@@ -1,0 +1,175 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Rise.Library.Native;
+
+namespace Rise.App.Player;
+
+/// <summary>
+/// How this assembly reaches the rules it shares with the macOS and Linux apps, which live in <c>native/rise-core</c>.
+/// </summary>
+internal static class CoreCall
+{
+    public static CoreJson Json => CoreJson.Default;
+
+    public static RiseArguments With(string name, string? value) => new RiseArguments().Add(name, value);
+
+    public static RiseArguments With<T>(string name, T value, JsonTypeInfo<T> type) => new RiseArguments().Add(name, value, type);
+
+    /// <summary>Calls a rule with its arguments.</summary>
+    public static T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> result) =>
+        RiseCall.Invoke(method, arguments, [], result);
+
+    /// <summary>Reads a service's response.</summary>
+    public static T? Read<T>(string method, string response, JsonTypeInfo<T> result, RiseArguments? arguments = null) =>
+        RiseCall.Invoke(method, arguments, response, result);
+}
+
+/// <summary>Lengths cross as whole milliseconds.</summary>
+internal sealed class MillisecondsConverter : JsonConverter<TimeSpan>
+{
+    public override TimeSpan Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        TimeSpan.FromMilliseconds(reader.GetInt64());
+
+    public override void Write(Utf8JsonWriter writer, TimeSpan value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue((long)value.TotalMilliseconds);
+}
+
+/// <summary>Moments cross as Unix milliseconds.</summary>
+internal sealed class UnixMillisecondsConverter : JsonConverter<DateTimeOffset>
+{
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64());
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value.ToUnixTimeMilliseconds());
+}
+
+internal sealed class NamedConverter<T>() : JsonStringEnumConverter<T>(JsonNamingPolicy.CamelCase) where T : struct, Enum;
+
+internal sealed record ReleaseDto(string Title, uint Year, int TrackCount);
+internal sealed record PlacedAlbumDto(int? Owned, int? Release, uint Year);
+internal sealed record PlacementDto(PlacedAlbumDto[] Albums, HashSet<int> Placed);
+internal sealed record ListedSongDto(string Title, string? QueuePath);
+internal sealed record ListedAlbumDto(string Title, uint Year, ListedSongDto[] Songs);
+internal sealed record MergedSongDto(int? Owned, int[]? Listed, int TrackNumber);
+internal sealed record SongGroupDto(string Album, uint Year, MergedSongDto[] Songs);
+internal sealed record StyledText(string Text, bool IsBold, bool IsItalic, bool IsLineBreak);
+internal sealed record FoundDto(string Title, string Artist, string Album);
+internal sealed record StreamAddressDto(string? Address, string? Problem);
+internal sealed record ArtistStartDto(string Key, StreamingArtistCatalog Start, bool HasMore);
+internal sealed record SeedDto(string Path, string Title, string Artist);
+internal sealed record TransportLayoutDto(string[] Left, string[] Center, string[] Right, string[] Overflow);
+
+// Every record that crosses. This is apart from the contexts that write files, whose names must never change.
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    IgnoreReadOnlyProperties = true,
+    Converters =
+    [
+        typeof(MillisecondsConverter),
+        typeof(UnixMillisecondsConverter),
+        typeof(NamedConverter<ApplePicture>),
+        typeof(NamedConverter<AppleMusicLinkKind>),
+        typeof(NamedConverter<DeezerItemKind>),
+        typeof(NamedConverter<ExploreTab>),
+        typeof(NamedConverter<ExtensionRemoval>),
+        typeof(NamedConverter<ExtensionRuntime>),
+        typeof(NamedConverter<SearchCategory>),
+        typeof(NamedConverter<ServicePlayerProblem>),
+        typeof(NamedConverter<SpotifyPlan>),
+        typeof(NamedConverter<RequestPriority>),
+        typeof(NamedConverter<StreamFailureKind>),
+        typeof(NamedConverter<StreamingCardSize>),
+        typeof(NamedConverter<StreamingItemKind>),
+        typeof(NamedConverter<StreamingNotice>),
+        typeof(NamedConverter<StreamingProblem>),
+        typeof(NamedConverter<StreamingProvider>),
+        typeof(NamedConverter<StreamingRefKind>),
+        typeof(NamedConverter<StreamingSectionLayout>),
+    ])]
+[JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(int?))]
+[JsonSerializable(typeof(int[]))]
+[JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(long?))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(string[][]))]
+[JsonSerializable(typeof(Dictionary<string, double>))]
+[JsonSerializable(typeof(AccentShades))]
+[JsonSerializable(typeof(AppleMusicLink))]
+[JsonSerializable(typeof(AppleMusicPage))]
+[JsonSerializable(typeof(ApplePicture))]
+[JsonSerializable(typeof(AppRelease))]
+[JsonSerializable(typeof(ArtistStartDto))]
+[JsonSerializable(typeof(CatalogAlbum[]))]
+[JsonSerializable(typeof(CatalogEntry[]))]
+[JsonSerializable(typeof(CdDiscNames))]
+[JsonSerializable(typeof(CdLookupRelease))]
+[JsonSerializable(typeof(CdRipFormat))]
+[JsonSerializable(typeof(CdRipPlan))]
+[JsonSerializable(typeof(CdRipTrackDto[]))]
+[JsonSerializable(typeof(CdTextDto))]
+[JsonSerializable(typeof(DeezerItemKind))]
+[JsonSerializable(typeof(DirectStream))]
+[JsonSerializable(typeof(DiscAddress))]
+[JsonSerializable(typeof(ExploreTab))]
+[JsonSerializable(typeof(ExtensionAnswer<ExtensionListing>))]
+[JsonSerializable(typeof(ExtensionAnswer<ExtensionListing[]>))]
+[JsonSerializable(typeof(ExtensionAnswer<ExtensionRemoval>))]
+[JsonSerializable(typeof(ExtensionAnswer<PreparedExtension>))]
+[JsonSerializable(typeof(ExtensionAnswer<string>))]
+[JsonSerializable(typeof(ExtensionHostDto))]
+[JsonSerializable(typeof(ExtensionListing))]
+[JsonSerializable(typeof(FoundDto[]))]
+[JsonSerializable(typeof(ListedAlbumDto[]))]
+[JsonSerializable(typeof(List<SidebarSection>))]
+[JsonSerializable(typeof(MusicTrack))]
+[JsonSerializable(typeof(MusicTrack[]))]
+[JsonSerializable(typeof(OpenedStream))]
+[JsonSerializable(typeof(IReadOnlyList<OwnedAlbum>))]
+[JsonSerializable(typeof(IReadOnlyList<OwnedSong>))]
+[JsonSerializable(typeof(PageColours))]
+[JsonSerializable(typeof(PlacementDto))]
+[JsonSerializable(typeof(StreamingLibraryStatus))]
+[JsonSerializable(typeof(ReleaseDto[]))]
+[JsonSerializable(typeof(RemoteTrackInfo))]
+[JsonSerializable(typeof(RequestPriority))]
+[JsonSerializable(typeof(SavedPlaylist))]
+[JsonSerializable(typeof(SavedPlaylist[]))]
+[JsonSerializable(typeof(NewPlaylist))]
+[JsonSerializable(typeof(CreatedPlaylist))]
+[JsonSerializable(typeof(PlaylistSummary[]))]
+[JsonSerializable(typeof(SearchCategory))]
+[JsonSerializable(typeof(SeedDto))]
+[JsonSerializable(typeof(IReadOnlyList<SettingsSearchEntry>))]
+[JsonSerializable(typeof(SongGroupDto[]))]
+[JsonSerializable(typeof(PlayerEventDto))]
+[JsonSerializable(typeof(PlayerOrderDto))]
+[JsonSerializable(typeof(PlayerSettingsDto))]
+[JsonSerializable(typeof(ServicePlayerOpened))]
+[JsonSerializable(typeof(StationSong))]
+[JsonSerializable(typeof(SpotifyPlan))]
+[JsonSerializable(typeof(StreamAddressDto))]
+[JsonSerializable(typeof(StreamingAlbumSongs[]))]
+[JsonSerializable(typeof(StreamingArtistCatalog))]
+[JsonSerializable(typeof(StreamingArtistRef))]
+[JsonSerializable(typeof(StreamingHomeFeed))]
+[JsonSerializable(typeof(StreamingHomeItem[]))]
+[JsonSerializable(typeof(StreamingHomeTitles))]
+[JsonSerializable(typeof(StreamingItemOrigin))]
+[JsonSerializable(typeof(StreamingItemRef))]
+[JsonSerializable(typeof(Equaliser))]
+[JsonSerializable(typeof(StreamingPlaylistDetails))]
+[JsonSerializable(typeof(StreamingProvider))]
+[JsonSerializable(typeof(StreamingProvider?))]
+[JsonSerializable(typeof(StreamingResolution))]
+[JsonSerializable(typeof(StreamingSearchResults))]
+[JsonSerializable(typeof(StreamingSession))]
+[JsonSerializable(typeof(StyledText[]))]
+[JsonSerializable(typeof(SubtitleStyle))]
+[JsonSerializable(typeof(TransportLayoutDto))]
+[JsonSerializable(typeof(YtDlpInfo))]
+internal sealed partial class CoreJson : JsonSerializerContext;

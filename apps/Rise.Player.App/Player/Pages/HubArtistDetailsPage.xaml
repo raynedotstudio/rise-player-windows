@@ -187,6 +187,7 @@
                     <controls:SegmentedItem x:Name="SongsSegment" x:Uid="Hub_Songs" Tag="Songs" Foreground="{StaticResource TextBrush}" />
                 </controls:Segmented>
                 <GridView
+                    playerctl:RestingList.IsEnabled="True"
                     x:Name="AlbumsList"
                     SelectionMode="None"
                     IsItemClickEnabled="True"
@@ -196,6 +197,7 @@
                     ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
                 <ProgressBar IsIndeterminate="True" Visibility="{x:Bind Catalog.LoadingSongsVisibility, Mode=OneWay}" />
                 <ListView
+                    playerctl:RestingList.IsEnabled="True"
                     x:Name="SongsList"
                     Visibility="Collapsed"
                     Margin="-52,0,-52,0"
@@ -228,6 +230,7 @@
                     <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />
                 </controls:Segmented>
                 <GridView
+                    playerctl:RestingList.IsEnabled="True"
                     x:Name="RelatedArtistsList"
                     SelectionMode="None"
                     IsItemClickEnabled="True"

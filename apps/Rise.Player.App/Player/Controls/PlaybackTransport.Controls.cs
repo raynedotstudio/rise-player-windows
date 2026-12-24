@@ -100,7 +100,8 @@ public sealed partial class PlaybackTransport
                     StrokeThickness = 1.8,
                     Visibility = Visibility.Collapsed
                 };
-                ApplySecondaryStrokeBrush(slash);
+                UpdateStroke(slash);
+                slash.Loaded += (_, _) => UpdateStroke(slash);
                 var host = new Grid { Children = { icon, slash } };
                 element.Content = host;
                 return new TransportControlSlot { Definition = definition, Element = element, Icon = icon, IconHost = host, Slash = slash };
@@ -338,16 +339,16 @@ public sealed partial class PlaybackTransport
         ? (FontFamily)Application.Current.Resources["MediaPlayerIcons"]
         : new FontFamily(TransportControlCatalog.SegoeIcons);
 
-    private static void ApplySecondaryStrokeBrush(Line line)
+    /// <summary>Takes the colours of the theme now showing, for what cannot use a theme resource.</summary>
+    internal void RefreshTheme()
     {
-        void UpdateStroke()
-        {
-            if (LibraryHubController.ThemeBrush(line.ActualTheme, "TextFillColorSecondaryBrush") is { } value)
-                line.Stroke = value;
-        }
+        foreach (var slot in slots.Values)
+            if (slot.Slash is { } slash) UpdateStroke(slash);
+    }
 
-        UpdateStroke();
-        line.Loaded += (_, _) => UpdateStroke();
-        line.ActualThemeChanged += (_, _) => UpdateStroke();
+    private static void UpdateStroke(Line line)
+    {
+        if (LibraryHubController.ThemeBrush(line.ActualTheme, "TextFillColorSecondaryBrush") is { } value)
+            line.Stroke = value;
     }
 }

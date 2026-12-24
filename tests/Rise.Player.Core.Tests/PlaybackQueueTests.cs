@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Tests;
 
@@ -107,5 +108,32 @@ public sealed class PlaybackQueueTests
         Assert.AreEqual(0, queue.Count);
         Assert.AreEqual(0, queue.Index);
         Assert.AreEqual(0, queue.ShuffleCount);
+    }
+
+    [TestMethod]
+    public void Gather_FillsTheQueueInTheListsOrder()
+    {
+        using var queue = new PlaybackQueue(new Random(1));
+        CollectionAssert.AreEqual(new[] { 2, 3, 0 }, queue.BeginGathering("b", 1, 4));
+        Assert.AreEqual(QueueGathered.Appended, queue.Gather(2, "c", shuffling: false));
+        Assert.AreEqual(QueueGathered.Nothing, queue.Gather(3, null, shuffling: false));
+        queue.ReplaceSong("b", "b2");
+        Assert.AreEqual(QueueGathered.Inserted, queue.Gather(0, "a", shuffling: false));
+        CollectionAssert.AreEqual(new[] { "a", "b2", "c" }, queue.Files.ToArray());
+        Assert.AreEqual("b2", queue.Current);
+        queue.Append(new[] { "else" });
+        Assert.AreEqual(QueueGathered.Over, queue.Gather(3, "d", shuffling: false));
+    }
+
+    [TestMethod]
+    public void RunsOut_OnlyAtTheEndWithoutRepeat()
+    {
+        using var queue = new PlaybackQueue(new Random(1));
+        Assert.IsFalse(queue.RunsOut(RepeatMode.Off, shuffling: false));
+        queue.Replace(new[] { "a", "b" }, 0);
+        Assert.IsFalse(queue.RunsOut(RepeatMode.Off, shuffling: false));
+        queue.Index = 1;
+        Assert.IsTrue(queue.RunsOut(RepeatMode.Off, shuffling: false));
+        Assert.IsFalse(queue.RunsOut(RepeatMode.All, shuffling: false));
     }
 }

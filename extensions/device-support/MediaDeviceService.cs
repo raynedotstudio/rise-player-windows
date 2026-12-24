@@ -29,7 +29,7 @@ internal interface IMediaDeviceService : IDisposable
     Task<bool> EjectDeviceAsync(string deviceId, string? rootPath, CancellationToken cancellationToken = default);
 }
 
-internal sealed class MediaDeviceService : IMediaDeviceService
+internal sealed class MediaDeviceService(DeviceCore core) : IMediaDeviceService
 {
     private const string WpdDeviceFirmwareVersionProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 4";
     private const string WpdDeviceModelProperty = "{26D4979A-E643-4626-9E2B-736DC0C92FDC} 8";
@@ -93,7 +93,7 @@ internal sealed class MediaDeviceService : IMediaDeviceService
 
         bool ok;
         if (!string.IsNullOrWhiteSpace(info.RootPath))
-            ok = await Task.Run(() => AppleDeviceLibraryService.RenameMassStorageDevice(info.RootPath, trimmed), cancellationToken).ConfigureAwait(false);
+            ok = await AppleDeviceLibraryService.RenameMassStorageDeviceAsync(core, info.RootPath, trimmed).ConfigureAwait(false);
         else if (info.Kind == MediaDeviceKind.AppleDevice)
             ok = await Task.Run(() => LibimobiledeviceBridge.RenameDevice(info.Hardware?.Udid, trimmed), cancellationToken).ConfigureAwait(false);
         else
@@ -279,7 +279,8 @@ internal sealed class MediaDeviceService : IMediaDeviceService
         var probe = BuildProbe(info);
         var isUsbStor = probe.IsMassStorage || probe.Id.Contains("USBSTOR", StringComparison.OrdinalIgnoreCase);
 
-        if (!MediaDeviceClassifier.IsMediaDevice(probe) && !isUsbStor)
+        var kind = await core.ClassifyAsync(probe).ConfigureAwait(false);
+        if (kind is null && !isUsbStor)
         {
             if (devices.TryRemove(info.Id, out _) && enumerationCompleted)
                 DevicesChanged?.Invoke(this, EventArgs.Empty);
@@ -305,22 +306,22 @@ internal sealed class MediaDeviceService : IMediaDeviceService
         }
 
         if (hasIpodControl)
+        {
             probe = probe with { HasIpodControl = true };
+            kind = await core.ClassifyAsync(probe).ConfigureAwait(false);
+        }
 
-        if (!MediaDeviceClassifier.IsMediaDevice(probe))
+        if (kind is null)
         {
             if (devices.TryRemove(info.Id, out _) && enumerationCompleted)
                 DevicesChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
-        var kind = MediaDeviceClassifier.Classify(probe);
-        var (totalBytes, freeBytes) = (!isUsbStor && kind == MediaDeviceKind.AppleDevice)
-            ? ((ulong?)null, (ulong?)null)
-            : await ReadStorageCapacityAsync(rootFolder, rootPath, cancellationToken).ConfigureAwait(false);
+        // An iPhone or iPad shares this much with any computer. What it says itself, further down, is more exact.
+        var (totalBytes, freeBytes) = await ReadStorageCapacityAsync(rootFolder, rootPath, cancellationToken).ConfigureAwait(false);
 
         AppleDeviceHardwareInfo? hardware = null;
-        string? iconRelativePath = null;
         var resolvedName = FirstNonEmpty(
             GetString(info.Properties, WpdDeviceFriendlyNameProperty),
             probe.Name,
@@ -331,7 +332,7 @@ internal sealed class MediaDeviceService : IMediaDeviceService
         {
             var wpdMeta = rootPath is null ? WpdPropertyReader.TryRead(info.Id) : null;
             var (usbPid, usbSerialOrUdid) = QueryParentUsbPidAndSerial(info.Id);
-            var lockdown = rootPath is null ? await AppleLockdownClient.TryQueryByUdidAsync(usbSerialOrUdid).ConfigureAwait(false) : null;
+            var lockdown = rootPath is null ? await core.AskAsync(usbSerialOrUdid).ConfigureAwait(false) : null;
 
             if (!string.IsNullOrWhiteSpace(lockdown?.DeviceName))
                 resolvedName = lockdown.DeviceName;
@@ -339,10 +340,8 @@ internal sealed class MediaDeviceService : IMediaDeviceService
                 resolvedName = wpdMeta.FriendlyName;
 
             if (rootPath is not null)
-                resolvedName = ReadAppleDeviceName(rootPath, resolvedName, probe.Model);
+                resolvedName = await ReadIpodNameAsync(rootPath, resolvedName, probe.Model).ConfigureAwait(false);
 
-            var sysInfo = rootPath is not null ? AppleDeviceLibraryService.SafeReadAllText(Path.Combine(rootPath, "iPod_Control", "Device", "SysInfo")) : null;
-            var sysInfoExtended = rootPath is not null ? AppleDeviceLibraryService.SafeReadAllText(Path.Combine(rootPath, "iPod_Control", "Device", "SysInfoExtended")) : null;
             var (diskSerial, firmwareRev) = rootPath is not null
                 ? QueryStorageDescriptor(rootPath)
                 : ((string?)null, (string?)null);
@@ -360,28 +359,27 @@ internal sealed class MediaDeviceService : IMediaDeviceService
                 GetString(info.Properties, WpdDeviceModelProperty),
                 lockdown?.ModelNumber);
 
-            hardware = AppleDeviceParser.ParseHardwareInfo(
-                sysInfo,
-                sysInfoExtended,
-                resolvedName,
-                FirstNonEmpty(lockdown?.DeviceClass, wpdMeta?.Model, probe.Model),
-                usbPid,
-                FirstNonEmpty(diskSerial, wpdSerial),
-                firmwareRev,
-                wpdFirmware,
-                wpdModel,
-                FirstNonEmpty(lockdown?.UniqueDeviceId, usbSerialOrUdid),
-                FirstNonEmpty(lockdown?.DeviceEnclosureColor, lockdown?.DeviceColor),
-                lockdown?.HardwareModel);
-            iconRelativePath = AppleDeviceParser.ResolveIconRelativePath(hardware);
+            hardware = await core.IdentifyAsync(new AppleDeviceClues(
+                Name: resolvedName,
+                Model: FirstNonEmpty(lockdown?.DeviceClass, wpdMeta?.Model, probe.Model),
+                RootPath: rootPath,
+                UsbProduct: usbPid,
+                Serial: FirstNonEmpty(diskSerial, wpdSerial),
+                DiskRevision: firmwareRev,
+                Firmware: wpdFirmware,
+                ModelNumber: wpdModel,
+                Udid: FirstNonEmpty(lockdown?.UniqueDeviceId, usbSerialOrUdid),
+                Colour: FirstNonEmpty(lockdown?.DeviceEnclosureColor, lockdown?.DeviceColor),
+                HardwareModel: lockdown?.HardwareModel)).ConfigureAwait(false);
 
             if (rootPath is null)
             {
-                var (iosTotal, iosFree) = await Task.Run(() => LibimobiledeviceBridge.TryQueryDiskCapacity(hardware.Udid), cancellationToken).ConfigureAwait(false);
-                if (iosTotal is > 0)
-                    totalBytes = iosTotal;
-                if (iosFree is not null)
-                    freeBytes = iosFree;
+                var answers = await Task.Run(() => LibimobiledeviceBridge.ReadStorage(hardware.Udid), cancellationToken).ConfigureAwait(false);
+                if ((await core.ReadTelemetryAsync(answers).ConfigureAwait(false)).Storage is { } storage)
+                {
+                    totalBytes = (ulong)storage.TotalBytes;
+                    freeBytes = (ulong)storage.FreeBytes;
+                }
             }
         }
 
@@ -390,46 +388,33 @@ internal sealed class MediaDeviceService : IMediaDeviceService
             Name: resolvedName,
             Manufacturer: probe.Manufacturer,
             Model: probe.Model,
-            Kind: kind,
+            Kind: kind.Value,
             RootPath: rootPath,
             TotalBytes: totalBytes,
             FreeBytes: freeBytes,
             Hardware: hardware,
-            IconRelativePath: iconRelativePath), cancellationToken);
+            IconRelativePath: hardware?.IconPath), cancellationToken);
 
         if (stored && enumerationCompleted)
             DevicesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private static string ReadAppleDeviceName(string rootPath, string fallbackName, string fallbackModel)
+    private async Task<string> ReadIpodNameAsync(string rootPath, string fallbackName, string fallbackModel) =>
+        FirstNonEmpty(await core.ReadIpodNameAsync(rootPath).ConfigureAwait(false), ReadVolumeLabel(rootPath), fallbackName, fallbackModel, "Apple Device");
+
+    internal static string? ReadVolumeLabel(string rootPath)
     {
         try
         {
-            var deviceInfoPath = Path.Combine(rootPath, "iPod_Control", "iTunes", "DeviceInfo");
-            if (File.Exists(deviceInfoPath))
-            {
-                var name = AppleDeviceParser.ParseDeviceInfoName(File.ReadAllBytes(deviceInfoPath));
-                if (!string.IsNullOrWhiteSpace(name)) return name;
-            }
-
-            var dbPath = Path.Combine(rootPath, "iPod_Control", "iTunes", "iTunesDB");
-            if (File.Exists(dbPath))
-            {
-                var name = AppleDeviceParser.ParseMasterPlaylistName(File.ReadAllBytes(dbPath));
-                if (!string.IsNullOrWhiteSpace(name)) return name;
-            }
-
             var drive = new DriveInfo(rootPath);
-            if (drive.IsReady && !string.IsNullOrWhiteSpace(drive.VolumeLabel))
-                return drive.VolumeLabel;
+            return drive.IsReady ? drive.VolumeLabel : null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Kept broad: a damaged iTunesDB fails inside the parser, and an unplugged iPod fails as a file error.
-            Debug.WriteLine($"iPod name could not be read: {ex.Message}");
+            // Not every root path is a drive (ArgumentException), and an iPod can be unplugged meanwhile.
+            Debug.WriteLine($"Volume label could not be read: {ex.Message}");
+            return null;
         }
-
-        return FirstNonEmpty(fallbackName, fallbackModel, "Apple Device");
     }
 
     private static MediaDeviceProbe BuildProbe(DeviceInformation info)
@@ -681,5 +666,6 @@ internal sealed class MediaDeviceService : IMediaDeviceService
         return string.Empty;
     }
 
-    private static string FirstNonEmpty(params string?[] values) => AppleDeviceParser.FirstNonEmpty(values);
+    private static string FirstNonEmpty(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 }

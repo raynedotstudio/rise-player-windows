@@ -66,6 +66,7 @@
         </local:ContentUnavailableView>
 
         <GridView
+            playerctl:RestingList.IsEnabled="True"
             x:Name="PlaylistGrid"
             ItemsPanel="{StaticResource LibraryGridPanel}"
             Grid.Row="2"

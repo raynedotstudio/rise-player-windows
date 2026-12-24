@@ -54,9 +54,12 @@ internal sealed class DeviceHostBridge
 
     public string DataFolder => host.DataFolder;
 
+    public DeviceCore Core { get; }
+
     public DeviceHostBridge(IExtensionHost host)
     {
         this.host = host;
+        Core = new DeviceCore(host);
         iconCacheDir = Path.Combine(host.DataFolder, "icons");
         Directory.CreateDirectory(iconCacheDir);
     }
@@ -155,7 +158,7 @@ internal sealed class MediaDeviceItemViewModel
                    info.Name.Contains(info.Manufacturer, StringComparison.OrdinalIgnoreCase)
             ? KindLabel
             : $"{info.Manufacturer} · {KindLabel}";
-        StorageText = MediaDeviceClassifier.FormatStorageSummary(info.TotalBytes, info.FreeBytes);
+        StorageText = DeviceStorageText.Summarise(info.TotalBytes, info.FreeBytes);
         TotalBytes = info.TotalBytes;
         FreeBytes = info.FreeBytes;
         HasStorage = StorageText.Length > 0;

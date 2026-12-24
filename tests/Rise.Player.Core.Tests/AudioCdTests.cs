@@ -60,52 +60,6 @@ public sealed class AudioCdTests
     }
 
     [TestMethod]
-    public void MusicBrainzParser_PicksMediaMatchingDiscIdAndSortsTracks()
-    {
-        const string json = """
-        {
-          "releases": [{
-            "id": "release-1",
-            "title": "Test Album",
-            "date": "1999-05-01",
-            "status": "Official",
-            "artist-credit": [{ "name": "Test Artist", "joinphrase": "" }],
-            "release-group": { "genres": [{ "name": "Rock", "count": 5 }] },
-            "cover-art-archive": { "front": true },
-            "media": [
-              { "track-count": 2, "discs": [{ "id": "other" }], "tracks": [
-                { "position": 1, "title": "Wrong" }, { "position": 2, "title": "Wrong 2" } ] },
-              { "track-count": 2, "discs": [{ "id": "target" }], "tracks": [
-                { "position": 2, "title": "Second", "artist-credit": [{ "name": "Guest", "joinphrase": "" }] },
-                { "position": 1, "title": "First" } ] }
-            ]
-          }]
-        }
-        """;
-
-        var release = CdMetadataParser.ParseMusicBrainzDiscId(json, "target", 2);
-
-        Assert.IsNotNull(release);
-        Assert.AreEqual("Test Album", release.Title);
-        Assert.AreEqual("Test Artist", release.Artist);
-        Assert.AreEqual("Rock", release.Genre);
-        Assert.AreEqual(1999u, release.Year);
-        Assert.IsTrue(release.HasFrontArt);
-        Assert.AreEqual(2, release.Tracks.Count);
-        Assert.AreEqual("First", release.Tracks[0].Title);
-        Assert.AreEqual("Test Artist", release.Tracks[0].Artist);
-        Assert.AreEqual("Second", release.Tracks[1].Title);
-        Assert.AreEqual("Guest", release.Tracks[1].Artist);
-    }
-
-    [TestMethod]
-    public void MusicBrainzParser_ReturnsNullWhenNoReleasesExist()
-    {
-        Assert.IsNull(CdMetadataParser.ParseMusicBrainzDiscId("""{"releases":[]}""", "target", 2));
-        Assert.IsNull(CdMetadataParser.ParseMusicBrainzDiscId("""{"id":"target"}""", "target", 2));
-    }
-
-    [TestMethod]
     public void CdText_ParsesDiscAndTrackFieldsAcrossPacks()
     {
         var packs = new List<byte>();

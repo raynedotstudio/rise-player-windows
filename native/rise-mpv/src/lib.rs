@@ -3,11 +3,21 @@
 //! A small, safe wrapper over the parts of the libmpv client API the player core needs, loaded at
 //! runtime so the app ships (and can update) its own libmpv build without link-time coupling.
 //!
-//! This crate is not wired into the Windows app yet: `MpvPlaybackService` still drives libmpv
-//! from C#. It is the landing zone for moving the playback engine into the shared core; see
-//! `docs/rust-core-architecture.md`.
+//! [`Player`] is the playback engine built on it: loading, gapless and crossfaded changes of song,
+//! smart volume and what is known about the open file. A shell adds the picture, by making a render
+//! context on [`Mpv::raw_handle`].
 
+mod convert;
+mod meter;
+mod player;
 pub mod values;
+
+pub use convert::{Conversion, ConvertError};
+pub use meter::LoudnessMeter;
+pub use player::{
+    AudioDevice, Direct, Event as PlayerEvent, Features, Kind, LoadError, LoadRequest, Loaded,
+    Metadata, NextSong, Player, Settings, State, Track, TrackKind,
+};
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fmt;
@@ -23,8 +33,8 @@ pub enum MpvError {
     Load(String),
     /// A string argument contained an interior NUL byte.
     InvalidString,
-    /// libmpv returned this (negative) `mpv_error` code.
-    Api(i32),
+    /// libmpv returned this (negative) `mpv_error` code, which it describes so.
+    Api(i32, String),
 }
 
 impl fmt::Display for MpvError {
@@ -32,7 +42,7 @@ impl fmt::Display for MpvError {
         match self {
             Self::Load(detail) => write!(f, "could not load libmpv: {detail}"),
             Self::InvalidString => f.write_str("argument contains a NUL byte"),
-            Self::Api(code) => write!(f, "libmpv error {code}"),
+            Self::Api(code, text) => write!(f, "{text} (mpv error {code})"),
         }
     }
 }
@@ -52,6 +62,23 @@ struct RawEvent {
     data: *mut c_void,
 }
 
+#[repr(C)]
+struct RawEndFile {
+    reason: c_int,
+    error: c_int,
+    entry: i64,
+}
+
+const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_START_FILE: c_int = 6;
+const EVENT_END_FILE: c_int = 7;
+const EVENT_FILE_LOADED: c_int = 8;
+const EVENT_VIDEO_RECONFIG: c_int = 17;
+const END_REASON_EOF: c_int = 0;
+const END_REASON_ERROR: c_int = 4;
+const FORMAT_STRING: c_int = 1;
+const PROPERTY_UNAVAILABLE: c_int = -10;
+
 /// The libmpv entry points we call, resolved once at load time.
 struct Api {
     create: unsafe extern "C" fn() -> *mut RawHandle,
@@ -61,9 +88,13 @@ struct Api {
     command: unsafe extern "C" fn(*mut RawHandle, *const *const c_char) -> c_int,
     set_property_string:
         unsafe extern "C" fn(*mut RawHandle, *const c_char, *const c_char) -> c_int,
-    get_property_string: unsafe extern "C" fn(*mut RawHandle, *const c_char) -> *mut c_char,
+    get_property:
+        unsafe extern "C" fn(*mut RawHandle, *const c_char, c_int, *mut *mut c_char) -> c_int,
     free: unsafe extern "C" fn(*mut c_void),
     wait_event: unsafe extern "C" fn(*mut RawHandle, f64) -> *mut RawEvent,
+    wakeup: unsafe extern "C" fn(*mut RawHandle),
+    error_string: unsafe extern "C" fn(c_int) -> *const c_char,
+    command_string: unsafe extern "C" fn(*mut RawHandle, *const c_char) -> c_int,
     // Keeps the code the pointers above point into loaded. Must be dropped last (field order).
     _library: Library,
 }
@@ -87,21 +118,32 @@ impl Api {
             set_option_string: symbol!("mpv_set_option_string"),
             command: symbol!("mpv_command"),
             set_property_string: symbol!("mpv_set_property_string"),
-            get_property_string: symbol!("mpv_get_property_string"),
+            get_property: symbol!("mpv_get_property"),
             free: symbol!("mpv_free"),
             wait_event: symbol!("mpv_wait_event"),
+            wakeup: symbol!("mpv_wakeup"),
+            error_string: symbol!("mpv_error_string"),
+            command_string: symbol!("mpv_command_string"),
             _library: library,
         })
     }
 }
 
-/// An event from [`Mpv::wait_event`]. Event payloads are not decoded yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Event {
-    /// The `mpv_event_id` (0 is `MPV_EVENT_NONE`, i.e. the wait timed out).
-    pub id: i32,
-    /// The `mpv_error` for request replies (0 on success).
-    pub error: i32,
+/// An event from [`Mpv::wait_event`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The wait timed out or was woken, or something happened that the player has no use for.
+    Other,
+    Shutdown,
+    /// The playlist entry with this id is being opened. Ids only ever go up.
+    Started(i64),
+    /// The entry started last is open.
+    FileLoaded,
+    VideoReconfig,
+    /// The entry played to its end.
+    Ended(i64),
+    /// The entry could not be opened, or broke off.
+    Broken(i64, MpvError),
 }
 
 /// An initialised mpv player instance.
@@ -131,10 +173,17 @@ unsafe impl Sync for Mpv {}
 impl Mpv {
     /// Loads libmpv from `library`, creates a player, applies `options` (which must be set before
     /// initialisation, e.g. `vo=null` or encoding options) and initialises it.
-    pub fn new(library: &Path, options: &[(&str, &str)]) -> Result<Self, MpvError> {
+    ///
+    /// Options in `optional` may be unknown to this build of libmpv.
+    pub fn new(
+        library: &Path,
+        options: &[(&str, &str)],
+        optional: &[(&str, &str)],
+    ) -> Result<Self, MpvError> {
         let api = Api::load(library)?;
         // SAFETY: `create` has no preconditions; it returns null on allocation failure.
-        let handle = NonNull::new(unsafe { (api.create)() }).ok_or(MpvError::Api(-1))?;
+        let handle = NonNull::new(unsafe { (api.create)() })
+            .ok_or_else(|| MpvError::Api(-1, "no memory for a player".to_owned()))?;
         // From here `Drop` owns the handle, so every early return below destroys it.
         let mpv = Self {
             handle,
@@ -142,15 +191,35 @@ impl Mpv {
             wait_lock: std::sync::Mutex::new(()),
         };
         for (name, value) in options {
-            let (name, value) = (c_string(name)?, c_string(value)?);
-            // SAFETY: valid handle; both strings are NUL-terminated and outlive the call.
-            check(unsafe {
-                (mpv.api.set_option_string)(mpv.handle.as_ptr(), name.as_ptr(), value.as_ptr())
-            })?;
+            mpv.set_option(name, value)?;
+        }
+        for (name, value) in optional {
+            let _ = mpv.set_option(name, value);
         }
         // SAFETY: valid, not yet initialised handle.
-        check(unsafe { (mpv.api.initialize)(mpv.handle.as_ptr()) })?;
+        mpv.check(unsafe { (mpv.api.initialize)(mpv.handle.as_ptr()) })?;
         Ok(mpv)
+    }
+
+    /// The `mpv_handle*`, for the parts of libmpv only a shell can drive (rendering, and streams of
+    /// its own). It must not be destroyed, nor used after this player is dropped.
+    pub fn raw_handle(&self) -> *mut c_void {
+        self.handle.as_ptr().cast()
+    }
+
+    fn set_option(&self, name: &str, value: &str) -> Result<(), MpvError> {
+        let (name, value) = (c_string(name)?, c_string(value)?);
+        // SAFETY: valid handle; both strings are NUL-terminated and outlive the call.
+        self.check(unsafe {
+            (self.api.set_option_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr())
+        })
+    }
+
+    /// Runs commands written as in mpv's `input.conf`, e.g. `"cycle mute; seek 5"`.
+    pub fn command_line(&self, line: &str) -> Result<(), MpvError> {
+        let line = c_string(line)?;
+        // SAFETY: valid handle; NUL-terminated string that outlives the call.
+        self.check(unsafe { (self.api.command_string)(self.handle.as_ptr(), line.as_ptr()) })
     }
 
     /// Runs an mpv command, e.g. `["loadfile", path]`.
@@ -162,22 +231,29 @@ impl Mpv {
         let mut argv: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
         argv.push(std::ptr::null());
         // SAFETY: valid handle; `argv` is a NULL-terminated array of strings that outlive the call.
-        check(unsafe { (self.api.command)(self.handle.as_ptr(), argv.as_ptr()) })
+        self.check(unsafe { (self.api.command)(self.handle.as_ptr(), argv.as_ptr()) })
     }
 
     pub fn set_property(&self, name: &str, value: &str) -> Result<(), MpvError> {
         let (name, value) = (c_string(name)?, c_string(value)?);
         // SAFETY: valid handle; NUL-terminated strings that outlive the call.
-        check(unsafe {
+        self.check(unsafe {
             (self.api.set_property_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr())
         })
     }
 
-    /// Reads a property as a string, or `None` when it is unavailable.
+    /// Reads a property as a string, or `None` when it is unavailable right now.
     pub fn get_property(&self, name: &str) -> Result<Option<String>, MpvError> {
         let name = c_string(name)?;
-        // SAFETY: valid handle; NUL-terminated name.
-        let raw = unsafe { (self.api.get_property_string)(self.handle.as_ptr(), name.as_ptr()) };
+        let mut raw: *mut c_char = std::ptr::null_mut();
+        // SAFETY: valid handle; NUL-terminated name; for this format mpv writes one string pointer.
+        let code = unsafe {
+            (self.api.get_property)(self.handle.as_ptr(), name.as_ptr(), FORMAT_STRING, &mut raw)
+        };
+        if code == PROPERTY_UNAVAILABLE {
+            return Ok(None);
+        }
+        self.check(code)?;
         if raw.is_null() {
             return Ok(None);
         }
@@ -190,19 +266,68 @@ impl Mpv {
         Ok(Some(value))
     }
 
+    /// A property's string form, or an empty one when it cannot be read.
+    pub fn text(&self, name: &str) -> String {
+        self.get_property(name).ok().flatten().unwrap_or_default()
+    }
+
+    /// A property as a number, or `None` when it is not a finite one.
+    pub fn number(&self, name: &str) -> Option<f64> {
+        values::parse_finite(&self.text(name))
+    }
+
+    pub fn is_set(&self, name: &str) -> bool {
+        matches!(self.text(name).as_str(), "yes" | "true" | "1")
+    }
+
     /// Waits up to `timeout_seconds` (negative waits forever) for the next event.
     pub fn wait_event(&self, timeout_seconds: f64) -> Event {
         let _waiting = self
             .wait_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // SAFETY: valid handle, and `wait_lock` keeps other threads out of `mpv_wait_event`. The event is owned by mpv and valid until the next wait, and we
-        // copy out of it immediately.
+        // SAFETY: valid handle, and `wait_lock` keeps other threads out of `mpv_wait_event`. The
+        // event is owned by mpv and valid until the next wait, and we copy out of it here.
         let event = unsafe { &*(self.api.wait_event)(self.handle.as_ptr(), timeout_seconds) };
-        Event {
-            id: event.event_id,
-            error: event.error,
+        match event.event_id {
+            EVENT_SHUTDOWN => Event::Shutdown,
+            EVENT_FILE_LOADED => Event::FileLoaded,
+            EVENT_VIDEO_RECONFIG => Event::VideoReconfig,
+            EVENT_START_FILE if !event.data.is_null() => {
+                // SAFETY: the data of this event is an `mpv_event_start_file`: one entry id.
+                Event::Started(unsafe { *event.data.cast::<i64>() })
+            }
+            EVENT_END_FILE if !event.data.is_null() => {
+                // SAFETY: the data of this event is an `mpv_event_end_file`, which starts so.
+                let end = unsafe { &*event.data.cast::<RawEndFile>() };
+                match end.reason {
+                    END_REASON_EOF => Event::Ended(end.entry),
+                    END_REASON_ERROR => Event::Broken(end.entry, self.error(end.error)),
+                    _ => Event::Other,
+                }
+            }
+            _ => Event::Other,
         }
+    }
+
+    /// Makes a [`Mpv::wait_event`] in progress on another thread return now.
+    pub fn wake(&self) {
+        // SAFETY: valid handle; may be called from any thread at any time.
+        unsafe { (self.api.wakeup)(self.handle.as_ptr()) };
+    }
+
+    fn check(&self, code: c_int) -> Result<(), MpvError> {
+        if code < 0 {
+            Err(self.error(code))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn error(&self, code: c_int) -> MpvError {
+        // SAFETY: gives a static NUL-terminated string for any code.
+        let text = unsafe { CStr::from_ptr((self.api.error_string)(code)) };
+        MpvError::Api(code, text.to_string_lossy().into_owned())
     }
 }
 
@@ -218,21 +343,14 @@ fn c_string(value: &str) -> Result<CString, MpvError> {
     CString::new(value).map_err(|_| MpvError::InvalidString)
 }
 
-fn check(code: c_int) -> Result<(), MpvError> {
-    if code < 0 {
-        Err(MpvError::Api(code))
-    } else {
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_missing_library_is_a_load_error() {
-        let error = Mpv::new(Path::new("definitely-not-libmpv-2.dll"), &[]).expect_err("must fail");
+        let error =
+            Mpv::new(Path::new("definitely-not-libmpv-2.dll"), &[], &[]).expect_err("must fail");
         assert!(matches!(error, MpvError::Load(_)));
     }
 }

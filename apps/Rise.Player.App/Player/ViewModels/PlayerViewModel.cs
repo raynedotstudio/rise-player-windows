@@ -6,7 +6,6 @@ using Windows.Storage;
 using Windows.System;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Hub;
-using Rise.App.Player.Playlists;
 using Rise.App.Player.Services;
 using Rise.Library;
 using Rise.Library.Native;
@@ -114,6 +113,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (engine is ICrossfadePlayback crossfade) crossfade.CrossfadeSeconds = seconds;
     }
 
+    public void ApplySmartVolume()
+    {
+        var enabled = PlayerSettingsStore.Instance.SmartVolume;
+        foreach (var engine in Engines)
+            if (engine is ISmartVolumePlayback levelled) levelled.SmartVolume = enabled;
+    }
+
     // Starts the player most likely to be used in the background, so the first open does not wait for it: the signed-in
     // streaming service's, or else libmpv. With a service signed in, libmpv and its 30 MB wait for the first local file.
     public void WarmPlayback()
@@ -163,6 +169,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         else if (eventName == PlayerEvents.CloseSidebar)
         {
             dispatcher.Enqueue(() => { if (ShowLyrics) ToggleSidebarCommand.Execute(null); });
+        }
+        else if (eventName == PlayerEvents.ToggleSidebarPin)
+        {
+            dispatcher.Enqueue(ToggleSidebarPin);
         }
     }
 
@@ -304,6 +314,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         finally { restoringSettings = false; }
         ApplyVisualiserState();
         ApplyCrossfadeSettings();
+        ApplySmartVolume();
         _ = Task.Run(async () =>
         {
             await Task.Delay(500).ConfigureAwait(false);
@@ -456,10 +467,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void DismissResumeOffer() => ResumeOfferMs = 0;
 
-    // Streams and discs have no stable position to return to, so they never resume.
     private void OfferOrResume(string path)
     {
-        var start = ResumeStore.StartFor(path, resumable: Properties?.IsStream != true && !MediaSource.IsDisc(path));
+        var start = ResumeStore.StartFor(path);
         pendingAutoResumeMs = start.Kind == ResumeStartKind.Seek ? start.PositionMs : 0;
         ResumeOfferMs = start.Kind == ResumeStartKind.Offer ? start.PositionMs : 0;
     }
@@ -864,19 +874,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void SelectSoundProfile(string option)
     {
         if (!Enum.TryParse<SoundProfile>(option, out var profile) || !Enum.IsDefined(profile)) return;
-        var state = new EqualiserState
-        {
-            Enabled = profile != SoundProfile.Off,
-            Profile = profile.ToString(),
-            Bands = EqualiserBridge.GetPresetBands(profile)
-        };
-        EqualiserBridge.WriteState(state);
+        var state = EqualiserBridge.Choose(profile);
         lastEqualiserRevision = state.Revision;
         SoundProfile = profile;
         if (CanUseAdvanced)
         {
-            var filter = EqualiserBridge.BuildMpvFilter(state);
-            UseAdvanced(service => service.WriteProperty("af", filter));
+            UseAdvanced(service => service.WriteProperty("af", state.Filter));
         }
     }
 
@@ -933,7 +936,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             service.WriteProperty(property, option);
             // Keep mpv's own subtitle drawing off, so the overlay is the only renderer.
-            service.WriteProperty("sub-visibility", PlayerSettings.SubtitleStyle.MpvVisibility);
+            service.WriteProperty("sub-visibility", SubtitleStyle.MpvVisibility);
             Refresh();
         });
     }
@@ -1075,15 +1078,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         CurrentSubtitleStyle = style;
         UseAdvanced(service =>
         {
-            foreach (var (name, value) in style.ToMpvProperties())
-                service.WriteProperty(name, value);
-            service.WriteProperty("sub-visibility", PlayerSettings.SubtitleStyle.MpvVisibility);
+            foreach (var property in style.ToMpvProperties())
+                service.WriteProperty(property[0], property[1]);
+            service.WriteProperty("sub-visibility", SubtitleStyle.MpvVisibility);
         });
     }
 
-    private PlayerSettings.SubtitleStyle? currentSubtitleStyle;
+    private SubtitleStyle? currentSubtitleStyle;
 
-    internal PlayerSettings.SubtitleStyle CurrentSubtitleStyle
+    internal SubtitleStyle CurrentSubtitleStyle
     {
         get => currentSubtitleStyle ??= PlayerSettingsStore.Instance.LoadSubtitleStyle();
         private set { currentSubtitleStyle = value; OnPropertyChanged(); }
@@ -1549,8 +1552,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public Task<string?> PickFolderPathAsync() => folderPicker.PickFolderPathAsync();
 
     public Task RipAudioCdAsync(AudioCdDisc disc, string destinationFolder, Action<CdRipProgress> onProgress) =>
-        CdRipper.RipAsync(disc, destinationFolder, new CdRipOptions(
-            CdRipper.ParseFormat(PlayerSettingsStore.Instance.CdRipFormat), PlayerSettingsStore.Instance.CdRipBitrate), onProgress);
+        CdRipper.RipAsync(disc, destinationFolder, PlayerSettingsStore.Instance.CdRipFormat, PlayerSettingsStore.Instance.CdRipBitrate, onProgress);
 
     public async Task OpenAsync(IEnumerable<string> paths, bool scanFolder = true)
     {
@@ -1606,7 +1608,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
 
         var scanFolderTarget = scanFolder
-            && selected.Length == 1 && !MediaSource.IsStream(selected[0]) && !MediaSource.IsDisc(selected[0])
+            && selected.Length == 1 && Path.IsPathFullyQualified(selected[0]) && !MediaSource.IsDisc(selected[0])
             ? selected[0]
             : null;
         var scanToken = ++folderScanVersion;
@@ -1851,6 +1853,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         var payload = System.Text.Json.JsonSerializer.SerializeToElement(new OpenStatePayload(open), AppJsonContext.Default.OpenStatePayload);
         ExtensionRegistry.Broadcast(PlayerEvents.SidebarVisibility, payload);
+        // An extension may have loaded since the last change.
+        if (open) BroadcastSidebarPinned();
+    }
+
+    private bool isSidebarPinned = PlayerSettingsStore.Instance.LoadSidebarPinned();
+
+    /// <summary>Whether the sidebar takes a column beside the content, here and in the hub, instead of lying over it.</summary>
+    public bool IsSidebarPinned
+    {
+        get => isSidebarPinned;
+        set
+        {
+            if (!SetProperty(ref isSidebarPinned, value)) return;
+            PlayerSettingsStore.Instance.SaveSidebarPinned(value);
+            BroadcastSidebarPinned();
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleSidebarPin() => IsSidebarPinned = !IsSidebarPinned;
+
+    private void BroadcastSidebarPinned()
+    {
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new PinnedStatePayload(IsSidebarPinned), AppJsonContext.Default.PinnedStatePayload);
+        ExtensionRegistry.Broadcast(PlayerEvents.SidebarPinned, payload);
     }
 
     [RelayCommand]
@@ -1956,26 +1983,26 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     // Installs a local package that the caller has already confirmed with the user.
     // Installs a local .rmpx file after the caller has confirmed it.
     public Task InstallLocalExtensionAsync(string path) =>
-        GuardAsync(async () => OnExtensionInstalled(await Task.Run(() => ExtensionStore.Install(path))));
+        GuardAsync(async () => OnExtensionInstalled(await Task.Run(() => ExtensionStore.Packages.Install(path))));
 
     internal async Task<bool> InstallFromCatalogAsync(CatalogEntry entry)
     {
         var installed = false;
         await GuardAsync(async () =>
         {
-            var manifest = await ExtensionStore.InstallFromCatalogAsync(entry);
+            var manifest = await ExtensionStore.Packages.InstallAsync(StreamingShell.Client, entry);
             OnExtensionInstalled(manifest);
             installed = true;
         });
         return installed;
     }
 
-    private void OnExtensionInstalled(ExtensionManifest manifest)
+    private void OnExtensionInstalled(ExtensionListing manifest)
     {
         RaiseExtensionState();
         ReloadExtensionsAfterChangeInBackground();
         ExtensionLifecycle.RefreshShellMenuInBackground();
-        ShowExtensionNotice(Strings.Format("Vm_Installed_Extension.Text", manifest.Name, manifest.Version), manifest.Glyph, ExtensionStore.CacheInstalledIcon(manifest.Id, manifest.Version));
+        ShowExtensionNotice(Strings.Format("Vm_Installed_Extension.Text", manifest.Name, manifest.Version), manifest.Glyph, ExtensionStore.Packages.KeepIcon(manifest.Id));
     }
 
     public bool RemoveExtension(string id, string displayName)
@@ -1983,16 +2010,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         var removed = false;
         Guard(() =>
         {
-            var installedManifest = ExtensionStore.ListInstalled().FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+            var installedManifest = ExtensionStore.Packages.Installed().FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
             var glyph = installedManifest?.Glyph;
-            var iconPath = installedManifest is null ? null : ExtensionStore.CacheInstalledIcon(installedManifest.Id, installedManifest.Version);
-            var result = ExtensionStore.Uninstall(id);
-            if (result == ExtensionStore.RemoveResult.NotFound) return;
+            var iconPath = installedManifest is null ? null : ExtensionStore.Packages.KeepIcon(installedManifest.Id);
+            var result = ExtensionStore.Packages.Uninstall(id);
+            if (result == ExtensionRemoval.NotFound) return;
             ExtensionLifecycle.ReleaseProvider(id);
             RaiseExtensionState();
             ExtensionLifecycle.RefreshShellMenuInBackground();
             ExtensionsReloaded?.Invoke();
-            ShowExtensionNotice(result == ExtensionStore.RemoveResult.PendingRestart
+            ShowExtensionNotice(result == ExtensionRemoval.PendingRestart
                 ? Strings.Format("Vm_Removed_Pending_Restart.Text", displayName)
                 : Strings.Format("Vm_Removed.Text", displayName), glyph, iconPath);
             removed = true;
@@ -2004,7 +2031,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void ShowExtensionNotice(string message, string? glyphHex, string? iconPath)
     {
         StatusMessage = message;
-        ExtensionNoticeGlyph = ExtensionManifest.ToGlyph(glyphHex) ?? "\uE42F";
+        ExtensionNoticeGlyph = ExtensionPackages.Glyph(glyphHex) ?? "\uE42F";
         ExtensionNoticeIconPath = iconPath ?? "";
         IsExtensionNotice = true;
     }
@@ -2181,9 +2208,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void UpdateNextPath()
     {
-        if (playback is not MpvPlaybackService mpv) return;
         var next = StopAfterCurrent ? -1 : queue.PreloadIndex(RepeatMode, IsShuffling);
         var nextPath = next >= 0 ? queue.Files[next] : null;
+        if (nextPath is not null)
+            foreach (var engine in streamingPlayback)
+                if (engine is INextItemPlayback preparing && engine.Plays(nextPath)) preparing.PrepareNext(nextPath);
+
+        if (playback is not MpvPlaybackService mpv) return;
         mpv.SetNextPath(nextPath);
 
         if (queue.Count > 1 && queue.Index > 0)
@@ -2191,7 +2222,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
         if (!string.IsNullOrEmpty(nextPath) && MediaSource.IsStream(nextPath))
         {
-            if (!streaming.TryGet(nextPath, out _)) _ = PreloadStreamMetadataAsync(nextPath);
+            if (streaming.Find(nextPath) is null) _ = PreloadStreamMetadataAsync(nextPath);
             // Once the next track's stream is extracted it can be queued in mpv, so it plays on
             // without a gap and Next switches to it at once.
             if (MediaSource.IsYouTubeMusic(nextPath) && streaming.CachedDirectAudio(nextPath) is null)
@@ -2457,7 +2488,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 positionChanged = true;
             }
             Duration = Math.Max(1, state.Duration);
-            if ((state.IsPlaying || positionChanged) && state.IsSeekable && state.Duration > 0 && !MediaSource.IsDisc(queue.Current))
+            if ((state.IsPlaying || positionChanged) && state.IsSeekable && state.Duration > 0)
                 ResumeStore.Update(queue.Current, state.Position, state.Duration);
             Position = Math.Clamp(state.Position, 0, Duration);
 
@@ -2493,7 +2524,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                             lastEqualiserRevision = eqState.Revision;
                             if (Enum.TryParse<SoundProfile>(eqState.Profile, out var syncedProfile) && Enum.IsDefined(syncedProfile))
                                 SoundProfile = syncedProfile;
-                            if (CanUseAdvanced) advanced.WriteProperty("af", EqualiserBridge.BuildMpvFilter(eqState));
+                            if (CanUseAdvanced) advanced.WriteProperty("af", eqState.Filter);
                         }
                     }
                 }
@@ -2531,7 +2562,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (!chaptersLoaded && playback is IAdvancedPlaybackService chapterService && Duration > 1)
             {
                 chaptersLoaded = true;
-                var chapters = ReadChapters(chapterService, Duration);
+                var chapters = chapterService.GetChapters(Duration);
                 Chapters = chapters;
                 UpdateCurrentChapter(Position);
                 ChapterPositions = PlaybackTiming.ChapterFractions(chapters, Duration);
@@ -2570,25 +2601,26 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool VideoFitsArea(double areaWidth, double areaHeight) =>
         PlaybackTiming.VideoFitsArea(VideoAspect, areaWidth, areaHeight);
 
-    private static List<ChapterItem> ReadChapters(IAdvancedPlaybackService service, double duration)
+    /// <summary>The liveliest colour in the playing song's artwork. Null for a video, or a song without a colour to go by.</summary>
+    [ObservableProperty]
+    public partial Windows.UI.Color? ArtworkColour { get; set; }
+
+    // The last song's colour stays until the next one is known, so the tint goes straight from one to the other.
+    private async Task UpdateArtworkColourAsync(MediaProperties? media)
     {
-        var chapters = new List<ChapterItem>();
-        if (!double.TryParse(service.ReadProperty("chapter-list/count"), NumberStyles.Float, CultureInfo.InvariantCulture, out var count) || count < 1)
-            return chapters;
-        for (var i = 0; i < count; i++)
-        {
-            if (!double.TryParse(service.ReadProperty($"chapter-list/{i}/time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)) continue;
-            var title = service.ReadProperty($"chapter-list/{i}/title");
-            if (string.IsNullOrWhiteSpace(title)) title = $"Chapter {i + 1}";
-            chapters.Add(new ChapterItem(title, seconds * 1000));
-        }
-        return PlaybackTiming.WithEnds(chapters, duration * 1000);
+        Windows.UI.Color? colour = null;
+        if (media is { IsVideo: false })
+            (colour, _) = await ArtistArtColor.ExtractMediaAccentAsync(media, cacheVideoThumbnails: false, PlayerSettingsStore.Instance.CacheAlbumArt);
+        dispatcher.Enqueue(() => { if (ReferenceEquals(Properties, media)) ArtworkColour = colour; });
     }
 
     partial void OnPropertiesChanged(MediaProperties? value)
     {
         AccentColourService.UpdateFromMedia(value);
+        Run(() => UpdateArtworkColourAsync(value));
         UpdateAnimatedArtwork(value);
+        // The last song's pictures and lyrics have just been let go.
+        MemoryTrimmer.TrimSoon();
         AudioTracks = Array.Empty<PlaybackTrack>();
         SubtitleTracks = Array.Empty<PlaybackTrack>();
         SecondarySubtitleText = "";
@@ -2658,9 +2690,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         return ShareTextAsync(link is null ? info : $"{info}\n{link}", title);
     }
 
-    public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => AppleMusicPages.FindArtistUrlAsync(artistName);
+    public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => StreamingShell.Client.ArtistUrlAsync(artistName);
 
-    public Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName) => AppleMusicPages.FindAlbumUrlAsync(albumTitle, artistName);
+    public Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName) => StreamingShell.Client.AlbumUrlAsync(albumTitle, artistName);
 
     public void RevealInExplorer(string path) => ShellLauncher.RevealInExplorer(path);
 
@@ -2727,13 +2759,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public event Action? SavedPlaylistsChanged
     {
-        add => PlaylistStore.Changed += value;
-        remove => PlaylistStore.Changed -= value;
+        add => PlaylistStore.Instance.Changed += value;
+        remove => PlaylistStore.Instance.Changed -= value;
     }
 
     public async Task<string?> PickPlaylistToImportAsync()
     {
-        var paths = await picker.PickFilesAsync(PlaylistFormats.Extensions);
+        var paths = await picker.PickFilesAsync(Rise.App.Player.SavedPlaylists.Extensions);
         return paths.Count == 0 ? null : paths[0];
     }
 
@@ -2746,31 +2778,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         return paths.Count > 0 ? paths[0] : null;
     }
 
-    public async Task<SavedPlaylist?> SetPlaylistCoverAsync(SavedPlaylist playlist, string? sourcePath)
+    public Task<SavedPlaylist?> SetPlaylistCoverAsync(SavedPlaylist playlist, string? sourcePath) =>
+        WithPlaylistsAsync<SavedPlaylist?>(playlists => playlists.SetCover(playlist, sourcePath), null, "Vm_Playlist_Edit_Failed.Text");
+
+    public Task<SavedPlaylist?> SetPlaylistDescriptionAsync(SavedPlaylist playlist, string? description) =>
+        WithPlaylistsAsync<SavedPlaylist?>(playlists => playlists.SetDescription(playlist, description), null, "Vm_Playlist_Edit_Failed.Text");
+
+    // Files are read and written off the UI thread. A failure is shown, and gives the fallback.
+    private async Task<T> WithPlaylistsAsync<T>(Func<SavedPlaylists, T> work, T fallback, string failedKey)
     {
-        SavedPlaylist? updated = null;
-        await GuardAsync(async () =>
-        {
-            updated = await Task.Run(() => PlaylistStore.SetCover(playlist, sourcePath));
-        }, ex => Error = Strings.Format("Vm_Playlist_Edit_Failed.Text", ex.Message));
-        return updated;
+        var answer = fallback;
+        await GuardAsync(async () => answer = await Task.Run(() => work(PlaylistStore.Instance)), ex => Error = Strings.Format(failedKey, ex.Message));
+        return answer;
     }
 
-    public async Task<SavedPlaylist?> SetPlaylistDescriptionAsync(SavedPlaylist playlist, string? description)
-    {
-        SavedPlaylist? updated = null;
-        await GuardAsync(async () =>
-        {
-            updated = await Task.Run(() => PlaylistStore.SetDescription(playlist, description));
-            // XSPF files carry the description too, so keep an imported XSPF file in step with the saved value.
-            if (updated is not null && Playlists.PlaylistFormats.FromPath(updated.FilePath) == Playlists.PlaylistFormat.Xspf)
-            {
-                var entries = PlaylistParser.Parse(updated.FilePath);
-                PlaylistWriter.Write(updated.FilePath, entries, updated.Description);
-            }
-        }, ex => Error = Strings.Format("Vm_Playlist_Edit_Failed.Text", ex.Message));
-        return updated;
-    }
+    private Task WithPlaylistsAsync(Action<SavedPlaylists> work, string failedKey) =>
+        GuardAsync(() => Task.Run(() => work(PlaylistStore.Instance)), ex => Error = Strings.Format(failedKey, ex.Message));
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> PlaylistSaveChoices = new Dictionary<string, IReadOnlyList<string>>
     {
@@ -2783,131 +2806,61 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     // Creates a playlist file in the library's playlist folder and saves a reference to it.
     public async Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IEnumerable<string> paths)
     {
-        SavedPlaylist? created = null;
-        var snapshot = paths.ToArray();
-        await GuardAsync(async () =>
-        {
-            var file = await Task.Run(() =>
-            {
-                Directory.CreateDirectory(PlaylistStore.FolderPath);
-                var path = PlaylistStore.FreePath(playlist.Name);
-                PlaylistWriter.Write(path, snapshot);
-                return path;
-            });
-            created = new SavedPlaylist(playlist.Name, file, Description: playlist.Description);
-            PlaylistStore.Add(created);
-            // Last, and on its own: a picture that can't be copied should not cost the user the playlist.
-            if (playlist.CoverPath is { } cover) created = await SetPlaylistCoverAsync(created, cover) ?? created;
-        }, ex => Error = Strings.Format("Vm_Playlist_Export_Failed.Text", ex.Message));
-        return created;
+        var entries = paths.ToArray();
+        var created = await WithPlaylistsAsync<CreatedPlaylist?>(playlists => playlists.Create(playlist, entries), null, "Vm_Playlist_Export_Failed.Text");
+        if (created?.CoverProblem is { } problem) Error = Strings.Format("Vm_Playlist_Edit_Failed.Text", problem);
+        return created?.Playlist;
     }
 
     // Appends tracks to an existing playlist file, skipping tracks it already contains.
     public Task AddPathsToPlaylistAsync(SavedPlaylist playlist, IEnumerable<string> paths)
     {
         var additions = paths.ToArray();
-        return GuardAsync(() => Task.Run(() =>
-        {
-            var existing = PlaylistParser.Parse(playlist.FilePath);
-            var merged = existing.Concat(additions.Where(p => !existing.Contains(p, StringComparer.OrdinalIgnoreCase))).ToArray();
-            PlaylistWriter.Write(playlist.FilePath, merged, playlist.Description);
-        }), ex => Error = Strings.Format("Vm_Playlist_Export_Failed.Text", ex.Message));
+        return WithPlaylistsAsync(playlists => playlists.Append(playlist, additions), "Vm_Playlist_Export_Failed.Text");
     }
 
-    // Parses the file first so an unreadable or empty playlist is rejected before it is saved.
+    // An unreadable or empty playlist is not saved.
     public async Task<SavedPlaylist?> ImportPlaylistAsync(string playlistPath)
     {
-        SavedPlaylist? imported = null;
-        await GuardAsync(async () =>
-        {
-            var entries = await Task.Run(() => PlaylistParser.Parse(playlistPath));
-            if (entries.Count == 0)
-            {
-                Error = Strings.Get("Vm_Playlist_Empty.Text");
-                return;
-            }
-            imported = new SavedPlaylist(Path.GetFileNameWithoutExtension(playlistPath), playlistPath,
-                Description: PlaylistParser.TryReadDescription(playlistPath));
-            PlaylistStore.Add(imported);
-        }, ex => Error = Strings.Format("Vm_Playlist_Import_Failed.Text", ex.Message));
+        var (isRead, imported) = await WithPlaylistsAsync<(bool, SavedPlaylist?)>(playlists => (true, playlists.Import(playlistPath)), default, "Vm_Playlist_Import_Failed.Text");
+        if (isRead && imported is null) Error = Strings.Get("Vm_Playlist_Empty.Text");
         return imported;
     }
 
-    public async Task<IReadOnlyList<string>> LoadPlaylistEntriesAsync(SavedPlaylist playlist)
-    {
-        IReadOnlyList<string> entries = [];
-        await GuardAsync(async () => entries = await Task.Run(() => PlaylistParser.Parse(playlist.FilePath)),
-            ex => Error = Strings.Format("Vm_Playlist_Import_Failed.Text", ex.Message));
-        return entries;
-    }
+    public Task<IReadOnlyList<string>> LoadPlaylistEntriesAsync(SavedPlaylist playlist) =>
+        WithPlaylistsAsync<IReadOnlyList<string>>(playlists => playlists.Entries(playlist), Array.Empty<string>(), "Vm_Playlist_Import_Failed.Text");
 
-    // Counts each playlist's tracks and sums their runtime from the library index. Files are read off the UI thread.
+    // Each playlist's number of tracks, and their running time as far as the library knows it.
     public async Task<IReadOnlyList<PlaylistSummary>> LoadPlaylistSummariesAsync()
     {
-        var playlists = SavedPlaylists;
-        var durations = LibraryIndexer.Items
-            .GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Duration, StringComparer.OrdinalIgnoreCase);
-        var summaries = new List<PlaylistSummary>(playlists.Count);
-        foreach (var playlist in playlists)
-        {
-            var entries = await LoadPlaylistEntriesAsync(playlist);
-            var duration = TimeSpan.FromTicks(entries.Sum(path => durations.TryGetValue(path, out var d) ? d.Ticks : 0));
-            summaries.Add(new PlaylistSummary(playlist, entries.Count, duration));
-        }
+        var indexer = LibraryIndexer;
+        var summaries = await WithPlaylistsAsync(playlists => playlists.Summaries(indexer.Index), Array.Empty<PlaylistSummary>(), "Vm_Playlist_Import_Failed.Text");
+        if (summaries.LastOrDefault(summary => summary.Problem is not null)?.Problem is { } problem)
+            Error = Strings.Format("Vm_Playlist_Import_Failed.Text", problem);
         return summaries;
     }
 
     // Removes only the saved reference. The playlist file stays on disk.
-    public void RemoveSavedPlaylist(SavedPlaylist playlist) => ReportFailure(() => PlaylistStore.Remove(playlist), "Vm_Playlist_Remove_Failed.Text");
+    public void RemoveSavedPlaylist(SavedPlaylist playlist) => ReportFailure(() => PlaylistStore.Instance.Remove(playlist), "Vm_Playlist_Remove_Failed.Text");
 
-    public void RenameSavedPlaylist(SavedPlaylist playlist, string name) => ReportFailure(() => PlaylistStore.Rename(playlist, name), "Vm_Playlist_Rename_Failed.Text");
+    public void RenameSavedPlaylist(SavedPlaylist playlist, string name) => ReportFailure(() => PlaylistStore.Instance.Rename(playlist, name), "Vm_Playlist_Rename_Failed.Text");
 
     // Writes a copy of the playlist's entries to a new file. The format follows the chosen extension.
-    public Task ExportPlaylistAsync(SavedPlaylist playlist, string destinationPath)
-    {
-        return GuardAsync(async () =>
-        {
-            var entries = await Task.Run(() => PlaylistParser.Parse(playlist.FilePath));
-            await Task.Run(() => PlaylistWriter.Write(destinationPath, entries, playlist.Description));
-        }, ex => Error = Strings.Format("Vm_Playlist_Export_Failed.Text", ex.Message));
-    }
+    public Task ExportPlaylistAsync(SavedPlaylist playlist, string destinationPath) =>
+        WithPlaylistsAsync(playlists => playlists.Export(playlist, destinationPath), "Vm_Playlist_Export_Failed.Text");
 
-    // Moves one entry by offset (-1 up, +1 down) and rewrites the file. Out-of-range moves are ignored.
-    public Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset)
-    {
-        return EditPlaylistEntriesAsync(playlist, entries =>
-        {
-            var target = index + offset;
-            if (index < 0 || index >= entries.Count || target < 0 || target >= entries.Count) return;
-            (entries[index], entries[target]) = (entries[target], entries[index]);
-        });
-    }
+    // Moves one entry by offset (-1 up, +1 down). Out-of-range moves are ignored.
+    public Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset) =>
+        WithPlaylistsAsync(playlists => playlists.MoveEntry(playlist, index, offset), "Vm_Playlist_Edit_Failed.Text");
 
-    public Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index)
-    {
-        return EditPlaylistEntriesAsync(playlist, entries =>
-        {
-            if (index >= 0 && index < entries.Count) entries.RemoveAt(index);
-        });
-    }
-
-    private Task EditPlaylistEntriesAsync(SavedPlaylist playlist, Action<List<string>> edit)
-    {
-        return GuardAsync(async () =>
-        {
-            var entries = await Task.Run(() => PlaylistParser.Parse(playlist.FilePath).ToList());
-            edit(entries);
-            await Task.Run(() => PlaylistWriter.Write(playlist.FilePath, entries, playlist.Description));
-        }, ex => Error = Strings.Format("Vm_Playlist_Edit_Failed.Text", ex.Message));
-    }
+    public Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index) =>
+        WithPlaylistsAsync(playlists => playlists.RemoveEntry(playlist, index), "Vm_Playlist_Edit_Failed.Text");
 
     // Copies the queue on the UI thread so the background write never reads a queue that playback is changing.
     public Task ExportQueueAsync(string playlistPath)
     {
         var snapshot = queue.Files.ToArray();
-        return GuardAsync(() => Task.Run(() => PlaylistWriter.Write(playlistPath, snapshot)),
-            ex => Error = Strings.Format("Vm_Playlist_Export_Failed.Text", ex.Message));
+        return WithPlaylistsAsync(playlists => playlists.Write(playlistPath, snapshot), "Vm_Playlist_Export_Failed.Text");
     }
 
     public async Task OpenRecentAsync(RecentlyPlayedItem item)
@@ -2985,7 +2938,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             });
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Text.Json.JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
         {
             Debug.WriteLine(ex);
         }

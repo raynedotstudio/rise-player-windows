@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
@@ -285,6 +286,7 @@ internal sealed partial class HubSearchPage : UserControl
                 ItemTemplate = CardTemplateFor(section.Category),
                 ItemContainerStyle = (Style)Application.Current.Resources["GridViewItemMediaCardStyle"],
             };
+        RestingList.SetIsEnabled(list, true);
         list.SelectionMode = ListViewSelectionMode.None;
         list.IsItemClickEnabled = true;
         ScrollViewer.SetIsVerticalScrollChainingEnabled(list, false);
@@ -358,7 +360,7 @@ internal sealed partial class HubSearchPage : UserControl
     private Task<Uri?> LoadCoverUriAsync(LibraryHubEntry entry, SearchCategory kind) => kind switch
     {
         SearchCategory.Videos => VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails),
-        SearchCategory.Artists => ArtistCardArtwork.LoadAsync(entry.Title, ArtistArtKind.Photo, settings),
+        SearchCategory.Artists => ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Photo, settings),
         _ => AlbumCardArtwork.LoadAsync(entry, settings.CacheAlbumArt),
     };
 

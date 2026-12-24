@@ -118,7 +118,7 @@ public sealed partial class SettingsTextPage : UserControl
     }
 
     // Subtitle font and colour controls must be filled before any change event can save the style.
-    private void SyncSubtitleControls(PlayerSettings.SubtitleStyle style)
+    private void SyncSubtitleControls(SubtitleStyle style)
     {
         SubtitleSizeSlider.Value = style.FontSize;
         SubtitleShadowSlider.Value = style.ShadowDepth;
@@ -220,18 +220,18 @@ public sealed partial class SettingsTextPage : UserControl
         RefreshSubtitlePreview(style);
     }
 
-    private PlayerSettings.SubtitleStyle? BuildSubtitleStyle()
+    private SubtitleStyle? BuildSubtitleStyle()
     {
         var text = SubtitleTextColourCombo?.SelectedItem as ComboBoxItem;
         var outline = SubtitleOutlineColourCombo?.SelectedItem as ComboBoxItem;
         var background = SubtitleBackgroundColourCombo?.SelectedItem as ComboBoxItem;
         if (text is null || outline is null || background is null || SubtitleSizeSlider is null) return null;
-        return new PlayerSettings.SubtitleStyle(
+        return new SubtitleStyle(
             FontSize: (int)SubtitleSizeSlider.Value,
             TextColour: (string)text.Tag,
             Outline: SubtitleOutlineToggle.IsOn,
             OutlineColour: (string)outline.Tag,
-            OutlineSize: PlayerSettings.SubtitleStyle.Default.OutlineSize,
+            OutlineSize: SubtitleStyle.Default.OutlineSize,
             ShadowDepth: (int)SubtitleShadowSlider.Value,
             Background: SubtitleBackgroundToggle.IsOn,
             BackgroundColour: (string)background.Tag,
@@ -256,7 +256,7 @@ public sealed partial class SettingsTextPage : UserControl
     }
 
     // Mirrors PlayerPage.ApplySubtitleOverlayStyle so the preview matches the rendered overlay.
-    private void RefreshSubtitlePreview(PlayerSettings.SubtitleStyle style)
+    private void RefreshSubtitlePreview(SubtitleStyle style)
     {
         if (SubtitlePreviewText is null) return;
         SubtitleStyling.ApplyText(SubtitlePreviewText, SubtitlePreviewShadow, SubtitlePreviewShadowOffset, style);

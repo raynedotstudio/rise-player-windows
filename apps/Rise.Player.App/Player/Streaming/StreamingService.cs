@@ -1,6 +1,5 @@
 using System;
 using Rise.App.Player.Services;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,7 +19,8 @@ internal sealed record MusicCollection(IReadOnlyList<MusicTrack> Tracks, string?
 /// </summary>
 internal interface IRemoteTrackLookup
 {
-    bool TryGet(string path, out RemoteTrackInfo info);
+    /// <summary>What the song at a path is called, or null when nobody said.</summary>
+    RemoteTrackInfo? Find(string path);
     byte[]? GetCachedArtwork(string path);
 }
 
@@ -43,7 +43,7 @@ internal interface IStreamingService : IRemoteTrackLookup
     Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default);
     Task<RemoteTrackInfo?> GetMetadataAsync(string url, CancellationToken cancellationToken = default);
     Task<byte[]?> GetArtworkAsync(string path, CancellationToken cancellationToken = default);
-    Task<StreamResolver.ResolvedStream> ResolveDirectStreamAsync(string url, CancellationToken cancellationToken = default);
+    Task<OpenedStream> ResolveDirectStreamAsync(string url, CancellationToken cancellationToken = default);
     /// <summary>A still-usable direct stream behind a YouTube link, without waiting; null when none is ready.</summary>
     DirectStream? CachedDirectAudio(string watchUrl);
     /// <summary>The direct audio stream behind a YouTube link, extracted now if needed. Null when it cannot be.</summary>
@@ -62,138 +62,89 @@ internal sealed class StreamingService : IStreamingService
 {
     internal static StreamingService Instance { get; } = new();
 
-    // The song behind each track queued for a service's own player, so it can be played elsewhere when the service
-    // cannot play it.
-    private readonly ConcurrentDictionary<string, MusicTrack> serviceTracks = new(StringComparer.Ordinal);
-
-    private sealed record Album(MusicCollection Songs);
-
-    private readonly SessionLookupCache<Album> albums = new(capacity: 64);
-
     private StreamingService()
     {
     }
 
-    public bool IsYouTubeResolverAvailable => YtDlp.IsInstalled();
+    public bool IsYouTubeResolverAvailable => StreamingShell.Client.YtDlp.IsInstalled;
 
     public bool IsCollectionLink(string url) =>
         AppleMusicLinkParser.IsAppleMusicUrl(url) || SpotifyLinkParser.IsSpotifyUrl(url);
 
-    // An album's songs do not change, unlike a playlist's, so they are read once a session. What a service gives
-    // depends on who is signed in, so that is part of the key.
     public async Task<MusicCollection> ResolveCollectionAsync(string url, CancellationToken cancellationToken = default)
     {
-        if (!IsAlbumLink(url)) return await ReadCollectionAsync(url, cancellationToken).ConfigureAwait(false);
-        var key = $"{await Task.Run(() => StreamingSessionStore.SignedInProvider, cancellationToken).ConfigureAwait(false)}\n{url}";
-        var album = await albums.GetOrAddAsync(key, async () => new Album(await ReadCollectionAsync(url, CancellationToken.None).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);
-        if (album!.Songs.Error is not null) albums.Remove(key);
-        return album.Songs;
+        if (!IsCollectionLink(url)) return MusicCollection.Failure("This link is not a supported music service link.");
+        var found = await StreamingShell.Client.CollectionAsync(url, cancellationToken).ConfigureAwait(false);
+        return found.Problem is { } problem
+            ? MusicCollection.Failure(AppleMusicLinkParser.IsAppleMusicUrl(url) ? AppleMusicText(problem) : SpotifyText(problem))
+            : MusicCollection.Success(found.Tracks);
     }
 
-    private static bool IsAlbumLink(string url) =>
-        AppleMusicLink.TryParse(url, out var apple) ? apple.Kind == AppleMusicLinkKind.Album
-        : SpotifyLinkParser.TryParseUrl(url, out var spotify) && spotify.Kind == SpotifyLinkKind.Album;
-
-    private static async Task<MusicCollection> ReadCollectionAsync(string url, CancellationToken cancellationToken)
+    private static string AppleMusicText(StreamingProblem problem) => problem switch
     {
-        if (AppleMusicLinkParser.IsAppleMusicUrl(url))
-        {
-            var resolution = await AppleMusicResolver.ResolveAsync(url, cancellationToken).ConfigureAwait(false);
-            return resolution.Error is null
-                ? MusicCollection.Success(resolution.Tracks)
-                : MusicCollection.Failure(resolution.Error);
-        }
-        if (SpotifyLinkParser.IsSpotifyUrl(url))
-            return await SpotifyResolver.ResolveAsync(url, cancellationToken).ConfigureAwait(false);
-        return MusicCollection.Failure("This link is not a supported music service link.");
-    }
+        StreamingProblem.NotSupported => Strings.Get("Vm_AppleMusic_LinkNotSupported.Text"),
+        StreamingProblem.SignIn => "Sign in to Apple Music in Settings > Streaming services to open playlists, mixes and library items.",
+        StreamingProblem.SignInForStation => "Sign in to Apple Music in Settings > Streaming services to play radio stations.",
+        StreamingProblem.SignInForVideo => Strings.Get("Vm_MusicVideo_SignIn.Text"),
+        StreamingProblem.SessionExpired => Strings.Get("Vm_AppleMusic_SessionExpired.Text"),
+        StreamingProblem.StationUnavailable => "Apple Music couldn't open this station.",
+        StreamingProblem.VideoNotFound => Strings.Get("Vm_MusicVideo_NotFound.Text"),
+        _ => "Apple Music returned no playable tracks for this link.",
+    };
 
-    // A song in the library plays from there.
-    // A music video is found somewhere it plays as video (MusicVideoResolver): no service's song player shows one.
-    // A Spotify track plays in full in Spotify's own player for a signed-in listener, unless Spotify has said it cannot
-    // here. A signed-in Apple Music subscriber hears Apple Music songs in full from Apple Music itself. Anything else
-    // is matched to a full YouTube Music upload, falling back to the service's preview clip.
-    public Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default)
-    {
-        if (track.LibraryPath is { } own) return Task.FromResult<string?>(own);
-        if (track.IsVideo) return MusicVideoResolver.ResolveAsync(track, cancellationToken);
-        if (track.SpotifyId is { } spotifyId && SpotifyTrackUri.IsTrackId(spotifyId) &&
-            SpotifyPlaybackAvailability.CanPlay && StreamingSessionStore.HasSignedIn(StreamingProvider.Spotify))
-        {
-            var path = SpotifyTrackUri.Create(spotifyId);
-            serviceTracks[path] = track;
-            return Task.FromResult<string?>(path);
-        }
-        return ResolveOutsideSpotifyAsync(track, cancellationToken);
-    }
+    private static string SpotifyText(StreamingProblem problem) => problem == StreamingProblem.NotSupported
+        ? "This is not a recognised Spotify track, album, artist or playlist link."
+        : "Spotify returned no readable tracks for this link.";
 
-    public Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default)
-    {
-        if (!serviceTracks.TryGetValue(path, out var track))
-        {
-            // A queue put back from an earlier session knows only what its songs are called.
-            if (!TryGet(path, out var info) || string.IsNullOrWhiteSpace(info.Title)) return Task.FromResult<string?>(null);
-            track = new MusicTrack(info.Title, info.Artist, info.Album, info.ArtworkUrl, null, TimeSpan.Zero);
-        }
-        return MediaSource.IsAppleMusic(path)
-            ? ResolveOutsideServicesAsync(track, cancellationToken)
-            : ResolveOutsideSpotifyAsync(track, cancellationToken);
-    }
+    public Task<string?> ResolvePlayableUrlAsync(MusicTrack track, CancellationToken cancellationToken = default) =>
+        StreamingShell.Client.PlayableAsync(track, cancellationToken);
 
-    private async Task<string?> ResolveOutsideSpotifyAsync(MusicTrack track, CancellationToken cancellationToken)
-    {
-        if (track.AppleMusicId is { } appleMusicId && StreamingSessionStore.IsSignedIn(StreamingProvider.AppleMusic))
-        {
-            var path = AppleMusicTrackUri.Create(appleMusicId);
-            serviceTracks[path] = track;
-            return path;
-        }
-        return await ResolveOutsideServicesAsync(track, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task<string?> ResolveOutsideServicesAsync(MusicTrack track, CancellationToken cancellationToken)
-    {
-        var watchUrl = await YtDlp.ResolveTrackAsync(track, cancellationToken).ConfigureAwait(false);
-        if (watchUrl is not null) return watchUrl;
-        return string.IsNullOrWhiteSpace(track.PreviewUrl) ? null : track.PreviewUrl;
-    }
+    public Task<string?> ResolveFallbackUrlAsync(string path, CancellationToken cancellationToken = default) =>
+        StreamingShell.Client.FallbackAsync(path, cancellationToken);
 
     // Apple Music and Spotify playlists carry details; any other link gives null.
     public Task<StreamingPlaylistDetails?> GetPlaylistDetailsAsync(string url, CancellationToken cancellationToken = default) =>
-        SpotifyLinkParser.IsSpotifyUrl(url)
-            ? SpotifyResolver.GetPlaylistDetailsAsync(url, cancellationToken)
-            : AppleMusicResolver.GetPlaylistDetailsAsync(url, cancellationToken);
+        StreamingShell.Client.PlaylistDetailsAsync(url, cancellationToken);
 
     public Task<RemoteTrackInfo?> GetMetadataAsync(string url, CancellationToken cancellationToken = default) =>
-        StreamMetadata.ResolveAsync(url, cancellationToken);
+        MediaSource.IsYouTube(url) ? StreamingShell.Client.StreamInfoAsync(url, cancellationToken) : Task.FromResult<RemoteTrackInfo?>(null);
 
     public Task<byte[]?> GetArtworkAsync(string path, CancellationToken cancellationToken = default) =>
-        RemoteTrackRegistry.GetArtworkAsync(path, cancellationToken);
+        StreamingShell.Client.TrackArtworkAsync(path, cancellationToken);
 
-    public Task<StreamResolver.ResolvedStream> ResolveDirectStreamAsync(string url, CancellationToken cancellationToken = default) =>
-        StreamResolver.ResolveAsync(url, cancellationToken);
+    public Task<OpenedStream> ResolveDirectStreamAsync(string url, CancellationToken cancellationToken = default) =>
+        StreamingShell.Client.OpenStreamAsync(url, cancellationToken);
 
-    public DirectStream? CachedDirectAudio(string watchUrl) => YtDlp.CachedDirectAudio(watchUrl);
+    /// <summary>What to tell the user about a stream that cannot be opened.</summary>
+    internal static string Describe(StreamFailure failure, string url) => failure.Kind switch
+    {
+        StreamFailureKind.Refused => $"The stream URL returned HTTP {failure.Status}. The stream may be unavailable or expired.",
+        StreamFailureKind.Protected => "This stream is protected with Widevine, PlayReady, or FairPlay DRM. Encrypted DRM streams cannot be decrypted without a licensed CDM.",
+        StreamFailureKind.ProtectedSmoothStreaming => "This Smooth Streaming manifest uses DRM encryption, which libmpv cannot decrypt.",
+        _ => $"Unable to reach '{new Uri(url).Host}'.",
+    };
+
+    public DirectStream? CachedDirectAudio(string watchUrl) => StreamingShell.Client.ReadyStream(watchUrl);
 
     public Task<DirectStream?> ResolveDirectAudioAsync(string watchUrl, CancellationToken cancellationToken = default) =>
-        YtDlp.ResolveDirectAudioAsync(watchUrl, urgent: true, cancellationToken);
+        StreamingShell.Client.DirectStreamAsync(watchUrl, isUrgent: true, cancellationToken);
 
-    public void ForgetDirectAudio(string watchUrl) => YtDlp.ForgetDirectAudio(watchUrl);
+    public void ForgetDirectAudio(string watchUrl) => StreamingShell.Client.ForgetStream(watchUrl);
 
     public async Task PreparePlaybackAsync(string url)
     {
         if (!MediaSource.IsStream(url)) return;
         try
         {
-            if (MediaSource.IsYouTubeMusic(url)) await YtDlp.ResolveDirectAudioAsync(url, urgent: false).ConfigureAwait(false);
-            else await StreamResolver.ResolveAsync(url).ConfigureAwait(false);
+            if (MediaSource.IsYouTubeMusic(url)) await StreamingShell.Client.DirectStreamAsync(url, isUrgent: false).ConfigureAwait(false);
+            else await StreamingShell.Client.OpenStreamAsync(url).ConfigureAwait(false);
         }
         catch (Exception ex) { AppLog.Append("streaming.log", $"Preparing {url} failed: {ex.Message}"); }
     }
 
-    public void Register(string path, RemoteTrackInfo info) => RemoteTrackRegistry.Register(path, info);
+    public void Register(string path, RemoteTrackInfo info) => StreamingShell.Client.SetTrackDetails(path, info);
 
-    public bool TryGet(string path, out RemoteTrackInfo info) => RemoteTrackRegistry.TryGet(path, out info);
+    public RemoteTrackInfo? Find(string path) => StreamingShell.Client.TrackDetails(path);
 
-    public byte[]? GetCachedArtwork(string path) => RemoteTrackRegistry.GetCachedArtwork(path);
+    public byte[]? GetCachedArtwork(string path) => StreamingShell.Client.ReadyArtwork(path);
 }

@@ -77,6 +77,27 @@ public sealed class PlaybackQueue : IDisposable
     /// </summary>
     public void Arrange(IReadOnlyList<int> order, bool shuffling) => Update(() => native.Arrange(order, shuffling));
 
+    /// <summary><see cref="Arrange"/>, as an edit that can be undone. False when that is the order already.</summary>
+    public bool Edit(IReadOnlyList<int> order, bool shuffling) => Update(() => native.Edit(order, shuffling));
+
+    /// <summary>Adds tracks at the end of what plays, or straight after the current one, without disturbing the order of the rest.</summary>
+    public void Add(IReadOnlyList<string> paths, bool playNext, bool shuffling) => Update(() => native.Add(paths, playNext, shuffling));
+
+    /// <summary>
+    /// Removes tracks, as an edit that can be undone. When the current one goes, the next that stays takes its place, or
+    /// else the last one before it.
+    /// </summary>
+    public QueueRemoval Remove(IReadOnlyCollection<int> positions, bool shuffling) => Update(() => native.Remove(positions, shuffling));
+
+    /// <summary>Whether the queue is still as the last edit left it.</summary>
+    public bool CanUndo => state.CanUndo;
+
+    /// <summary>
+    /// Takes the last edit back, and gives whether the queue shuffles now; null when there is nothing to undo. The current
+    /// track plays on.
+    /// </summary>
+    public bool? Undo(bool shuffling) => Update(() => native.Undo(shuffling));
+
     /// <summary>Makes a track current without disturbing the order: a shuffle carries on from where that track is in it.</summary>
     public void JumpTo(int index, bool shuffling)
     {
@@ -89,6 +110,24 @@ public sealed class PlaybackQueue : IDisposable
             return;
         }
     }
+
+    /// <summary>
+    /// Starts a queue with the first song of an album or playlist of <paramref name="total"/>, which is at
+    /// <paramref name="place"/> in it. Gives the places of the others, in the order to look them up.
+    /// </summary>
+    public int[] BeginGathering(string path, int place, int total) => Update(() => native.BeginGathering(path, place, total));
+
+    /// <summary>
+    /// Adds the song at this place in the list, or passes over it when <paramref name="path"/> is null, for one that could
+    /// not be found. The current track stays current.
+    /// </summary>
+    public QueueGathered Gather(int place, string? path, bool shuffling) => Update(() => native.Gather(place, path, shuffling));
+
+    /// <summary>Puts a copy of a song from another source wherever the song is, now and as more of its list is found.</summary>
+    public void ReplaceSong(string path, string copy) => Update(() => native.ReplaceSong(path, copy));
+
+    /// <summary>Whether nothing follows the current track, so that Smart queue may add songs. A station never runs out.</summary>
+    public bool RunsOut(RepeatMode repeat, bool shuffling) => native.RunsOut((byte)repeat, shuffling);
 
     public void Clear() => Update(native.Clear);
 

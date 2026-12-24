@@ -3,9 +3,11 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player.Controls;
 
@@ -17,8 +19,8 @@ internal static class SidebarPanelLook
 {
     private static readonly TimeSpan FadeTime = TimeSpan.FromMilliseconds(180);
 
-    /// <summary>Fills an empty panel with a heading, the content below it and a floating close button.</summary>
-    internal static void Fill(Grid panel, FrameworkElement content, string title, Action close)
+    /// <summary>Fills an empty panel with a heading, the content below it and floating pin and close buttons.</summary>
+    internal static void Fill(Grid panel, FrameworkElement content, string title, PlayerViewModel viewModel, Action close)
     {
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -43,12 +45,35 @@ internal static class SidebarPanelLook
         ToolTipService.SetToolTip(closeButton, closeText);
         AutomationProperties.SetName(closeButton, closeText);
         closeButton.Click += (_, _) => close();
-        var tools = new Border { Child = closeButton, Style = (Style)Application.Current.Resources["SidebarToolsStyle"] };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        buttons.Children.Add(CreatePinButton(viewModel));
+        buttons.Children.Add(closeButton);
+        var tools = new Border { Child = buttons, Style = (Style)Application.Current.Resources["SidebarToolsStyle"] };
 
         panel.Children.Add(heading);
         panel.Children.Add(content);
         panel.Children.Add(tools);
         Apply(panel, tools);
+    }
+
+    private static ToggleButton CreatePinButton(PlayerViewModel viewModel)
+    {
+        var pin = new ToggleButton
+        {
+            Content = new FontIcon { Glyph = "\uE718", FontSize = 15 },
+            Style = (Style)Application.Current.Resources["SidebarToolToggleButtonStyle"],
+            IsChecked = viewModel.IsSidebarPinned,
+        };
+        var text = Strings.Get("Sidebar_Pin.ToolTipService.ToolTip");
+        ToolTipService.SetToolTip(pin, text);
+        AutomationProperties.SetName(pin, text);
+        pin.Click += (_, _) => viewModel.IsSidebarPinned = pin.IsChecked == true;
+        // The other panels have this button too.
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.IsSidebarPinned)) pin.IsChecked = viewModel.IsSidebarPinned;
+        };
+        return pin;
     }
 
     /// <summary>Makes a panel's buttons come and go. The panel's content never moves.</summary>

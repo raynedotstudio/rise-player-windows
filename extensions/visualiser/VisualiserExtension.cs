@@ -28,7 +28,6 @@ internal sealed record VisualiserPathPayload(
     [property: JsonPropertyName("path")] string Path);
 
 [JsonSerializable(typeof(bool))]
-[JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(VisualiserOutputSize))]
 [JsonSerializable(typeof(VisualiserMenuInfo))]
 [JsonSerializable(typeof(VisualiserExtensionsFilter))]
@@ -37,55 +36,43 @@ internal sealed partial class VisualiserJsonContext : JsonSerializerContext
 {
 }
 
-// Visualiser requests. Frame pixels never go through JSON: the host passes the addresses of its pinned
-// frame buffers, and the extension reads and writes them directly.
+// Visualiser requests. The player's core draws the frames; this extension chooses the colours and keeps the imported preset.
+// Frame pixels never go through JSON: the player passes the addresses of its pinned frame buffers.
 public sealed class VisualiserExtension : IRiseExtension
 {
-    private readonly ClassicVisualiser classic = new();
+    private VisualiserCore core = null!;
+    private VisualiserPalette palettes = null!;
     private CustomPresetStore presets = null!;
     private int paletteRequest;
 
     public void Initialize(IExtensionHost host)
     {
+        core = new VisualiserCore(host);
+        palettes = new VisualiserPalette(core);
         presets = new CustomPresetStore(host.DataFolder);
 
         host.Handle("visualiser.usesFrequencyData", payload =>
-            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(ClassicVisualiser.UsesFrequencyData(ReadString(payload, "effectId")), VisualiserJsonContext.Default.Boolean)));
+            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(VisualiserCore.Draws(ReadString(payload, "effectId")), VisualiserJsonContext.Default.Boolean)));
 
         host.Handle("visualiser.outputSize", _ =>
-            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new VisualiserOutputSize(ClassicVisualiser.Width, ClassicVisualiser.Height), VisualiserJsonContext.Default.VisualiserOutputSize)));
+            Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new VisualiserOutputSize(VisualiserCore.Width, VisualiserCore.Height), VisualiserJsonContext.Default.VisualiserOutputSize)));
 
-        host.Handle("visualiser.draw", payload =>
-        {
-            var output = ClassicVisualiser.UsesFrequencyData(ReadString(payload, "effectId"))
-                ? DrawFromHostBuffers(payload)
-                : ReadOnlySpan<byte>.Empty;
-            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(output.Length, VisualiserJsonContext.Default.Int32));
-        });
+        host.Handle("visualiser.draw", core.DrawAsync);
 
         host.Handle("visualiser.setTransparentBackground", payload =>
-            SetAndReturnNull(() => classic.TransparentBackground = ReadBool(payload, "transparent")));
+            ChangeAsync(new(TransparentBackground: ReadBool(payload, "transparent"))));
 
         host.Handle("visualiser.setUseAlbumArtColours", payload =>
-            SetAndReturnNull(() => classic.UseAlbumArtColors = ReadBool(payload, "useAlbumArtColors")));
+            ChangeAsync(new(UsePalette: ReadBool(payload, "useAlbumArtColors"))));
 
-        host.Handle("visualiser.setPalette", payload =>
-            SetAndReturnNull(() => SetPalette(ReadPalette(payload))));
+        host.Handle("visualiser.setPalette", payload => SetPaletteAsync(Task.FromResult(ReadPalette(payload))));
 
         host.Handle("visualiser.setPaletteFromSource", payload =>
-            SetAndReturnNull(() => SetPalette(VisualiserPalette.BuildFromSource(ReadString(payload, "source"), ReadStrings(payload, "customColours")))));
+            SetPaletteAsync(palettes.FromSourceAsync(ReadString(payload, "source"), ReadStrings(payload, "customColours"))));
 
-        host.Handle("visualiser.setPaletteFromAlbumArt", async payload =>
-        {
-            // Decoding is slower for large covers, so a skipped track's palette can arrive after the next track's. Only the latest request counts.
-            var request = Interlocked.Increment(ref paletteRequest);
-            var palette = await VisualiserPalette.ExtractFromAlbumArtAsync(ReadBytes(payload, "albumArt"));
-            if (request == Volatile.Read(ref paletteRequest)) classic.AlbumArtPalette = palette;
-            return null;
-        });
+        host.Handle("visualiser.setPaletteFromAlbumArt", payload => SetPaletteAsync(palettes.FromCoverAsync(ReadBytes(payload, "albumArt"))));
 
-        host.Handle("visualiser.setCustomPreset", payload =>
-            SetAndReturnNull(() => classic.SetCustomPreset(ReadNullableString(payload, "path"))));
+        host.Handle("visualiser.setCustomPreset", payload => ChangeAsync(new(Preset: ReadNullableString(payload, "path") ?? "")));
 
         // Menu descriptor for the player's Visuals submenu. The player builds the items from this.
         host.Handle("visualiser.menu", _ =>
@@ -103,49 +90,35 @@ public sealed class VisualiserExtension : IRiseExtension
             if (picked is not { ValueKind: JsonValueKind.String } source) return null;
             var stored = presets.Import(source.GetString() ?? "");
             if (stored == null) return null;
-            classic.SetImportedPreset(stored);
+            // Read again even when it replaced a file of the same name.
+            await core.ChangeAsync(new(Preset: stored, Reload: true));
             return JsonSerializer.SerializeToElement(new VisualiserPathPayload(stored), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
 
         // Applies the stored preset to the renderer. Returns the stored path, or null if there is none.
-        host.Handle("visualiser.selectPreset", _ =>
+        host.Handle("visualiser.selectPreset", async _ =>
         {
             var active = presets.ActivePath;
-            classic.SetCustomPreset(active);
-            return Task.FromResult<JsonElement?>(active == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(active), VisualiserJsonContext.Default.VisualiserPathPayload));
+            await core.ChangeAsync(new(Preset: active ?? "")).ConfigureAwait(false);
+            return active == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(active), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
     }
 
-    // Sets a palette that is ready now, and drops any album-art palette still being extracted.
-    private void SetPalette((byte R, byte G, byte B)[]? palette)
+    // Finding the colours of a large cover is slow, so a skipped track's palette can arrive after the next track's.
+    // Only the latest request counts.
+    private async Task<JsonElement?> SetPaletteAsync(Task<uint[]> finding)
     {
-        Interlocked.Increment(ref paletteRequest);
-        classic.AlbumArtPalette = palette;
+        var request = Interlocked.Increment(ref paletteRequest);
+        var palette = await finding.ConfigureAwait(false);
+        if (request == Volatile.Read(ref paletteRequest)) await core.ChangeAsync(new(Palette: palette)).ConfigureAwait(false);
+        return null;
     }
 
-    // Reads the host's pinned frequency buffer and writes the rendered frame into its pinned output buffer.
-    private ReadOnlySpan<byte> DrawFromHostBuffers(JsonElement? payload)
+    // The player waits for some of these on its own thread, so nothing here may need that thread.
+    private async Task<JsonElement?> ChangeAsync(VisualiserChanges changes)
     {
-        var frequency = HostBuffer(ReadLong(payload, "frequencyAddress"), ReadInt(payload, "frequencyLength"));
-        var rendered = classic.Draw(ReadString(payload, "effectId"), frequency, ReadInt(payload, "width"), ReadInt(payload, "height"), ReadInt(payload, "stride"));
-        rendered.CopyTo(HostBuffer(ReadLong(payload, "outputAddress"), ReadInt(payload, "outputLength")));
-        return rendered;
-    }
-
-    // The host owns the buffer and keeps it pinned for the lifetime of the render loop.
-    private static Span<byte> HostBuffer(long address, int length)
-    {
-        if (length <= 0) return Span<byte>.Empty;
-        unsafe
-        {
-            return new Span<byte>((void*)address, length);
-        }
-    }
-
-    private static Task<JsonElement?> SetAndReturnNull(Action action)
-    {
-        action();
-        return Task.FromResult<JsonElement?>(null);
+        await core.ChangeAsync(changes).ConfigureAwait(false);
+        return null;
     }
 
     private static string ReadString(JsonElement? payload, string name) =>
@@ -155,12 +128,6 @@ public sealed class VisualiserExtension : IRiseExtension
         payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
-
-    private static int ReadInt(JsonElement? payload, string name) =>
-        payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value) ? value.GetInt32() : 0;
-
-    private static long ReadLong(JsonElement? payload, string name) =>
-        payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value) ? value.GetInt64() : 0;
 
     private static bool ReadBool(JsonElement? payload, string name) =>
         payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var value) && value.GetBoolean();
@@ -179,12 +146,14 @@ public sealed class VisualiserExtension : IRiseExtension
         return Convert.FromBase64String(value.GetString() ?? "");
     }
 
-    private static (byte R, byte G, byte B)[]? ReadPalette(JsonElement? payload)
+    private static uint[] ReadPalette(JsonElement? payload)
     {
-        if (payload is not { ValueKind: JsonValueKind.Object } p || !p.TryGetProperty("palette", out var array) || array.ValueKind != JsonValueKind.Array) return null;
-        var result = new List<(byte R, byte G, byte B)>();
+        if (payload is not { ValueKind: JsonValueKind.Object } p || !p.TryGetProperty("palette", out var array) || array.ValueKind != JsonValueKind.Array) return [];
+        var palette = new List<uint>();
         foreach (var item in array.EnumerateArray())
-            result.Add(((byte)item.GetProperty("r").GetInt32(), (byte)item.GetProperty("g").GetInt32(), (byte)item.GetProperty("b").GetInt32()));
-        return result.ToArray();
+            palette.Add((uint)(Part(item, "r") << 16 | Part(item, "g") << 8 | Part(item, "b")));
+        return [.. palette];
+
+        static byte Part(JsonElement colour, string name) => (byte)colour.GetProperty(name).GetInt32();
     }
 }

@@ -16,6 +16,8 @@ public enum RiseStatus
     Database = 6,
     Metadata = 7,
     Engine = 8,
+    Cancelled = 9,
+    TimedOut = 10,
     Panic = 99,
 }
 
@@ -45,7 +47,7 @@ internal struct RiseBuffer
 internal static class RiseInterop
 {
     /// <summary>The ABI version these bindings were written against (<c>RISE_ABI_VERSION</c>).</summary>
-    public const uint ExpectedAbiVersion = 2;
+    public const uint ExpectedAbiVersion = 3;
 
     public static void Check(RiseStatus status)
     {

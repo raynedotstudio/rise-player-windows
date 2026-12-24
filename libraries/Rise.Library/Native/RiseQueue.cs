@@ -18,7 +18,32 @@ internal sealed class QueueHandle : SafeHandle
 }
 
 /// <summary>The observable state of a queue.</summary>
-public sealed record QueueState(ulong Revision, IReadOnlyList<string> Files, int Index, IReadOnlyList<int> ShuffleOrder, int ShufflePosition);
+public sealed record QueueState(ulong Revision, IReadOnlyList<string> Files, int Index, IReadOnlyList<int> ShuffleOrder, int ShufflePosition, bool CanUndo);
+
+/// <summary>What removing tracks from a queue did.</summary>
+public enum QueueRemoval
+{
+    Nothing,
+    /// <summary>The current track plays on.</summary>
+    Removed,
+    /// <summary>The current track was one of them: the one that is current now must be opened.</summary>
+    CurrentRemoved,
+    /// <summary>Every track was picked. The queue is as it was, for the player to close.</summary>
+    Everything,
+}
+
+/// <summary>What a song that was looked up did to a queue being filled from a list.</summary>
+public enum QueueGathered
+{
+    /// <summary>The queue holds something else by now, so no more of the list belongs in it.</summary>
+    Over,
+    /// <summary>The song could not be found, and is left out.</summary>
+    Nothing,
+    /// <summary>It joined at the end.</summary>
+    Appended,
+    /// <summary>It joined among the others. A shuffle has to be made again.</summary>
+    Inserted,
+}
 
 /// <summary>
 /// A one-to-one binding of the core's play queue. Every call crosses into native code; use a
@@ -45,7 +70,7 @@ public sealed class RiseQueue : IDisposable
         Check(RiseNative.rise_queue_snapshot(_handle, known?.Revision ?? ulong.MaxValue, out var json));
         var dto = TakeJson(json, RiseJsonContext.Default.QueueSnapshotDto);
         var files = dto.Files ?? (IReadOnlyList<string>?)known?.Files ?? [];
-        return new QueueState(dto.Revision, files, dto.Index, dto.ShuffleOrder, dto.ShufflePosition);
+        return new QueueState(dto.Revision, files, dto.Index, dto.ShuffleOrder, dto.ShufflePosition, dto.CanUndo);
     }
 
     public bool Replace(IReadOnlyList<string> paths, int index)
@@ -71,6 +96,58 @@ public sealed class RiseQueue : IDisposable
     /// <summary>Makes <paramref name="order"/> the order tracks play in, and removes every track it leaves out.</summary>
     public void Arrange(IReadOnlyList<int> order, bool shuffling) =>
         Check(RiseNative.rise_queue_arrange(_handle, Json(order as int[] ?? [.. order], RiseJsonContext.Default.Int32Array), shuffling));
+
+    /// <summary><see cref="Arrange"/>, as an edit that can be undone. False when that is the order already.</summary>
+    public bool Edit(IReadOnlyList<int> order, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_edit(_handle, Json(order as int[] ?? [.. order], RiseJsonContext.Default.Int32Array), shuffling, out var changed));
+        return changed;
+    }
+
+    /// <summary>Adds tracks at the end of what plays, or straight after the current one, without disturbing the order of the rest.</summary>
+    public void Add(IReadOnlyList<string> paths, bool playNext, bool shuffling) =>
+        Check(RiseNative.rise_queue_add(_handle, Paths(paths), playNext, shuffling));
+
+    /// <summary>Removes the tracks at these positions, as an edit that can be undone.</summary>
+    public QueueRemoval Remove(IReadOnlyCollection<int> positions, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_remove(_handle, Json<int[]>([.. positions], RiseJsonContext.Default.Int32Array), shuffling, out var removal));
+        return removal;
+    }
+
+    /// <summary>Takes the last edit back, and gives whether the queue shuffles now; null when there is nothing to undo.</summary>
+    public bool? Undo(bool shuffling)
+    {
+        Check(RiseNative.rise_queue_undo(_handle, shuffling, out var undone, out var nowShuffling));
+        return undone ? nowShuffling : null;
+    }
+
+    /// <summary>
+    /// Starts a queue with the first song of a list of <paramref name="total"/>, the rest of which are looked up while it
+    /// plays. Gives the places of the others, in the order to look them up.
+    /// </summary>
+    public int[] BeginGathering(string path, int place, int total)
+    {
+        Check(RiseNative.rise_queue_begin_gathering(_handle, path, Index(place), Index(total), out var json));
+        return TakeJson(json, RiseJsonContext.Default.Int32Array);
+    }
+
+    /// <summary>Adds the song at this place in the list, or passes over it when <paramref name="path"/> is null.</summary>
+    public QueueGathered Gather(int place, string? path, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_gather(_handle, Index(place), path, shuffling, out var gathered));
+        return gathered;
+    }
+
+    /// <summary>Puts a copy of a song from another source wherever the song is, now and as more of its list is found.</summary>
+    public void ReplaceSong(string path, string copy) => Check(RiseNative.rise_queue_replace_song(_handle, path, copy));
+
+    /// <summary>Whether nothing follows the current track, so that Smart queue may add songs.</summary>
+    public bool RunsOut(byte repeat, bool shuffling)
+    {
+        Check(RiseNative.rise_queue_runs_out(_handle, repeat, shuffling, out var runsOut));
+        return runsOut;
+    }
 
     public void Clear() => Check(RiseNative.rise_queue_clear(_handle));
 

@@ -1,6 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using Rise.Library.Native;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
@@ -11,102 +10,57 @@ namespace Rise.App.Player;
 public static class QueueEdits
 {
     /// <summary>Puts <paramref name="picked"/> straight after the current track, in the order they already play in.</summary>
-    public static int[] PlayNext(IReadOnlyList<int> order, int current, IEnumerable<int> picked)
-    {
-        var (rest, moved) = Take(order, current, picked);
-        rest.InsertRange(rest.IndexOf(current) + 1, moved);
-        return [.. rest];
-    }
+    public static int[] PlayNext(IReadOnlyList<int> order, int current, IEnumerable<int> picked) =>
+        Edit("queue.playNext", On(order, current, picked));
 
     /// <summary>Puts <paramref name="picked"/> at the end.</summary>
-    public static int[] PlayLast(IReadOnlyList<int> order, int current, IEnumerable<int> picked)
-    {
-        var (rest, moved) = Take(order, current, picked);
-        rest.AddRange(moved);
-        return [.. rest];
-    }
+    public static int[] PlayLast(IReadOnlyList<int> order, int current, IEnumerable<int> picked) =>
+        Edit("queue.playLast", On(order, current, picked));
 
     /// <summary>
     /// Moves tracks to sit straight before <paramref name="before"/>, or at the end when it is null. Dropping them on
     /// themselves changes nothing.
     /// </summary>
-    public static int[] MoveBefore(IReadOnlyList<int> order, int current, IEnumerable<int> picked, int? before)
-    {
-        var chosen = picked.ToHashSet();
-        // Where the target is itself being moved, the next track that stays put marks the same place.
-        if (before is { } target && chosen.Contains(target))
-        {
-            var at = IndexOf(order, target);
-            before = at < 0 ? null : order.Skip(at).Where(i => !chosen.Contains(i)).Select(i => (int?)i).FirstOrDefault();
-        }
-        var (rest, moved) = Take(order, current, chosen);
-        var to = before is { } stays ? rest.IndexOf(stays) : -1;
-        rest.InsertRange(to < 0 ? rest.Count : to, moved);
-        return [.. rest];
-    }
+    public static int[] MoveBefore(IReadOnlyList<int> order, int current, IEnumerable<int> picked, int? before) =>
+        Edit("queue.moveBefore", On(order, current, picked).Add("before", before, Json.NullableInt32));
 
     /// <summary>Moves one track a place earlier or later, but never past the current track.</summary>
-    public static int[] Nudge(IReadOnlyList<int> order, int current, int track, int offset)
-    {
-        var result = order.ToArray();
-        var from = Array.IndexOf(result, track);
-        var to = from + offset;
-        if (from < 0 || to < 0 || to >= result.Length || track == current || result[to] == current) return result;
-        (result[from], result[to]) = (result[to], result[from]);
-        return result;
-    }
+    public static int[] Nudge(IReadOnlyList<int> order, int current, int track, int offset) =>
+        Edit("queue.nudge", On(order, current).Add("track", track).Add("offset", offset));
 
-    public static int[] Remove(IReadOnlyList<int> order, int current, IEnumerable<int> picked)
-    {
-        var chosen = picked.ToHashSet();
-        return [.. order.Where(i => i == current || !chosen.Contains(i))];
-    }
+    public static int[] Remove(IReadOnlyList<int> order, int current, IEnumerable<int> picked) =>
+        Edit("queue.remove", On(order, current, picked));
 
     /// <summary>Removes everything after the current track.</summary>
-    public static int[] ClearUpNext(IReadOnlyList<int> order, int current) => [.. order.Take(IndexOf(order, current) + 1)];
+    public static int[] ClearUpNext(IReadOnlyList<int> order, int current) => Edit("queue.clearUpNext", On(order, current));
 
     /// <summary>Removes everything before the current track.</summary>
-    public static int[] ClearPlayed(IReadOnlyList<int> order, int current) => [.. order.Skip(IndexOf(order, current))];
+    public static int[] ClearPlayed(IReadOnlyList<int> order, int current) => Edit("queue.clearPlayed", On(order, current));
 
     /// <summary>Keeps one of each song. The current one is kept over its copies, and otherwise the first to play is.</summary>
-    public static int[] RemoveDuplicates(IReadOnlyList<int> order, int current, Func<int, string> songKey)
+    public static int[] RemoveDuplicates(IReadOnlyList<int> order, int current, Func<int, string> songKey) =>
+        Edit("queue.removeDuplicates", On(order, current).Add("keys", order.Select(songKey).ToArray(), Json.StringArray));
+
+    // Sorted here because names sort by the user's language, which the system knows.
+    /// <summary>Sorts what is still to play. Songs that compare equal keep their order.</summary>
+    public static int[] SortUpNext<TKey>(IReadOnlyList<int> order, int current, Func<int, TKey> key, IComparer<TKey>? comparer = null)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { songKey(current) };
-        return [.. order.Where(i => i == current || seen.Add(songKey(i)))];
+        var all = order.ToArray();
+        var start = Array.IndexOf(all, current) + 1;
+        return [.. all.Take(start), .. all.Skip(start).OrderBy(key, comparer)];
     }
 
-    /// <summary>Sorts what is still to play. Songs that compare equal keep their order.</summary>
-    public static int[] SortUpNext<TKey>(IReadOnlyList<int> order, int current, Func<int, TKey> key, IComparer<TKey>? comparer = null) =>
-        WithUpNext(order, current, upNext => upNext.OrderBy(key, comparer));
-
-    public static int[] ReverseUpNext(IReadOnlyList<int> order, int current) => WithUpNext(order, current, upNext => upNext.Reverse());
+    public static int[] ReverseUpNext(IReadOnlyList<int> order, int current) => Edit("queue.reverseUpNext", On(order, current));
 
     /// <summary>Mixes up what is still to play, once: unlike shuffle mode, the new order can then be edited.</summary>
     public static int[] MixUpNext(IReadOnlyList<int> order, int current, Random random) =>
-        WithUpNext(order, current, upNext =>
-        {
-            var mixed = upNext.ToArray();
-            random.Shuffle(mixed);
-            return mixed;
-        });
+        Edit("queue.mixUpNext", On(order, current).Add("seed", random.NextInt64()));
 
-    private static int[] WithUpNext(IReadOnlyList<int> order, int current, Func<IEnumerable<int>, IEnumerable<int>> change)
-    {
-        var start = IndexOf(order, current) + 1;
-        return [.. order.Take(start), .. change(order.Skip(start))];
-    }
+    private static RiseArguments On(IReadOnlyList<int> order, int current) =>
+        With("order", order.ToArray(), Json.Int32Array).Add("current", current);
 
-    private static (List<int> Staying, List<int> Moved) Take(IReadOnlyList<int> order, int current, IEnumerable<int> picked)
-    {
-        var chosen = picked.ToHashSet();
-        chosen.Remove(current);
-        return (order.Where(i => !chosen.Contains(i)).ToList(), order.Where(chosen.Contains).ToList());
-    }
+    private static RiseArguments On(IReadOnlyList<int> order, int current, IEnumerable<int> picked) =>
+        On(order, current).Add("picked", picked.ToArray(), Json.Int32Array);
 
-    private static int IndexOf(IReadOnlyList<int> order, int value)
-    {
-        for (var i = 0; i < order.Count; i++)
-            if (order[i] == value) return i;
-        return -1;
-    }
+    private static int[] Edit(string method, RiseArguments arguments) => Ask(method, arguments, Json.Int32Array)!;
 }

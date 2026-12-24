@@ -23,10 +23,8 @@ public sealed partial class PlayerViewModel
     internal void ExtendQueueIfRunningOut()
     {
         if (disposed || queue.Count == 0 || !PlayerSettingsStore.Instance.SmartQueue) return;
-        // A station never runs out: it picks its own next song.
-        if (AppleMusicTrackUri.TryGetStationId(queue.Current, out _)) return;
-        // Repeat keeps the music going by itself; a collection still joining the queue will add songs anyway.
-        if (RepeatMode != RepeatMode.Off || queue.NextIndex(repeatAll: false, IsShuffling) >= 0) return;
+        if (!queue.RunsOut(RepeatMode, IsShuffling)) return;
+        // A collection still joining the queue will add songs anyway.
         if (smartQueueTask is { IsCompleted: false } || collectionResolutionCts is not null || Properties is { IsVideo: true }) return;
         smartQueueTask = ExtendQueueAsync(queue.Current, queue.Count);
     }
@@ -56,27 +54,23 @@ public sealed partial class PlayerViewModel
     {
         if (PlayerSettingsStore.Instance.StreamingEnabled && NetworkStatus.HasInternetAccess())
         {
-            var tracks = await SmartQueueRecommender.RecommendAsync(seed, exclude, SmartQueueBatch, CancellationToken.None);
+            var tracks = await StreamingShell.Client.RecommendAsync(seed, exclude, SmartQueueBatch);
             var resolved = await Task.WhenAll(tracks.Select(async track => (Track: track, Path: await ResolvePlayableSafeAsync(track, CancellationToken.None))));
             var paths = new List<string>();
             foreach (var (track, path) in resolved)
             {
                 if (path is null || exclude.Contains(path) || paths.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
                 RegisterResolvedTrack(track, path);
-                smartQueueAdded.Add(SmartQueueRecommender.Traits(track).SongKey);
+                smartQueueAdded.Add(new SongTraits(path, track.Title, track.Artist).SongKey);
                 paths.Add(path);
             }
             if (paths.Count > 0) return paths;
         }
 
         // Offline, signed out, or nothing recommended: alike songs from the library.
+        var song = new HubSong(seed.Title, seed.Artist, seed.Genre, seed.Year);
         var picks = await Task.Run(() =>
-        {
-            var library = catalogSource.Current?.Entries(LibraryHubKind.Songs)
-                .Where(entry => !entry.IsVideo && entry.Paths.Length > 0)
-                .Select(Traits) ?? [];
-            return SmartQueuePicker.Pick(seed, library, exclude, SmartQueueBatch, Random.Shared);
-        });
+            catalogSource.Current?.Similar(song, exclude, SmartQueueBatch, Random.Shared.NextInt64()).Select(Traits).ToArray() ?? []);
         foreach (var pick in picks) smartQueueAdded.Add(pick.SongKey);
         return picks.Select(pick => pick.Path).ToArray();
     }
@@ -97,7 +91,7 @@ public sealed partial class PlayerViewModel
     {
         if (!MediaSource.IsOnline(path) && catalog?.RowsForPaths(new[] { path }).FirstOrDefault() is { } row)
             return Traits(row) with { Path = path };
-        if (streaming.TryGet(path, out var remote))
+        if (streaming.Find(path) is { } remote)
             return new SongTraits(path, remote.Title, remote.Artist, remote.Album);
         var properties = Properties;
         return new SongTraits(path, properties?.Title ?? "", properties?.Artist ?? "", properties?.Album ?? "");

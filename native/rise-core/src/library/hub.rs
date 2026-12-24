@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::artists::ArtistNames;
 use super::search::{contains_normalized, normalize_for_search, score_search_entry};
 use super::IndexedItem;
+use crate::playback::smart::{self, SongTraits};
+use crate::streaming::albums::is_album;
+use crate::streaming::model::LibrarySong;
 
 /// The sections of the library, in the order search lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -100,6 +103,19 @@ pub struct HubEntry {
     pub file_name: String,
     pub paths: Vec<String>,
     pub is_video: bool,
+    /// The cover of a song or album from a streaming service, which has no file to read one from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork_url: Option<String>,
+}
+
+/// Where songs are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HubSource {
+    /// Files on this computer.
+    Local,
+    /// The listener's library on a streaming service.
+    Streaming,
 }
 
 /// A narrower view of one section, for detail pages.
@@ -112,6 +128,8 @@ pub struct HubScope {
     /// Only these files (compared without regard to case).
     #[serde(default)]
     pub paths: Option<Vec<String>>,
+    #[serde(default)]
+    pub source: Option<HubSource>,
 }
 
 /// A search over the catalog's sections.
@@ -155,7 +173,11 @@ const LYRICS_SIDECARS: [&str; 3] = ["elrc", "lrc", "txt"];
 /// The library as its pages see it. Hidden files are left out of every section and of search.
 #[derive(Debug, Default)]
 pub struct HubCatalog {
+    /// The files, and then the songs of a streaming library.
     items: Vec<IndexedItem>,
+    file_count: usize,
+    /// The covers of the streaming library, by folded path.
+    covers: HashMap<String, String>,
     visible: Vec<usize>,
     sections: [Vec<HubEntry>; 4],
     /// How this library's credits split into artists, learnt from all of them.
@@ -166,6 +188,19 @@ pub struct HubCatalog {
 
 impl HubCatalog {
     pub fn new(items: Vec<IndexedItem>, hidden: &[String]) -> Self {
+        Self::fused(items, &[], hidden)
+    }
+
+    /// As [`HubCatalog::new`], with the listener's library on a streaming service, whose songs join
+    /// every section and search as if they were files.
+    pub fn fused(mut items: Vec<IndexedItem>, streamed: &[LibrarySong], hidden: &[String]) -> Self {
+        let file_count = items.len();
+        items.extend(streamed.iter().map(as_item));
+        let covers = streamed
+            .iter()
+            .filter_map(|song| Some((fold_case(&song.path), song.artwork_url.clone()?)))
+            .filter(|(_, url)| !url.trim().is_empty())
+            .collect();
         let hidden: HashSet<String> = hidden.iter().map(|p| fold_case(p)).collect();
         let visible: Vec<usize> = (0..items.len())
             .filter(|&i| !hidden.contains(&fold_case(&items[i].path)))
@@ -176,9 +211,11 @@ impl HubCatalog {
                 .filter(|i| !i.is_video)
                 .filter_map(|i| i.artist.as_deref()),
         );
-        let sections = HubKind::ALL.map(|kind| build(kind, &refs, &names));
+        let sections = HubKind::ALL.map(|kind| build(kind, &refs, &names, &covers));
         Self {
             items,
+            file_count,
+            covers,
             visible,
             sections,
             names,
@@ -206,8 +243,17 @@ impl HubCatalog {
             .paths
             .as_ref()
             .map(|paths| paths.iter().map(|p| fold_case(p)).collect());
+        let is_wanted = |at: &usize| {
+            let is_file = *at < self.file_count;
+            scope
+                .source
+                .map_or(true, |source| (source == HubSource::Local) == is_file)
+        };
         let refs: Vec<&IndexedItem> = self
-            .visible_items()
+            .visible
+            .iter()
+            .filter(|at| is_wanted(at))
+            .map(|at| &self.items[*at])
             .filter(|item| {
                 artist.as_ref().map_or(true, |a| {
                     item.artist
@@ -221,7 +267,7 @@ impl HubCatalog {
                     .map_or(true, |set| set.contains(&fold_case(&item.path)))
             })
             .collect();
-        build(kind, &refs, &self.names)
+        build(kind, &refs, &self.names, &self.covers)
     }
 
     /// One row per path, in the order given, for playlists. Paths missing from the index (or
@@ -234,7 +280,7 @@ impl HubCatalog {
         paths
             .iter()
             .map(|path| match by_path.get(&fold_case(path)) {
-                Some(item) => file_entry(item, music_title(item)),
+                Some(item) => file_entry(item, music_title(item), &self.covers),
                 None => HubEntry {
                     title: file_name(path).to_owned(),
                     file_name: file_name(path).to_owned(),
@@ -244,6 +290,72 @@ impl HubCatalog {
                 },
             })
             .collect()
+    }
+
+    /// The album that holds any of the songs, or else the one of this name.
+    pub fn find_album(&self, songs: &[String], title: &str, artist: &str) -> Option<&HubEntry> {
+        let songs: HashSet<String> = songs.iter().map(|path| fold_case(path)).collect();
+        let albums = self.entries(HubKind::Albums);
+        let holds_one = |album: &&HubEntry| {
+            let mut paths = album.paths.iter();
+            paths.any(|path| songs.contains(&fold_case(path)))
+        };
+        let by_song = albums.iter().find(holds_one);
+        by_song.or_else(|| {
+            let mut albums = albums.iter();
+            albums.find(|album| is_album(&album.title, &album.artist, title, artist))
+        })
+    }
+
+    /// The artist whose page a song opens, when several are credited: the one that `credit` names
+    /// alone, or else the first.
+    pub fn lead_artist(&self, songs: &[String], credit: &str) -> Option<String> {
+        let scope = HubScope {
+            paths: Some(songs.to_vec()),
+            ..HubScope::default()
+        };
+        let artists = self.scoped(HubKind::Artists, &scope);
+        let credited = fold_case(credit);
+        let named = artists.iter().find(|a| fold_case(&a.title) == credited);
+        named.or(artists.first()).map(|artist| artist.title.clone())
+    }
+
+    /// Whether any song credits this artist.
+    pub fn has_artist(&self, name: &str) -> bool {
+        let name = fold_case(name);
+        self.entries(HubKind::Songs)
+            .iter()
+            .any(|song| self.names.credits(&song.artist, &name))
+    }
+
+    /// Songs like `song`, for Smart queue (see [`smart::pick`]). `exclude` holds the paths and the
+    /// [`smart::song_key`]s of songs to leave out.
+    pub fn similar(
+        &self,
+        song: &SongTraits,
+        exclude: &[String],
+        count: usize,
+        random_seed: u64,
+    ) -> Vec<&HubEntry> {
+        let exclude: HashSet<String> = exclude.iter().map(|key| fold_case(key)).collect();
+        let (songs, traits): (Vec<&HubEntry>, Vec<SongTraits>) = self
+            .entries(HubKind::Songs)
+            .iter()
+            .filter(|song| !song.is_video)
+            .filter(|song| song.paths.iter().all(|p| !exclude.contains(&fold_case(p))))
+            .filter(|song| !exclude.contains(&smart::song_key(&song.title, &song.artist)))
+            .map(|song| {
+                let traits = SongTraits {
+                    title: song.title.clone(),
+                    artist: song.artist.clone(),
+                    genre: song.genre.clone(),
+                    year: song.year,
+                };
+                (song, traits)
+            })
+            .unzip();
+        let picks = smart::pick(song, &traits, count, random_seed);
+        picks.into_iter().map(|index| songs[index]).collect()
     }
 
     /// The artists `credits` (one per song) name, most credited first and otherwise in the order they
@@ -426,18 +538,27 @@ impl HubCatalog {
 /// Builds one section from `items`: songs and videos are a row per file; albums and artists group
 /// files with a non-blank album or artist (compared without regard to case). A song by several
 /// artists is listed under each of them.
-pub fn build(kind: HubKind, items: &[&IndexedItem], names: &ArtistNames) -> Vec<HubEntry> {
+fn build(
+    kind: HubKind,
+    items: &[&IndexedItem],
+    names: &ArtistNames,
+    covers: &HashMap<String, String>,
+) -> Vec<HubEntry> {
     let music = || items.iter().copied().filter(|i| !i.is_video);
     match kind {
-        HubKind::Songs => music().map(|i| file_entry(i, music_title(i))).collect(),
+        HubKind::Songs => music()
+            .map(|i| file_entry(i, music_title(i), covers))
+            .collect(),
         HubKind::Videos => items
             .iter()
             .filter(|i| i.is_video)
-            .map(|i| file_entry(i, file_name(&i.path).to_owned()))
+            .map(|i| file_entry(i, file_name(&i.path).to_owned(), covers))
             .collect(),
-        HubKind::Albums => group(music(), |i| i.album.as_deref().into_iter().collect()),
+        HubKind::Albums => group(music(), covers, |i| {
+            i.album.as_deref().into_iter().collect()
+        }),
         HubKind::Artists => {
-            let mut artists = group(music(), |i| {
+            let mut artists = group(music(), covers, |i| {
                 i.artist
                     .as_deref()
                     .map_or_else(Vec::new, |a| names.split(a))
@@ -481,6 +602,7 @@ fn compare_text(a: &str, b: &str) -> Ordering {
 
 fn group<'a>(
     items: impl Iterator<Item = &'a IndexedItem>,
+    covers: &HashMap<String, String>,
     keys: impl Fn(&IndexedItem) -> Vec<&str>,
 ) -> Vec<HubEntry> {
     let mut slots: HashMap<String, usize> = HashMap::new();
@@ -499,11 +621,22 @@ fn group<'a>(
     }
     groups
         .into_iter()
-        .map(|(title, files)| group_entry(title, &files))
+        .map(|(title, files)| group_entry(title, &files, covers))
         .collect()
 }
 
-fn group_entry(title: String, files: &[&IndexedItem]) -> HubEntry {
+fn cover_of(path: &str, covers: &HashMap<String, String>) -> Option<String> {
+    // Most libraries have none, and then there is no path to fold.
+    (!covers.is_empty())
+        .then(|| covers.get(&fold_case(path)).cloned())
+        .flatten()
+}
+
+fn group_entry(
+    title: String,
+    files: &[&IndexedItem],
+    covers: &HashMap<String, String>,
+) -> HubEntry {
     let first = |field: fn(&IndexedItem) -> Option<&str>| {
         files
             .iter()
@@ -526,11 +659,32 @@ fn group_entry(title: String, files: &[&IndexedItem]) -> HubEntry {
         #[allow(clippy::cast_precision_loss)] // A rating count is far below 2^52.
         rating: (!rated.is_empty()).then(|| rated.iter().sum::<f64>() / rated.len() as f64),
         paths: files.iter().map(|f| f.path.clone()).collect(),
+        artwork_url: files.first().and_then(|f| cover_of(&f.path, covers)),
         ..HubEntry::default()
     }
 }
 
-fn file_entry(item: &IndexedItem, title: String) -> HubEntry {
+fn as_item(song: &LibrarySong) -> IndexedItem {
+    IndexedItem {
+        path: song.path.clone(),
+        name: song.title.clone(),
+        extension: String::new(),
+        size_bytes: 0,
+        modified_ms: song.added_ms,
+        created_ms: song.added_ms,
+        title: Some(song.title.clone()),
+        album: Some(song.album.clone()),
+        artist: Some(song.artist.clone()),
+        genre: Some(song.genre.clone()),
+        year: song.year,
+        duration_ms: song.duration_ms,
+        rating: None,
+        track_number: song.track_number,
+        is_video: false,
+    }
+}
+
+fn file_entry(item: &IndexedItem, title: String, covers: &HashMap<String, String>) -> HubEntry {
     HubEntry {
         title,
         album: item.album.clone().unwrap_or_default(),
@@ -546,6 +700,7 @@ fn file_entry(item: &IndexedItem, title: String) -> HubEntry {
         file_name: file_name(&item.path).to_owned(),
         paths: vec![item.path.clone()],
         is_video: item.is_video,
+        artwork_url: cover_of(&item.path, covers),
     }
 }
 
@@ -677,7 +832,7 @@ mod tests {
         assert!(!artists.contains(&"Ana & Zed"));
         let scope = HubScope {
             artist: Some("zed".into()),
-            paths: None,
+            ..HubScope::default()
         };
         assert_eq!(catalog.scoped(HubKind::Songs, &scope)[0].title, "Duet");
         let suggested = catalog.suggest("zed");
@@ -716,12 +871,12 @@ mod tests {
         let catalog = HubCatalog::new(library(), &[]);
         let scope = HubScope {
             artist: Some("ana".into()),
-            paths: None,
+            ..HubScope::default()
         };
         assert_eq!(catalog.scoped(HubKind::Albums, &scope).len(), 1);
         let scope = HubScope {
-            artist: None,
             paths: Some(vec!["C:\\M\\D.MP3".into()]),
+            ..HubScope::default()
         };
         assert_eq!(catalog.scoped(HubKind::Songs, &scope)[0].title, "Delta");
     }

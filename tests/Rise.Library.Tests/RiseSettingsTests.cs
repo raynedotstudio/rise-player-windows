@@ -59,11 +59,26 @@ public sealed class RiseSettingsTests
         Assert.AreEqual(4, imported);
         Assert.AreEqual(40, settings.GetInt("Player.Volume"));
         CollectionAssert.AreEqual(new[] { "C:\\Music", "D:\\Songs" }, settings.GetList("Player.Library.Folders"));
-        Assert.AreEqual(120_000L, settings.ResumeGet("c:\\FILM.mkv"));
+        Assert.AreEqual(new ResumeStart(ResumeStartKind.Offer, 120_000), settings.ResumeStart("c:\\FILM.mkv"));
 
         settings.ListAdd("Library.HiddenPaths", ["C:\\a.mp3", "c:\\A.MP3"]);
         CollectionAssert.AreEqual(new[] { "C:\\a.mp3" }, settings.GetList("Library.HiddenPaths"));
         Assert.IsTrue(settings.ResumeUpdate("C:\\film.mkv", 10_000_000, 10_010_000));
-        Assert.IsNull(settings.ResumeGet("C:\\film.mkv"));
+        Assert.AreEqual(ResumeStartKind.FromStart, settings.ResumeStart("C:\\film.mkv").Kind);
+    }
+
+    [TestMethod]
+    public void RecentlyPlayed_IsKeptNewestFirst()
+    {
+        using var settings = RiseSettings.Open(FilePath, out _);
+        var film = new RecentItem("C:\\film.mkv", "Film – ü", "", "", IsVideo: true);
+        settings.RecentRecord(film);
+        settings.RecentRecord(new RecentItem("https://radio.example/live", "Radio", "", "", IsVideo: false));
+        settings.RecentRecord(new RecentItem("C:\\song.mp3", "", "Band", "Album", IsVideo: false));
+        CollectionAssert.AreEqual(new[] { new RecentItem("C:\\song.mp3", "song", "Band", "Album", IsVideo: false), film }, settings.Recent());
+        settings.RecentClear("c:\\SONG.mp3");
+        CollectionAssert.AreEqual(new[] { film }, settings.Recent());
+        settings.RecentClear();
+        Assert.AreEqual(0, settings.Recent().Length);
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
@@ -21,53 +22,10 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
 {
     public const string DefaultStorefront = "us";
 
-    /// <summary>True for items in the signed-in user's library rather than the public catalog.</summary>
-    public bool IsLibrary => IsLibraryId(Id);
-
     /// <summary>The id the public iTunes Lookup API understands, or null when the link needs the Apple Music API.</summary>
     public string? LookupId => Kind is AppleMusicLinkKind.Song or AppleMusicLinkKind.Album or AppleMusicLinkKind.Artist && IsNumeric(Id)
         ? Id
         : null;
-
-    /// <summary>The Apple Music API path (relative to <c>/v1/</c>) of a playlist's own details, or null for other links.</summary>
-    public string? PlaylistApiPath => Kind != AppleMusicLinkKind.Playlist
-        ? null
-        : IsLibrary
-            ? $"me/library/playlists/{Uri.EscapeDataString(Id)}"
-            : $"catalog/{Storefront}/playlists/{Uri.EscapeDataString(Id)}";
-
-    /// <summary>The Apple Music API path (relative to <c>/v1/</c>) of a radio station, or null for other links.</summary>
-    public string? StationApiPath => Kind == AppleMusicLinkKind.Station
-        ? $"catalog/{Storefront}/stations/{Uri.EscapeDataString(Id)}"
-        : null;
-
-    /// <summary>The Apple Music API path (relative to <c>/v1/</c>) of a music video, or null for other links.</summary>
-    public string? MusicVideoApiPath => Kind == AppleMusicLinkKind.MusicVideo
-        ? $"catalog/{Storefront}/music-videos/{Uri.EscapeDataString(Id)}"
-        : null;
-
-    /// <summary>
-    /// The Apple Music API path (relative to <c>/v1/</c>) that lists this link's songs, or null when it has none
-    /// (a radio station is an endless stream and a music video is watched, so neither is a list of songs).
-    /// </summary>
-    public string? TracksApiPath
-    {
-        get
-        {
-            var id = Uri.EscapeDataString(Id);
-            return Kind switch
-            {
-                AppleMusicLinkKind.Playlist when IsLibrary => $"me/library/playlists/{id}/tracks",
-                AppleMusicLinkKind.Playlist => $"catalog/{Storefront}/playlists/{id}/tracks",
-                AppleMusicLinkKind.Album when IsLibrary => $"me/library/albums/{id}/tracks",
-                AppleMusicLinkKind.Album => $"catalog/{Storefront}/albums/{id}/tracks",
-                AppleMusicLinkKind.Song when IsLibrary => $"me/library/songs/{id}",
-                AppleMusicLinkKind.Song => $"catalog/{Storefront}/songs/{id}",
-                AppleMusicLinkKind.Artist => $"catalog/{Storefront}/artists/{id}/view/top-songs",
-                _ => null
-            };
-        }
-    }
 
     /// <summary>
     /// Reads a music.apple.com link such as <c>/us/album/name/123?i=456</c>, <c>/gb/playlist/name/pl.abc</c>,
@@ -76,36 +34,13 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
     /// </summary>
     public static bool TryParse(string? url, [NotNullWhen(true)] out AppleMusicLink? link)
     {
-        link = null;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("https" or "http")
-            || !uri.Host.Equals("music.apple.com", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var index = 0;
-        var storefront = DefaultStorefront;
-        if (segments.Length > 0 && IsStorefront(segments[0]))
-        {
-            storefront = segments[0].ToLowerInvariant();
-            index = 1;
-        }
-        if (segments.Length > index && segments[index].Equals("library", StringComparison.OrdinalIgnoreCase))
-            index++;
-        if (segments.Length < index + 2 || KindOf(segments[index]) is not { } kind)
-            return false;
-
-        if (kind == AppleMusicLinkKind.Album && QueryValue(uri.Query, "i") is { } songId && IsValidId(AppleMusicLinkKind.Song, songId))
-        {
-            link = new AppleMusicLink(AppleMusicLinkKind.Song, songId, storefront);
-            return true;
-        }
-
-        var id = Uri.UnescapeDataString(segments[^1]);
-        if (!IsValidId(kind, id)) return false;
-        link = new AppleMusicLink(kind, id, storefront);
-        return true;
+        // Most paths asked about are files, which need no closer look.
+        link = IsWebAddress(url) ? Ask("apple.parseLink", With("url", url), Json.AppleMusicLink) : null;
+        return link is not null;
     }
+
+    internal static bool IsWebAddress([NotNullWhen(true)] string? text) =>
+        text is not null && text.AsSpan().TrimStart().StartsWith("http", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The music.apple.com link of one song, by its catalog id (in <paramref name="storefront"/>) or library <c>i.</c> id,
@@ -115,37 +50,10 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         ? $"https://music.apple.com/library/song/{Uri.EscapeDataString(songId)}"
         : $"https://music.apple.com/{storefront}/song/{Uri.EscapeDataString(songId)}";
 
-    /// <summary>The music.apple.com link of a music video, by its catalog id in <paramref name="storefront"/>.</summary>
-    public static string MusicVideoUrl(string videoId, string storefront) =>
-        $"https://music.apple.com/{storefront}/music-video/{Uri.EscapeDataString(videoId)}";
-
     internal static bool IsLibraryId(string id) =>
         id.StartsWith("p.", StringComparison.Ordinal) ||
         id.StartsWith("l.", StringComparison.Ordinal) ||
         id.StartsWith("i.", StringComparison.Ordinal);
-
-    private static AppleMusicLinkKind? KindOf(string segment) => segment.ToLowerInvariant() switch
-    {
-        "song" or "songs" => AppleMusicLinkKind.Song,
-        "album" or "albums" => AppleMusicLinkKind.Album,
-        "playlist" or "playlists" => AppleMusicLinkKind.Playlist,
-        "artist" or "artists" => AppleMusicLinkKind.Artist,
-        "station" or "stations" => AppleMusicLinkKind.Station,
-        "music-video" or "music-videos" => AppleMusicLinkKind.MusicVideo,
-        _ => null
-    };
-
-    private static bool IsValidId(AppleMusicLinkKind kind, string id) => kind switch
-    {
-        AppleMusicLinkKind.Playlist => (id.StartsWith("pl.", StringComparison.Ordinal) || id.StartsWith("p.", StringComparison.Ordinal)) && IsIdText(id),
-        AppleMusicLinkKind.Station => id.StartsWith("ra.", StringComparison.Ordinal) && IsIdText(id),
-        AppleMusicLinkKind.Album => IsNumeric(id) || (id.StartsWith("l.", StringComparison.Ordinal) && IsIdText(id)),
-        AppleMusicLinkKind.Song => IsNumeric(id) || (id.StartsWith("i.", StringComparison.Ordinal) && IsIdText(id)),
-        _ => IsNumeric(id)
-    };
-
-    private static bool IsStorefront(string segment) =>
-        segment.Length == 2 && char.IsAsciiLetter(segment[0]) && char.IsAsciiLetter(segment[1]);
 
     internal static bool IsNumeric(string value)
     {
@@ -162,17 +70,6 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
         foreach (var c in value)
             if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')) return false;
         return true;
-    }
-
-    private static string? QueryValue(string query, string name)
-    {
-        foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var separator = pair.IndexOf('=');
-            if (separator > 0 && pair.AsSpan(0, separator).Equals(name, StringComparison.Ordinal))
-                return Uri.UnescapeDataString(pair[(separator + 1)..]);
-        }
-        return null;
     }
 }
 

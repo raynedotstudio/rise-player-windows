@@ -1,33 +1,62 @@
 //! The persistent library index.
 //!
-//! A `RiseLibrary` holds two connections to the same WAL database so that queries from the UI
-//! never wait behind a scan: reads go through `reader`, scans through `writer`. Each is behind its
-//! own mutex because a SQLite connection must not be used from two threads at once.
+//! Every call may be made from any thread, and queries never wait for a scan.
 
-use std::ffi::c_char;
+use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
-use std::sync::Mutex;
 
-use rise_core::library::{IndexedItem, LibraryIndex};
+use rise_core::library::{Library, LibraryEvent};
 use rise_core::media::formats;
 use serde::Deserialize;
 
 use crate::abi::{
-    guard, handle_arg, json_arg, json_buffer, lock, opt_str_arg, str_arg, write_out, FfiError,
-    FfiResult, RiseBuffer, RiseStatus,
+    guard, handle_arg, json_arg, json_buffer, opt_str_arg, str_arg, write_out, FfiError,
+    RiseBuffer, RiseStatus,
 };
 
 /// An open library index. Opaque to callers.
 #[derive(Debug)]
-pub struct RiseLibrary {
-    reader: Mutex<LibraryIndex>,
-    writer: Mutex<LibraryIndex>,
+pub struct RiseLibrary(pub(crate) Library);
+
+/// How a scan goes. Each tells of `Started`, `Scanned` if it worked, and `Finished`.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiseLibraryEvent {
+    Started = 0,
+    /// The index is up to date, and no different.
+    Unchanged = 1,
+    /// The index is up to date, and different.
+    Changed = 2,
+    Finished = 3,
+    /// A scan that a change in the folders set off did not work. The index is as it was.
+    Failed = 4,
 }
 
-impl RiseLibrary {
-    /// Every indexed item, read on the reader connection so a running scan does not block it.
-    pub(crate) fn all_items(&self) -> FfiResult<Vec<IndexedItem>> {
-        Ok(lock(&self.reader).query(0, 0, None)?.items)
+/// Told how scans go, on the thread that scans. `problem` says why one failed, is null otherwise,
+/// and is valid during the call. It may read from the library, but not scan, listen or close it.
+pub type RiseLibraryListener =
+    extern "C" fn(context: *mut c_void, event: RiseLibraryEvent, problem: *const c_char);
+
+struct Listener {
+    call: RiseLibraryListener,
+    context: *mut c_void,
+}
+
+// SAFETY: the context is only handed back to the caller, who agreed to be called on any thread.
+unsafe impl Send for Listener {}
+
+impl Listener {
+    fn tell(&self, event: LibraryEvent) {
+        let (event, problem) = match event {
+            LibraryEvent::Started => (RiseLibraryEvent::Started, None),
+            LibraryEvent::Scanned { changed: false } => (RiseLibraryEvent::Unchanged, None),
+            LibraryEvent::Scanned { changed: true } => (RiseLibraryEvent::Changed, None),
+            LibraryEvent::Finished => (RiseLibraryEvent::Finished, None),
+            LibraryEvent::Failed(problem) => (RiseLibraryEvent::Failed, Some(problem)),
+        };
+        let problem = problem.map(|text| CString::new(text).unwrap_or_default());
+        let text = problem.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
+        (self.call)(self.context, event, text);
     }
 }
 
@@ -38,6 +67,15 @@ struct ScanRequest {
     /// Extensions to index (lowercase, leading dot). Defaults to every playable format.
     #[serde(default)]
     extensions: Option<Vec<String>>,
+}
+
+impl ScanRequest {
+    fn extensions(&self) -> Vec<String> {
+        self.extensions.clone().unwrap_or_else(|| {
+            let all = formats::MEDIA_EXTENSIONS.iter();
+            all.map(|e| (*e).to_owned()).collect()
+        })
+    }
 }
 
 /// Opens (creating if needed) the index at `db_path` and writes the handle to `out`. Release it
@@ -54,13 +92,7 @@ pub unsafe extern "C" fn rise_library_open(
     guard(|| {
         // SAFETY: caller contract.
         let path = Path::new(unsafe { str_arg(db_path, "db_path") }?);
-        // The writer opens first: it is the one that may create or migrate the file.
-        let writer = LibraryIndex::open(path)?;
-        let reader = LibraryIndex::open(path)?;
-        let library = Box::new(RiseLibrary {
-            reader: Mutex::new(reader),
-            writer: Mutex::new(writer),
-        });
+        let library = Box::new(RiseLibrary(Library::open(path)?));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(library), "out") }
     })
@@ -77,6 +109,66 @@ pub unsafe extern "C" fn rise_library_close(library: *mut RiseLibrary) {
         // SAFETY: the caller hands back ownership of a pointer from Box::into_raw.
         drop(unsafe { Box::from_raw(library) });
     }
+}
+
+/// Has `listener` told of every scan. Null stops that, and once this returns no call to the listener
+/// before is still going on, so its context can go.
+///
+/// # Safety
+/// `library` must be a live handle. `listener` must be callable from any thread with `context` until
+/// another is set or the library is closed.
+#[no_mangle]
+pub unsafe extern "C" fn rise_library_listen(
+    library: *const RiseLibrary,
+    listener: Option<RiseLibraryListener>,
+    context: *mut c_void,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let library = unsafe { handle_arg(library, "library") }?;
+        let listener = listener.map(|call| Listener { call, context });
+        library.0.listen(listener.map(|listener| {
+            Box::new(move |event| listener.tell(event)) as Box<dyn Fn(LibraryEvent) + Send>
+        }));
+        Ok(())
+    })
+}
+
+/// Scans the folders of `request_json` (as for `rise_library_scan`) again whenever something in them
+/// has changed and they have been still for two seconds, instead of the folders watched before.
+/// Folders that are not there are passed over. When one cannot be watched this fails, but the
+/// others are.
+///
+/// # Safety
+/// `library` must be a live handle; `request_json` a valid string argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_library_watch(
+    library: *const RiseLibrary,
+    request_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (library, request) = unsafe {
+            (
+                handle_arg(library, "library")?,
+                json_arg::<ScanRequest>(request_json, "request_json")?,
+            )
+        };
+        Ok(library.0.watch(&request.folders, request.extensions())?)
+    })
+}
+
+/// Stops `rise_library_watch`. Changes that were not acted on yet are forgotten.
+///
+/// # Safety
+/// `library` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn rise_library_stop_watching(library: *const RiseLibrary) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        unsafe { handle_arg(library, "library") }?.0.stop_watching();
+        Ok(())
+    })
 }
 
 /// Brings the index in line with the files under `request_json`'s folders:
@@ -100,13 +192,7 @@ pub unsafe extern "C" fn rise_library_scan(
                 json_arg::<ScanRequest>(request_json, "request_json")?,
             )
         };
-        let extensions = request.extensions.unwrap_or_else(|| {
-            formats::MEDIA_EXTENSIONS
-                .iter()
-                .map(|e| (*e).to_owned())
-                .collect()
-        });
-        let summary = lock(&library.writer).scan(&request.folders, &extensions)?;
+        let summary = library.0.scan(&request.folders, &request.extensions())?;
         // SAFETY: caller contract.
         unsafe { write_out(out, json_buffer(&summary)?, "out") }
     })
@@ -134,7 +220,7 @@ pub unsafe extern "C" fn rise_library_query(
                 opt_str_arg(search, "search")?,
             )
         };
-        let page = lock(&library.reader).query(offset, limit, search)?;
+        let page = library.0.query(offset, limit, search)?;
         // SAFETY: caller contract.
         unsafe { write_out(out, json_buffer(&page)?, "out") }
     })
@@ -153,7 +239,7 @@ pub unsafe extern "C" fn rise_library_last_indexed(
     guard(|| {
         // SAFETY: caller contract.
         let library = unsafe { handle_arg(library, "library") }?;
-        let ms = lock(&library.reader).last_indexed_ms()?.ok_or_else(|| {
+        let ms = library.0.last_indexed_ms()?.ok_or_else(|| {
             FfiError::new(RiseStatus::NotFound, "the library has not been scanned yet")
         })?;
         // SAFETY: caller contract.
@@ -230,7 +316,7 @@ mod tests {
                 crate::hub::rise_hub_catalog_open(
                     library,
                     hidden.as_ptr(),
-                    hidden.as_ptr(),
+                    std::ptr::null(),
                     &mut catalog
                 ),
                 RiseStatus::Ok
@@ -259,40 +345,6 @@ mod tests {
                 sections.as_array().map(Vec::len),
                 Some(usize::from(total > 0))
             );
-            // Songs without files, such as a streaming library, join the sections.
-            let extra = CString::new(
-                r#"[{"path":"applemusic://song/1","title":"Fused tune","album":"Cloud","artist":"Sky","year":2024}]"#,
-            )
-            .expect("json");
-            let mut fused = std::ptr::null_mut();
-            assert_eq!(
-                crate::hub::rise_hub_catalog_open(
-                    library,
-                    hidden.as_ptr(),
-                    extra.as_ptr(),
-                    &mut fused
-                ),
-                RiseStatus::Ok
-            );
-            let mut buffer = RiseBuffer::empty();
-            assert_eq!(
-                crate::hub::rise_hub_catalog_entries(fused, songs.as_ptr(), &mut buffer),
-                RiseStatus::Ok
-            );
-            let fused_songs: serde_json::Value =
-                serde_json::from_str(&take_text(buffer)).expect("entries");
-            assert_eq!(
-                fused_songs.as_array().map(Vec::len),
-                usize::try_from(total + 1).ok()
-            );
-            let albums = CString::new(r#"{"kind":"albums"}"#).expect("json");
-            let mut buffer = RiseBuffer::empty();
-            assert_eq!(
-                crate::hub::rise_hub_catalog_entries(fused, albums.as_ptr(), &mut buffer),
-                RiseStatus::Ok
-            );
-            assert!(take_text(buffer).contains(r#""title":"Cloud""#));
-            crate::hub::rise_hub_catalog_close(fused);
             let bad = CString::new(r#"{"kind":"podcasts"}"#).expect("json");
             assert_eq!(
                 crate::hub::rise_hub_catalog_entries(

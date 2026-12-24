@@ -44,7 +44,7 @@ internal sealed class LibraryCatalog : IDisposable
                 try
                 {
                     streamingVersion = version;
-                    return current = indexer.OpenCatalog(LibraryHiddenStore.Paths, StreamingLibraryStore.CatalogSongs);
+                    return current = indexer.OpenCatalog(LibraryHiddenStore.Paths, StreamingShell.Client.Core);
                 }
                 catch (RiseCoreException ex)
                 {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,18 +42,15 @@ internal sealed class HubLinkResolver(IContentHubHost host)
     internal async Task<HubLink<LibraryHubEntry>> FindAlbumAsync(LibraryHubEntry song, CancellationToken cancellationToken)
     {
         StreamingItemRef.TryParse(song.Paths.FirstOrDefault(), out var reference);
-        var albums = LibraryHubEntries.Build(host.HubCatalog, LibraryHubKind.Albums);
-
         // The fused library lists a service's song by its queue path, whichever link the item carries.
         var paths = reference?.QueuePath is { } queuePath ? song.Paths.Append(queuePath) : song.Paths;
-        if ((LibraryHubEntries.FindAlbumContaining(albums, paths) ?? LibraryHubEntries.FindAlbum(albums, song.Album, song.Artist)) is { } inLibrary)
-            return new(inLibrary);
+        if (LibraryAlbum(paths, song.Album, song.Artist) is { } inLibrary) return new(inLibrary);
 
         // Only a streaming service's song has an album to look for beyond the library.
         if (reference is not { Kind: StreamingRefKind.Song }) return new(null, HubLinkMiss.NotInLibrary);
-        if (await FindOriginAsync(reference, cancellationToken) is not { Album: { } album }) return new(null, HubLinkMiss.NoServiceAnswer);
+        if (await FindOriginAsync(song.Paths[0], cancellationToken) is not { Album: { } album }) return new(null, HubLinkMiss.NoServiceAnswer);
         // The service names the album exactly, which a song row or card may not have.
-        return new(LibraryHubEntries.FindAlbum(albums, album.Title, album.Artist) ?? LibraryHubEntries.FromCatalogAlbum(album));
+        return new(LibraryAlbum(Array.Empty<string>(), album.Title, album.Artist) ?? LibraryHubEntries.FromCatalogAlbum(album));
     }
 
     /// <summary>
@@ -67,33 +65,28 @@ internal sealed class HubLinkResolver(IContentHubHost host)
 
         var name = LeadArtist(item);
         var byName = string.IsNullOrWhiteSpace(name) ? null : new ArtistLink(name, Service: null);
-        if (reference is null || (byName is not null && IsLibraryArtist(byName.Name))) return new(byName, HubLinkMiss.NotInLibrary);
+        if (reference is null || (byName is not null && host.HubCatalog?.HasArtist(byName.Name) == true)) return new(byName, HubLinkMiss.NotInLibrary);
 
         // A streaming item can list several artists as one name; its service knows the main one, by id.
-        return await FindOriginAsync(reference, cancellationToken) is { Artist: { } artist }
+        return await FindOriginAsync(item.Paths[0], cancellationToken) is { Artist: { } artist }
             ? new(new ArtistLink(artist.Name, artist))
             : new(byName, HubLinkMiss.NoServiceAnswer);
     }
 
-    // Artist pages are for one artist, so a song by several opens the first one credited.
-    private string LeadArtist(LibraryHubEntry item)
-    {
-        if (item.Paths.Count == 0) return item.Artist;
-        var artists = LibraryHubEntries.Build(host.HubCatalog, LibraryHubKind.Artists, scope: new HubScope(Paths: item.Paths.ToArray()));
-        return artists.FirstOrDefault(a => string.Equals(a.Title, item.Artist, StringComparison.OrdinalIgnoreCase))?.Title
-            ?? artists.FirstOrDefault()?.Title
-            ?? item.Artist;
-    }
+    private LibraryHubEntry? LibraryAlbum(IEnumerable<string> songs, string title, string artist) =>
+        host.HubCatalog?.FindAlbum(songs, title, artist) is { } album ? LibraryHubEntries.FromCore(album) : null;
 
-    private bool IsLibraryArtist(string name) =>
-        LibraryHubEntries.Build(host.HubCatalog, LibraryHubKind.Songs, scope: new HubScope(Artist: name)).Count > 0;
+    // Artist pages are for one artist, so a song by several opens the first one credited.
+    private string LeadArtist(LibraryHubEntry item) =>
+        (item.Paths.Count == 0 ? null : host.HubCatalog?.LeadArtist(item.Paths, item.Artist)) ?? item.Artist;
 
     // A slow lookup gives null, like a failed one, and the lookup itself carries on for the next request.
-    private static async Task<StreamingItemOrigin?> FindOriginAsync(StreamingItemRef reference, CancellationToken cancellationToken)
+    private static async Task<StreamingItemOrigin?> FindOriginAsync(string path, CancellationToken cancellationToken)
     {
+        if (!NetworkStatus.HasInternetAccess()) return null;
         try
         {
-            return await StreamingOriginLookup.FindAsync(reference, cancellationToken).WaitAsync(LookupTimeout);
+            return await StreamingShell.Client.OriginAsync(path, cancellationToken).WaitAsync(LookupTimeout);
         }
         catch (TimeoutException)
         {

@@ -85,6 +85,12 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveQueueTabs(value);
     }
 
+    public bool SmartVolume
+    {
+        get => PlayerSettings.LoadSmartVolume();
+        set => PlayerSettings.SaveSmartVolume(value);
+    }
+
     public bool SmartQueue
     {
         get => PlayerSettings.LoadSmartQueue();
@@ -97,7 +103,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set => PlayerSettings.SaveFusedLibrary(value);
     }
 
-    public PlayerSettings.SubtitleStyle SubtitleStyle
+    public SubtitleStyle SubtitleStyle
     {
         get => PlayerSettings.LoadSubtitleStyle();
         set => PlayerSettings.SaveSubtitleStyle(value);
@@ -236,6 +242,8 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public void SaveLyricsEmbed(bool value) => PlayerSettings.SaveLyricsEmbed(value);
     public double LoadSidebarWidth(double fallback) => PlayerSettings.LoadSidebarWidth(fallback);
     public void SaveSidebarWidth(double width) => PlayerSettings.SaveSidebarWidth(width);
+    public bool LoadSidebarPinned() => PlayerSettings.LoadSidebarPinned();
+    public void SaveSidebarPinned(bool pinned) => PlayerSettings.SaveSidebarPinned(pinned);
     public double LoadContentHubSidebarWidth(double fallback) => PlayerSettings.LoadContentHubSidebarWidth(fallback);
     public void SaveContentHubSidebarWidth(double width) => PlayerSettings.SaveContentHubSidebarWidth(width);
     public string? LoadTransportLayout() => PlayerSettings.LoadTransportLayout();
@@ -244,7 +252,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public void SaveTransportPreset(TransportLayoutPreset preset) => PlayerSettings.SaveTransportPreset(preset);
     public List<string> LoadLibraryFolders() => PlayerSettings.LoadLibraryFolders();
     public void SaveLibraryFolders(List<string> folders) => PlayerSettings.SaveLibraryFolders(folders);
-    public long? LoadResumePosition(string path) => PlayerSettings.LoadResumePosition(path);
+    public Rise.Library.Native.ResumeStart LoadResumeStart(string path) => PlayerSettings.LoadResumeStart(path);
     public void UpdateResumePosition(string path, long positionMs, long durationMs) => PlayerSettings.UpdateResumePosition(path, positionMs, durationMs);
     public void ClearResumePositions(string? path = null) => PlayerSettings.ClearResumePositions(path);
     public (int Width, int Height)? LoadWindowSize() => PlayerSettings.LoadWindowSize();
@@ -260,7 +268,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public int LoadVolumeBoostPercent() => PlayerSettings.LoadVolumeBoostPercent();
     public int LoadCrossfadeSeconds() => PlayerSettings.LoadCrossfadeSeconds();
     public bool LoadCrossfadeEnabled() => PlayerSettings.LoadCrossfadeEnabled();
-    public PlayerSettings.SubtitleStyle LoadSubtitleStyle() => PlayerSettings.LoadSubtitleStyle();
+    public SubtitleStyle LoadSubtitleStyle() => PlayerSettings.LoadSubtitleStyle();
     public int LoadNoticeTimeoutSeconds() => PlayerSettings.LoadNoticeTimeoutSeconds();
     public ElementTheme LoadTheme() => PlayerSettings.LoadTheme();
     public string LoadAutoResize() => PlayerSettings.LoadAutoResize();

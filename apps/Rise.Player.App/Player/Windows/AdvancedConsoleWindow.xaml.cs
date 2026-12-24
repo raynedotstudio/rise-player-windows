@@ -18,7 +18,7 @@ public sealed partial class AdvancedConsoleWindow : Window
     public AdvancedConsoleWindow(PlayerViewModel viewModel)
     {
         InitializeComponent();
-        WindowBackdropService.Apply(this);
+        WindowBackdropService.Apply(this, WindowBackground);
         ViewModel = viewModel;
 
         Title = Strings.Get("Advanced_Title.Text");

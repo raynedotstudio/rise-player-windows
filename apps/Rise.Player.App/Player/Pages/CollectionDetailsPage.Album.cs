@@ -104,7 +104,7 @@ public sealed partial class CollectionDetailsPage
             LoadMoreAlbumsAsync(ct),
             isDisc
                 ? Task.CompletedTask
-                : MusicVideos.LoadAsync(token => AppleMusicVideos.FindForAlbumAsync(album.Title, album.Artist, album.Paths, token), ct));
+                : MusicVideos.LoadAsync(token => StreamingCatalog.GetAlbumVideosAsync(album.Title, album.Artist, album.Paths, token), ct));
     }
 
     private async Task LoadRemoteAlbumTracksAsync(CancellationToken ct)
@@ -153,7 +153,7 @@ public sealed partial class CollectionDetailsPage
         var appleMusicUrl = AppleMusicUrl(album);
         var mediaTask = isDisc
             ? Task.FromResult<ArtistHeroMedia?>(null)
-            : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, ct);
+            : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, cancellationToken: ct);
         var coverTask = AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
         // Spotify's Canvas, for any album Spotify also has, is the hero's video when there is one.
         var canvasTask = isDisc || !settings.InternetArtistArt || !settings.AnimatedArt
@@ -201,7 +201,7 @@ public sealed partial class CollectionDetailsPage
     {
         try
         {
-            return await SpotifyCanvasSource.FindForAlbumAsync(album.Title, album.Artist, album.Paths.FirstOrDefault(), ct);
+            return await StreamingShell.Client.CanvasAsync(album.Title, album.Artist, album.Paths.FirstOrDefault(), ct) is { } url ? new Uri(url) : null;
         }
         catch (OperationCanceledException)
         {
@@ -405,7 +405,7 @@ public sealed partial class CollectionDetailsPage
     // one); otherwise the public iTunes search.
     private async Task<IReadOnlyList<CatalogAlbum>> LoadArtistCatalogAlbumsAsync(LibraryHubEntry album, CancellationToken ct)
     {
-        var appleMusic = await AppleMusicResolver.GetArtistAlbumsAsync(album.Artist, AppleMusicUrl(album), ct).ConfigureAwait(false);
+        var appleMusic = await StreamingShell.Client.ArtistAlbumsAsync(album.Artist, AppleMusicUrl(album), ct).ConfigureAwait(false);
         return appleMusic ?? await ArtistCardArtwork.LoadArtistAlbumsAsync(album.Artist, ct).ConfigureAwait(false);
     }
 

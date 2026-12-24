@@ -1,9 +1,16 @@
 //! The ordered list of sources to play, the current position, and the shuffle order.
 //! Holds no UI or engine state: the platform asks it what to play and tells it what happened.
 
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
 use serde::Serialize;
 
+use super::gathering::Gathering;
 use crate::error::{CoreError, CoreResult};
+
+/// How many edits can be undone.
+const MOST_BACKUPS: usize = 20;
 
 /// A play queue with a lazily built shuffle order.
 ///
@@ -11,12 +18,41 @@ use crate::error::{CoreError, CoreResult};
 /// track that was current when shuffle was (re)built, and `shuffle_position` walks through it.
 #[derive(Debug, Clone)]
 pub struct PlaybackQueue {
-    files: Vec<String>,
+    // Shared with the backups, which are of much the same list.
+    files: Vec<Arc<str>>,
     index: usize,
     shuffle_order: Vec<usize>,
     shuffle_position: usize,
     revision: u64,
     rng: XorShift64Star,
+    backups: VecDeque<Backup>,
+    pub(super) gathering: Option<Gathering>,
+    /// Songs replaced by a copy from another source, by the path they had.
+    pub(super) replaced: HashMap<String, Arc<str>>,
+}
+
+/// The queue as it was before an edit.
+#[derive(Debug, Clone)]
+struct Backup {
+    files: Vec<Arc<str>>,
+    order: Vec<usize>,
+    index: usize,
+    shuffling: bool,
+    /// The list the edit left. Undo is offered only while the queue still has exactly that, so it
+    /// can never throw away songs added since.
+    revision_after: u64,
+}
+
+/// What removing tracks did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Nothing,
+    /// The current track plays on.
+    Removed,
+    /// The current track was one of them: the one that is current now must be opened.
+    CurrentRemoved,
+    /// Every track was picked. The queue is as it was, for the player to close.
+    Everything,
 }
 
 /// The observable state of a queue, as handed to a platform view model.
@@ -26,10 +62,11 @@ pub struct QueueSnapshot {
     /// Bumped whenever `files` changes, so callers can skip re-reading an unchanged list.
     pub revision: u64,
     /// The track list; `None` when the caller already holds this revision.
-    pub files: Option<Vec<String>>,
+    pub files: Option<Vec<Arc<str>>>,
     pub index: usize,
     pub shuffle_order: Vec<usize>,
     pub shuffle_position: usize,
+    pub can_undo: bool,
 }
 
 impl Default for PlaybackQueue {
@@ -48,6 +85,9 @@ impl PlaybackQueue {
             shuffle_position: 0,
             revision: 0,
             rng: XorShift64Star::new(seed),
+            backups: VecDeque::new(),
+            gathering: None,
+            replaced: HashMap::new(),
         }
     }
 
@@ -57,11 +97,12 @@ impl PlaybackQueue {
             files: (known_revision != Some(self.revision)).then(|| self.files.clone()),
             index: self.index,
             shuffle_order: self.shuffle_order.clone(),
+            can_undo: self.can_undo(),
             shuffle_position: self.shuffle_position,
         }
     }
 
-    pub fn files(&self) -> &[String] {
+    pub fn files(&self) -> &[Arc<str>] {
         &self.files
     }
 
@@ -78,7 +119,7 @@ impl PlaybackQueue {
     }
 
     pub fn current(&self) -> Option<&str> {
-        self.files.get(self.index).map(String::as_str)
+        self.files.get(self.index).map(AsRef::as_ref)
     }
 
     pub fn has_multiple(&self) -> bool {
@@ -127,10 +168,15 @@ impl PlaybackQueue {
         if paths.is_empty() {
             return false;
         }
-        self.index = index.min(paths.len() - 1);
-        self.files = paths;
-        self.touch();
+        self.set_files(shared(paths), index);
         true
+    }
+
+    /// Makes `files`, of which there are some, the list, with `index` (clamped) current.
+    pub(super) fn set_files(&mut self, files: Vec<Arc<str>>, index: usize) {
+        self.index = index.min(files.len() - 1);
+        self.files = files;
+        self.touch();
     }
 
     /// Inserts `paths` before position `at` (`at == len` appends), keeping the current track.
@@ -141,13 +187,13 @@ impl PlaybackQueue {
         if !self.files.is_empty() && at <= self.index {
             self.index += paths.len();
         }
-        self.files.splice(at..at, paths);
+        self.files.splice(at..at, shared(paths));
         self.touch();
         Ok(())
     }
 
     pub fn append(&mut self, paths: Vec<String>) {
-        self.files.extend(paths);
+        self.files.extend(shared(paths));
         self.touch();
     }
 
@@ -222,7 +268,7 @@ impl PlaybackQueue {
 
         let list = if shuffling { &kept } else { order };
         // Whole paths move across; nothing is copied.
-        let mut old: Vec<Option<String>> = std::mem::take(&mut self.files)
+        let mut old: Vec<Option<Arc<str>>> = std::mem::take(&mut self.files)
             .into_iter()
             .map(Some)
             .collect();
@@ -241,6 +287,126 @@ impl PlaybackQueue {
         }
         self.touch();
         Ok(())
+    }
+
+    /// [`Self::arrange`], as an edit that can be undone. False when that is the order already.
+    pub fn edit(&mut self, order: &[usize], shuffling: bool) -> CoreResult<bool> {
+        if order == self.playback_order(shuffling) {
+            return Ok(false);
+        }
+        let backup = self.back_up(shuffling);
+        self.arrange(order, shuffling)?;
+        self.keep_backup(backup);
+        Ok(true)
+    }
+
+    /// Adds tracks at the end of what plays, or straight after the current one, without disturbing
+    /// the order of the rest.
+    pub fn add(&mut self, paths: Vec<String>, play_next: bool, shuffling: bool) -> CoreResult<()> {
+        let mut order = self.playback_order(shuffling);
+        let first = self.files.len();
+        self.append(paths);
+        let current = order.iter().position(|&i| i == self.index);
+        let at = match current {
+            Some(place) if play_next => place + 1,
+            _ => order.len(),
+        };
+        order.splice(at..at, first..self.files.len());
+        self.arrange(&order, shuffling)
+    }
+
+    /// Removes tracks, as an edit that can be undone. When the current one goes, the next that
+    /// stays takes its place, or else the last one before it.
+    pub fn remove_all(&mut self, picked: &[usize], shuffling: bool) -> CoreResult<Removal> {
+        for &index in picked {
+            self.check_index(index)?;
+        }
+        let picked: HashSet<usize> = picked.iter().copied().collect();
+        let order = self.playback_order(shuffling);
+        let stays = |index: &usize| !picked.contains(index);
+        let left: Vec<usize> = order.iter().copied().filter(stays).collect();
+        if stays(&self.index) {
+            let changed = self.edit(&left, shuffling)?;
+            return Ok(if changed {
+                Removal::Removed
+            } else {
+                Removal::Nothing
+            });
+        }
+        let at = order.iter().position(|&i| i == self.index).unwrap_or(0);
+        let next = order[at..].iter().copied().find(stays);
+        let Some(next) = next.or_else(|| order[..at].iter().copied().rev().find(stays)) else {
+            return Ok(Removal::Everything);
+        };
+        let backup = self.back_up(shuffling);
+        self.index = next;
+        self.arrange(&left, shuffling)?;
+        self.keep_backup(backup);
+        Ok(Removal::CurrentRemoved)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.backups
+            .back()
+            .is_some_and(|last| last.revision_after == self.revision)
+    }
+
+    /// Takes the last edit back, and gives whether the queue shuffles now; `None` when there is
+    /// nothing to undo. The current track plays on, even when it was not the one playing then.
+    pub fn undo(&mut self, shuffling: bool) -> Option<bool> {
+        if !self.can_undo() {
+            return None;
+        }
+        let backup = self.backups.pop_back()?;
+        let playing = self.current()?;
+        let is_playing = |path: &Arc<str>| path.to_lowercase() == playing.to_lowercase();
+        let index = if backup.files.get(backup.index).is_some_and(is_playing) {
+            backup.index
+        } else {
+            backup.files.iter().position(is_playing)?
+        };
+        self.files = backup.files;
+        self.index = index;
+        self.touch();
+        // Shuffle may have been turned on or off since, which leaves nothing to put the old order
+        // back into.
+        let shuffling = if shuffling == backup.shuffling {
+            self.arrange(&backup.order, shuffling).ok()?;
+            shuffling
+        } else {
+            self.refresh_shuffle_after_change(shuffling)
+        };
+        // The queue is now as the edit before that left it, which can be undone next.
+        if let Some(earlier) = self.backups.back_mut() {
+            earlier.revision_after = self.revision;
+        }
+        Some(shuffling)
+    }
+
+    fn back_up(&self, shuffling: bool) -> Backup {
+        Backup {
+            files: self.files.clone(),
+            order: self.playback_order(shuffling),
+            index: self.index,
+            shuffling,
+            revision_after: self.revision,
+        }
+    }
+
+    /// Keeps what [`Self::back_up`] gave, now that the edit is done.
+    fn keep_backup(&mut self, backup: Backup) {
+        // Backups from before some other change to the queue can no longer be reached.
+        let follows = |last: &Backup| last.revision_after == backup.revision_after;
+        if !self.backups.back().is_some_and(follows) {
+            self.backups.clear();
+        }
+        if self.backups.len() == MOST_BACKUPS {
+            self.backups.pop_front();
+        }
+        self.backups.push_back(Backup {
+            revision_after: self.revision,
+            ..backup
+        });
     }
 
     pub fn clear(&mut self) {
@@ -370,23 +536,27 @@ impl PlaybackQueue {
     }
 }
 
+fn shared(paths: Vec<String>) -> Vec<Arc<str>> {
+    paths.into_iter().map(Into::into).collect()
+}
+
 fn out_of_range(what: &str, value: usize, len: usize) -> CoreError {
     CoreError::InvalidArgument(format!("{what} {value} is out of range (0..{len})"))
 }
 
 /// Small, fast, seedable PRNG (xorshift64*). Shuffle quality does not need a CSPRNG.
 #[derive(Debug, Clone)]
-struct XorShift64Star(u64);
+pub(crate) struct XorShift64Star(u64);
 
 impl XorShift64Star {
     const DEFAULT_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
-    fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         Self(if seed == 0 { Self::DEFAULT_SEED } else { seed })
     }
 
     /// A value in `0..upper` (`0` when `upper <= 1`).
-    fn below(&mut self, upper: usize) -> usize {
+    pub(crate) fn below(&mut self, upper: usize) -> usize {
         if upper <= 1 {
             return 0;
         }
@@ -454,7 +624,7 @@ mod tests {
     fn arranging_a_list_reorders_and_drops_tracks() {
         let mut queue = queue_of(5, 2);
         queue.arrange(&[4, 2, 0], false).expect("arrange");
-        assert_eq!(queue.files(), ["4.mp3", "2.mp3", "0.mp3"]);
+        assert_eq!(files(&queue), ["4.mp3", "2.mp3", "0.mp3"]);
         assert_eq!(queue.index(), 1);
         assert_eq!(queue.next_index(false, false), Some(2));
 
@@ -468,7 +638,7 @@ mod tests {
     fn arranging_a_shuffle_leaves_the_list_in_its_order() {
         let mut queue = queue_of(5, 2);
         queue.arrange(&[4, 2, 0, 3], true).expect("arrange");
-        assert_eq!(queue.files(), ["0.mp3", "2.mp3", "3.mp3", "4.mp3"]);
+        assert_eq!(files(&queue), ["0.mp3", "2.mp3", "3.mp3", "4.mp3"]);
         assert_eq!(queue.current(), Some("2.mp3"));
         assert_eq!(queue.playback_order(true), [3, 1, 0, 2]);
         assert!(queue.step_next(false, true));
@@ -547,6 +717,104 @@ mod tests {
             queue.snapshot(Some(first.revision)).files.map(|f| f.len()),
             Some(3)
         );
+    }
+
+    fn files(queue: &PlaybackQueue) -> Vec<&str> {
+        queue.files().iter().map(AsRef::as_ref).collect()
+    }
+
+    #[test]
+    fn edits_are_undone_one_by_one() {
+        let mut queue = queue_of(5, 2);
+        assert!(!queue.can_undo());
+        assert!(queue.edit(&[0, 1, 2, 4, 3], false).expect("edit"));
+        assert!(!queue.edit(&[0, 1, 2, 3, 4], false).expect("same order"));
+        assert!(queue.edit(&[2, 3], false).expect("edit"));
+        assert_eq!(files(&queue), ["2.mp3", "4.mp3"]);
+        assert_eq!(queue.undo(false), Some(false));
+        assert_eq!(files(&queue), ["0.mp3", "1.mp3", "2.mp3", "4.mp3", "3.mp3"]);
+        assert_eq!(queue.undo(false), Some(false));
+        assert_eq!(files(&queue), ["0.mp3", "1.mp3", "2.mp3", "3.mp3", "4.mp3"]);
+        assert_eq!(queue.current(), Some("2.mp3"));
+        assert_eq!(queue.undo(false), None);
+    }
+
+    #[test]
+    fn undo_never_loses_songs_added_since() {
+        let mut queue = queue_of(3, 0);
+        assert!(queue.edit(&[0, 2, 1], false).expect("edit"));
+        queue.append(vec!["new".into()]);
+        assert!(!queue.can_undo());
+        assert_eq!(queue.undo(false), None);
+        assert!(queue.edit(&[0, 3, 1, 2], false).expect("edit"));
+        assert!(queue.undo(false).is_some());
+        assert!(!queue.can_undo(), "the edit before the song was added");
+    }
+
+    #[test]
+    fn undo_keeps_what_plays_and_minds_shuffle() {
+        let mut queue = queue_of(4, 0);
+        assert!(queue.edit(&[0, 1, 2], false).expect("edit"));
+        assert!(queue.step_next(false, false));
+        assert_eq!(queue.undo(true), Some(true));
+        assert_eq!(queue.current(), Some("1.mp3"));
+        assert_eq!(queue.len(), 4);
+        assert_eq!(queue.playback_order(true)[0], 1);
+
+        queue.rebuild_shuffle(1);
+        let order = queue.playback_order(true);
+        assert!(queue.edit(&order[..2], true).expect("edit"));
+        assert_eq!(queue.undo(true), Some(true));
+        assert_eq!(queue.playback_order(true), order);
+    }
+
+    #[test]
+    fn only_so_many_edits_are_kept() {
+        let mut queue = queue_of(3, 0);
+        for _ in 0..MOST_BACKUPS + 5 {
+            assert!(queue.edit(&[0, 2, 1], false).expect("edit"));
+        }
+        let undone = std::iter::from_fn(|| queue.undo(false)).count();
+        assert_eq!(undone, MOST_BACKUPS);
+    }
+
+    #[test]
+    fn removing_the_current_track_goes_to_one_that_stays() {
+        let mut queue = queue_of(5, 2);
+        let removed = queue.remove_all(&[0], false).expect("remove");
+        assert_eq!(removed, Removal::Removed);
+        assert_eq!(queue.current(), Some("2.mp3"));
+        let removed = queue.remove_all(&[1, 2], false).expect("remove");
+        assert_eq!(removed, Removal::CurrentRemoved);
+        assert_eq!(files(&queue), ["1.mp3", "4.mp3"]);
+        assert_eq!(queue.current(), Some("4.mp3"));
+        let removed = queue.remove_all(&[1], false).expect("remove");
+        assert_eq!(removed, Removal::CurrentRemoved);
+        assert_eq!(queue.current(), Some("1.mp3"), "none follows");
+        let removed = queue.remove_all(&[0], false).expect("remove");
+        assert_eq!(removed, Removal::Everything);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(
+            queue.remove_all(&[], false).expect("none"),
+            Removal::Nothing
+        );
+        assert!(queue.remove_all(&[7], false).is_err());
+        assert_eq!(queue.undo(false), Some(false));
+        assert_eq!(files(&queue), ["1.mp3", "4.mp3"]);
+    }
+
+    #[test]
+    fn songs_join_a_shuffle_without_mixing_it_up() {
+        let mut queue = queue_of(3, 1);
+        queue.rebuild_shuffle(1);
+        let before = queue.playback_order(true);
+        queue.add(vec!["a".into()], false, true).expect("add");
+        assert_eq!(queue.playback_order(true)[..3], before);
+        queue
+            .add(vec!["b".into(), "c".into()], true, true)
+            .expect("add");
+        assert_eq!(queue.playback_order(true)[..3], [1, 4, 5]);
+        assert_eq!(queue.current(), Some("1.mp3"));
     }
 
     #[test]

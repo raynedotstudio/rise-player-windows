@@ -16,9 +16,13 @@ public sealed class AmmHostServices
     public AmmHostServices(IExtensionHost host)
     {
         this.host = host;
+        Tags = new MediaTagService(new TagCore(host));
         host.Subscribe("host.convertProgress", OnConvertProgress);
         host.Subscribe("player.windowBackground", payload => WindowBackdropChanged?.Invoke(AsString(payload) ?? "Mica"));
     }
+
+    /// <summary>Reads and writes the metadata of files.</summary>
+    public MediaTagService Tags { get; }
 
     // The player's window background ("Tabbed", "Mica" or "Acrylic"). Defaults to Mica when the player does not answer.
     public async Task<string> GetWindowBackdropAsync()

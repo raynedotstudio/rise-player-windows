@@ -8,6 +8,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -62,6 +63,8 @@ internal sealed partial class LyricsView
         OpacityTransition = new ScalarTransition { Duration = FadeTime },
     };
     private readonly Button customise = new() { Content = new FontIcon { Glyph = "\uE8D2", FontSize = 15 } };
+    // Hidden until the player says whether the sidebar is pinned. An older player never does, as it cannot pin it.
+    private readonly ToggleButton pin = new() { Content = new FontIcon { Glyph = "\uE718", FontSize = 15 }, Visibility = Visibility.Collapsed };
     private readonly FontIcon jumpIcon = new() { Glyph = "\uE70E", FontSize = 12 };
     private readonly Button jump = new()
     {
@@ -118,16 +121,18 @@ internal sealed partial class LyricsView
         var close = new Button { Content = new FontIcon { Glyph = "\uE8BB", FontSize = 13 } };
         close.Click += (_, _) => host.Close();
         customise.Click += (_, _) => OpenCustomise();
+        pin.Click += (_, _) => host.TogglePin();
         Name(customise, "Lyrics_Customise");
+        Name(pin, "Lyrics_Pin");
         Name(close, "Lyrics_Close");
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        foreach (var button in new[] { customise, close })
+        foreach (var button in new ButtonBase[] { customise, pin, close })
         {
             button.Width = 32;
             button.Height = 32;
             button.Padding = new Thickness(0);
-            if (Application.Current.Resources.TryGetValue("PlayerControlButtonStyle", out var found) && found is Style playerStyle) button.Style = playerStyle;
+            if (Application.Current.Resources.TryGetValue(button is ToggleButton ? "PlayerControlToggleButtonStyle" : "PlayerControlButtonStyle", out var found) && found is Style playerStyle) button.Style = playerStyle;
             buttons.Children.Add(button);
         }
         tools.Child = buttons;
@@ -142,7 +147,13 @@ internal sealed partial class LyricsView
         jump.Click += (_, _) => SetBrowsing(false);
     }
 
-    private static void Name(Button button, string key)
+    internal void ShowPinned(bool? isPinned)
+    {
+        pin.IsChecked = isPinned == true;
+        pin.Visibility = VisibleWhen(isPinned is not null);
+    }
+
+    private static void Name(ButtonBase button, string key)
     {
         var name = ResourceStrings.Get(key);
         ToolTipService.SetToolTip(button, name);
@@ -230,12 +241,12 @@ internal sealed partial class LyricsView
     private void ShowTools()
     {
         var isShown = isPointerOver || isCustomising || customise.FocusState == FocusState.Keyboard ||
-            (tools.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is Button { FocusState: FocusState.Keyboard } focused && IsTool(focused));
+            (tools.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is ButtonBase { FocusState: FocusState.Keyboard } focused && IsTool(focused));
         tools.Opacity = isShown ? 1 : 0;
         tools.IsHitTestVisible = isShown;
     }
 
-    private bool IsTool(Button button) => tools.Child is StackPanel buttons && buttons.Children.Contains(button);
+    private bool IsTool(ButtonBase button) => tools.Child is StackPanel buttons && buttons.Children.Contains(button);
 
     private void ShowJumpButton(bool isShown)
     {
@@ -435,12 +446,11 @@ internal sealed partial class LyricsView
     {
         credits.Children.Clear();
         credits.Margin = new Thickness(10, 24, 10, 12);
-        foreach (var section in Enum.GetValues<CreditSection>())
+        foreach (var (section, people) in new[] { ("Credits_Performers", state.People.Performers), ("Credits_Writers", state.People.Writers), ("Credits_Production", state.People.Production) })
         {
-            var people = state.People.In(section);
             if (people.Count == 0) continue;
             var heading = CreditText(look, 12);
-            heading.Text = ResourceStrings.Get($"Credits_{section}");
+            heading.Text = ResourceStrings.Get(section);
             heading.Margin = new Thickness(0, credits.Children.Count == 0 ? 0 : 12, 0, 0);
             AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
             credits.Children.Add(heading);
@@ -512,14 +522,14 @@ internal sealed partial class LyricsView
         Say(ResourceStrings.Get("Lyrics_From_Prefix"));
         switch (credit.Source)
         {
-            case LyricsLoader.UnisonSource when credit.VideoId.Length > 0:
+            case LyricsCredit.Unison when credit.VideoId.Length > 0:
                 var song = $"https://unison.betterlyrics.org/song/{credit.VideoId}";
                 Link(credit.Source, song);
                 if (credit.Submitter.Length == 0) break;
                 Say(ResourceStrings.Get("Lyrics_Submitted_By_Separator"));
                 Link(credit.Submitter, credit.SubmitterKeyId.Length > 0 ? $"https://unison.betterlyrics.org/curator/{credit.SubmitterKeyId}" : song);
                 break;
-            case LyricsLoader.LrcmuxSource:
+            case LyricsCredit.Lrcmux:
                 Link(credit.Source, "https://lrcmux.dev");
                 if (credit.SourceName.Length == 0) break;
                 Say(" · ");

@@ -1,4 +1,3 @@
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -7,6 +6,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
@@ -31,9 +31,6 @@ public sealed partial class ShellWindow : Window
     private Grid? inShellSettingsHost;
     private bool inShellSettingsOpen;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer captionTimer;
-    private MicaBackdrop? micaBackdrop;
-    private MicaBackdrop? tabbedBackdrop;
-    private SystemBackdrop? acrylicBackdrop;
     private bool titleHidden;
     private AppWindowPresenter? windowedPresenter;
     private bool streamDialogOpen;
@@ -53,8 +50,8 @@ public sealed partial class ShellWindow : Window
         var playback = new MpvPlaybackService(streaming);
         IStreamingPlayback[] streamingPlayback =
         [
-            new AppleMusicPlaybackService(new AppleMusicWebPlayer(ServicePlayers)),
-            new SpotifyPlaybackService(new SpotifyWebPlayer(ServicePlayers)),
+            new AppleMusicPlaybackService(ServicePlayers),
+            new SpotifyPlaybackService(ServicePlayers),
         ];
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
@@ -68,6 +65,8 @@ public sealed partial class ShellWindow : Window
         SetNoticeAtBottom(PlayerSettingsStore.Instance.LoadNoticeAtBottom());
         PlayerSettingsStore.Instance.NoticePositionChanged += atBottom => DispatcherQueue.TryEnqueue(() => SetNoticeAtBottom(atBottom));
         playerPage = new PlayerPage(ViewModel, handle);
+        WindowBackdropService.Apply(this, WindowBackground);
+        playerPage.PinnedBackdropChanged += MakeRoomForSidebar;
         playerPage.HubPanelRequested += page => contentHub?.ToggleSidebar(page);
         playerPage.Menus.SetHubNavigation(
             () => contentHubOpen && !inShellSettingsOpen,
@@ -129,6 +128,7 @@ public sealed partial class ShellWindow : Window
         ShowPage();
         VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
         Closed += OnClosed;
+        IdleMemory.Start();
     }
 
     private void OnAudioCdOpened(object? sender, AudioCdDisc disc) => DispatcherQueue.TryEnqueue(() =>
@@ -142,6 +142,8 @@ public sealed partial class ShellWindow : Window
     {
         // The last song's cover, or the last video's frames, can go.
         if (args.PropertyName == nameof(PlayerViewModel.Properties)) MemoryTrimmer.TrimSoon();
+        if (args.PropertyName is nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.Properties))
+            IdleMemory.IsPlayingVideo = ViewModel.IsPlaying && ViewModel.Properties?.IsVideo == true;
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia) && ViewModel.HasMedia)
             inShellSettingsOpen = false;
 
@@ -371,8 +373,8 @@ public sealed partial class ShellWindow : Window
 
         // A notice still sliding out belongs to the read before this one.
         var isNew = noticeReading is null || noticeReading.IsDismissing;
-        if (isNew) noticeReading = new NoticeItem(Strings.Get("Ui_Notice.Text"), status.ReadingText, "", null, showTitle: false, isWorking: true);
-        noticeReading!.Body = status.ReadingText;
+        if (isNew) noticeReading = new NoticeItem(Strings.Get("Ui_Notice.Text"), status.ReadingText(), "", null, showTitle: false, isWorking: true);
+        noticeReading!.Body = status.ReadingText();
         noticeReading.IsIndeterminate = status.Total <= 0;
         noticeReading.Progress = status.Total > 0 ? Math.Min(100, status.SongCount * 100.0 / status.Total) : 0;
         if (isNew) UpdateNotificationBanner();
@@ -560,6 +562,7 @@ public sealed partial class ShellWindow : Window
     {
         if (contentHub is not null) return contentHub;
         contentHub = new ContentHubView(ViewModel, PlayerSettingsStore.Instance, playerPage.Menus, theme => WindowLayout.RequestedTheme = theme);
+        contentHub.PinnedBackdropChanged += MakeRoomForSidebar;
         contentHub.NowPlayingRequested += (_, _) => ShowNowPlaying();
         contentHub.TitleBarWindow = this;
         ContentHubHost.Content = contentHub;
@@ -602,6 +605,7 @@ public sealed partial class ShellWindow : Window
         nowPlayingFromHub = contentHubOpen && !inShellSettingsOpen;
         UpdateBackIcon();
         contentHub?.Suspend();
+        RestingList.SetCovered(contentHub);
         if (nowPlayingFromHub && contentHub is not null)
         {
             // The player comes up over the bar as it goes, rather than waiting for it.
@@ -616,7 +620,7 @@ public sealed partial class ShellWindow : Window
         if (ReferenceEquals(PageHost.Content, playerPage)) PageHost.Content = null;
         NowPlayingHost.Content = playerPage;
         HandOverSidebar();
-        NowPlayingBackdrop.SystemBackdrop ??= CreateOverlayBackdrop();
+        NowPlayingBackdrop.SystemBackdrop ??= WindowBackdropService.Create();
         NowPlayingOverlay.Visibility = Visibility.Visible;
         UpdatePlayerTitleBarVisibility();
         AnimateNowPlayingOpen();
@@ -631,7 +635,11 @@ public sealed partial class ShellWindow : Window
         if (!nowPlayingOpen) return;
         nowPlayingOpen = false;
         nowPlayingFromHub = false;
+        // The hub comes into view as the player slides away, so its lists are filled before that starts.
+        if (contentHubOpen && !inShellSettingsOpen) RestingList.SetCovered(null);
         UpdateBackIcon();
+        // The hub needs its whole background as it comes into view.
+        MakeRoomForSidebar(0);
         nowPlayingStoryboard?.Stop();
         var slideDistance = Math.Max(140, Math.Min(WindowLayout.ActualHeight * 0.28, 220));
         var duration = new Duration(System.TimeSpan.FromMilliseconds(250));
@@ -711,25 +719,16 @@ public sealed partial class ShellWindow : Window
         PlayerTitleBarTransform.Y = 0;
     }
 
-    private SystemBackdrop HubBackdrop() => PlayerSettingsStore.Instance.HubMaterial switch
-    {
-        "Tabbed" => tabbedBackdrop ??= new MicaBackdrop { Kind = MicaKind.BaseAlt },
-        "Acrylic" => acrylicBackdrop ??= WindowBackdropService.Create("Acrylic"),
-        _ => micaBackdrop ??= new MicaBackdrop { Kind = MicaKind.Base }
-    };
-
-    private SystemBackdrop CreateOverlayBackdrop() => PlayerSettingsStore.Instance.HubMaterial switch
-    {
-        "Tabbed" => new MicaBackdrop { Kind = MicaKind.BaseAlt },
-        "Acrylic" => WindowBackdropService.Create("Acrylic"),
-        _ => new MicaBackdrop { Kind = MicaKind.Base }
-    };
-
     private void OnHubMaterialChanged(string _) => DispatcherQueue.TryEnqueue(() =>
+        NowPlayingBackdrop.SystemBackdrop = nowPlayingOpen ? WindowBackdropService.Create() : null);
+
+    // A pinned sidebar is always on acrylic. The window's background ends where it starts, so the two never overlap.
+    private void MakeRoomForSidebar(double width)
     {
-        ShowPage();
-        NowPlayingBackdrop.SystemBackdrop = nowPlayingOpen ? CreateOverlayBackdrop() : null;
-    });
+        var margin = new Thickness(0, 0, width, 0);
+        WindowBackground.Margin = margin;
+        NowPlayingBackdrop.Margin = margin;
+    }
 
     private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation CreateOverlayAnimation(
         DependencyObject target,
@@ -775,10 +774,9 @@ public sealed partial class ShellWindow : Window
         if (ViewModel.IsFullScreen && !ViewModel.HasMedia) SetFullScreen(false);
         var musicAcrylic = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true
             && !ViewModel.IsVisualising;
-        var targetBackdrop = HubBackdrop();
-        if (!ReferenceEquals(SystemBackdrop, targetBackdrop))
-            SystemBackdrop = targetBackdrop;
-        WindowLayout.Background = ViewModel.IsFullScreen && !musicAcrylic ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : null;
+        var black = ViewModel.IsFullScreen && !musicAcrylic;
+        WindowBackground.Visibility = (!black).ToVisibility();
+        WindowLayout.Background = black ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : null;
         object targetPage = inShellSettingsOpen && inShellSettingsHost != null ? inShellSettingsHost
             : ViewModel.HasMedia ? playerPage
             : !startupComplete || ViewModel.IsBusy ? LoadingRing
@@ -787,6 +785,7 @@ public sealed partial class ShellWindow : Window
         // The hub replaces the page host while it is open. Its page content is left in place so it is restored on close.
         var hubShown = contentHubOpen && !inShellSettingsOpen;
         ContentHubHost.Visibility = hubShown ? Visibility.Visible : Visibility.Collapsed;
+        RestingList.SetCovered(hubShown && !nowPlayingOpen ? null : contentHub);
         PageHost.Visibility = hubShown ? Visibility.Collapsed : Visibility.Visible;
         HandOverSidebar();
         UpdatePlayerTitleBarVisibility();
@@ -1023,6 +1022,7 @@ public sealed partial class ShellWindow : Window
     {
         UpdateTitleBarVisibility();
         RefreshNoticeBrushes();
+        playerPage.RefreshTheme();
     }
 
     private void RefreshNoticeBrushes()

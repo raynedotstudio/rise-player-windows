@@ -7,11 +7,18 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::spec::{
-    distinct, spec_for, Spec, LEGACY_FOLDER_KEYS, LIBRARY_FOLDERS, MAX_RESUME_POSITIONS,
-    RESUME_POSITIONS,
+    distinct, master_switch, spec_for, Spec, LEGACY_FOLDER_KEYS, LIBRARY_FOLDERS,
+    MAX_RESUME_POSITIONS, RESUME_POSITIONS, TRANSPORT_LAYOUT, TRANSPORT_PRESET,
 };
 use crate::error::{CoreError, CoreResult};
-use crate::playback::session::{resume_update, ResumeUpdate};
+use crate::media::source::{self, is};
+use crate::playback::session::{resume_start, resume_update, ResumeStart, ResumeUpdate};
+use crate::playback::{RecentItem, RecentList};
+
+const RECENTLY_PLAYED: &str = "Player.RecentlyPlayed";
+const SHOW_RECENTLY_PLAYED: &str = "Privacy.ShowRecentMedia";
+const KEEP_POSITIONS: &str = "Privacy.PlaybackPositionHistory";
+const RESUME_BY_ITSELF: &str = "Player.Resume.Auto";
 
 /// How a store came to be open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +70,14 @@ impl Store {
     /// The value for `key` under its rules: the default when nothing usable is stored. Keys
     /// without rules read back as stored, or `Null`.
     pub fn get(&self, key: &str) -> Value {
+        if master_switch(key).is_some_and(|master| self.get(master) != Value::Bool(true)) {
+            return Value::Bool(false);
+        }
         let stored = self.values.get(key);
+        // A layout from before there were presets is the user's own.
+        if key == TRANSPORT_PRESET && stored.is_none() && self.contains(TRANSPORT_LAYOUT) {
+            return Value::from("Custom");
+        }
         match spec_for(key) {
             Some(Spec::ResumeMap) => stored.cloned().unwrap_or(Value::Null),
             Some(spec) => stored
@@ -164,8 +178,17 @@ impl Store {
         Ok(imported)
     }
 
+    /// How `path` returns to where it was left, now that it is open.
+    pub fn resume_start(&self, path: &str) -> ResumeStart {
+        let stored = self
+            .is_on(KEEP_POSITIONS)
+            .then(|| self.resume_get(path))
+            .flatten();
+        resume_start(stored, self.is_on(RESUME_BY_ITSELF), is_lasting(path))
+    }
+
     /// The stored resume position for `path`, compared without regard to case.
-    pub fn resume_get(&self, path: &str) -> Option<i64> {
+    fn resume_get(&self, path: &str) -> Option<i64> {
         self.resume_entries()
             .into_iter()
             .find(|(p, _)| same(p, path))
@@ -175,14 +198,16 @@ impl Store {
     /// Applies a playback tick to `path`'s resume position (see
     /// [`resume_update`](crate::playback::session::resume_update)). The most recently updated
     /// file is kept last, and only the newest [`MAX_RESUME_POSITIONS`] are kept. Returns whether
-    /// anything changed.
+    /// anything changed. Nothing does for streams and discs, or while the listener does not want
+    /// positions kept.
     pub fn resume_update(
         &mut self,
         path: &str,
         position_ms: i64,
         duration_ms: i64,
     ) -> CoreResult<bool> {
-        if path.is_empty() || duration_ms <= 0 {
+        let is_kept = is_lasting(path) && self.is_on(KEEP_POSITIONS);
+        if path.is_empty() || duration_ms <= 0 || !is_kept {
             return Ok(false);
         }
         let mut entries = self.resume_entries();
@@ -221,6 +246,53 @@ impl Store {
                 self.store_resume(entries)
             }
         }
+    }
+
+    /// What was played lately, newest first; nothing while the listener does not want that shown.
+    pub fn recent(&self) -> RecentList {
+        if self.is_on(SHOW_RECENTLY_PLAYED) {
+            self.recent_entries()
+        } else {
+            RecentList::default()
+        }
+    }
+
+    /// Notes that something was played, unless the listener does not want that. Streams and discs
+    /// have no lasting path to return to, so they are left out.
+    pub fn recent_record(&mut self, item: RecentItem) -> CoreResult<()> {
+        if !self.is_on(SHOW_RECENTLY_PLAYED) || !is_lasting(&item.path) {
+            return Ok(());
+        }
+        let mut list = self.recent_entries();
+        list.record(item);
+        self.store_recent(&list)
+    }
+
+    /// Forgets that `path` was played, or everything that was when it is `None`.
+    pub fn recent_clear(&mut self, path: Option<&str>) -> CoreResult<()> {
+        let mut list = self.recent_entries();
+        match path {
+            None => list = RecentList::default(),
+            Some(path) if !list.remove(path) => return Ok(()),
+            Some(_) => {}
+        }
+        self.store_recent(&list)
+    }
+
+    fn is_on(&self, key: &str) -> bool {
+        self.get(key) == Value::Bool(true)
+    }
+
+    fn recent_entries(&self) -> RecentList {
+        let stored = self.values.get(RECENTLY_PLAYED).and_then(Value::as_str);
+        RecentList::parse(stored.unwrap_or_default())
+    }
+
+    fn store_recent(&mut self, list: &RecentList) -> CoreResult<()> {
+        if list.items().is_empty() {
+            return self.remove(RECENTLY_PLAYED);
+        }
+        self.set(RECENTLY_PLAYED, &Value::from(list.format()))
     }
 
     fn resume_entries(&self) -> Vec<(String, i64)> {
@@ -283,6 +355,11 @@ impl Store {
     }
 }
 
+/// Whether a path still leads to the same thing later, unlike a stream's or a disc's.
+fn is_lasting(path: &str) -> bool {
+    source::kinds_of(path) & (is::ONLINE | is::DISC) == 0
+}
+
 fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
@@ -308,6 +385,70 @@ mod tests {
 
     struct Temp(PathBuf);
 
+    #[test]
+    fn a_file_returns_to_where_it_was_left_when_that_is_wanted() {
+        let temp = Temp::new("resume-start");
+        let (mut store, _) = Store::open(&temp.file()).expect("a store");
+        let (film, hour) = ("C:\\film.mkv", 3_600_000);
+        let link = "https://radio.example/show.mp3";
+        for path in [film, link] {
+            store.resume_update(path, 60_000, hour).expect("updated");
+        }
+        assert_eq!(store.resume_start(film), ResumeStart::Offer(60_000));
+        assert_eq!(store.resume_start("C:\\other"), ResumeStart::FromStart);
+        assert_eq!(store.resume_get(link), None);
+        store.set(RESUME_BY_ITSELF, &json!(true)).expect("set");
+        assert_eq!(store.resume_start(film), ResumeStart::Seek(60_000));
+        store.set(KEEP_POSITIONS, &json!(false)).expect("set");
+        assert_eq!(store.resume_start(film), ResumeStart::FromStart);
+        assert!(!store.resume_update(film, 90_000, hour).expect("ignored"));
+    }
+
+    fn played(path: &str) -> RecentItem {
+        RecentItem {
+            path: path.into(),
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            is_video: false,
+        }
+    }
+
+    #[test]
+    fn what_was_played_is_kept_only_while_that_is_wanted() {
+        let temp = Temp::new("recent");
+        let (mut store, _) = Store::open(&temp.file()).expect("a store");
+        for path in [
+            "C:\\a.mp3",
+            "C:\\b.mp3",
+            "https://radio.example/live",
+            "applemusic://song/1440",
+            "cdda://D:/2",
+            "",
+        ] {
+            store.recent_record(played(path)).expect("recorded");
+        }
+        let titles = |store: &Store| -> Vec<String> {
+            let list = store.recent();
+            list.items().iter().map(|i| i.title.clone()).collect()
+        };
+        assert_eq!(titles(&store), ["b", "a"]);
+
+        store
+            .set(SHOW_RECENTLY_PLAYED, &json!(false))
+            .expect("hidden");
+        store.recent_record(played("C:\\c.mp3")).expect("ignored");
+        assert!(titles(&store).is_empty());
+        store
+            .set(SHOW_RECENTLY_PLAYED, &json!(true))
+            .expect("shown");
+        store.recent_clear(Some("c:\\B.mp3")).expect("removed");
+        let (store_again, _) = Store::open(&temp.file()).expect("a store");
+        assert_eq!(titles(&store_again), ["a"]);
+        store.recent_clear(None).expect("cleared");
+        assert!(!store.contains(RECENTLY_PLAYED));
+    }
+
     impl Temp {
         fn new(name: &str) -> Self {
             let dir =
@@ -325,6 +466,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn some_settings_depend_on_others() {
+        let temp = Temp::new("depend");
+        let (mut store, _) = Store::open(&temp.file()).expect("open");
+        assert_eq!(store.get("Internet.ArtistInfo"), json!(true));
+        store.set("Internet.ArtistArt", &json!(false)).expect("set");
+        assert_eq!(store.get("Internet.ArtistInfo"), json!(false));
+
+        assert_eq!(store.get(TRANSPORT_PRESET), json!("Default"));
+        store.set(TRANSPORT_LAYOUT, &json!("Play||")).expect("set");
+        assert_eq!(store.get(TRANSPORT_PRESET), json!("Custom"));
+        store.set(TRANSPORT_PRESET, &json!("Default")).expect("set");
+        assert_eq!(store.get(TRANSPORT_PRESET), json!("Default"));
     }
 
     #[test]

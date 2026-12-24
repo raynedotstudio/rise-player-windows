@@ -94,11 +94,13 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         searchTimer.Start();
     }
 
-    private void OnLibraryChanged(object? sender, EventArgs e)
+    // The library says so on the thread that scanned it.
+    private void OnLibraryChanged(object? sender, EventArgs e) => dispatcher.TryEnqueue(() =>
     {
+        if (disposed) return;
         RebuildSnapshot();
         ApplySearch();
-    }
+    });
 
     // The rows are built once per catalog, not per keystroke. A catalog that has been replaced since
     // (the library or the hidden list changed) is picked up here, whichever change handler ran first.
@@ -230,8 +232,11 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         ApplySearch();
     }
 
+    private bool disposed;
+
     public void Dispose()
     {
+        disposed = true;
         lyricsIndexCts?.Cancel();
         lyricsIndexCts?.Dispose();
         searchTimer.Stop();

@@ -13,7 +13,7 @@ public sealed class SidebarLayoutTests
     {
         var layout = SidebarLayout.Normalise(null);
 
-        CollectionAssert.AreEqual(SidebarLayout.DefaultSectionOrder, layout.Select(s => s.Id).ToArray());
+        CollectionAssert.AreEqual(SidebarLayout.Default().Select(s => s.Id).ToArray(), layout.Select(s => s.Id).ToArray());
     }
 
     [TestMethod]

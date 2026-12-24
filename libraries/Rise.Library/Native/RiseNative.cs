@@ -15,8 +15,14 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)] internal static partial void rise_buffer_free(RiseBuffer buffer);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_last_error_message(out RiseBuffer buffer);
 
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_call(byte* method, byte* args, byte* body, nuint bodyLength, out RiseBuffer result);
+
     // Media
     [LibraryImport(Lib)] internal static partial RiseStatus rise_media_format_tables(out RiseBuffer json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_media_source(string path, out RiseMediaSource source);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_media_read_tags(
@@ -44,14 +50,82 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_imaging_caption_needs_light_foreground(
         byte* pixels, nuint length, nuint width, nuint height, in CaptionRegion region, [MarshalAs(UnmanagedType.U1)] out bool light);
 
+    // Looping video
     [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_imaging_dominant_colour(byte* pixels, nuint length, nuint width, nuint height, out Rgb colour);
+    internal static partial RiseStatus rise_video_loop_open(byte* data, nuint length, out uint width, out uint height, out nint video);
+
+    [LibraryImport(Lib)] internal static partial void rise_video_loop_close(nint video);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_video_loop_next(nint video, byte* pixels, nuint length, out long timeMs);
+
+    // Visualiser
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_visualiser_open(out nint visualiser);
+    [LibraryImport(Lib)] internal static partial void rise_visualiser_close(nint visualiser);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_visualiser_change(nint visualiser, string changesJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_visualiser_draw(
+        nint visualiser, string effect, byte* frequencies, nuint frequenciesLength, nuint width, nuint height, nuint stride,
+        byte* output, nuint outputLength, out nuint drawn);
+
+    // Conversion
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_convert(
+        string libraryPath, string requestJson, delegate* unmanaged[Cdecl]<nint, nint, void> prepare,
+        delegate* unmanaged[Cdecl]<nint, double, byte> progress, nint context);
+
+    // Player
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_player_open(
+        string libraryPath, string settingsJson, delegate* unmanaged[Cdecl]<nint, byte*, void> events, nint context, out nint player);
+
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_player_shut_down(RisePlayerHandle player);
+    [LibraryImport(Lib)] internal static partial void rise_player_close(nint player);
+    [LibraryImport(Lib)] internal static partial nint rise_player_mpv_handle(RisePlayerHandle player);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_player_state(RisePlayerHandle player, out RisePlayerState state);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_player_load(RisePlayerHandle player, string requestJson, out RiseBuffer loadedJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_player_call(RisePlayerHandle player, string method, byte* args, out RiseBuffer answer);
+
+    // Streaming services
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_open(
+        string folder, string cacheFolder, RiseCoreTasks coreDoes, delegate* unmanaged[Cdecl]<nint, RiseClientEvent, ulong, byte*, nuint, byte*, nuint, nint, void> events,
+        nint context, out nint client);
+
+    [LibraryImport(Lib)] internal static partial void rise_client_close(nint client);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_sink_write(nint sink, byte* data, nuint length);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_answer(
+        RiseClientHandle client, ulong id, ushort status, byte* body, nuint length, string? url, string? mediaType);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_call(RiseClientHandle client, string method, byte* args, out RiseBuffer answer);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_start(RiseClientHandle client, ulong id, string method, byte* args);
+
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_client_cancel(RiseClientHandle client, ulong id);
 
     // Library index
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_library_open(string dbPath, out nint library);
 
     [LibraryImport(Lib)] internal static partial void rise_library_close(nint library);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_library_listen(
+        LibraryIndexHandle library, delegate* unmanaged[Cdecl]<nint, RiseLibraryEvent, byte*, void> listener, nint context);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_library_watch(LibraryIndexHandle library, string requestJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_library_scan(LibraryIndexHandle library, string requestJson, out RiseBuffer summaryJson);
@@ -62,28 +136,19 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_library_last_indexed(LibraryIndexHandle library, out long unixMs);
 
-    // Search
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_search_normalize(string text, out RiseBuffer normalized);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_search_score_entry(
-        string? title, string? artist, string? album, string? fileName, string? normalizedLyrics, string normalizedTerm, out int score);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_search_contains(string text, string normalizedQuery, [MarshalAs(UnmanagedType.U1)] out bool contains);
-
     // Playlists
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_playlist_read(string path, out RiseBuffer playlistJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_playlist_write(string path, string entriesJson, string? description);
+    internal static partial RiseStatus rise_playlists_call(
+        SettingsHandle settings, nint library, string folder, string method, byte* args, out RiseBuffer answer);
 
     // Playback
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_repeat_mode_next(byte current, [MarshalAs(UnmanagedType.U1)] bool queueHasMultiple, out byte next);
 
+    // Web players
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_client_player_state(RiseClientHandle client, int service, out RiseWebState state);
+
+    // The play queue
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_create(ulong seed, out nint queue);
     [LibraryImport(Lib)] internal static partial void rise_queue_destroy(nint queue);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_snapshot(QueueHandle queue, ulong knownRevision, out RiseBuffer snapshotJson);
@@ -101,7 +166,38 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_swap(QueueHandle queue, nuint a, nuint b);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_move(QueueHandle queue, nuint from, nuint to);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial RiseStatus rise_queue_arrange(QueueHandle queue, string orderJson, [MarshalAs(UnmanagedType.U1)] bool shuffling);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_edit(
+        QueueHandle queue, string orderJson, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool changed);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_add(
+        QueueHandle queue, string pathsJson, [MarshalAs(UnmanagedType.U1)] bool playNext, [MarshalAs(UnmanagedType.U1)] bool shuffling);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_remove(
+        QueueHandle queue, string positionsJson, [MarshalAs(UnmanagedType.U1)] bool shuffling, out QueueRemoval removal);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_queue_undo(
+        QueueHandle queue, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool undone, [MarshalAs(UnmanagedType.U1)] out bool nowShuffling);
+
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_clear(QueueHandle queue);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_begin_gathering(QueueHandle queue, string path, nuint place, nuint total, out RiseBuffer placesJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_gather(
+        QueueHandle queue, nuint place, string? path, [MarshalAs(UnmanagedType.U1)] bool shuffling, out QueueGathered gathered);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_replace_song(QueueHandle queue, string path, string copy);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_queue_runs_out(
+        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool runsOut);
+
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_index(QueueHandle queue, nuint index);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_shuffle_position(QueueHandle queue, nuint position);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_reset_shuffle(QueueHandle queue);
@@ -145,7 +241,11 @@ internal static unsafe partial class RiseNative
 
     // Library hub
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_hub_catalog_open(LibraryIndexHandle library, string hiddenJson, string extraJson, out nint catalog);
+    internal static partial RiseStatus rise_hub_catalog_open(LibraryIndexHandle library, string hiddenJson, RiseClientHandle client, out nint catalog);
+
+    // Without a streaming client, which is null then.
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_hub_catalog_open(LibraryIndexHandle library, string hiddenJson, nint client, out nint catalog);
 
     [LibraryImport(Lib)] internal static partial void rise_hub_catalog_close(nint catalog);
 
@@ -159,13 +259,13 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_hub_catalog_artists_in(HubCatalogHandle catalog, string creditsJson, out RiseBuffer namesJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_hub_catalog_call(HubCatalogHandle catalog, string method, byte* args, out RiseBuffer answer);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_hub_catalog_search(HubCatalogHandle catalog, string requestJson, out RiseBuffer sectionsJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_hub_catalog_available_filters(HubCatalogHandle catalog, string query, out RiseBuffer filtersJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_hub_catalog_suggest(HubCatalogHandle catalog, string query, out RiseBuffer suggestionsJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_hub_catalog_set_lyrics(HubCatalogHandle catalog, string path, string text);
@@ -196,8 +296,7 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_settings_import(SettingsHandle settings, string valuesJson, out nuint count);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_settings_resume_get(
-        SettingsHandle settings, string path, [MarshalAs(UnmanagedType.U1)] out bool has, out long ms);
+    internal static partial RiseStatus rise_settings_resume_start(SettingsHandle settings, string path, out ResumeStartKind kind, out long ms);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_settings_resume_update(
@@ -206,102 +305,25 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_settings_resume_clear(SettingsHandle settings, string? path);
 
-    // Session rules
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_resume_update(
-        long positionMs, long durationMs, [MarshalAs(UnmanagedType.U1)] bool hasPrevious, long previousMs, out ResumeUpdate update);
-
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_resume_start(
-        [MarshalAs(UnmanagedType.U1)] bool hasStored, long storedMs, [MarshalAs(UnmanagedType.U1)] bool autoResume,
-        [MarshalAs(UnmanagedType.U1)] bool resumable, out ResumeStartKind kind, out long ms);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_settings_recent(SettingsHandle settings, out RiseBuffer itemsJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_recent_parse(string stored, out RiseBuffer itemsJson);
+    internal static partial RiseStatus rise_settings_recent_record(SettingsHandle settings, string itemJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_recent_record(string stored, string itemJson, out RiseBuffer updated);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_recent_remove(string stored, string path, out RiseBuffer updated);
+    internal static partial RiseStatus rise_settings_recent_clear(SettingsHandle settings, string? path);
 
     // Streaming
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_streaming_parse_link(string url, out RiseBuffer linkJson);
 
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_parse_apple_music_tracks(string json, out RiseBuffer tracksJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_parse_spotify_embed(string html, out RiseBuffer tracksJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_parse_spotify_entity(string json, out RiseBuffer tracksJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_score_youtube_candidate(
-        string trackTitle, long trackDurationMs, string candidateTitle, long candidateDurationMs, out int score);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_is_same_album(string a, string b, [MarshalAs(UnmanagedType.U1)] out bool same);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_album_match_key(string text, out RiseBuffer key);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_streaming_normalize_youtube_track(string title, string author, out RiseBuffer trackJson);
-
-    // Stream URLs and the track match cache
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_stream_plan(string url, out StreamPlan plan);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_stream_response_kind(string mediaType, out StreamResponseKind kind);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_stream_has_drm(string manifest, [MarshalAs(UnmanagedType.U1)] out bool drm);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_stream_extract_media_url(string html, string baseUrl, out RiseBuffer url);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_stream_url_usable_until(string url, long now, out long usableUntil);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_resolution_cache_open(string path, out nint cache);
-
     [LibraryImport(Lib)] internal static partial void rise_resolution_cache_close(nint cache);
 
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_resolution_cache_get(
-        ResolutionCacheHandle cache, string title, string? artist, string? album, long durationSecs, long now, out RiseBuffer videoId);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_resolution_cache_put(
-        ResolutionCacheHandle cache, string title, string? artist, string? album, long durationSecs, string videoId, long now);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_resolution_cache_remove(
-        ResolutionCacheHandle cache, string title, string? artist, string? album, long durationSecs);
-
-    // Extensions
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_extension_manifest_parse(string json, long hostApi, string rid, out RiseBuffer manifestJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_extension_glyph(string hex, out RiseBuffer glyph);
-
-    // CD, lyrics, devices
+    // CDs
     [LibraryImport(Lib)] internal static partial RiseStatus rise_cd_parse_toc(byte* data, nuint length, out RiseBuffer tocJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_cd_musicbrainz_disc_id(string tocJson, out RiseBuffer discId);
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_cd_parse_text(byte* packs, nuint length, out RiseBuffer textJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_lyrics_parse_lrc(string content, out RiseBuffer linesJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_device_classify(string descriptorJson, out RiseBuffer kindJson);
 }

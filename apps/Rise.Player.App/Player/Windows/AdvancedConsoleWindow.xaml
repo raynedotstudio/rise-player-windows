@@ -13,14 +13,15 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <controls:TitleBar
+        <SystemBackdropElement x:Name="WindowBackground" Grid.RowSpan="2" IsHitTestVisible="False" />
+        <playerctl:AppTitleBar
             x:Name="ConsoleTitleBar"
             x:Uid="ContentHub_TitleBar"
             FontFamily="{ThemeResource ContentControlThemeFontFamily}">
-            <controls:TitleBar.Icon>
+            <playerctl:AppTitleBar.Icon>
                 <BitmapIcon UriSource="ms-appx:///Assets/App/App.ico" ShowAsMonochrome="False" />
-            </controls:TitleBar.Icon>
-        </controls:TitleBar>
+            </playerctl:AppTitleBar.Icon>
+        </playerctl:AppTitleBar>
 
         <ScrollViewer Grid.Row="1" Padding="36,8,36,24" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="16" MaxWidth="720" HorizontalAlignment="Stretch">

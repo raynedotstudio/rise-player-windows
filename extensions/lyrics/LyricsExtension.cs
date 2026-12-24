@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
@@ -21,24 +19,30 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
     private const string PlayerSidebarPanel = "player.sidebarPanel";
     private const string PlayerSidebarCapability = "player.sidebar";
     private const string PlayerCloseSidebar = "player.closeSidebar";
+    private const string PlayerSidebarPinned = "player.sidebarPinned";
+    private const string PlayerToggleSidebarPin = "player.toggleSidebarPin";
     private const string PlayerSeek = "player.seek";
 
     private LyricsView? view;
     private Microsoft.UI.Dispatching.DispatcherQueue? ui;
     private IExtensionHost? player;
+    private LyricsCore? core;
+    private LyricsLoader? loader;
     private LyricsState state = LyricsState.Empty;
     // Read by the panel on every frame and set by whichever thread the player reports on.
     private readonly PlaybackClock clock = new();
-    private readonly LyricsLoader loader = new();
     private LyricsSettings settings = new();
     private bool isOpen;
+    // Null until the player has said.
+    private bool? isPinned;
     private JsonElement? currentMedia;
     private string loadedMediaKey = "";
-    private CancellationTokenSource? peopleLookup;
 
     public void Initialize(IExtensionHost host)
     {
         player = host;
+        core = new LyricsCore(host);
+        loader = new LyricsLoader(core);
         settings = LyricsSettings.Load(host.DataFolder);
 
         host.Handle("lyrics.settings.get", _ => Task.FromResult<JsonElement?>(WriteSettings()));
@@ -84,12 +88,19 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
                 // The panel is created on the UI thread, so its dispatcher is captured here for background loads.
                 ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
                 view = new LyricsView(this);
+                view.ShowPinned(isPinned);
                 host.AttachView(PlayerSidebarPanel, view.Root);
                 view.Show(state);
             }
             isOpen = open;
             view?.SetOpen(open);
             if (open) _ = LoadCurrentMediaAsync();
+        });
+
+        host.Subscribe(PlayerSidebarPinned, payload =>
+        {
+            isPinned = payload is { } p && p.TryGetProperty("pinned", out var pinned) && pinned.ValueKind == JsonValueKind.True;
+            OnUi(panel => panel.ShowPinned(isPinned));
         });
 
         // Lyrics are only fetched while the panel is open, so a closed panel costs no file or network work.
@@ -114,25 +125,24 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         host.Handle("lyrics.load", async payload =>
         {
             await LoadAsync(payload);
-            return JsonSerializer.SerializeToElement(new { plainText = loader.PlainText, lineCount = loader.RowCount }, Wire);
+            return JsonSerializer.SerializeToElement(new { plainText = loader!.PlainText, lineCount = loader!.RowCount }, Wire);
         });
 
-        host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader.PlainText }, Wire)));
+        host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader!.PlainText }, Wire)));
 
         // Single-provider lookup for other extensions (such as the metadata manager). Does not touch the panel or the loaded track.
         host.Handle("lyrics.fetchOnline", payload => FetchOnlineAsync(payload));
 
-        host.Handle("lyrics.parse", payload =>
-            Task.FromResult<JsonElement?>(WriteLines(LrcParser.Parse(ReadString(payload, "text")))));
+        host.Handle("lyrics.parse", payload => core.ParseAsync(ReadString(payload, "text")));
 
         // Read-only local lyrics lookup for library search indexing (does not affect active playback state).
         host.Handle("lyrics.readLocal", async payload =>
         {
             var path = ReadString(payload, "path");
             if (string.IsNullOrWhiteSpace(path)) return null;
-            var parsed = await Task.Run(() => LyricFileReader.Load(path)).ConfigureAwait(false);
-            if (parsed.Count == 0) return null;
-            var plain = string.Join(" ", parsed.Select(l => l.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+            var words = (await core.ReadAsync(path).ConfigureAwait(false)).Text;
+            if (words.Length == 0) return null;
+            var plain = string.Join(" ", words.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             return JsonSerializer.SerializeToElement(new { text = plain }, Wire);
         });
     }
@@ -243,6 +253,8 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
     void ILyricsPanelHost.ShowSettings() =>
         _ = player?.Request("player.openSettings", JsonSerializer.SerializeToElement(new { page = "lyrics" }, Wire));
 
+    void ILyricsPanelHost.TogglePin() => player?.Raise(PlayerToggleSidebarPin);
+
     void ILyricsPanelHost.Close() => player?.Raise(PlayerCloseSidebar);
 
     private void OnUi(Action<LyricsView> action) => ui?.TryEnqueue(() =>
@@ -252,8 +264,14 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
 
     private void Show(LyricsState newState)
     {
+        // The people behind a song join lyrics that already show, which then stay where they are.
+        var onlyPeople = ReferenceEquals(newState.Sheet, state.Sheet) && !newState.People.IsEmpty;
         state = newState;
-        OnUi(panel => panel.Show(newState));
+        OnUi(panel =>
+        {
+            if (onlyPeople) panel.AddPeople(newState);
+            else panel.Show(newState);
+        });
     }
 
     private async Task LoadCurrentMediaAsync()
@@ -265,85 +283,28 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         await LoadAsync(payload);
     }
 
-    private async Task LoadAsync(JsonElement? payload)
-    {
-        var request = new LoadRequest(
-            Path: ReadString(payload, "path"),
-            Title: ReadString(payload, "title"),
-            Artist: ReadString(payload, "artist"),
-            Album: ReadString(payload, "album"),
-            InternetFallback: settings.InternetFallback,
-            InternetUntimed: settings.InternetUntimed,
-            Unison: settings.Unison,
-            Lrcmux: settings.Lrcmux,
-            Lrclib: settings.Lrclib,
-            Embed: settings.Embed,
-            ShowCredits: settings.ShowCredits);
-        // Null when a newer load took over: it shows its own state, and this one would put back the wrong song.
-        if (await loader.LoadAsync(request, Show) is not { } loaded) return;
-        Show(loaded);
-        await LoadPeopleAsync(request, loaded);
-    }
+    private Task LoadAsync(JsonElement? payload) => loader!.LoadAsync(ReadSong(payload), settings, Show);
 
-    // The song's credits are looked up after its lyrics, which must not wait for them. A new song ends the lookup.
-    private async Task LoadPeopleAsync(LoadRequest request, LyricsState shown)
-    {
-        var lookup = new CancellationTokenSource();
-        var previous = Interlocked.Exchange(ref peopleLookup, lookup);
-        previous?.Cancel();
-        try
-        {
-            if (await loader.LoadPeopleAsync(request, shown, lookup.Token) is not { } complete) return;
-            state = complete;
-            OnUi(panel => panel.AddPeople(complete));
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    private static Song ReadSong(JsonElement? payload, int seconds = 0) =>
+        new(ReadString(payload, "path"), ReadString(payload, "title"), ReadString(payload, "artist"), ReadString(payload, "album"), seconds);
 
-    private static async Task<JsonElement?> FetchOnlineAsync(JsonElement? payload)
+    // One service's lyrics: "lines", "syncedText" and who sent them in.
+    private async Task<JsonElement?> FetchOnlineAsync(JsonElement? payload)
     {
-        var title = ReadString(payload, "title");
-        var artist = ReadString(payload, "artist");
-        var album = ReadString(payload, "album");
-        var duration = payload is { } p && p.TryGetProperty("durationSeconds", out var d) && d.ValueKind == JsonValueKind.Number ? (int)d.GetDouble() : 0;
         var provider = ReadString(payload, "provider");
-
-        if (provider == "lrcmux")
+        if (payload is not { } request || provider is not ("unison" or "lrcmux" or "lrclib")) return null;
+        var seconds = TryGetNumber(request, "durationSeconds", out var duration) ? Math.Max(0, (int)duration) : 0;
+        if (await core!.FindFromAsync(provider, ReadSong(payload, seconds)) is not { } found) return null;
+        var credit = found.GetProperty("credit");
+        return JsonSerializer.SerializeToElement(new
         {
-            var lrcmux = await LrcmuxLyrics.TryFetchAsync(title, artist, album, duration);
-            return lrcmux == null ? null : WriteOnline(lrcmux.Lines, lrcmux.SyncedText, "", "", "");
-        }
-
-        if (provider == "lrclib")
-        {
-            var online = await OnlineLyrics.TryFetchAsync(title, artist, album, duration);
-            return online == null ? null : WriteOnline(online.Lines, online.SyncedText, "", "", "");
-        }
-
-        if (provider == "unison")
-        {
-            var unison = await UnisonLyrics.TryFetchAsync(
-                title,
-                artist,
-                album,
-                ct => OnlineLyrics.TryFetchPlainLinesAsync(title, artist, album, duration, ct));
-            return unison == null ? null : WriteOnline(unison.Lines, "", unison.Submitter, unison.SubmitterKeyId, unison.VideoId);
-        }
-
-        return null;
-    }
-
-    private static JsonElement WriteOnline(IReadOnlyList<LyricLine> lines, string syncedText, string submitter, string submitterKeyId, string videoId) =>
-        JsonSerializer.SerializeToElement(new
-        {
-            lines = LyricsWire.ToDto(lines),
-            syncedText,
-            submitter,
-            submitterKeyId,
-            videoId,
+            lines = found.GetProperty("lines"),
+            syncedText = ReadString(found, "syncedText"),
+            submitter = ReadString(credit, "submitter"),
+            submitterKeyId = ReadString(credit, "submitterKeyId"),
+            videoId = ReadString(credit, "videoId"),
         }, Wire);
+    }
 
     private JsonElement WriteSettings() => JsonSerializer.SerializeToElement(new
     {
@@ -363,9 +324,6 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         showCredits = settings.ShowCredits,
         syncOffsetMs = settings.SyncOffsetMs,
     }, Wire);
-
-    private static JsonElement WriteLines(IReadOnlyList<LyricLine> lines) =>
-        JsonSerializer.SerializeToElement(LyricsWire.ToDto(lines), Wire);
 
     private static bool TryGetBool(JsonElement payload, string name, out bool value)
     {

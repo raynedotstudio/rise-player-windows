@@ -82,6 +82,7 @@
         <SemanticZoom x:Name="Zoom" Grid.Row="3">
             <SemanticZoom.ZoomedInView>
                 <ListView
+                    playerctl:RestingList.IsEnabled="True"
                     x:Name="ZoomedInList"
                     Margin="-52,0,-52,0"
                     Padding="52,0"
@@ -105,7 +106,7 @@
                 </ListView>
             </SemanticZoom.ZoomedInView>
             <SemanticZoom.ZoomedOutView>
-                <GridView x:Name="ZoomedOutList" ItemTemplate="{StaticResource LibraryHubLetterTemplate}" Padding="56,12" HorizontalAlignment="Center" VerticalAlignment="Center" SelectionMode="None">
+                <GridView x:Name="ZoomedOutList" playerctl:RestingList.IsEnabled="True" ItemTemplate="{StaticResource LibraryHubLetterTemplate}" Padding="56,12" HorizontalAlignment="Center" VerticalAlignment="Center" SelectionMode="None">
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
                             <ItemsWrapGrid MaximumRowsOrColumns="8" Orientation="Horizontal" />

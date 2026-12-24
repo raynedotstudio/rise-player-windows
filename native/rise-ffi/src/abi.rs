@@ -44,6 +44,10 @@ pub enum RiseStatus {
     Metadata = 7,
     /// The playback engine (libmpv) failed.
     Engine = 8,
+    /// Something newer took the call's place.
+    Cancelled = 9,
+    /// Nothing answered in time.
+    TimedOut = 10,
     /// A bug: Rust panicked. The message says where.
     Panic = 99,
 }
@@ -144,7 +148,7 @@ impl From<CoreError> for FfiError {
             CoreError::InvalidArgument(_) => RiseStatus::InvalidArgument,
             CoreError::NotFound(_) => RiseStatus::NotFound,
             CoreError::Unsupported(_) => RiseStatus::Unsupported,
-            CoreError::Parse { .. } => RiseStatus::Parse,
+            CoreError::Parse { .. } | CoreError::Refused(_) => RiseStatus::Parse,
             CoreError::Io { .. } => RiseStatus::Io,
             CoreError::Database(_) => RiseStatus::Database,
             CoreError::Metadata(_) => RiseStatus::Metadata,

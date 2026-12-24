@@ -1,7 +1,8 @@
 <UserControl
     x:Class="Rise.App.Player.Controls.MediaStripSection"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:playerctl="using:Rise.App.Player.Controls">
 
     <UserControl.Resources>
         <Style x:Key="StripArrowButtonStyle" TargetType="Button">
@@ -41,6 +42,7 @@
             </Grid.RowDefinitions>
             <!-- A mouse never scrolls the strip itself (see the code-behind), so the scroll modes start disabled. -->
             <GridView
+                playerctl:RestingList.IsEnabled="True"
                 x:Name="Strip"
                 Grid.Row="0"
                 ItemsSource="{x:Bind ItemsSource, Mode=OneWay}"

@@ -16,7 +16,7 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow(Func<IntPtr, PlayerViewModel> createViewModel, Action<ElementTheme> onThemeChanged)
     {
         InitializeComponent();
-        WindowBackdropService.Apply(this);
+        WindowBackdropService.Apply(this, WindowBackground);
 
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var viewModel = createViewModel(handle);

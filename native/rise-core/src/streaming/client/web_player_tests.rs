@@ -1,0 +1,515 @@
+//! The services' own players, with a page played by the test.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+use super::tests::{apple_session, spotify_session, Stage};
+use super::*;
+use crate::tasks::lock;
+
+const APPLE: Provider = Provider::AppleMusic;
+const SPOTIFY: Provider = Provider::Spotify;
+const SONG: &str = "applemusic://song/1440";
+const TRACK: &str = "spotify:track:0123456789012345678901";
+const IDLE_MS: u64 = 180_000;
+
+type Answer = Arc<Mutex<Option<PlayerOpened>>>;
+
+impl Stage {
+    fn with_players(self) -> Self {
+        self.client.attach_player(APPLE, true);
+        self.client.attach_player(SPOTIFY, true);
+        self
+    }
+
+    fn say(&self, provider: Provider, message: &Value) {
+        let page = match provider {
+            APPLE => "https://music.apple.com/robots.txt",
+            SPOTIFY => "https://open.spotify.com/",
+        };
+        self.client.player_message(provider, page, message);
+    }
+
+    fn open(&self, path: &'static str) -> Answer {
+        let client = Arc::clone(&self.client);
+        self.start(async move { client.open_in_player(path).await })
+            .1
+    }
+
+    /// What the shell was told since last asked, in short, and answers what wants an answer.
+    fn orders(&self) -> Vec<String> {
+        let orders = std::mem::take(&mut *lock(&self.world.orders));
+        let said = orders.iter().map(|(_, _, order)| match order {
+            Order::Start { url, .. } => format!("start {url}"),
+            Order::Go { url } => format!("go {url}"),
+            Order::Run { script, .. } => script
+                .rsplit("__riseAppleMusic.")
+                .next()
+                .and_then(|call| call.rsplit("__riseSpotify.").next())
+                .map(|call| call.trim_end_matches(';').to_owned())
+                .unwrap_or_default(),
+            Order::Close => "close".into(),
+        });
+        let said = said.collect();
+        for (id, ..) in orders {
+            self.finish(id, 200, "");
+        }
+        said
+    }
+
+    fn finish(&self, id: u64, status: u16, body: &str) {
+        let body = body.as_bytes().to_vec();
+        let response = Response {
+            status,
+            body,
+            ..Response::default()
+        };
+        self.client.answer(id, response);
+    }
+
+    /// Lets the waits of this length be over.
+    fn pass(&self, ms: u64) -> usize {
+        let mut waits = lock(&self.world.waits);
+        let (over, left) = waits.drain(..).partition::<Vec<_>, _>(|w| w.1 == ms);
+        *waits = left;
+        drop(waits);
+        for (id, _) in &over {
+            self.finish(*id, 0, "");
+        }
+        over.len()
+    }
+
+    fn events(&self) -> Vec<PlayerEvent> {
+        let events = std::mem::take(&mut *lock(&self.world.events));
+        events.into_iter().map(|(_, event)| event).collect()
+    }
+
+    /// An Apple song, playing.
+    fn playing() -> Self {
+        let stage = Self::apple().with_players();
+        let opened = stage.open(SONG);
+        stage.orders();
+        stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+        stage.orders();
+        stage.say(APPLE, &loaded("1"));
+        assert_eq!(answer(&opened).problem, None);
+        stage
+    }
+}
+
+fn answer(answer: &Answer) -> PlayerOpened {
+    lock(answer).take().expect("an answer")
+}
+
+fn loaded(request: &str) -> Value {
+    json!({ "type": "loaded", "requestId": request, "title": "Song", "artist": "Band",
+        "album": "Record", "artworkUrl": "https://a/1.jpg",
+        "catalogDurationMs": 200_000, "durationMs": 200_000 })
+}
+
+#[test]
+fn a_song_waits_for_the_view_the_page_and_the_load() {
+    let stage = Stage::apple().with_players();
+    let settings = PlayerSettings {
+        volume: Some(50),
+        crossfade_seconds: Some(4),
+        smart_volume: Some(true),
+        ..PlayerSettings::default()
+    };
+    stage.client.set_up_player(APPLE, &settings);
+    assert!(stage.orders().is_empty(), "there is no page yet");
+
+    let opened = stage.open(SONG);
+    let script = match &lock(&stage.world.orders)[0].2 {
+        Order::Start { script, .. } => script.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(script.contains("adoptedStyleSheets") && script.contains("__riseAppleMusic"));
+    let light = "https://music.apple.com/robots.txt";
+    assert_eq!(stage.orders(), [format!("start {light}")]);
+    stage
+        .client
+        .player_page_loaded(APPLE, "https://music.apple.com/other");
+    stage.client.player_page_loaded(APPLE, light);
+    assert_eq!(stage.orders(), [r#"configure("dev", "user")"#]);
+
+    // Another site's page is not listened to.
+    let ready = json!({ "type": "ready", "authorized": true });
+    let elsewhere = "https://music.apple.com.evil.example/";
+    stage.client.player_message(APPLE, elsewhere, &ready);
+    assert!(stage.orders().is_empty());
+    stage.say(APPLE, &ready);
+    assert_eq!(
+        stage.orders(),
+        [
+            "setVolume(0.125)",
+            "setCrossfade(4)",
+            "setSmartVolume(true)",
+            r#"load("1", 'song', "1440")"#
+        ]
+    );
+    stage.say(APPLE, &loaded("0"));
+    assert!(lock(&opened).is_none(), "that was another load");
+    stage.say(APPLE, &loaded("1"));
+    let opened = answer(&opened);
+    assert_eq!((opened.title.as_str(), opened.problem), ("Song", None));
+    let state = stage.client.player_state(APPLE);
+    assert!(state.is_playing && state.has_media && !state.is_station);
+    assert_eq!(state.duration, 200_000);
+}
+
+#[test]
+fn reports_right_behind_the_load_count() {
+    let stage = Stage::apple().with_players();
+    let opened = stage.open(SONG);
+    stage.orders();
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    // The shell has not said yet that the script was run.
+    stage.say(APPLE, &loaded("1"));
+    let report =
+        json!({ "type": "state", "playing": true, "positionMs": 5_000, "durationMs": 200_000 });
+    stage.say(APPLE, &report);
+    assert!(stage.client.player_state(APPLE).position >= 5_000);
+    assert!(lock(&opened).is_none());
+    stage.orders();
+    assert_eq!(answer(&opened).problem, None);
+}
+
+#[test]
+fn a_page_that_is_not_signed_in_is_loaded_again_once() {
+    let stage = Stage::apple().with_players();
+    let opened = stage.open(SONG);
+    stage.orders();
+    let refused = json!({ "type": "ready", "authorized": false });
+    stage.say(APPLE, &refused);
+    // The light page has failed with this sign-in, so Apple's web app takes over.
+    assert_eq!(stage.orders(), ["go https://music.apple.com/gb/search"]);
+    // It renews the sign-in, which the light page can then be used with.
+    let renewed = json!({ "type": "session", "developerToken": "new", "userToken": "u2" });
+    stage.say(APPLE, &renewed);
+    let saved = stage.client.session(APPLE).expect("a session");
+    assert_eq!(saved.access_token, "new");
+    assert_eq!(saved.storefront.as_deref(), Some("gb"));
+    stage.say(APPLE, &refused);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::SignIn));
+}
+
+#[test]
+fn the_light_page_corrects_the_country_and_can_still_be_given_up() {
+    let stage = Stage::apple().with_players();
+    let _opened = stage.open(SONG);
+    let told = json!({ "type": "session", "developerToken": "dev", "userToken": "user", "storefront": "fr" });
+    stage.say(APPLE, &told);
+    let saved = stage.client.session(APPLE).expect("a session");
+    assert_eq!(saved.storefront.as_deref(), Some("fr"));
+    stage.orders();
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": false }));
+    assert_eq!(stage.orders(), ["go https://music.apple.com/fr/search"]);
+}
+
+#[test]
+fn what_takes_too_long_or_fails_says_so() {
+    let stage = Stage::apple().with_players();
+    let opened = stage.open(SONG);
+    let id = lock(&stage.world.orders).remove(0).0;
+    stage.finish(id, 0, "No runtime.");
+    let failed = answer(&opened);
+    assert_eq!(failed.problem, Some(PlayerProblem::NoView));
+    assert_eq!(failed.detail, "No runtime.");
+
+    // It is tried afresh.
+    let opened = stage.open(SONG);
+    assert_eq!(stage.orders().len(), 1);
+    assert_eq!(stage.pass(45_000), 1);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::NotStarted));
+
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    let opened = stage.open(SONG);
+    assert_eq!(stage.orders().len(), 4);
+    stage.pass(30_000);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::TooSlow));
+
+    let opened = stage.open(SONG);
+    stage.orders();
+    stage.say(APPLE, &json!({ "type": "error", "message": "in between" }));
+    let failure = json!({ "type": "loadFailed", "requestId": "2", "message": "no" });
+    stage.say(APPLE, &failure);
+    let failed = answer(&opened);
+    assert_eq!(failed.problem, Some(PlayerProblem::SongFailed));
+    assert_eq!(failed.detail, "no");
+    assert!(stage.events().is_empty(), "the load reports it");
+
+    let opened = stage.open("C:/song.mp3");
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::NotSupported));
+}
+
+#[test]
+fn the_transport_reaches_the_page() {
+    let stage = Stage::playing();
+    stage.client.toggle_player(APPLE);
+    stage.client.toggle_player(APPLE);
+    stage.client.seek_player(APPLE, 61_005);
+    stage.client.skip_in_player(APPLE);
+    stage.client.set_up_player(
+        APPLE,
+        &PlayerSettings {
+            is_muted: Some(true),
+            smart_volume: Some(false),
+            ..PlayerSettings::default()
+        },
+    );
+    assert_eq!(
+        stage.orders(),
+        ["pause()", "play()", "seek(61.005)", "setVolume(0)"]
+    );
+    stage.say(APPLE, &json!({ "type": "ended" }));
+    stage.say(APPLE, &json!({ "type": "ended" }));
+    stage.say(APPLE, &json!({ "type": "error", "message": "gone" }));
+    let gone = PlayerEvent::Failed {
+        detail: "gone".into(),
+    };
+    assert_eq!(stage.events(), [PlayerEvent::Completed, gone]);
+}
+
+#[test]
+fn a_preview_is_stopped() {
+    let stage = Stage::playing();
+    let clip = json!({ "type": "state", "playing": true, "positionMs": 0, "durationMs": 30_000 });
+    stage.say(APPLE, &clip);
+    assert_eq!(stage.orders(), ["stop()"]);
+    assert_eq!(stage.events(), [PlayerEvent::PreviewOnly]);
+    assert!(!stage.client.player_state(APPLE).has_media);
+}
+
+#[test]
+fn a_station_reports_each_song() {
+    let stage = Stage::playing();
+    assert_eq!(stage.client.player_station_song(APPLE), None);
+    let path = "applemusic://station/ra.1";
+    let opened = stage.open(path);
+    let orders = stage.orders();
+    assert_eq!(
+        orders.last().expect("an order"),
+        r#"load("2", 'station', "ra.1")"#
+    );
+    let mut next = loaded("2");
+    next["type"] = "nowPlaying".into();
+    stage.say(APPLE, &next);
+    stage.say(APPLE, &loaded("2"));
+    assert_eq!(answer(&opened).problem, None);
+    assert!(stage.events().is_empty(), "the first song came with it");
+    let song = stage.client.player_station_song(APPLE).expect("a song");
+    assert_eq!((song.path.as_str(), song.title.as_str()), (path, "Song"));
+
+    next["title"] = "Next".into();
+    stage.say(APPLE, &next);
+    let song = stage.client.player_station_song(APPLE).expect("a song");
+    assert_eq!(song.title, "Next");
+    assert_eq!(stage.events(), [PlayerEvent::NowPlaying { song }]);
+    stage.client.skip_in_player(APPLE);
+    assert_eq!(stage.orders(), ["skip()"]);
+
+    let opened = stage.open(path);
+    stage.orders();
+    let failure = json!({ "type": "loadFailed", "requestId": "3", "message": "off air" });
+    stage.say(APPLE, &failure);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::StationFailed));
+}
+
+#[test]
+fn a_library_song_plays_from_the_catalogue() {
+    let stage = Stage::apple().with_players();
+    stage.reply(
+        "me/library/songs/i.abc",
+        200,
+        json!({ "data": [{ "id": "i.abc", "type": "library-songs",
+            "attributes": { "name": "Song", "playParams": { "catalogId": "77" } } }] }),
+    );
+    let _opened = stage.open("applemusic://song/i.abc");
+    stage.orders();
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    assert!(stage.orders().is_empty(), "the lookup is not over");
+    stage.serve_requests();
+    let orders = stage.orders();
+    assert_eq!(
+        orders.last().expect("an order"),
+        r#"load("1", 'song', "77")"#
+    );
+
+    stage.client.prepare_in_player("applemusic://song/i.abc");
+    stage.client.prepare_in_player("applemusic://station/ra.1");
+    assert_eq!(stage.orders(), [r#"prepare("77")"#]);
+}
+
+#[test]
+fn an_unused_view_is_closed() {
+    let stage = Stage::playing();
+    assert_eq!(stage.pass(IDLE_MS), 0, "a song is open");
+    stage.client.stop_player(APPLE);
+    assert_eq!(stage.orders(), ["stop()"]);
+
+    // Used again before the wait was over.
+    let _opened = stage.open(SONG);
+    stage.orders();
+    assert_eq!(stage.pass(IDLE_MS), 1);
+    assert!(stage.orders().is_empty());
+
+    stage.client.stop_player(APPLE);
+    stage.orders();
+    assert_eq!(stage.pass(IDLE_MS), 1);
+    assert_eq!(stage.orders(), ["close"]);
+    // The next song opens it again, and waits for the new page.
+    let opened = stage.open(SONG);
+    assert_eq!(stage.orders(), ["start https://music.apple.com/robots.txt"]);
+    assert!(lock(&opened).is_none());
+}
+
+#[test]
+fn a_sign_in_warms_the_player_up_and_reaches_an_open_page() {
+    let stage = Stage::new();
+    stage.client.sign_in(apple_session());
+    assert!(
+        lock(&stage.world.waits).is_empty(),
+        "there is no place for it"
+    );
+    let stage = stage.with_players();
+    stage.client.warm_up_player(SPOTIFY);
+    stage.client.warm_up_player(APPLE);
+    assert!(stage.orders().is_empty(), "the app starts first");
+    assert_eq!(stage.pass(4_000), 0, "nobody is signed in to Spotify");
+    assert_eq!(stage.pass(3_000), 1);
+    assert_eq!(stage.orders().len(), 1);
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    assert_eq!(stage.orders(), ["warmUp()"]);
+
+    // Signing in again with the same sign-in does not mean that the light page failed with it.
+    stage.client.sign_in(apple_session());
+    stage.pass(3_000);
+    assert_eq!(stage.orders(), ["go https://music.apple.com/robots.txt"]);
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    assert_eq!(stage.orders(), ["warmUp()"]);
+
+    let mut other = apple_session();
+    other.secondary_token = Some("other".into());
+    stage.client.sign_in(other);
+    stage.pass(3_000);
+    // Only a sign-in that the light page failed with is kept from it.
+    assert_eq!(stage.orders(), ["go https://music.apple.com/robots.txt"]);
+    let opened = stage.open(SONG);
+    assert!(stage.orders().is_empty(), "the new page is waited for");
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    assert!(lock(&opened).is_none());
+    assert_eq!(stage.orders().len(), 5);
+}
+
+#[test]
+fn spotify_plays_until_it_says_that_it_cannot() {
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    assert_eq!(stage.orders(), ["start https://open.spotify.com/"]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    let load = r#"load("1", "0123456789012345678901")"#;
+    assert_eq!(stage.orders(), ["setVolume(1)", load]);
+    stage.say(SPOTIFY, &loaded("1"));
+    assert_eq!(answer(&opened).artist, "Band");
+    stage.client.seek_player(SPOTIFY, 1_500);
+    assert_eq!(stage.orders(), ["seek(1500)"]);
+    stage.say(SPOTIFY, &json!({ "type": "error", "message": "x" }));
+    stage.say(SPOTIFY, &json!({ "type": "error", "message": "x" }));
+    assert_eq!(stage.events().len(), 1);
+
+    let refusal = json!({ "type": "unavailable", "message": "No Premium.",
+        "premiumRequired": true });
+    stage.say(SPOTIFY, &refusal);
+    assert!(!stage.client.spotify_plays());
+    assert!(!stage.client.has_signed_in(SPOTIFY));
+    let refused = answer(&stage.open(TRACK));
+    assert_eq!(refused.problem, Some(PlayerProblem::Unavailable));
+    assert_eq!(refused.detail, "No Premium.");
+    // Another account may have it.
+    stage.client.sign_in(spotify_session());
+    assert!(stage.client.spotify_plays());
+}
+
+#[test]
+fn spotify_is_opened_to_renew_its_sign_in() {
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    stage.orders();
+    let token =
+        json!({ "type": "token", "accessToken": "fresh", "expiresAtMs": now_ms() + 600_000 });
+    stage.say(SPOTIFY, &token);
+    let saved = stage.client.session(SPOTIFY).expect("a session");
+    assert_eq!(saved.access_token, "fresh");
+    assert_eq!(saved.secondary_token.as_deref(), Some("client"));
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    stage.orders();
+    stage.say(SPOTIFY, &loaded("1"));
+    assert_eq!(answer(&opened).problem, None);
+
+    stage.client.stop_player(SPOTIFY);
+    stage.orders();
+    stage.pass(IDLE_MS);
+    assert_eq!(stage.orders(), ["close"]);
+    let waits = lock(&stage.world.waits).clone();
+    let (id, ms) = *waits.last().expect("a wait");
+    assert!((470_000..=480_000).contains(&ms), "{ms}");
+    stage.finish(id, 0, "");
+    stage.pass(4_000);
+    assert_eq!(stage.orders(), ["start https://open.spotify.com/"]);
+}
+
+#[test]
+fn a_shell_without_a_place_for_the_view_has_no_player() {
+    let stage = Stage::apple().with_players();
+    let opened = stage.open(SONG);
+    stage.orders();
+    stage.client.attach_player(APPLE, false);
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    stage.client.warm_up_player(APPLE);
+    assert!(stage.orders().is_empty());
+    let refused = answer(&stage.open(SONG));
+    assert_eq!(refused.problem, Some(PlayerProblem::NoView));
+    drop(opened);
+}
+
+#[test]
+fn a_token_that_runs_out_soon_is_renewed_by_the_web_app() {
+    let start = |token: &str| {
+        let stage = Stage::new().with_players();
+        let mut session = apple_session();
+        session.access_token = token.into();
+        session.storefront = None;
+        stage.client.sign_in(session);
+        stage.open(SONG);
+        stage.orders().remove(0)
+    };
+    // What says when it runs out: 1970, and long from now. Others do not say.
+    let web_app = "start https://music.apple.com/us/search";
+    assert_eq!(start("h.eyJleHAiOjF9.s"), web_app);
+    for token in ["h.eyJleHAiOjQxMDI0NDQ4MDB9.s", "h.!!!.s", "h.e30.s", "dev"] {
+        assert_eq!(start(token), "start https://music.apple.com/robots.txt");
+    }
+}
+
+#[test]
+fn messages_from_the_pages_are_read_with_care() {
+    use crate::streaming::{apple::bridge as apple, spotify::bridge as spotify};
+    let state = br#"{"type":"state","playing":true,"positionMs":1234.6,"durationMs":-3}"#;
+    let message = apple::parse_message(state).expect("a message");
+    assert_eq!((message.kind, message.is_playing), ("state", true));
+    assert_eq!((message.position_ms, message.duration_ms), (1_235, 0));
+    let message = spotify::parse_message(state).expect("a message");
+    assert_eq!((message.position_ms, message.duration_ms), (1_235, 0));
+    let ready = br#"{"type":"ready","authorized":"yes"}"#;
+    assert!(
+        !apple::parse_message(ready)
+            .expect("a message")
+            .is_authorized
+    );
+    for odd in ["", "not json", "[1]", r#"{"type":"other"}"#] {
+        assert_eq!(apple::parse_message(odd.as_bytes()), None);
+        assert_eq!(spotify::parse_message(odd.as_bytes()), None);
+    }
+}

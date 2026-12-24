@@ -15,10 +15,23 @@ internal static class NetworkStatus
 {
     // Online until Windows says otherwise: a lookup made too early only fails the way any lookup can.
     private static volatile bool online = true;
+    // Changes can come together. They are asked about one at a time, so that the last answer kept is the newest.
+    private static readonly object asking = new();
+    private static Action<bool>? followers;
 
     static NetworkStatus() => _ = Task.Run(Watch);
 
     internal static bool HasInternetAccess() => online;
+
+    /// <summary>Tells <paramref name="follower"/> the answer now, and on a background thread each time Windows was asked again.</summary>
+    internal static void Follow(Action<bool> follower)
+    {
+        lock (asking)
+        {
+            followers += follower;
+            follower(online);
+        }
+    }
 
     private static void Watch()
     {
@@ -35,15 +48,24 @@ internal static class NetworkStatus
 
     private static void Refresh()
     {
+        lock (asking)
+        {
+            online = Ask();
+            followers?.Invoke(online);
+        }
+    }
+
+    private static bool Ask()
+    {
         try
         {
-            online = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
+            return NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
         }
         catch (Exception ex)
         {
             // Windows can fail this while the network changes. The lookups then find out for themselves.
             System.Diagnostics.Debug.WriteLine(ex);
-            online = true;
+            return true;
         }
     }
 }

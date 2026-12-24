@@ -13,21 +13,12 @@ internal static class ResumeStore
 
     internal static void SetAutoResume(bool enabled) => Settings.SaveAutoResume(enabled);
 
-    // How a freshly opened file starts. Streams and discs have no stable position, so callers pass resumable: false.
-    internal static ResumeStart StartFor(string path, bool resumable)
-    {
-        var stored = !string.IsNullOrEmpty(path) && Settings.PlaybackPositionHistory
-            ? Settings.LoadResumePosition(path)
-            : null;
-        return RiseResume.Start(stored, AutoResume, resumable);
-    }
+    // How a freshly opened file starts. Streams and discs have no lasting position, so they start from the beginning.
+    internal static ResumeStart StartFor(string path) => Settings.LoadResumeStart(path);
 
     // Records the position for a file after a playback tick. The core decides whether anything is written.
-    internal static void Update(string path, long positionMs, long durationMs)
-    {
-        if (string.IsNullOrEmpty(path) || !Settings.PlaybackPositionHistory) return;
+    internal static void Update(string path, long positionMs, long durationMs) =>
         Settings.UpdateResumePosition(path, positionMs, durationMs);
-    }
 
     internal static void Clear(string path) => Settings.ClearResumePositions(path);
 

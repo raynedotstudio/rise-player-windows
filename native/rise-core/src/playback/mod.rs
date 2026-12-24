@@ -2,9 +2,19 @@
 //! rules around them (track end, preload, resume and recently played).
 //! The engine itself (libmpv) lives in the `rise-mpv` crate.
 
+pub mod chapters;
+pub mod edits;
+pub mod equaliser;
+pub mod filters;
+mod gathering;
+pub mod loudness;
+pub mod plugins;
 pub mod queue;
 pub mod session;
+pub mod smart;
+pub mod web;
 
+pub use gathering::Gathered;
 pub use queue::{PlaybackQueue, QueueSnapshot};
 pub use session::{RecentItem, RecentList, ResumeStart, ResumeUpdate, TrackEndAction};
 

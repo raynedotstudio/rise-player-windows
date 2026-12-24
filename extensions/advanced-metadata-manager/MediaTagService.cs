@@ -8,7 +8,11 @@ using System.Threading.Tasks;
 
 namespace Rise.Amm;
 
-public static class MediaTagService
+/// <summary>
+/// Reads and writes the metadata of files. Sound files go to <paramref name="core"/>; TagLib does the rest, which are
+/// videos and what the core cannot read, such as WMA and Matroska.
+/// </summary>
+public sealed class MediaTagService(TagCore core)
 {
     private static readonly HashSet<string> LyricCapableExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -17,7 +21,7 @@ public static class MediaTagService
         ".ape", ".wv", ".mpc", ".tak"
     };
 
-    public static MediaTagData Read(MediaTagInput input, string? defaultAppName = null)
+    public async Task<MediaTagData> ReadAsync(MediaTagInput input, string? defaultAppName = null)
     {
         var path = input.PathOrEmpty;
         var isLocal = !input.IsStream && !IsDiscUri(path) && File.Exists(path);
@@ -69,62 +73,49 @@ public static class MediaTagService
                 Debug.WriteLine($"File details for '{path}' could not be read: {ex.Message}");
             }
 
+            TagDetails? details = null;
             try
             {
-                using var file = TagLib.File.Create(path);
-                if (!string.IsNullOrWhiteSpace(file.Tag.Title)) title = file.Tag.Title;
-                if (!string.IsNullOrWhiteSpace(file.Tag.JoinedPerformers)) artist = file.Tag.JoinedPerformers;
-                if (!string.IsNullOrWhiteSpace(file.Tag.Album)) album = file.Tag.Album;
-                if (file.Tag.Track > 0) track = file.Tag.Track.ToString(CultureInfo.InvariantCulture);
-                genres = file.Tag.JoinedGenres ?? "";
-                if (file.Tag.Year > 0) year = file.Tag.Year.ToString(CultureInfo.InvariantCulture);
-                albumArtist = file.Tag.JoinedAlbumArtists ?? "";
-                if (file.Tag.Disc > 0) disc = file.Tag.Disc.ToString(CultureInfo.InvariantCulture);
-                bitrate = file.Properties.AudioBitrate;
-                rating = ReadRating(file);
-
-                subtitle = file.Tag.Subtitle ?? "";
-                composers = file.Tag.JoinedComposers ?? "";
-                conductor = file.Tag.Conductor ?? "";
-                grouping = file.Tag.Grouping ?? "";
-                if (file.Tag.BeatsPerMinute > 0) bpm = file.Tag.BeatsPerMinute.ToString(CultureInfo.InvariantCulture);
-                if (file.Tag.TrackCount > 0) trackCount = file.Tag.TrackCount.ToString(CultureInfo.InvariantCulture);
-                if (file.Tag.DiscCount > 0) discCount = file.Tag.DiscCount.ToString(CultureInfo.InvariantCulture);
-                copyright = file.Tag.Copyright ?? "";
-                comment = file.Tag.Comment ?? "";
-
-                if (!string.IsNullOrWhiteSpace(file.Tag.Lyrics))
-                    lyrics = file.Tag.Lyrics;
-
-                if (file.Properties.Duration > TimeSpan.Zero)
-                    durationText = FormatDuration(file.Properties.Duration);
-
-                if (file.Properties.VideoWidth > 0 && file.Properties.VideoHeight > 0)
-                    resolution = $"{file.Properties.VideoWidth} × {file.Properties.VideoHeight}";
-
-                if ((artwork == null || artwork.Length == 0) && !input.IsVideo)
+                if (!input.IsVideo) details = await core.ReadAsync(path).ConfigureAwait(false);
+                if (details == null)
                 {
-                    var pic = file.Tag.Pictures.FirstOrDefault(p => p.Type == TagLib.PictureType.FrontCover)
-                        ?? file.Tag.Pictures.FirstOrDefault(p => p.Data.Count > 0);
-                    if (pic != null) artwork = pic.Data.ToArray();
-                }
-
-                if (supportsLyrics)
-                {
-                    const TagLib.TagTypes supportedLyricTags = TagLib.TagTypes.Id3v2 | TagLib.TagTypes.Xiph |
-                        TagLib.TagTypes.Apple | TagLib.TagTypes.Asf | TagLib.TagTypes.Ape;
-                    if ((file.TagTypes & supportedLyricTags) == 0 && (file.TagTypesOnDisk & supportedLyricTags) == 0)
-                    {
-                        var extLower = Path.GetExtension(path).ToLowerInvariant();
-                        supportsLyrics = extLower is ".mp3" or ".flac" or ".ogg" or ".oga" or ".opus" or ".m4a" or ".wma";
-                    }
+                    using var file = TagLib.File.Create(path);
+                    details = ReadWithTagLib(file, input.IsVideo);
+                    if (file.Properties.VideoWidth > 0 && file.Properties.VideoHeight > 0)
+                        resolution = $"{file.Properties.VideoWidth} × {file.Properties.VideoHeight}";
                 }
             }
             catch (Exception ex)
             {
-                // TagLib throws index, null and format errors on damaged files as well as its own types.
-                // Whatever was read before the failure, and the player's own details, are still shown.
+                // Another program may have the file open, and TagLib throws index, null and format errors on damaged
+                // files as well as its own types. The player's own details are still shown.
                 Debug.WriteLine($"Tags of '{path}' could not be read: {ex.Message}");
+            }
+
+            if (details != null)
+            {
+                if (!string.IsNullOrWhiteSpace(details.Title)) title = details.Title;
+                if (!string.IsNullOrWhiteSpace(details.Artist)) artist = details.Artist;
+                if (!string.IsNullOrWhiteSpace(details.Album)) album = details.Album;
+                if (!string.IsNullOrWhiteSpace(details.Lyrics)) lyrics = details.Lyrics;
+                track = NumberText(details.Track);
+                genres = details.Genres;
+                year = NumberText(details.Year);
+                albumArtist = details.AlbumArtist;
+                disc = NumberText(details.Disc);
+                bitrate = details.Kbps;
+                rating = details.Rating ?? -1;
+                subtitle = details.Subtitle;
+                composers = details.Composers;
+                conductor = details.Conductor;
+                grouping = details.Grouping;
+                bpm = NumberText(details.BeatsPerMinute);
+                trackCount = NumberText(details.TrackCount);
+                discCount = NumberText(details.DiscCount);
+                copyright = details.Copyright;
+                comment = details.Comment;
+                if (details.DurationMs > 0) durationText = FormatDuration(TimeSpan.FromMilliseconds(details.DurationMs));
+                if (artwork is not { Length: > 0 }) artwork = details.Artwork ?? artwork;
             }
         }
 
@@ -148,7 +139,31 @@ public static class MediaTagService
             resolution, durationText, audioSummary, subtitleSummary);
     }
 
-    public static async Task SaveAsync(MediaTagUpdate update)
+    private static TagDetails ReadWithTagLib(TagLib.File file, bool isVideo)
+    {
+        var tag = file.Tag;
+        var cover = isVideo
+            ? null
+            : tag.Pictures.FirstOrDefault(p => p.Type == TagLib.PictureType.FrontCover) ?? tag.Pictures.FirstOrDefault(p => p.Data.Count > 0);
+        return new TagDetails(
+            tag.Title ?? "", tag.Subtitle ?? "", tag.JoinedPerformers ?? "", tag.Album ?? "", tag.JoinedAlbumArtists ?? "",
+            tag.JoinedComposers ?? "", tag.Conductor ?? "", tag.JoinedGenres ?? "", tag.Grouping ?? "", tag.Copyright ?? "",
+            tag.Comment ?? "", tag.Lyrics ?? "", tag.Year, tag.Track, tag.TrackCount, tag.Disc, tag.DiscCount, tag.BeatsPerMinute,
+            ReadRating(file), cover?.Data.ToArray(), (long)file.Properties.Duration.TotalMilliseconds, file.Properties.AudioBitrate);
+    }
+
+    private static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
+
+    /// <summary>Writes what the user entered. Throws when the file cannot be written.</summary>
+    public async Task SaveAsync(MediaTagUpdate update)
+    {
+        if (update.IsVideo || !await core.WriteAsync(update).ConfigureAwait(false)) await SaveWithTagLibAsync(update).ConfigureAwait(false);
+        if (!update.DatesChanged) return;
+        if (update.CreatedDate.HasValue) File.SetCreationTime(update.Path, update.CreatedDate.Value.LocalDateTime);
+        if (update.ModifiedDate.HasValue) File.SetLastWriteTime(update.Path, update.ModifiedDate.Value.LocalDateTime);
+    }
+
+    private static async Task SaveWithTagLibAsync(MediaTagUpdate update)
     {
         Exception? lastError = null;
         for (var attempt = 0; attempt < 5; attempt++)
@@ -198,14 +213,6 @@ public static class MediaTagService
                     file.Save();
                 }
 
-                if (update.DatesChanged)
-                {
-                    if (update.CreatedDate.HasValue)
-                        File.SetCreationTime(update.Path, update.CreatedDate.Value.LocalDateTime);
-                    if (update.ModifiedDate.HasValue)
-                        File.SetLastWriteTime(update.Path, update.ModifiedDate.Value.LocalDateTime);
-                }
-
                 return;
             }
             catch (IOException ex)
@@ -217,56 +224,62 @@ public static class MediaTagService
         throw lastError ?? new IOException(ResourceStrings.Get("Errors_Unable_To_Save_Tags"));
     }
 
-    public static void CopyMetadata(string sourcePath, string destinationPath)
+    /// <summary>Copies the metadata of a file to its conversion. Failing to is not an error, as the conversion itself succeeded.</summary>
+    public async Task CopyMetadataAsync(string sourcePath, string destinationPath)
     {
         if (!File.Exists(sourcePath) || !File.Exists(destinationPath)) return;
         try
         {
-            using var src = TagLib.File.Create(sourcePath);
-            using var dst = TagLib.File.Create(destinationPath);
-
-            dst.Tag.Title = src.Tag.Title;
-            dst.Tag.Subtitle = src.Tag.Subtitle;
-            dst.Tag.Description = src.Tag.Description;
-            dst.Tag.Comment = src.Tag.Comment;
-            dst.Tag.Performers = src.Tag.Performers;
-            dst.Tag.AlbumArtists = src.Tag.AlbumArtists;
-            dst.Tag.Composers = src.Tag.Composers;
-            dst.Tag.Conductor = src.Tag.Conductor;
-            dst.Tag.Album = src.Tag.Album;
-            dst.Tag.Genres = src.Tag.Genres;
-            dst.Tag.Year = src.Tag.Year;
-            dst.Tag.Track = src.Tag.Track;
-            dst.Tag.TrackCount = src.Tag.TrackCount;
-            dst.Tag.Disc = src.Tag.Disc;
-            dst.Tag.DiscCount = src.Tag.DiscCount;
-            dst.Tag.Grouping = src.Tag.Grouping;
-            dst.Tag.Copyright = src.Tag.Copyright;
-            dst.Tag.BeatsPerMinute = src.Tag.BeatsPerMinute;
-
-            if (!string.IsNullOrEmpty(src.Tag.Lyrics))
-                dst.Tag.Lyrics = src.Tag.Lyrics;
-
-            if (src.Tag.Pictures is { Length: > 0 })
-                dst.Tag.Pictures = src.Tag.Pictures;
-
-            var rating = ReadRating(src);
-            if (rating >= 0.5)
-                WriteRating(dst, rating);
-
-            dst.Save();
+            if (!await core.CopyAsync(sourcePath, destinationPath).ConfigureAwait(false)) CopyWithTagLib(sourcePath, destinationPath);
         }
         catch (Exception ex)
         {
-            // The conversion itself succeeded, so a container that rejects these tags must not turn it into a failure.
+            // Some containers reject these tags, in ways of their own.
             Debug.WriteLine($"Tags could not be copied to '{destinationPath}': {ex.Message}");
         }
+    }
+
+    private static void CopyWithTagLib(string sourcePath, string destinationPath)
+    {
+        using var src = TagLib.File.Create(sourcePath);
+        using var dst = TagLib.File.Create(destinationPath);
+
+        dst.Tag.Title = src.Tag.Title;
+        dst.Tag.Subtitle = src.Tag.Subtitle;
+        dst.Tag.Description = src.Tag.Description;
+        dst.Tag.Comment = src.Tag.Comment;
+        dst.Tag.Performers = src.Tag.Performers;
+        dst.Tag.AlbumArtists = src.Tag.AlbumArtists;
+        dst.Tag.Composers = src.Tag.Composers;
+        dst.Tag.Conductor = src.Tag.Conductor;
+        dst.Tag.Album = src.Tag.Album;
+        dst.Tag.Genres = src.Tag.Genres;
+        dst.Tag.Year = src.Tag.Year;
+        dst.Tag.Track = src.Tag.Track;
+        dst.Tag.TrackCount = src.Tag.TrackCount;
+        dst.Tag.Disc = src.Tag.Disc;
+        dst.Tag.DiscCount = src.Tag.DiscCount;
+        dst.Tag.Grouping = src.Tag.Grouping;
+        dst.Tag.Copyright = src.Tag.Copyright;
+        dst.Tag.BeatsPerMinute = src.Tag.BeatsPerMinute;
+
+        if (!string.IsNullOrEmpty(src.Tag.Lyrics))
+            dst.Tag.Lyrics = src.Tag.Lyrics;
+
+        if (src.Tag.Pictures is { Length: > 0 })
+            dst.Tag.Pictures = src.Tag.Pictures;
+
+        var rating = ReadRating(src);
+        if (rating >= 0.5)
+            WriteRating(dst, rating.Value);
+
+        dst.Save();
     }
 
     private static uint ParseUint(string raw) =>
         uint.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    private static double ReadRating(TagLib.File file)
+    private static double? ReadRating(TagLib.File file)
     {
         if (file.GetTag(TagLib.TagTypes.Id3v2, create: false) is TagLib.Id3v2.Tag id3)
         {
@@ -303,7 +316,7 @@ public static class MediaTagService
                 return val > 5 ? Math.Clamp(Math.Round(val / 25.0) + 1, 1, 5) : Math.Clamp(val, 1, 5);
         }
 
-        return -1;
+        return null;
     }
 
     // "RATING" holds either stars (up to 5) or a percentage.

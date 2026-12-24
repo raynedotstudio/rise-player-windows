@@ -8,6 +8,9 @@ internal static class PlayerEvents
     internal const string Position = "player.position";
     internal const string SidebarVisibility = "player.sidebarVisibility";
     internal const string CloseSidebar = "player.closeSidebar";
+    // Whether the sidebar has a column of its own ({ pinned }), and the request to change that.
+    internal const string SidebarPinned = "player.sidebarPinned";
+    internal const string ToggleSidebarPin = "player.toggleSidebarPin";
     internal const string Seek = "player.seek";
     internal const string ShowVisualisation = "player.showVisualisation";
     internal const string ReopenAsAlbumArt = "player.reopenAsAlbumArt";

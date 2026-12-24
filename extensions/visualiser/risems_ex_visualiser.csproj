@@ -2,7 +2,6 @@
   <PropertyGroup>
 	<RootNamespace>Rise.Visualiser</RootNamespace>
 	<AssemblyName>risems_ex_visualiser</AssemblyName>
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
 	<ProjectReference Include="..\..\extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj" />

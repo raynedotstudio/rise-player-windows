@@ -81,7 +81,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     private static string DescribeFusedLibrary(StreamingLibraryStatus status) => status switch
     {
-        { IsReading: true, Provider: not null } => status.ReadingText,
+        { IsReading: true, Provider: not null } => status.ReadingText(),
         { Provider: { } provider, ReadFailed: true } =>
             Strings.Format("Settings_FusedLibrary_Failed.Text", StreamingProviderNames.Of(provider)),
         { Provider: { } provider } =>

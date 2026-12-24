@@ -15,6 +15,8 @@ using Rise.App.Player.Services;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Rise.App.Player.ViewModels;
+using Rise.App.Player.Controls;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -30,6 +32,7 @@ public sealed partial class ContentHubView : UserControl
     private readonly IPlayerSettings hubSettings;
     private readonly Action<ElementTheme> onThemeChanged;
     private SettingsView? settingsView;
+    private bool isSuspended;
     private HubSongsPage? hubSongsPage;
     private HubSearchPage? hubSearchPage;
     private HubAlbumsPage? hubAlbumsPage;
@@ -41,7 +44,7 @@ public sealed partial class ContentHubView : UserControl
     private bool adaptiveThemeRequested;
     private readonly Stack<UserControl> hubBackStack = new();
     private readonly HubMediaBar hubMediaBar;
-    private readonly HubSidebar sidebar;
+    private readonly MediaSidebar sidebar;
     private readonly HubLinkResolver links;
     private CancellationTokenSource? linkCts;
     private HubVideosPage? hubVideosPage;
@@ -69,9 +72,10 @@ public sealed partial class ContentHubView : UserControl
         hubMediaBar.NowPlayingRequested += (_, _) => NowPlayingRequested?.Invoke(this, EventArgs.Empty);
         hubMediaBar.ShowAlbumRequested += OnShowAlbumRequested;
         hubMediaBar.ShowArtistRequested += OnShowArtistRequested;
-        sidebar = new HubSidebar(playerViewModel, playerMenus, onThemeChanged);
+        sidebar = new MediaSidebar(playerViewModel, playerMenus, onThemeChanged, SidebarColumn, MoveMediaBarAside);
+        Grid.SetColumnSpan(sidebar, 2);
         sidebar.SettingsShownChanged += hubMediaBar.SetSettingsChecked;
-        sidebar.SizeChanged += (_, _) => PlaceSidebar();
+        sidebar.PinnedBackdropChanged += width => PinnedBackdropChanged?.Invoke(width);
         Canvas.SetZIndex(sidebar, 98);
         HubArea.Children.Add(sidebar);
         HubArea.SizeChanged += (_, _) => PlaceSidebar();
@@ -108,12 +112,18 @@ public sealed partial class ContentHubView : UserControl
 
     private void OnFirstLoaded(object sender, RoutedEventArgs e)
     {
+        // The pane is only there once the navigation view's template is. Watching all of it would include the pages.
+        if (VisualTreeHelpers.FindDescendant<FrameworkElement>(HubNav, static part => part.Name == "PaneRoot") is { } pane)
+            SidebarGrabber.ShowOnHover(PaneSplitter, pane, SavePaneWidth);
         Loaded -= OnFirstLoaded;
         SetMediaBarVisible(ShouldShowMediaBar());
     }
 
     // Raised when the user asks for now playing. The shell shows its player in place of the hub.
     internal event EventHandler? NowPlayingRequested;
+
+    /// <summary>Raised with the width pinned lyrics give their own background, or 0.</summary>
+    internal event Action<double>? PinnedBackdropChanged;
 
     /// <summary>True while the hub is the page on screen, so its sidebar shows the queue and lyrics.</summary>
     internal void SetOwnsSidebar(bool owns) => sidebar.SetActive(owns);
@@ -127,22 +137,22 @@ public sealed partial class ContentHubView : UserControl
         settingsView?.ShowLyricsSettings();
     }
 
-    // The sidebar goes from the title bar to the bottom of the window, or to the media bar where the two would meet.
     private void PlaceSidebar()
     {
-        const double gap = 8;
         var room = HubArea.ActualWidth;
-        if (room <= 0) return;
-        sidebar.MaxWidth = Math.Clamp(room - (gap * 2), sidebar.MinWidth, 560);
-        var barHeight = CurrentMediaBarInset();
-        var besideBar = (room - Math.Min(HubMediaBarHost.MaxWidth, room - 32)) / 2;
-        var clearsBar = besideBar >= sidebar.ActualWidth + (gap * 2);
-        sidebar.Margin = new Thickness(gap, 48, gap, barHeight == 0 || clearsBar ? gap : barHeight + gap);
+        sidebar.Place(room, CurrentMediaBarInset(), (room - Math.Min(HubMediaBarHost.MaxWidth, room - 32)) / 2);
+    }
+
+    // The media bar is centred, so it moves half as far as the room it is centred in has changed.
+    private IEnumerable<SettleAnimation.Track> MoveMediaBarAside(double lost)
+    {
+        if (HubMediaBarHost.Visibility == Visibility.Visible) yield return sidebar.Motion.ShiftX(HubMediaBarHost, lost / 2);
     }
 
     // Unhooks the hub from the shared view model while the shell shows now playing, so it stops reacting to playback.
     internal void Suspend()
     {
+        isSuspended = true;
         playerViewModel.PropertyChanged -= OnPlayerViewModelChanged;
         playerViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         hubSettings.AppThemeChanged -= OnAppThemeChanged;
@@ -157,6 +167,7 @@ public sealed partial class ContentHubView : UserControl
     // Rehooks the hub to the shared view model when the shell returns to it.
     internal void Resume()
     {
+        isSuspended = false;
         playerViewModel.PropertyChanged += OnPlayerViewModelChanged;
         playerViewModel.PropertyChanged += OnViewModelPropertyChanged;
         hubSettings.AppThemeChanged += OnAppThemeChanged;
@@ -817,6 +828,8 @@ public sealed partial class ContentHubView : UserControl
     // Shows the mini bar with its slide-in, or slides it out and collapses it when nothing is playing or loading.
     private void SetMediaBarVisible(bool visible)
     {
+        // Asked for just before now playing covered the hub, where the bar would animate its cover unseen.
+        if (visible && isSuspended) return;
         if (visible)
         {
             if (HubMediaBarHost.Visibility == Visibility.Visible) return;
@@ -1258,6 +1271,7 @@ public sealed partial class ContentHubView : UserControl
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         storyboard.Children.Add(Animate(ArtistTintLayer, "Opacity", ArtistTintLayer.Opacity, to));
         storyboard.Begin();
+        sidebar.SetTint((ArtistTintLayer.Fill as SolidColorBrush)?.Color, to);
     }
 
     // Re-applies the glaze when the user changes its toggle or intensity while a page is open.

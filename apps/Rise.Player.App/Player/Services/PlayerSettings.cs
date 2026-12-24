@@ -25,6 +25,7 @@ internal static class PlayerSettings
     private const string KeyVisualiserColourSource = "Player.VisualiserColourSource";
     private const string KeyCustomVisualiserColours = "Player.CustomVisualiserColours";
     private const string KeySidebarWidth = "Player.SidebarWidth";
+    private const string KeySidebarPinned = "Player.SidebarPinned";
     private const string KeySidebarLayout = "Player.SidebarLayout";
     private const string KeyLibraryFolders = "Player.Library.Folders";
     private const string KeyContentHubSidebarWidth = "Player.ContentHubSidebarWidth";
@@ -33,6 +34,7 @@ internal static class PlayerSettings
     private const string KeyAdaptiveAppTheme = "Player.AdaptiveAppTheme";
     private const string KeyAccentColour = "Player.AccentColour";
     private const string KeyCrossfadeSeconds = "Player.Crossfade.Seconds";
+    private const string KeySmartVolume = "Player.SmartVolume";
     private const string KeySeekBackSeconds = "Player.Seek.BackSeconds";
     private const string KeySeekForwardSeconds = "Player.Seek.ForwardSeconds";
     private const string KeyWindowWidth = "Window.Width";
@@ -152,6 +154,8 @@ internal static class PlayerSettings
 
     private static string Text(string key) => Guard(key, () => Store.GetString(key)) ?? "";
 
+    private static T Choice<T>(string key) where T : struct, Enum => Enum.TryParse<T>(Text(key), out var choice) ? choice : default;
+
     // Reads a key the core keeps as given; the caller supplies the fallback and any normalising.
     private static T Read<T>(string key, T fallback, Func<T, T>? normalise = null)
     {
@@ -210,16 +214,8 @@ internal static class PlayerSettings
 
     private static void LogFailure(string message, Exception ex) => AppLog.Append(SettingsLogFile, $"{message}: {ex}");
 
-    internal static (AudioVisualisation Visualisation, bool VisualiserMode) Load()
-    {
-        var vis = AudioVisualisation.Ambience;
-        if (Read<string?>(KeyVisualisation, null) is { } visStr
-            && Enum.TryParse<AudioVisualisation>(visStr, out var parsed) && Enum.IsDefined(parsed))
-        {
-            vis = parsed;
-        }
-        return (vis, Bool(KeyVisualiserMode));
-    }
+    internal static (AudioVisualisation Visualisation, bool VisualiserMode) Load() =>
+        (Choice<AudioVisualisation>(KeyVisualisation), Bool(KeyVisualiserMode));
 
     internal static void Save(AudioVisualisation visualisation, bool visualiserMode)
     {
@@ -264,13 +260,7 @@ internal static class PlayerSettings
 
     internal static void SaveTransportLayout(string layout) => Write(KeyTransportLayout, layout);
 
-    // A stored layout from before presets existed counts as Custom, so existing customisation is kept.
-    internal static TransportLayoutPreset LoadTransportPreset()
-    {
-        if (Read<string?>(KeyTransportPreset, null) is { } name && Enum.TryParse<TransportLayoutPreset>(name, out var preset) && Enum.IsDefined(preset))
-            return preset;
-        return Read<string?>(KeyTransportLayout, null) is null ? TransportLayoutPreset.Default : TransportLayoutPreset.Custom;
-    }
+    internal static TransportLayoutPreset LoadTransportPreset() => Choice<TransportLayoutPreset>(KeyTransportPreset);
 
     internal static void SaveTransportPreset(TransportLayoutPreset preset) => Write(KeyTransportPreset, preset.ToString());
 
@@ -281,14 +271,13 @@ internal static class PlayerSettings
 
     internal static void SaveAudioDevice(string device) => Write(KeyAudioDevice, device);
 
-    internal static string LoadCdRipFormat() =>
-        Read(KeyCdRipFormat, CdRipper.DefaultFormat, tag => CdRipper.IsSupportedFormat(tag) ? CdRipper.NormaliseFormat(tag) : CdRipper.DefaultFormat);
+    internal static string LoadCdRipFormat() => Text(KeyCdRipFormat);
 
-    internal static void SaveCdRipFormat(string format) => Write(KeyCdRipFormat, CdRipper.NormaliseFormat(format));
+    internal static void SaveCdRipFormat(string format) => Write(KeyCdRipFormat, format);
 
-    internal static int LoadCdRipBitrate() => Read(KeyCdRipBitrate, CdRipper.DefaultBitrate, CdRipper.NormaliseBitrate);
+    internal static int LoadCdRipBitrate() => Int(KeyCdRipBitrate);
 
-    internal static void SaveCdRipBitrate(int bitrate) => Write(KeyCdRipBitrate, CdRipper.NormaliseBitrate(bitrate));
+    internal static void SaveCdRipBitrate(int bitrate) => Write(KeyCdRipBitrate, bitrate);
 
     // Master switch for link and online stream playback. Off blocks all streaming features.
     internal static bool LoadStreamingEnabled() => Bool(KeyStreamingEnabled);
@@ -300,11 +289,17 @@ internal static class PlayerSettings
 
     internal static void SaveStreamQuality(string quality) => Write(KeyStreamQuality, quality);
 
+    // The core sees to it that every tab is there once.
+    internal static IReadOnlyList<QueueTab> LoadQueueTabs() =>
+        Text(KeyQueueTabs).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Enum.Parse<QueueTab>).ToArray();
+
+    internal static void SaveQueueTabs(IEnumerable<QueueTab> tabs) => Write(KeyQueueTabs, string.Join(',', tabs));
+
+    internal static bool LoadSmartVolume() => Bool(KeySmartVolume);
+
+    internal static void SaveSmartVolume(bool enabled) => Write(KeySmartVolume, enabled);
+
     // When on, similar songs join the end of the queue as its last song starts.
-    internal static IReadOnlyList<QueueTab> LoadQueueTabs() => QueueTabs.Parse(Read<string?>(KeyQueueTabs, null));
-
-    internal static void SaveQueueTabs(IEnumerable<QueueTab> tabs) => Write(KeyQueueTabs, QueueTabs.Format(tabs));
-
     internal static bool LoadSmartQueue() => Bool(KeySmartQueue);
 
     internal static void SaveSmartQueue(bool enabled) => Write(KeySmartQueue, enabled);
@@ -315,8 +310,7 @@ internal static class PlayerSettings
     internal static void SaveFusedLibrary(bool enabled) => Write(KeyFusedLibrary, enabled);
 
     // Which songs the library pages show while the fused library is on: all, this device's, or the streaming service's.
-    internal static LibrarySourceFilter LoadLibrarySourceFilter() =>
-        Enum.IsDefined((LibrarySourceFilter)Int(KeyLibrarySourceFilter)) ? (LibrarySourceFilter)Int(KeyLibrarySourceFilter) : LibrarySourceFilter.All;
+    internal static LibrarySourceFilter LoadLibrarySourceFilter() => (LibrarySourceFilter)Int(KeyLibrarySourceFilter);
 
     internal static void SaveLibrarySourceFilter(LibrarySourceFilter filter) => Write(KeyLibrarySourceFilter, (int)filter);
 
@@ -332,15 +326,7 @@ internal static class PlayerSettings
 
     internal static void SaveShuffleRepeatInQueue(bool enabled) => Write(KeyShuffleRepeatInQueue, enabled);
 
-    internal static ElementTheme LoadTheme()
-    {
-        if (Read<string?>(KeyAppTheme, null) is { } str
-            && Enum.TryParse<ElementTheme>(str, out var theme) && Enum.IsDefined(theme))
-        {
-            return theme;
-        }
-        return ElementTheme.Default;
-    }
+    internal static ElementTheme LoadTheme() => Choice<ElementTheme>(KeyAppTheme);
 
     // Raised after every save so each open window (shell, content hub, settings) applies the theme to its own root.
     internal static event Action<ElementTheme>? AppThemeChanged;
@@ -426,49 +412,6 @@ internal static class PlayerSettings
 
     internal static void SaveLanguage(string tag) => Write(KeyLanguage, tag);
 
-    // Subtitle appearance. Colours are #RRGGBB and map to mpv's sub-* properties.
-    internal sealed record SubtitleStyle(
-        int FontSize,
-        string TextColour,
-        bool Outline,
-        string OutlineColour,
-        int OutlineSize,
-        int ShadowDepth,
-        bool Background,
-        string BackgroundColour,
-        int BackgroundOpacity,
-        int BottomMargin,
-        int                Padding = 12,
-
-        int CornerRadius = 6,
-        int BlurRadius = 6,
-        string FontFamily = "")
-    {
-        public static SubtitleStyle Default { get; } = new(55, "#FFFFFF", false, "#000000", 3, 2, true, "#000000", 75, 22, 12, 6, 6, "");
-
-        // mpv property writes for this style, as (name, value) pairs.
-        public IEnumerable<(string Name, string Value)> ToMpvProperties()
-        {
-            var opacity = (int)Math.Round(BackgroundOpacity * 255 / 100.0);
-            yield return ("sub-font-size", Invariant(FontSize));
-            yield return ("sub-color", MpvColour(TextColour, 255));
-            yield return ("sub-border-style", Background ? "opaque-box" : "outline-and-shadow");
-            yield return ("sub-border-size", Invariant(Outline ? OutlineSize : 0));
-            yield return ("sub-border-color", MpvColour(OutlineColour, 255));
-            yield return ("sub-shadow-offset", Invariant(ShadowDepth));
-            yield return ("sub-back-color", Background ? MpvColour(BackgroundColour, opacity) : MpvColour("#000000", 0));
-            yield return ("sub-margin-y", Invariant(BottomMargin));
-        }
-
-        // The WinUI overlay renders the subtitles, so mpv's own drawing is switched off.
-        public static string MpvVisibility => "no";
-
-        // mpv colours are #AARRGGBB.
-        private static string MpvColour(string rgb, int alpha) => $"#{alpha:X2}{rgb.Substring(1)}";
-
-        private static string Invariant(int value) => value.ToString(CultureInfo.InvariantCulture);
-    }
-
     // Each part has its own default and range in the core, so a damaged value falls back on its own.
     internal static SubtitleStyle LoadSubtitleStyle() => new(
         FontSize: Int("Subtitle.FontSize"),
@@ -513,14 +456,8 @@ internal static class PlayerSettings
                 Read<string?>(KeyPreferredSubtitleLanguages, null) ?? defaults);
     }
 
-    // Ordered so the system region's English variant comes first; other regions fall back to en-GB.
-    private static string DefaultPreferredTrackLanguages() =>
-        RegionInfo.CurrentRegion.TwoLetterISORegionName switch
-        {
-            "US" => "en-US,en-CA,en-GB,en,ja",
-            "CA" => "en-CA,en-GB,en-US,en,ja",
-            _ => "en-GB,en-CA,en-US,en,ja"
-        };
+    private static string DefaultPreferredTrackLanguages() => CoreCall.Ask("settings.languagesFor",
+        CoreCall.With("region", RegionInfo.CurrentRegion.TwoLetterISORegionName), CoreCall.Json.String)!;
 
     internal static void SavePreferredTrackLanguages(string audioLanguages, string subtitleLanguages)
     {
@@ -565,16 +502,16 @@ internal static class PlayerSettings
 
     internal static void SaveCacheVideoThumbnails(bool enabled) => Write(KeyCacheVideoThumbnails, enabled);
 
-    // Each of these needs the master internet switch on as well. They are checked by the artist page.
-    internal static bool LoadArtistInfo() => LoadInternetArtistArt() && Bool(KeyArtistInfo);
+    // Each of these reads as off while the master internet switch is.
+    internal static bool LoadArtistInfo() => Bool(KeyArtistInfo);
 
     internal static void SaveArtistInfo(bool enabled) => Write(KeyArtistInfo, enabled);
 
-    internal static bool LoadAlbumInfo() => LoadInternetArtistArt() && Bool(KeyAlbumInfo);
+    internal static bool LoadAlbumInfo() => Bool(KeyAlbumInfo);
 
     internal static void SaveAlbumInfo(bool enabled) => Write(KeyAlbumInfo, enabled);
 
-    internal static bool LoadSimilarArtists() => LoadInternetArtistArt() && Bool(KeySimilarArtists);
+    internal static bool LoadSimilarArtists() => Bool(KeySimilarArtists);
 
     internal static void SaveSimilarArtists(bool enabled) => Write(KeySimilarArtists, enabled);
 
@@ -585,10 +522,10 @@ internal static class PlayerSettings
 
 
     // Resume positions live in the settings file, with their rules (see RiseSettings.Resume*).
-    internal static long? LoadResumePosition(string path)
+    internal static ResumeStart LoadResumeStart(string path)
     {
-        try { return Store.ResumeGet(path); }
-        catch (Exception ex) { LogFailure("Could not read a resume position", ex); return null; }
+        try { return Store.ResumeStart(path); }
+        catch (Exception ex) { LogFailure("Could not read a resume position", ex); return default; }
     }
 
     internal static void UpdateResumePosition(string path, long positionMs, long durationMs)
@@ -649,6 +586,10 @@ internal static class PlayerSettings
     internal static double LoadSidebarWidth(double fallback) => Read(KeySidebarWidth, fallback);
 
     internal static void SaveSidebarWidth(double width) => Write(KeySidebarWidth, width);
+
+    internal static bool LoadSidebarPinned() => Read(KeySidebarPinned, false);
+
+    internal static void SaveSidebarPinned(bool pinned) => Write(KeySidebarPinned, pinned);
 
     internal static double LoadContentHubSidebarWidth(double fallback) => Read(KeyContentHubSidebarWidth, fallback);
 
@@ -747,5 +688,5 @@ internal static class PlayerSettings
 
     internal static void SaveHasSeenWelcome() => Write(KeyHasSeenWelcome, true);
 
-    internal static bool IsComponentEnabled(string key) => Read($"Component.{key}.Enabled", true);
+    internal static bool IsComponentEnabled(string key) => Bool($"Component.{key}.Enabled");
 }

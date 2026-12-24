@@ -4,15 +4,17 @@ using System.Text.Json;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Extensions;
 
 namespace Rise.App.Player.Services;
 
-// Applies the single "Window background" setting to every window, and keeps open windows in step when it changes.
+// Paints the single "Window background" setting behind every window, and keeps open windows in step when it changes.
+// The background is an element at the back of the window, so a part of the window can have another material beside it.
 internal static class WindowBackdropService
 {
-    private static readonly List<WeakReference<Window>> Windows = [];
+    private static readonly List<SystemBackdropElement> Backgrounds = [];
     private static readonly List<WeakReference<ConfigurableAcrylicBackdrop>> AcrylicBackdrops = [];
 
     static WindowBackdropService()
@@ -21,23 +23,29 @@ internal static class WindowBackdropService
         PlayerSettings.AcrylicOpacityChanged += opacity => UpdateAcrylicOpacity(opacity);
     }
 
-    internal static void Apply(Window window)
+    /// <summary>Gives a window its background until it closes.</summary>
+    /// <param name="background">The element at the back of the window's content.</param>
+    internal static void Apply(Window window, SystemBackdropElement background)
     {
-        Prune();
-        Windows.Add(new WeakReference<Window>(window));
-        window.SystemBackdrop = Create(PlayerSettingsStore.Instance.HubMaterial);
+        Backgrounds.Add(background);
+        window.Closed += (_, _) => Backgrounds.Remove(background);
+        background.SystemBackdrop = Create();
     }
 
-    internal static SystemBackdrop Create(string material)
+    /// <summary>The material the user chose. Each element needs one of its own.</summary>
+    internal static SystemBackdrop Create() => PlayerSettingsStore.Instance.HubMaterial switch
     {
-        if (material == "Tabbed") return new MicaBackdrop { Kind = MicaKind.BaseAlt };
-        if (material == "Acrylic")
-        {
-            var acrylic = new ConfigurableAcrylicBackdrop(PlayerSettings.LoadAcrylicOpacity() / 100f);
-            AcrylicBackdrops.Add(new WeakReference<ConfigurableAcrylicBackdrop>(acrylic));
-            return acrylic;
-        }
-        return new MicaBackdrop { Kind = MicaKind.Base };
+        "Tabbed" => new MicaBackdrop { Kind = MicaKind.BaseAlt },
+        "Acrylic" => CreateAcrylic(),
+        _ => new MicaBackdrop { Kind = MicaKind.Base },
+    };
+
+    private static ConfigurableAcrylicBackdrop CreateAcrylic()
+    {
+        Prune();
+        var acrylic = new ConfigurableAcrylicBackdrop(PlayerSettings.LoadAcrylicOpacity() / 100f);
+        AcrylicBackdrops.Add(new WeakReference<ConfigurableAcrylicBackdrop>(acrylic));
+        return acrylic;
     }
 
     private static void UpdateAcrylicOpacity(int percent)
@@ -53,25 +61,27 @@ internal static class WindowBackdropService
 
     private static void Refresh()
     {
-        Prune();
         var material = PlayerSettingsStore.Instance.HubMaterial;
-        foreach (var reference in Windows)
+        foreach (var background in Backgrounds)
         {
-            if (reference.TryGetTarget(out var window))
-                window.DispatcherQueue.TryEnqueue(() => window.SystemBackdrop = Create(material));
+            // The window can close before this runs.
+            background.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Backgrounds.Contains(background)) background.SystemBackdrop = Create();
+            });
         }
         ExtensionRegistry.Broadcast(PlayerEvents.WindowBackgroundChanged, JsonSerializer.SerializeToElement(material, AppJsonContext.Default.String));
     }
 
-    private static void Prune()
-    {
-        Windows.RemoveAll(reference => !reference.TryGetTarget(out _));
-        AcrylicBackdrops.RemoveAll(reference => !reference.TryGetTarget(out _));
-    }
+    private static void Prune() => AcrylicBackdrops.RemoveAll(reference => !reference.TryGetTarget(out _));
 }
 
 internal sealed partial class ConfigurableAcrylicBackdrop : SystemBackdrop
     {
+        // Never let go of. Once the garbage collector releases a target whose element has closed, WinUI ends the app.
+        // They are small, and there is one for each time an element with this backdrop is shown.
+        private static readonly List<ICompositionSupportsSystemBackdrop> Targets = [];
+
         private DesktopAcrylicController? controller;
         private SystemBackdropConfiguration? configuration;
         private float opacity;
@@ -104,6 +114,7 @@ internal sealed partial class ConfigurableAcrylicBackdrop : SystemBackdrop
         protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
         {
             base.OnTargetConnected(connectedTarget, xamlRoot);
+            Targets.Add(connectedTarget);
             configuration = GetDefaultSystemBackdropConfiguration(connectedTarget, xamlRoot);
             controller = new DesktopAcrylicController();
             ApplyControllerValues();

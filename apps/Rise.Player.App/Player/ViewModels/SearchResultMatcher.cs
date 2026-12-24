@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -11,18 +12,13 @@ internal static class SearchResultMatcher
     public static IReadOnlyList<LibraryHubEntry> Except(IReadOnlyList<LibraryHubEntry> found, IReadOnlyList<LibraryHubEntry> owned, SearchCategory category)
     {
         if (found.Count == 0 || owned.Count == 0) return found;
-        // By title first: few results share one, so the closer look is at a handful of entries.
-        var byTitle = owned.ToLookup(entry => entry.Title.Trim(), StringComparer.OrdinalIgnoreCase);
-        return found.Where(entry => !byTitle[entry.Title.Trim()].Any(own => IsSame(own, entry, category))).ToArray();
+        var kind = category switch { SearchCategory.Songs => "songs", SearchCategory.Artists => "artists", _ => "others" };
+        var places = Ask("albums.notOwned", With("kind", kind)
+            .Add("found", Names(found), Json.FoundDtoArray)
+            .Add("owned", Names(owned), Json.FoundDtoArray), Json.Int32Array)!;
+        return Array.ConvertAll(places, place => found[place]);
     }
 
-    private static bool IsSame(LibraryHubEntry own, LibraryHubEntry found, SearchCategory category) => category switch
-    {
-        // An artist is its name, which is the title.
-        SearchCategory.Artists => true,
-        // The same song on another album (live, remastered) is another song.
-        SearchCategory.Songs => AlbumIdentity.IsAlbum(own.Title, own.Artist, found.Title, found.Artist) &&
-            (own.Album.Length == 0 || found.Album.Length == 0 || string.Equals(own.Album.Trim(), found.Album.Trim(), StringComparison.OrdinalIgnoreCase)),
-        _ => AlbumIdentity.IsAlbum(own.Title, own.Artist, found.Title, found.Artist),
-    };
+    private static FoundDto[] Names(IReadOnlyList<LibraryHubEntry> entries) =>
+        entries.Select(entry => new FoundDto(entry.Title, entry.Artist, entry.Album)).ToArray();
 }

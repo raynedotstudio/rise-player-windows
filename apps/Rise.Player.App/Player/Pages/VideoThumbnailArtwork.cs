@@ -52,7 +52,7 @@ internal static class VideoThumbnailArtwork
             if (!File.Exists(path)) return null;
 
             var folder = ArtworkCache.FolderFor(CacheFolder, cacheToDisk);
-            var key = ArtworkCache.MediaFileKey(path);
+            var key = CoreFiles.MediaKey(path);
             var cachedPath = Path.Combine(folder, key + ".img");
             if (File.Exists(cachedPath)) return new Uri(cachedPath);
 
@@ -60,7 +60,7 @@ internal static class VideoThumbnailArtwork
             var buffer = await TryReadThumbnailAsync(file);
             if (buffer is null) return null;
 
-            return await ArtworkCache.StoreImageAsync(folder, key, buffer);
+            return new Uri(await Task.Run(() => CoreFiles.KeepPicture(folder, key, buffer)).ConfigureAwait(false));
         }
         catch (Exception ex)
         {

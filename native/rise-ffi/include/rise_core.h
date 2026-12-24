@@ -14,23 +14,134 @@
 
 // Bumped whenever an export is removed or changes meaning; adding exports does not bump it.
 // Shells compare it with the value they were built against and refuse to start on a mismatch.
-#define RISE_ABI_VERSION 2
+#define RISE_ABI_VERSION 3
 
-// How a fetched stream response should be read.
-enum RiseResponseKind
+// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
+// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
+// method `setOnline` when the computer goes offline.
+#define RISE_CORE_NETWORK 1
+
+// For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
+// come. Only on Windows. Elsewhere the shell does it, with the system's own keychain.
+#define RISE_CORE_SECRETS 2
+
+// What the client tells the shell, or asks of it.
+enum RiseClientEvent
 #ifdef __cplusplus
   : int32_t
 #endif // __cplusplus
  {
-  // XML, possibly a Smooth Streaming manifest.
-  RISE_RESPONSE_KIND_XML = 0,
-  // A web page: find its media with `rise_stream_extract_media_url`.
-  RISE_RESPONSE_KIND_HTML = 1,
-  // Anything else: open the final URL.
-  RISE_RESPONSE_KIND_MEDIA = 2,
+  // Make a request. `id` is the request's; `text` is a JSON object: `url`, `headers` (pairs),
+  // `contentType` (set for a POST, whose body is `data`), `maxBytes` (cut a longer answer off
+  // there), `timeoutMs`, `isExtra` (it need not be tried while the computer is offline) and
+  // `onlyTypes` (when not empty, read the answer's body only if its media type contains one of
+  // these: anything else could be a broadcast that never ends). Give the answer to `rise_client_answer` once, however the
+  // request ends; it may be before this returns.
+  RISE_CLIENT_EVENT_SEND = 0,
+  // Give `rise_client_answer` this `id` after the milliseconds in `text`.
+  RISE_CLIENT_EVENT_WAIT = 1,
+  // Nobody needs the answer to the request `id` any more.
+  RISE_CLIENT_EVENT_ABANDON = 2,
+  // Encrypt `data` for this user on this computer, and give the result to `rise_sink_write` with
+  // `sink`. Writing nothing means it failed.
+  RISE_CLIENT_EVENT_PROTECT = 3,
+  // Decrypt `data` in the same way.
+  RISE_CLIENT_EVENT_UNPROTECT = 4,
+  // Somebody signed in to the service in `text` (JSON), or out of it.
+  RISE_CLIENT_EVENT_SESSION_CHANGED = 5,
+  // A line for the log is in `text`.
+  RISE_CLIENT_EVENT_LOG = 6,
+  // `libraryStatus` has something new to say.
+  RISE_CLIENT_EVENT_LIBRARY_STATUS_CHANGED = 7,
+  // The question `id` is over; `data` is its answer, as JSON unless the question says otherwise.
+  RISE_CLIENT_EVENT_FINISHED = 8,
+  // The question `id` failed, for the reason in `text`: the service answered with something that
+  // cannot be read.
+  RISE_CLIENT_EVENT_FAILED = 9,
+  // The question `id` failed because the service no longer accepts the sign-in.
+  RISE_CLIENT_EVENT_SIGNED_OUT = 10,
+  // The songs of the fused library are not the ones they were, so pages should be read again.
+  RISE_CLIENT_EVENT_LIBRARY_CHANGED = 11,
+  // Do something with the web view of a service's player: `text` is a JSON object with the
+  // `provider` and a `kind`, which is `start` (open the view at `url`, and run `script` in every
+  // page before the page's own), `go` (to `url`), `run` (`script`, in the page) or `close`. Do it
+  // after this returns, on the thread for windows, and in the order it was told. Unless `id` is
+  // 0, give `rise_client_answer` that id once it is done: with a status of 200, or of 0 and the
+  // reason in words as the body. A page posts its messages to `chrome.webview` or to the message
+  // handler `rise`; give them to `player.message`, and each page that has loaded to
+  // `player.pageLoaded`.
+  RISE_CLIENT_EVENT_PLAYER_ORDER = 12,
+  // Something happened in a service's player: `text` is a JSON object with the `provider` and a
+  // `kind`, which is `completed`, `failed` (for the reason in `detail`), `previewOnly` or
+  // `nowPlaying` (a station has moved on to `song`).
+  RISE_CLIENT_EVENT_PLAYER_EVENT = 13,
 };
 #ifndef __cplusplus
-typedef int32_t RiseResponseKind;
+typedef int32_t RiseClientEvent;
+#endif // __cplusplus
+
+// What a song that was looked up did to a queue being filled from a list.
+enum RiseGathered
+#ifdef __cplusplus
+  : int32_t
+#endif // __cplusplus
+ {
+  // The queue holds something else by now, so no more of the list belongs in it.
+  RISE_GATHERED_OVER = 0,
+  // The song could not be found, and is left out.
+  RISE_GATHERED_NOTHING = 1,
+  // It joined at the end.
+  RISE_GATHERED_APPENDED = 2,
+  // It joined among the others. A shuffle has to be made again.
+  RISE_GATHERED_INSERTED = 3,
+};
+#ifndef __cplusplus
+typedef int32_t RiseGathered;
+#endif // __cplusplus
+
+// What a menu may offer for an item.
+enum RiseMediaAction
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  RISE_MEDIA_ACTION_PLAY = 1,
+  // Play next and Add to queue.
+  RISE_MEDIA_ACTION_QUEUE = 2,
+  // Saved playlists hold file paths, so only files can join one.
+  RISE_MEDIA_ACTION_ADD_TO_PLAYLIST = 4,
+  RISE_MEDIA_ACTION_SHARE_INFO = 8,
+  RISE_MEDIA_ACTION_SHARE_LINK = 16,
+  RISE_MEDIA_ACTION_SHARE_FILE = 32,
+  // Album and artist pages.
+  RISE_MEDIA_ACTION_DETAILS = 64,
+  RISE_MEDIA_ACTION_SHOW_IN_FOLDER = 128,
+  RISE_MEDIA_ACTION_PROPERTIES = 256,
+  // Open with and Convert.
+  RISE_MEDIA_ACTION_FILE_TOOLS = 512,
+  RISE_MEDIA_ACTION_HIDE_FROM_LIBRARY = 1024,
+  RISE_MEDIA_ACTION_DELETE = 2048,
+};
+#ifndef __cplusplus
+typedef uint32_t RiseMediaAction;
+#endif // __cplusplus
+
+// What `rise_queue_remove` did.
+enum RiseQueueRemoval
+#ifdef __cplusplus
+  : int32_t
+#endif // __cplusplus
+ {
+  RISE_QUEUE_REMOVAL_NOTHING = 0,
+  // The current track plays on.
+  RISE_QUEUE_REMOVAL_REMOVED = 1,
+  // The current track was one of them: the one that is current now must be opened.
+  RISE_QUEUE_REMOVAL_CURRENT_REMOVED = 2,
+  // Every track was picked. The queue is as it was, for the player to close.
+  RISE_QUEUE_REMOVAL_EVERYTHING = 3,
+};
+#ifndef __cplusplus
+typedef int32_t RiseQueueRemoval;
 #endif // __cplusplus
 
 // How a freshly opened file returns to where it was left.
@@ -48,23 +159,6 @@ enum RiseResumeStart
 };
 #ifndef __cplusplus
 typedef int32_t RiseResumeStart;
-#endif // __cplusplus
-
-// What to do with a file's stored resume position after a playback tick.
-enum RiseResumeUpdate
-#ifdef __cplusplus
-  : int32_t
-#endif // __cplusplus
- {
-  // The stored value is close enough; write nothing.
-  RISE_RESUME_UPDATE_KEEP = 0,
-  // Store the new position.
-  RISE_RESUME_UPDATE_STORE = 1,
-  // Forget the file: playback is near the start or has reached the end.
-  RISE_RESUME_UPDATE_CLEAR = 2,
-};
-#ifndef __cplusplus
-typedef int32_t RiseResumeUpdate;
 #endif // __cplusplus
 
 // How a settings file came to be open.
@@ -107,32 +201,15 @@ enum RiseStatus
   RISE_STATUS_METADATA = 7,
   // The playback engine (libmpv) failed.
   RISE_STATUS_ENGINE = 8,
+  // Something newer took the call's place.
+  RISE_STATUS_CANCELLED = 9,
+  // Nothing answered in time.
+  RISE_STATUS_TIMED_OUT = 10,
   // A bug: Rust panicked. The message says where.
   RISE_STATUS_PANIC = 99,
 };
 #ifndef __cplusplus
 typedef int32_t RiseStatus;
-#endif // __cplusplus
-
-// What to do with a stream URL before the engine opens it.
-enum RiseStreamPlan
-#ifdef __cplusplus
-  : int32_t
-#endif // __cplusplus
- {
-  // Open as is: not HTTP, or a YouTube link.
-  RISE_STREAM_PLAN_PASSTHROUGH = 0,
-  // Fetch the Smooth Streaming manifest, check it for DRM and convert it to DASH.
-  RISE_STREAM_PLAN_SMOOTH_MANIFEST = 1,
-  // An HLS or DASH manifest: check it for DRM, then open it.
-  RISE_STREAM_PLAN_MANIFEST = 2,
-  // A media file: open it directly.
-  RISE_STREAM_PLAN_DIRECT_MEDIA = 3,
-  // Fetch it and classify the response with `rise_stream_response_kind`.
-  RISE_STREAM_PLAN_INSPECT = 4,
-};
-#ifndef __cplusplus
-typedef int32_t RiseStreamPlan;
 #endif // __cplusplus
 
 // What the player does when the current track finishes on its own.
@@ -152,8 +229,23 @@ enum RiseTrackEnd
 typedef int32_t RiseTrackEnd;
 #endif // __cplusplus
 
-// A playback engine. Opaque to callers. Every call is thread-safe.
-typedef struct RiseEngine RiseEngine;
+// Whose web player it is.
+enum RiseWebService
+#ifdef __cplusplus
+  : int32_t
+#endif // __cplusplus
+ {
+  RISE_WEB_SERVICE_APPLE_MUSIC = 0,
+  RISE_WEB_SERVICE_SPOTIFY = 1,
+};
+#ifndef __cplusplus
+typedef int32_t RiseWebService;
+#endif // __cplusplus
+
+typedef struct Option_RiseLibraryListener Option_RiseLibraryListener;
+
+// A client. Opaque to callers. Every call is thread-safe.
+typedef struct RiseClient RiseClient;
 
 // A snapshot of the library's sections. Opaque to callers.
 typedef struct RiseHubCatalog RiseHubCatalog;
@@ -161,14 +253,23 @@ typedef struct RiseHubCatalog RiseHubCatalog;
 // An open library index. Opaque to callers.
 typedef struct RiseLibrary RiseLibrary;
 
+// A player. Opaque to callers. Every call is thread-safe.
+typedef struct RisePlayer RisePlayer;
+
 // A play queue. Opaque to callers.
 typedef struct RiseQueue RiseQueue;
 
-// An open track-to-video match cache. Opaque to callers.
-typedef struct RiseResolutionCache RiseResolutionCache;
-
 // An open settings file. Opaque to callers.
 typedef struct RiseSettings RiseSettings;
+
+// Where the shell puts the bytes an event asked for. Valid only during the event.
+typedef struct RiseSink RiseSink;
+
+// An open looping video. Opaque to callers.
+typedef struct RiseVideoLoop RiseVideoLoop;
+
+// A visualiser. Opaque to callers.
+typedef struct RiseVisualiser RiseVisualiser;
 
 // Bytes allocated by Rust and handed to the caller, who must release them with
 // `rise_buffer_free`. Text is UTF-8 without a terminator; `data` is null when `len` is 0.
@@ -177,6 +278,24 @@ typedef struct {
   size_t len;
   size_t capacity;
 } RiseBuffer;
+
+// Called for each event, on any thread. `text` (UTF-8 without a terminator) and `data` are valid
+// during the call; `sink` is null but where an event says otherwise.
+typedef void (*RiseClientEvents)(void *context,
+                                 RiseClientEvent event,
+                                 uint64_t id,
+                                 const uint8_t *text,
+                                 size_t text_len,
+                                 const uint8_t *data,
+                                 size_t data_len,
+                                 RiseSink *sink);
+
+// Gets the converter's `mpv_handle*` before it opens anything, to add a stream protocol with. It
+// is valid until `rise_convert` returns.
+typedef void (*RiseConvertPrepare)(void *context, void *mpv);
+
+// Told how many hundredths are done, several times a second. Answer `false` to stop.
+typedef bool (*RiseConvertProgress)(void *context, double percent);
 
 // Where a caption sits over a video frame, in layout units (mirrors `CaptionRegion`).
 typedef struct {
@@ -198,6 +317,47 @@ typedef struct {
   uint8_t b;
 } RiseRgb;
 
+// What a queue path is. One can be several of these.
+typedef struct {
+  // An address on a network.
+  bool stream;
+  bool disc;
+  // Played by Apple Music's own player.
+  bool apple_music;
+  // Played by Spotify's own player.
+  bool spotify;
+  bool youtube;
+  // Also `youtube`.
+  bool youtube_music;
+  // A MIDI file, which libmpv cannot play.
+  bool midi;
+  // The player can open it.
+  bool supported;
+  // What a menu may offer for it: the values of `RiseMediaAction`, added up.
+  uint32_t actions;
+} RiseMediaSource;
+
+// Told what happens while playing, on the player's own thread: `event` is a JSON object, valid
+// during the call, whose `event` is `completed`, `advanced`, `failed` or `videoSize`.
+typedef void (*RisePlayerEvents)(void *context, const char *event);
+
+// Where an item is.
+typedef struct {
+  bool playing;
+  bool seekable;
+  int64_t position_ms;
+  int64_t duration_ms;
+} RisePlayerState;
+
+// What the transport shows. The length is 0 while it is not known.
+typedef struct {
+  bool playing;
+  bool has_media;
+  bool is_station;
+  int64_t position_ms;
+  int64_t duration_ms;
+} RiseWebState;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -216,6 +376,19 @@ void rise_buffer_free(RiseBuffer buffer);
 // # Safety
 // `out` must be valid for writes.
 RiseStatus rise_last_error_message(RiseBuffer *out);
+
+// Calls the function named `method` with the members of the JSON object `args`, and writes its
+// result as JSON. `body` is what a parser reads; other functions ignore it. An unknown method or a
+// missing argument is `InvalidArgument`; a body that a strict parser cannot read is `Parse`.
+//
+// # Safety
+// `method` and `args` must be valid string arguments; `body` readable for `body_len` bytes (null
+// is allowed when it is 0); `out` writable.
+RiseStatus rise_call(const char *method,
+                     const char *args,
+                     const uint8_t *body,
+                     size_t body_len,
+                     RiseBuffer *out);
 
 // Parses the buffer from `IOCTL_CDROM_READ_TOC` (or the platform equivalent) into JSON `CdToc`
 // (`firstTrack`, `lastTrack`, `leadOutLba`, `tracks[{number, startLba, sectorCount, isAudio}]`).
@@ -237,93 +410,101 @@ RiseStatus rise_cd_musicbrainz_disc_id(const char *toc_json, RiseBuffer *out);
 // `packs` must be valid for `len` bytes; `out` writable.
 RiseStatus rise_cd_parse_text(const uint8_t *packs, size_t len, RiseBuffer *out);
 
-// Classifies a connected device from a JSON `DeviceDescriptor` (`id`, `name`, `manufacturer`,
-// `model`, `hardwareIds`, `compatibleIds`, `wpdDeviceType`, `isMassStorage`, `hasIpodControl`;
-// all optional). Writes a JSON string (`"mediaPlayer"`, `"appleDevice"`, `"zune"`, `"phone"`,
-// `"camera"`, `"audioRecorder"`) or `null` for anything that is not a media device.
+// Opens a client whose sign-ins and library are kept in `folder`, and what can be found again in
+// `cache_folder`, and writes its handle to `out`. There should be one for the whole program: it
+// remembers what the services said. `core_does` is what the shell leaves to the core: a sum of
+// `RISE_CORE_NETWORK` and `RISE_CORE_SECRETS`, or 0.
 //
 // # Safety
-// `descriptor_json` must be a valid string argument; `out` writable.
-RiseStatus rise_device_classify(const char *descriptor_json, RiseBuffer *out);
+// The folders must be valid string arguments and `out` writable. `events` must be callable from any
+// thread with `context` for as long as the program runs, or until `rise_client_close` returns and
+// every request has been answered.
+RiseStatus rise_client_open(const char *folder,
+                            const char *cache_folder,
+                            uint32_t core_does,
+                            RiseClientEvents events,
+                            void *context,
+                            RiseClient **out);
 
-// Loads libmpv from `library_path`, creates and initialises a player, and writes the handle to
-// `out`. `options_json` is optional: a JSON object of mpv options that must be set before
-// initialisation, e.g. `{"vo": "gpu", "idle": "yes"}`. Fails with `NotFound` when libmpv cannot
-// be loaded. Release the engine with `rise_engine_close`.
+// Releases a client, and drops its questions without an answer. Null is ignored.
 //
 // # Safety
-// `library_path` must be a valid string argument, `options_json` null or valid; `out` writable.
-RiseStatus rise_engine_open(const char *library_path, const char *options_json, RiseEngine **out);
+// `client` must be null or a handle from `rise_client_open` that is not in use and not used again.
+void rise_client_close(RiseClient *client);
 
-// Stops playback and destroys the engine. Null is ignored.
+// Puts the bytes an event asked for in its sink.
 //
 // # Safety
-// `engine` must be null or a handle from `rise_engine_open` that is not in use and not used again.
-void rise_engine_close(RiseEngine *engine);
+// `sink` must be the one of an event that has not returned, and `data` readable for `len` bytes.
+RiseStatus rise_sink_write(RiseSink *sink, const uint8_t *data, size_t len);
 
-// Runs an mpv command given as a JSON array of strings, e.g. `["loadfile", "a.mp3", "replace"]`.
+// Hands over how the request `id` ended: its HTTP status, or 0 when there was no answer, and the
+// answer itself. `url` is where it came from after any redirects, and `media_type` its type without
+// parameters; either may be null when it is not known. Also ends a `Wait`, with a status of 0. What
+// was waiting for it goes on before this returns. An id that nobody waits for any more is ignored.
 //
 // # Safety
-// `engine` must be a live handle; `args_json` a valid string argument.
-RiseStatus rise_engine_command(const RiseEngine *engine, const char *args_json);
+// `client` must be a live handle, `body` readable for `len` bytes, and `url` and `media_type` null
+// or valid string arguments.
+RiseStatus rise_client_answer(const RiseClient *client,
+                              uint64_t id,
+                              uint16_t status,
+                              const uint8_t *body,
+                              size_t len,
+                              const char *url,
+                              const char *media_type);
 
-// Sets an mpv property from its string form, e.g. `("pause", "yes")`.
+// Asks about the sign-ins and what is known already, which needs no network: calls the function named `method` with the
+// members of the JSON object `args`, and writes its result as JSON.
 //
 // # Safety
-// `engine` must be a live handle; `name` and `value` valid string arguments.
-RiseStatus rise_engine_set_property(const RiseEngine *engine, const char *name, const char *value);
+// `client` must be a live handle, `method` and `args` valid string arguments and `out` writable.
+RiseStatus rise_client_call(const RiseClient *client,
+                            const char *method,
+                            const char *args,
+                            RiseBuffer *out);
 
-// Writes an mpv property's string form to `out`. Fails with `NotFound` when the property is
-// unavailable right now (e.g. `duration` with nothing loaded).
+// Asks the streaming services something: starts the function named `method` with the members of
+// the JSON object `args`. `id` is the caller's own name for the question, not used by another that
+// is running. It ends with one event of `Finished`, `Failed` or `SignedOut`, which can come before
+// this returns; or with none, after `rise_client_cancel` or when this does not return `Ok`.
 //
 // # Safety
-// `engine` must be a live handle; `name` a valid string argument; `out` writable.
-RiseStatus rise_engine_get_property(const RiseEngine *engine, const char *name, RiseBuffer *out);
+// `client` must be a live handle, `method` and `args` valid string arguments.
+RiseStatus rise_client_start(const RiseClient *client,
+                             uint64_t id,
+                             const char *method,
+                             const char *args);
 
-// Waits up to `timeout_seconds` for the next engine event and writes its `mpv_event_id` (0 when
-// the wait timed out) and `mpv_error` code. Call it from one event thread; concurrent waits are
-// serialised.
+// Stops a question. Nothing more is told of it, unless that is being told right now.
 //
 // # Safety
-// `engine` must be a live handle; both out pointers writable.
-RiseStatus rise_engine_wait_event(const RiseEngine *engine,
-                                  double timeout_seconds,
-                                  int32_t *out_event_id,
-                                  int32_t *out_error);
+// `client` must be a live handle.
+RiseStatus rise_client_cancel(const RiseClient *client, uint64_t id);
 
-// Parses and checks `manifest.json` for a host speaking extension API `host_api`. Writes JSON:
-// the manifest's fields (`id`, `name`, `version`, `apiVersion`, `entry`, `runtime` as `"dotnet"`
-// or `"native"`, `provider`, `glyph`), plus `entryCandidates` (where the entry may be in the
-// package for runtime identifier `rid`, most specific first) and `glyphText` (the glyph as a
-// string, or null). Fails with `Parse` for malformed JSON and `InvalidArgument`, with a message
-// fit to show, for a manifest that breaks the rules.
+// Converts, as `request_json` says (the members of `rise_mpv::Conversion`), with the libmpv at
+// `library_path`. Returns when the file is there: call it off the UI thread. One that fails or is
+// stopped (`Cancelled`) leaves nothing behind.
 //
 // # Safety
-// `json` and `rid` must be valid string arguments; `out` writable.
-RiseStatus rise_extension_manifest_parse(const char *json,
-                                         int64_t host_api,
-                                         const char *rid,
-                                         RiseBuffer *out);
+// Both strings must be valid string arguments, and the functions callable with `context` on this
+// thread until this returns.
+RiseStatus rise_convert(const char *library_path,
+                        const char *request_json,
+                        RiseConvertPrepare prepare,
+                        RiseConvertProgress progress,
+                        void *context);
 
-// Reads an icon glyph written as a hex code point (`E8D6`, `0xE8D6` or `&#xE8D6;`) and writes
-// it as a UTF-8 string, or an empty buffer when it is not a valid code point.
+// Builds a catalog from everything in the library, leaving out `hidden_json` (a JSON array of
+// paths, compared without regard to case). With a `client`, the songs of its fused library join
+// every section and search. Release the catalog with `rise_hub_catalog_close`.
 //
 // # Safety
-// `hex` must be a valid string argument; `out` writable.
-RiseStatus rise_extension_glyph(const char *hex, RiseBuffer *out);
-
-// Builds a catalog from everything in the library plus `extra_json`, leaving out `hidden_json`
-// (a JSON array of paths, compared without regard to case). `extra_json` is a JSON array of
-// songs that have no file, `{path, title, album?, artist?, genre?, year?, trackNumber?,
-// durationMs?, addedMs?}`, such as a streaming service's library. Release the catalog with
-// `rise_hub_catalog_close`.
-//
-// # Safety
-// `library` must be a live handle; `hidden_json` and `extra_json` valid string arguments; `out`
-// writable.
+// `library` must be a live handle; `hidden_json` a valid string argument; `client` null or a live
+// handle; `out` writable.
 RiseStatus rise_hub_catalog_open(const RiseLibrary *library,
                                  const char *hidden_json,
-                                 const char *extra_json,
+                                 const RiseClient *client,
                                  RiseHubCatalog **out);
 
 // Releases a catalog. Null is ignored.
@@ -334,7 +515,8 @@ void rise_hub_catalog_close(RiseHubCatalog *catalog);
 
 // Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 // trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-// isVideo}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?}}`, with
+// isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
+// source?}}`, where a source is `local|streaming`, with
 // kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 // modified|length`. Without a sort entries keep index order.
 //
@@ -361,6 +543,16 @@ RiseStatus rise_hub_catalog_rows_for_paths(const RiseHubCatalog *catalog,
 RiseStatus rise_hub_catalog_artists_in(const RiseHubCatalog *catalog,
                                        const char *credits_json,
                                        RiseBuffer *out);
+
+// Answers a question about the catalog by name, with its arguments as a JSON object and its answer as
+// JSON (`null` where there is none). The names and arguments are in the table in `ask`.
+//
+// # Safety
+// `catalog` must be a live handle; `method` and `args` valid string arguments; `out` writable.
+RiseStatus rise_hub_catalog_call(const RiseHubCatalog *catalog,
+                                 const char *method,
+                                 const char *args,
+                                 RiseBuffer *out);
 
 // Searches the catalog. `request_json` is `{query, filter?, sort?, descending?}` with filter
 // `all|songs|albums|artists|videos`. Writes `[{kind, entries: [position...]}]`: on the All filter
@@ -457,6 +649,31 @@ RiseStatus rise_library_open(const char *db_path, RiseLibrary **out);
 // that is not used again.
 void rise_library_close(RiseLibrary *library);
 
+// Has `listener` told of every scan. Null stops that, and once this returns no call to the listener
+// before is still going on, so its context can go.
+//
+// # Safety
+// `library` must be a live handle. `listener` must be callable from any thread with `context` until
+// another is set or the library is closed.
+RiseStatus rise_library_listen(const RiseLibrary *library,
+                               Option_RiseLibraryListener listener,
+                               void *context);
+
+// Scans the folders of `request_json` (as for `rise_library_scan`) again whenever something in them
+// has changed and they have been still for two seconds, instead of the folders watched before.
+// Folders that are not there are passed over. When one cannot be watched this fails, but the
+// others are.
+//
+// # Safety
+// `library` must be a live handle; `request_json` a valid string argument.
+RiseStatus rise_library_watch(const RiseLibrary *library, const char *request_json);
+
+// Stops `rise_library_watch`. Changes that were not acted on yet are forgotten.
+//
+// # Safety
+// `library` must be a live handle.
+RiseStatus rise_library_stop_watching(const RiseLibrary *library);
+
 // Brings the index in line with the files under `request_json`'s folders:
 // `{"folders": [...], "extensions": [...]?}`. Blocks until done; call it off the UI thread.
 // Queries keep working meanwhile and see the result once it commits. Writes a JSON
@@ -485,14 +702,6 @@ RiseStatus rise_library_query(const RiseLibrary *library,
 // `library` must be a live handle; `out_ms` writable.
 RiseStatus rise_library_last_indexed(const RiseLibrary *library, int64_t *out_ms);
 
-// Parses LRC or enhanced (word-timed) LRC into a JSON array of
-// `{timeMs, text, hasTimestamp, words[{timeMs, text}]}`, ordered by time. Text with no
-// timestamps at all comes back as untimed lines.
-//
-// # Safety
-// `content` must be a valid string argument; `out` writable.
-RiseStatus rise_lyrics_parse_lrc(const char *content, RiseBuffer *out);
-
 // Writes the extension tables as JSON `{media, audio, video, subtitle, midi}`: each a sorted
 // array of lowercase extensions with the leading dot. Shells load them once and classify paths
 // locally, so the hot path (filtering folder listings) needs no calls.
@@ -501,12 +710,11 @@ RiseStatus rise_lyrics_parse_lrc(const char *content, RiseBuffer *out);
 // `out` must be valid for writes.
 RiseStatus rise_media_format_tables(RiseBuffer *out);
 
-// Classifies a source string. Writes the JSON string `"file"`, `"stream"` or `"disc"`, or `null`
-// for something the player cannot open.
+// Writes what a queue path is, going by its look alone. Cheap enough to ask for each row of a list.
 //
 // # Safety
-// `source` must be a valid string argument; `out` must be valid for writes.
-RiseStatus rise_media_classify_source(const char *source, RiseBuffer *out);
+// `path` must be a valid string argument; `out` must be valid for writes.
+RiseStatus rise_media_source(const char *path, RiseMediaSource *out);
 
 // Reads a file's tags. Writes JSON `MediaTags` to `out_tags` and, when `include_artwork` is
 // true and the file has a front cover, the encoded image bytes to `out_artwork` (otherwise an
@@ -624,6 +832,43 @@ RiseStatus rise_queue_swap(const RiseQueue *queue, size_t a, size_t b);
 // `queue` must be a live handle; `order_json` valid.
 RiseStatus rise_queue_arrange(const RiseQueue *queue, const char *order_json, bool shuffling);
 
+// Starts a queue with the first song of an album or playlist of `total`, the rest of which are
+// looked up while it plays. `place` is its own place in the list. Writes the places of the others
+// as a JSON array, in the order to look them up.
+//
+// # Safety
+// `queue` must be a live handle; `path` a valid string argument; `out` writable.
+RiseStatus rise_queue_begin_gathering(const RiseQueue *queue,
+                                      const char *path,
+                                      size_t place,
+                                      size_t total,
+                                      RiseBuffer *out);
+
+// Adds the song at `place` in the list that `rise_queue_begin_gathering` started, or passes over it
+// when `path` is null, for one that could not be found. Writes a `RiseGathered`.
+//
+// # Safety
+// `queue` must be a live handle; `path` null or a valid string; `out` writable.
+RiseStatus rise_queue_gather(const RiseQueue *queue,
+                             size_t place,
+                             const char *path,
+                             bool shuffling,
+                             RiseGathered *out);
+
+// Puts a copy of a song from another source wherever the song is in the queue, now and as more of
+// its list is found. A shuffle has to be made again.
+//
+// # Safety
+// `queue` must be a live handle; `path` and `copy` valid string arguments.
+RiseStatus rise_queue_replace_song(const RiseQueue *queue, const char *path, const char *copy);
+
+// Writes whether nothing follows the current track, so that Smart queue may add songs. `repeat` is
+// as for `rise_repeat_mode_next`.
+//
+// # Safety
+// `queue` must be a live handle; `out` writable.
+RiseStatus rise_queue_runs_out(const RiseQueue *queue, uint8_t repeat, bool shuffling, bool *out);
+
 // Moves a track from `from` to `to`; the current track stays current.
 //
 // # Safety
@@ -730,6 +975,45 @@ RiseStatus rise_queue_preload_index(const RiseQueue *queue,
                                     bool *out_has,
                                     size_t *out_index);
 
+// `rise_queue_arrange`, as an edit that can be undone. Writes false when that is the order
+// already.
+//
+// # Safety
+// `queue` must be a live handle; `order_json` a valid string; `out_changed` writable.
+RiseStatus rise_queue_edit(const RiseQueue *queue,
+                           const char *order_json,
+                           bool shuffling,
+                           bool *out_changed);
+
+// Adds tracks at the end of what plays, or straight after the current one, without disturbing the
+// order of the rest, shuffled or not.
+//
+// # Safety
+// `queue` must be a live handle; `paths_json` a valid string.
+RiseStatus rise_queue_add(const RiseQueue *queue,
+                          const char *paths_json,
+                          bool play_next,
+                          bool shuffling);
+
+// Removes the tracks at these positions (a JSON array), as an edit that can be undone.
+//
+// # Safety
+// `queue` must be a live handle; `positions_json` a valid string; `out` writable.
+RiseStatus rise_queue_remove(const RiseQueue *queue,
+                             const char *positions_json,
+                             bool shuffling,
+                             RiseQueueRemoval *out);
+
+// Takes the last edit back. Writes `out_undone` false when there is nothing to undo, and otherwise
+// whether the queue shuffles now. The current track plays on.
+//
+// # Safety
+// `queue` must be a live handle; both out pointers writable.
+RiseStatus rise_queue_undo(const RiseQueue *queue,
+                           bool shuffling,
+                           bool *out_undone,
+                           bool *out_shuffling);
+
 // Writes the order tracks will play in as a JSON array of indices (the shuffle order when
 // shuffling, otherwise 0..len).
 //
@@ -737,92 +1021,82 @@ RiseStatus rise_queue_preload_index(const RiseQueue *queue,
 // `queue` must be a live handle; `out` writable.
 RiseStatus rise_queue_playback_order(const RiseQueue *queue, bool shuffling, RiseBuffer *out);
 
-// Reads a playlist and writes a JSON `Playlist` (`format`, `entries`, `description`,
-// `skipped`) whose entries are resolved to absolute paths, stream URLs or disc URIs. Fails with
-// `Unsupported` for a non-playlist extension and `NotFound` when no listed entry exists.
+// Loads libmpv from `library_path`, starts a player and writes its handle to `out`.
+// `settings_json` has the members of `rise_mpv::Settings`, all optional: `options` (mpv options of
+// the shell's own), `loudnessLog`, `volume`, `volumeBoost`, `crossfadeSeconds` and `smartVolume`.
+// Fails with `NotFound` when libmpv cannot be loaded.
+//
+// End with `rise_player_shut_down`, then `rise_player_close`.
 //
 // # Safety
-// `path` must be a valid string argument; `out` writable.
-RiseStatus rise_playlist_read(const char *path, RiseBuffer *out);
+// Both strings must be valid string arguments and `out` writable. `events` must be callable from
+// any thread with `context` until `rise_player_shut_down` returns.
+RiseStatus rise_player_open(const char *library_path,
+                            const char *settings_json,
+                            RisePlayerEvents events,
+                            void *context,
+                            RisePlayer **out);
 
-// Writes (atomically replacing) a playlist. `entries_json` is a JSON array of strings;
-// `description` is optional and only stored by formats that support it (XSPF).
+// Stops the player for good, and makes a `rise_player_load` in progress return. No event comes
+// after this, unless it is called from one. Render contexts must have been freed.
 //
 // # Safety
-// `path` and `entries_json` must be valid string arguments; `description` null or valid.
-RiseStatus rise_playlist_write(const char *path, const char *entries_json, const char *description);
+// `player` must be a live handle.
+RiseStatus rise_player_shut_down(const RisePlayer *player);
 
-// Writes the search form of `text` (case-folded, accents and punctuation removed, whitespace
-// collapsed). Normalise a query once and pass the result to the calls below.
+// Releases a player. Null is ignored.
 //
 // # Safety
-// `text` must be a valid string argument; `out` writable.
-RiseStatus rise_search_normalize(const char *text, RiseBuffer *out);
+// `player` must be null or a handle from `rise_player_open` that is not in use and not used again.
+void rise_player_close(RisePlayer *player);
 
-// Relevance of one entry for a normalised query (0 = no match; higher is better). Any text field
-// may be null when unknown. `normalized_lyrics` must already be normalised.
+// The player's `mpv_handle*`, to make a render context or add a stream protocol with. It is valid
+// until `rise_player_close`, and must not be destroyed or waited on for events.
 //
 // # Safety
-// Each string must be null or valid; `normalized_term` must be valid; `out` writable.
-RiseStatus rise_search_score_entry(const char *title,
-                                   const char *artist,
-                                   const char *album,
-                                   const char *file_name,
-                                   const char *normalized_lyrics,
-                                   const char *normalized_term,
-                                   int32_t *out);
+// `player` must be null or a live handle.
+void *rise_player_mpv_handle(const RisePlayer *player);
 
-// Whether `text`, once normalised, contains the normalised query (false for an empty query).
+// Opens an item and waits until it plays, or is ready if it is to start paused.
+// `request_json` has the members of `rise_mpv::LoadRequest`; only `path` is required. Writes what
+// was opened as JSON (`features` and `metadata`). Fails with `Cancelled` when something else is
+// opened meanwhile, and with `TimedOut` when nothing answers.
 //
 // # Safety
-// Both strings must be valid; `out` writable.
-RiseStatus rise_search_contains(const char *text, const char *normalized_query, bool *out);
+// `player` must be a live handle, `request_json` a valid string argument and `out` writable.
+RiseStatus rise_player_load(const RisePlayer *player, const char *request_json, RiseBuffer *out);
 
-// Decides how a playback tick changes a file's stored resume position. Pass `has_previous`
-// false when nothing is stored for the file.
+// Writes where the open item is. Cheap enough to ask several times a second.
 //
 // # Safety
-// `out` must be writable.
-RiseStatus rise_resume_update(int64_t position_ms,
-                              int64_t duration_ms,
-                              bool has_previous,
-                              int64_t previous_ms,
-                              RiseResumeUpdate *out);
+// `player` must be a live handle and `out` writable.
+RiseStatus rise_player_state(const RisePlayer *player, RisePlayerState *out);
 
-// Decides how a file starts given its stored position (`has_stored` false when there is none).
-// `resumable` is false for streams and discs, which never resume. `out_ms` receives the
-// position to seek to or offer, or 0.
+// Everything else a player does, by name, with its arguments as a JSON object and its answer as
+// JSON (`null` where there is none). The names and arguments are in the table in `run`.
 //
 // # Safety
-// Both out pointers must be writable.
-RiseStatus rise_resume_start(bool has_stored,
-                             int64_t stored_ms,
-                             bool auto_resume,
-                             bool resumable,
-                             RiseResumeStart *out_kind,
-                             int64_t *out_ms);
+// `player` must be a live handle, `method` and `args` valid string arguments and `out` writable.
+RiseStatus rise_player_call(const RisePlayer *player,
+                            const char *method,
+                            const char *args,
+                            RiseBuffer *out);
 
-// Reads a stored recently played list into a JSON array of
-// `{path, title, artist, album, isVideo}`, newest first. Unreadable lines are dropped.
+// The listener's playlists, whose list is in `settings`: calls the function named `method` with the
+// members of the JSON object `args`, and writes its result as JSON. `folder` is where the ones made
+// in the app are kept. A `playlist` is a `SavedPlaylist` (`name`, `filePath`, `coverPath`,
+// `description`), known by its file. `library` is for the running times in `summaries`, and may be
+// null.
 //
 // # Safety
-// `stored` must be a valid string argument; `out` writable.
-RiseStatus rise_recent_parse(const char *stored, RiseBuffer *out);
-
-// Puts `item_json` (`{path, title, artist?, album?, isVideo?}`) at the front of a stored list,
-// replacing any older entry for the same path, and writes the new stored form. A blank title
-// falls back to the file name.
-//
-// # Safety
-// `stored` and `item_json` must be valid string arguments; `out` writable.
-RiseStatus rise_recent_record(const char *stored, const char *item_json, RiseBuffer *out);
-
-// Removes `path` (compared without regard to case) from a stored list and writes the new stored
-// form, which is empty when nothing remains.
-//
-// # Safety
-// `stored` and `path` must be valid string arguments; `out` writable.
-RiseStatus rise_recent_remove(const char *stored, const char *path, RiseBuffer *out);
+// `settings` must be a live handle, `library` null or one; `folder`, `method` and `args` valid string
+// arguments and `out` writable.
+RiseStatus rise_playlists_call(const RiseSettings *settings,
+                               const RiseLibrary *library,
+                               const char *folder,
+                               const char *method,
+                               const char *args,
+                               RiseBuffer *out);
 
 // Opens (creating its folder if needed) the settings file at `path`. Release it with
 // `rise_settings_close`.
@@ -876,18 +1150,19 @@ RiseStatus rise_settings_import(const RiseSettings *settings,
                                 const char *values_json,
                                 size_t *out_count);
 
-// Writes the stored resume position for `path` (compared without regard to case). `out_has` is
-// false when there is none.
+// Writes how `path` returns to where it was left, now that it is open, with the position to seek to
+// or offer (0 for `FromStart`).
 //
 // # Safety
 // `settings` must be a live handle; `path` a valid string argument; both out pointers writable.
-RiseStatus rise_settings_resume_get(const RiseSettings *settings,
-                                    const char *path,
-                                    bool *out_has,
-                                    int64_t *out_ms);
+RiseStatus rise_settings_resume_start(const RiseSettings *settings,
+                                      const char *path,
+                                      RiseResumeStart *out_kind,
+                                      int64_t *out_ms);
 
 // Applies a playback tick to `path`'s resume position: positions near the start or end are
-// forgotten, small moves are not written, and only the newest 200 files are kept. Writes
+// forgotten, small moves are not written, and only the newest 200 files are kept. Streams and discs
+// are ignored, and so is everything while the listener does not want positions kept. Writes
 // whether anything changed.
 //
 // # Safety
@@ -904,6 +1179,27 @@ RiseStatus rise_settings_resume_update(const RiseSettings *settings,
 // `settings` must be a live handle; `path` null or a valid string argument.
 RiseStatus rise_settings_resume_clear(const RiseSettings *settings, const char *path);
 
+// Writes what was played lately as a JSON array of `{path, title, artist, album, isVideo}`, newest
+// first. It is empty while the listener does not want it shown.
+//
+// # Safety
+// `settings` must be a live handle; `out` writable.
+RiseStatus rise_settings_recent(const RiseSettings *settings, RiseBuffer *out);
+
+// Puts `item_json` (`{path, title, artist?, album?, isVideo?}`) first among what was played
+// lately. A blank title becomes the file's name. Streams and discs are ignored, and so is
+// everything while the listener does not want it kept.
+//
+// # Safety
+// `settings` must be a live handle; `item_json` a valid string argument.
+RiseStatus rise_settings_recent_record(const RiseSettings *settings, const char *item_json);
+
+// Forgets that `path` was played, or everything that was when it is null.
+//
+// # Safety
+// `settings` must be a live handle; `path` null or a valid string argument.
+RiseStatus rise_settings_recent_clear(const RiseSettings *settings, const char *path);
+
 // Interprets a pasted URL. Writes JSON `null` when it is not a recognised link, otherwise
 // `{"service": "appleMusic", "lookupId": "..."}` or
 // `{"service": "spotify", "kind": "track|album|artist|playlist", "id": "..."}`.
@@ -913,142 +1209,78 @@ RiseStatus rise_settings_resume_clear(const RiseSettings *settings, const char *
 // `url` must be a valid string argument; `out` writable.
 RiseStatus rise_streaming_parse_link(const char *url, RiseBuffer *out);
 
-// Parses an iTunes lookup response into a JSON array of `MusicTrack` (`title`, `artist`,
-// `album`, `artworkUrl`, `previewUrl`, `durationMs`, `trackId`). Malformed input gives `[]`.
+// Opens the video file in `data` (an MP4), which is copied. Writes its size in pixels and the
+// handle, to be released with `rise_video_loop_close`. Blocks while the file is examined.
 //
 // # Safety
-// `json` must be a valid string argument; `out` writable.
-RiseStatus rise_streaming_parse_apple_music_tracks(const char *json, RiseBuffer *out);
+// `data` must be valid for `len` bytes; the out-parameters writable.
+RiseStatus rise_video_loop_open(const uint8_t *data,
+                                size_t len,
+                                uint32_t *out_width,
+                                uint32_t *out_height,
+                                RiseVideoLoop **out);
 
-// Parses a Spotify embed page into a JSON array of `MusicTrack`. Malformed input gives `[]`.
+// Closes a looping video. Null is ignored.
 //
 // # Safety
-// `html` must be a valid string argument; `out` writable.
-RiseStatus rise_streaming_parse_spotify_embed(const char *html, RiseBuffer *out);
+// `video` must be null or a handle from `rise_video_loop_open` that no other call is using and
+// that is not used again.
+void rise_video_loop_close(RiseVideoLoop *video);
 
-// As `rise_streaming_parse_spotify_embed`, for the `__NEXT_DATA__` JSON already extracted from
-// an embed page.
+// Decodes the next frame into `pixels` as tightly packed opaque BGRA, and writes when it is due,
+// in milliseconds from the start of the video. After the last frame comes the first again.
 //
 // # Safety
-// `json` must be a valid string argument; `out` writable.
-RiseStatus rise_streaming_parse_spotify_entity(const char *json, RiseBuffer *out);
+// `video` must be a live handle; `pixels` valid for `len` bytes; `out_time_ms` writable.
+RiseStatus rise_video_loop_next(const RiseVideoLoop *video,
+                                uint8_t *pixels,
+                                size_t len,
+                                int64_t *out_time_ms);
 
-// How well a YouTube result matches a catalogue track; higher is better and `INT32_MIN` means
-// "reject" (wrong title, an unwanted variant such as a live or cover version, or a duration more
-// than 3 s off). Durations of 0 or less are unknown.
+// Makes a visualiser, to be released with `rise_visualiser_close`.
 //
 // # Safety
-// Both strings must be valid; `out` writable.
-RiseStatus rise_streaming_score_youtube_candidate(const char *track_title,
-                                                  int64_t track_duration_ms,
-                                                  const char *candidate_title,
-                                                  int64_t candidate_duration_ms,
-                                                  int32_t *out);
+// `out` must be writable.
+RiseStatus rise_visualiser_open(RiseVisualiser **out);
 
-// Whether two album titles name the same release, ignoring case, punctuation and a trailing
-// "(... Edition)"-style marker.
+// Releases a visualiser. Null is ignored.
 //
 // # Safety
-// Both strings must be valid; `out` writable.
-RiseStatus rise_streaming_is_same_album(const char *a, const char *b, bool *out);
+// `visualiser` must be null or a handle from `rise_visualiser_open` that no other call is using
+// and that is not used again.
+void rise_visualiser_close(RiseVisualiser *visualiser);
 
-// Writes the key used to compare titles across services: the lowercase letters and digits only,
-// so "Alone Again (Naturally)" and "alone again naturally" share a key.
+// Changes how it draws. `changes_json` may have `transparentBackground`, `usePalette`, `palette`
+// (a list of `0xRRGGBB`), `preset` (a path, or empty for none) and `reload`.
 //
 // # Safety
-// `text` must be valid; `out` writable.
-RiseStatus rise_streaming_album_match_key(const char *text, RiseBuffer *out);
+// `visualiser` must be a live handle and `changes_json` a valid string.
+RiseStatus rise_visualiser_change(const RiseVisualiser *visualiser, const char *changes_json);
 
-// Cleans a YouTube video title and channel name into a track title and artist ("Artist - Title
-// (Official Video)" by "Artist - Topic" becomes "Title" by "Artist"). Writes JSON
-// `{"title": "...", "artist": "..."}`.
+// Draws the next frame of `effect` into `output`: 640 by 360 pixels, tightly packed BGRA.
+// `frequencies` is a BGRA picture of the frequencies, with `stride` bytes to a row. Writes how many
+// bytes were drawn, 0 when the effect is not one the visualiser draws or `output` is too small.
 //
 // # Safety
-// Both strings must be valid; `out` writable.
-RiseStatus rise_streaming_normalize_youtube_track(const char *title,
-                                                  const char *author,
-                                                  RiseBuffer *out);
+// `visualiser` must be a live handle, `effect` a valid string, `frequencies` valid for
+// `frequencies_len` bytes, `output` for `output_len`, and `out_drawn` writable.
+RiseStatus rise_visualiser_draw(const RiseVisualiser *visualiser,
+                                const char *effect,
+                                const uint8_t *frequencies,
+                                size_t frequencies_len,
+                                size_t width,
+                                size_t height,
+                                size_t stride,
+                                uint8_t *output,
+                                size_t output_len,
+                                size_t *out_drawn);
 
-// Decides how to open a stream URL.
+// Writes what the player of `service`, a `RiseWebService`, is doing now. The position goes on
+// between the player's own reports, but only while there is sound.
 //
 // # Safety
-// `url` must be a valid string argument; `out` writable.
-RiseStatus rise_stream_plan(const char *url, RiseStreamPlan *out);
-
-// Classifies a fetched response by its `Content-Type` media type.
-//
-// # Safety
-// `media_type` must be a valid string argument; `out` writable.
-RiseStatus rise_stream_response_kind(const char *media_type, RiseResponseKind *out);
-
-// Whether a manifest uses Widevine, PlayReady, FairPlay or HLS sample encryption.
-//
-// # Safety
-// `manifest` must be a valid string argument; `out` writable.
-RiseStatus rise_stream_has_drm(const char *manifest, bool *out);
-
-// Finds the best media URL in a web page, resolved against `base_url`. Writes an empty buffer
-// when the page has none.
-//
-// # Safety
-// Both strings must be valid string arguments; `out` writable.
-RiseStatus rise_stream_extract_media_url(const char *html, const char *base_url, RiseBuffer *out);
-
-// Until when (Unix seconds) a signed stream URL can be reused: its `expire` parameter less a
-// safety margin, or two hours from `now` when it has none, and never more than six hours.
-//
-// # Safety
-// `url` must be a valid string argument; `out` writable.
-RiseStatus rise_stream_url_usable_until(const char *url, int64_t now, int64_t *out);
-
-// Opens (creating its folder if needed) the match cache at `path`. A missing or damaged file
-// gives an empty cache. Release it with `rise_resolution_cache_close`.
-//
-// # Safety
-// `path` must be a valid string argument; `out` writable.
-RiseStatus rise_resolution_cache_open(const char *path, RiseResolutionCache **out);
-
-// Releases a match cache. Null is ignored.
-//
-// # Safety
-// `cache` must be null or a live handle, not used again afterwards.
-void rise_resolution_cache_close(RiseResolutionCache *cache);
-
-// Writes the YouTube video id remembered for a track, or an empty buffer. Matching ignores
-// case and surrounding spaces; `artist` and `album` may be null.
-//
-// # Safety
-// `cache` must be a live handle; the strings valid (or null where allowed); `out` writable.
-RiseStatus rise_resolution_cache_get(const RiseResolutionCache *cache,
-                                     const char *title,
-                                     const char *artist,
-                                     const char *album,
-                                     int64_t duration_secs,
-                                     int64_t now,
-                                     RiseBuffer *out);
-
-// Remembers the YouTube video id for a track and saves. Fails with `InvalidArgument` for a
-// malformed id.
-//
-// # Safety
-// `cache` must be a live handle; the strings valid (or null where allowed).
-RiseStatus rise_resolution_cache_put(const RiseResolutionCache *cache,
-                                     const char *title,
-                                     const char *artist,
-                                     const char *album,
-                                     int64_t duration_secs,
-                                     const char *video_id,
-                                     int64_t now);
-
-// Forgets a track's match, for one that no longer plays.
-//
-// # Safety
-// `cache` must be a live handle; the strings valid (or null where allowed).
-RiseStatus rise_resolution_cache_remove(const RiseResolutionCache *cache,
-                                        const char *title,
-                                        const char *artist,
-                                        const char *album,
-                                        int64_t duration_secs);
+// `client` must be a live handle; `out` writable.
+RiseStatus rise_client_player_state(const RiseClient *client, int32_t service, RiseWebState *out);
 
 #ifdef __cplusplus
 }  // extern "C"

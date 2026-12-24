@@ -142,11 +142,18 @@ fn the_sample_speaks_the_abi() {
 
         let summary = CString::new(SUMMARY).expect("name");
         invoke(extension, summary.as_ptr(), ptr::null(), 7);
+        let calls = recorder.take();
+        let [call] = calls.as_slice() else {
+            panic!("one completion, not {calls:?}");
+        };
+        let result = call.strip_prefix("complete 7 ").expect("completion");
+        // Compared as values: the order of an object's members is not part of the ABI.
         assert_eq!(
-            recorder.take(),
-            [
-                r#"complete 7 {"topArtists":[{"name":"Bo","plays":2},{"name":"Al","plays":1}],"tracks":3}"#
-            ]
+            serde_json::from_str::<serde_json::Value>(result).expect("JSON"),
+            serde_json::json!({
+                "topArtists": [{"name": "Bo", "plays": 2}, {"name": "Al", "plays": 1}],
+                "tracks": 3
+            })
         );
 
         let show = CString::new(SHOW).expect("name");

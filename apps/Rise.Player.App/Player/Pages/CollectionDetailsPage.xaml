@@ -173,6 +173,7 @@
                         </local:ContentUnavailableView.Content>
                     </local:ContentUnavailableView>
                     <ListView
+                        playerctl:RestingList.IsEnabled="True"
                         x:Name="ItemList"
                         Margin="-52,0,-52,0"
                         Padding="52,0"
@@ -205,6 +206,7 @@
                         <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />
                     </controls:Segmented>
                     <GridView
+                        playerctl:RestingList.IsEnabled="True"
                         x:Name="MoreAlbumsList"
                         SelectionMode="None"
                         IsItemClickEnabled="True"
@@ -218,6 +220,7 @@
                 <StackPanel x:Name="FeaturedArtistsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
                     <TextBlock x:Uid="Hub_FeaturedArtists" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
                     <GridView
+                        playerctl:RestingList.IsEnabled="True"
                         x:Name="FeaturedArtistsList"
                         SelectionMode="None"
                         IsItemClickEnabled="True"

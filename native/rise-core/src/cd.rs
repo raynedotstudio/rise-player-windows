@@ -236,7 +236,7 @@ pub const CD_TEXT_PERFORMER_PACK: u8 = 0x81;
 const CD_TEXT_PACK_SIZE: usize = 18;
 const CD_TEXT_TEXT_SIZE: usize = 12;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdTextTrack {
     pub track_number: i32,
@@ -244,7 +244,7 @@ pub struct CdTextTrack {
     pub artist: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdTextInfo {
     pub title: String,

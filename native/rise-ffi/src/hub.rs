@@ -9,13 +9,15 @@ use std::ffi::c_char;
 use std::sync::Mutex;
 
 use rise_core::library::hub::{self, read_sidecar_lyrics};
-use rise_core::library::{HubCatalog, HubKind, HubScope, IndexedItem, SearchRequest, SortField};
+use rise_core::library::{HubCatalog, HubKind, HubScope, SearchRequest, SortField};
 use serde::Deserialize;
 
 use crate::abi::{
-    guard, handle_arg, json_arg, json_buffer, lock, str_arg, write_out, FfiResult, RiseBuffer,
-    RiseStatus,
+    guard, handle_arg, json_arg, json_buffer, lock, str_arg, write_out, FfiError, FfiResult,
+    RiseBuffer, RiseStatus,
 };
+use crate::call::Args;
+use crate::client::RiseClient;
 use crate::library::RiseLibrary;
 
 /// A snapshot of the library's sections. Opaque to callers.
@@ -34,51 +36,6 @@ struct EntriesRequest {
     scope: Option<HubScope>,
 }
 
-/// A song with no file, such as one saved in a streaming service's library. It joins the
-/// catalog's sections and search as if it were indexed.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ExtraItem {
-    path: String,
-    title: String,
-    #[serde(default)]
-    album: Option<String>,
-    #[serde(default)]
-    artist: Option<String>,
-    #[serde(default)]
-    genre: Option<String>,
-    #[serde(default)]
-    year: u32,
-    #[serde(default)]
-    track_number: u32,
-    #[serde(default)]
-    duration_ms: i64,
-    #[serde(default)]
-    added_ms: i64,
-}
-
-impl From<ExtraItem> for IndexedItem {
-    fn from(extra: ExtraItem) -> Self {
-        Self {
-            path: extra.path,
-            name: extra.title.clone(),
-            extension: String::new(),
-            size_bytes: 0,
-            modified_ms: extra.added_ms,
-            created_ms: extra.added_ms,
-            title: Some(extra.title),
-            album: extra.album,
-            artist: extra.artist,
-            genre: extra.genre,
-            year: extra.year,
-            duration_ms: extra.duration_ms,
-            rating: None,
-            track_number: extra.track_number,
-            is_video: false,
-        }
-    }
-}
-
 /// # Safety
 /// `catalog` must be null or a live handle.
 unsafe fn with_catalog<T>(
@@ -90,34 +47,34 @@ unsafe fn with_catalog<T>(
     f(&mut lock(&catalog.0))
 }
 
-/// Builds a catalog from everything in the library plus `extra_json`, leaving out `hidden_json`
-/// (a JSON array of paths, compared without regard to case). `extra_json` is a JSON array of
-/// songs that have no file, `{path, title, album?, artist?, genre?, year?, trackNumber?,
-/// durationMs?, addedMs?}`, such as a streaming service's library. Release the catalog with
-/// `rise_hub_catalog_close`.
+/// Builds a catalog from everything in the library, leaving out `hidden_json` (a JSON array of
+/// paths, compared without regard to case). With a `client`, the songs of its fused library join
+/// every section and search. Release the catalog with `rise_hub_catalog_close`.
 ///
 /// # Safety
-/// `library` must be a live handle; `hidden_json` and `extra_json` valid string arguments; `out`
-/// writable.
+/// `library` must be a live handle; `hidden_json` a valid string argument; `client` null or a live
+/// handle; `out` writable.
 #[no_mangle]
 pub unsafe extern "C" fn rise_hub_catalog_open(
     library: *const RiseLibrary,
     hidden_json: *const c_char,
-    extra_json: *const c_char,
+    client: *const RiseClient,
     out: *mut *mut RiseHubCatalog,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let (library, hidden, extra) = unsafe {
+        let (library, hidden, client) = unsafe {
             (
                 handle_arg(library, "library")?,
                 json_arg::<Vec<String>>(hidden_json, "hidden_json")?,
-                json_arg::<Vec<ExtraItem>>(extra_json, "extra_json")?,
+                client.as_ref(),
             )
         };
-        let mut items = library.all_items()?;
-        items.extend(extra.into_iter().map(IndexedItem::from));
-        let catalog = Box::new(RiseHubCatalog(Mutex::new(HubCatalog::new(items, &hidden))));
+        let items = library.0.all_items()?;
+        let fused = client.and_then(|client| client.client.fused_songs());
+        let streamed = fused.as_ref().map_or(&[][..], |fused| &fused.songs);
+        let catalog = HubCatalog::fused(items, streamed, &hidden);
+        let catalog = Box::new(RiseHubCatalog(Mutex::new(catalog)));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(catalog), "out") }
     })
@@ -137,7 +94,8 @@ pub unsafe extern "C" fn rise_hub_catalog_close(catalog: *mut RiseHubCatalog) {
 
 /// Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 /// trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-/// isVideo}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?}}`, with
+/// isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
+/// source?}}`, where a source is `local|streaming`, with
 /// kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 /// modified|length`. Without a sort entries keep index order.
 ///
@@ -209,6 +167,50 @@ pub unsafe extern "C" fn rise_hub_catalog_artists_in(
         // SAFETY: caller contract.
         unsafe { write_out(out, json_buffer(&artists)?, "out") }
     })
+}
+
+/// Answers a question about the catalog by name, with its arguments as a JSON object and its answer as
+/// JSON (`null` where there is none). The names and arguments are in the table in `ask`.
+///
+/// # Safety
+/// `catalog` must be a live handle; `method` and `args` valid string arguments; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_hub_catalog_call(
+    catalog: *const RiseHubCatalog,
+    method: *const c_char,
+    args: *const c_char,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (method, args) = unsafe { (str_arg(method, "method")?, Args(json_arg(args, "args")?)) };
+        // SAFETY: caller contract.
+        let answer = unsafe { with_catalog(catalog, |c| ask(c, method, &args)) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, answer, "out") }
+    })
+}
+
+fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
+    match method {
+        // `songs` are paths. The entries are as `rise_hub_catalog_entries` writes them.
+        "findAlbum" => json_buffer(&catalog.find_album(
+            &a.get::<Vec<_>>("songs")?,
+            a.text("title")?,
+            a.text("artist")?,
+        )),
+        "leadArtist" => {
+            json_buffer(&catalog.lead_artist(&a.get::<Vec<_>>("songs")?, a.text("credit")?))
+        }
+        "hasArtist" => json_buffer(&catalog.has_artist(a.text("name")?)),
+        "similar" => json_buffer(&catalog.similar(
+            &a.get("song")?,
+            &a.get::<Vec<_>>("exclude")?,
+            a.get("count")?,
+            a.get("seed")?,
+        )),
+        _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
+    }
 }
 
 /// Searches the catalog. `request_json` is `{query, filter?, sort?, descending?}` with filter

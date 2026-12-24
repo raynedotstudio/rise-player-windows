@@ -44,7 +44,6 @@ public sealed class AppleMusicLinkTests
         Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/station/apple-music-1/ra.978194965", out var link));
 
         Assert.AreEqual(AppleMusicLinkKind.Station, link.Kind);
-        Assert.IsNull(link.TracksApiPath);
         Assert.IsNull(link.LookupId);
     }
 
@@ -62,20 +61,6 @@ public sealed class AppleMusicLinkTests
     }
 
     [TestMethod]
-    [DataRow("https://music.apple.com/us/playlist/todays-hits/pl.abc", "catalog/us/playlists/pl.abc/tracks")]
-    [DataRow("https://music.apple.com/library/playlist/p.abc", "me/library/playlists/p.abc/tracks")]
-    [DataRow("https://music.apple.com/jp/album/name/123", "catalog/jp/albums/123/tracks")]
-    [DataRow("https://music.apple.com/library/albums/l.abc", "me/library/albums/l.abc/tracks")]
-    [DataRow("https://music.apple.com/us/song/name/456", "catalog/us/songs/456")]
-    [DataRow("https://music.apple.com/us/artist/name/789", "catalog/us/artists/789/view/top-songs")]
-    public void TracksApiPath_PointsAtTheCatalogOrLibrary(string url, string expectedPath)
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse(url, out var link));
-
-        Assert.AreEqual(expectedPath, link.TracksApiPath);
-    }
-
-    [TestMethod]
     public void LookupId_IsNullForPlaylistsAndLibraryItems()
     {
         Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/playlist/x/pl.abc", out var playlist));
@@ -83,7 +68,6 @@ public sealed class AppleMusicLinkTests
 
         Assert.IsNull(playlist.LookupId);
         Assert.IsNull(libraryAlbum.LookupId);
-        Assert.IsTrue(libraryAlbum.IsLibrary);
     }
 
     [TestMethod]
@@ -140,28 +124,9 @@ public sealed class AppleMusicLinkTests
     }
 
     [TestMethod]
-    public void StationApiPath_ReadsTheCatalogStation()
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/gb/station/chill/ra.1234", out var link));
-        Assert.AreEqual("catalog/gb/stations/ra.1234", link.StationApiPath);
-        Assert.IsNull(link.TracksApiPath);
-    }
-
-    [TestMethod]
     public void TrackUri_CreateRejectsInvalidIds()
     {
         Assert.ThrowsExactly<System.ArgumentException>(() => AppleMusicTrackUri.Create("pl.abc"));
-    }
-
-    [TestMethod]
-    [DataRow("https://music.apple.com/gb/playlist/todays-hits/pl.abc", "catalog/gb/playlists/pl.abc")]
-    [DataRow("https://music.apple.com/library/playlist/p.abc", "me/library/playlists/p.abc")]
-    [DataRow("https://music.apple.com/us/album/name/123", null)]
-    public void PlaylistApiPath_PointsAtThePlaylistItself(string url, string? expectedPath)
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse(url, out var link));
-
-        Assert.AreEqual(expectedPath, link.PlaylistApiPath);
     }
 
     [TestMethod]
@@ -182,9 +147,7 @@ public sealed class AppleMusicLinkTests
         Assert.IsTrue(AppleMusicLink.TryParse(url, out var link));
 
         Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.MusicVideo, expectedId, expectedStorefront), link);
-        Assert.AreEqual($"catalog/{expectedStorefront}/music-videos/{expectedId}", link.MusicVideoApiPath);
-        // A video is watched: it is neither a list of songs nor something the public song lookup knows.
-        Assert.IsNull(link.TracksApiPath);
+        // A video is not something the public song lookup knows.
         Assert.IsNull(link.LookupId);
     }
 
@@ -192,21 +155,5 @@ public sealed class AppleMusicLinkTests
     public void TryParse_RejectsAMusicVideoWithoutACatalogId()
     {
         Assert.IsFalse(AppleMusicLink.TryParse("https://music.apple.com/us/music-video/bad-guy/i.abc123", out _));
-    }
-
-    [TestMethod]
-    public void MusicVideoApiPath_IsNullForOtherLinks()
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/album/name/123", out var link));
-
-        Assert.IsNull(link.MusicVideoApiPath);
-    }
-
-    [TestMethod]
-    public void MusicVideoUrl_RoundTripsThroughTheParser()
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.MusicVideoUrl("1445864491", "gb"), out var link));
-
-        Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.MusicVideo, "1445864491", "gb"), link);
     }
 }

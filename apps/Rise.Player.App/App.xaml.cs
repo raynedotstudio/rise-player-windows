@@ -100,7 +100,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         {
             foreach (var package in packageFiles)
             {
-                try { ExtensionStore.Install(package); }
+                try { ExtensionStore.Packages.Install(package); }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             }
         }

@@ -1,0 +1,462 @@
+//! Plays short generated sounds to no audio device, with the libmpv the Windows app ships or the one
+//! the system has. Where there is none there is nothing to test with, and each test says so and
+//! passes.
+
+use std::collections::BTreeMap;
+use std::f64::consts::TAU;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rise_mpv::{
+    Conversion, ConvertError, Direct, Kind, LoadError, LoadRequest, LoudnessMeter, NextSong,
+    Player, PlayerEvent, Settings,
+};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The system's libmpv, as Linux distributions and Homebrew name it.
+#[cfg(unix)]
+fn library() -> Option<PathBuf> {
+    let names = [
+        "libmpv.so.2",
+        "libmpv.2.dylib",
+        "/opt/homebrew/lib/libmpv.2.dylib",
+    ];
+    let is_there = |name: &&str| {
+        // SAFETY: loading libmpv runs its initialisers, which ask nothing of us.
+        unsafe { libloading::Library::new(name) }.is_ok()
+    };
+    let found = names.into_iter().find(is_there).map(PathBuf::from);
+    if found.is_none() {
+        eprintln!("skipped: no libmpv on this system");
+    }
+    found
+}
+
+#[cfg(windows)]
+fn library() -> Option<PathBuf> {
+    let architecture = if cfg!(target_arch = "aarch64") {
+        "ARM64"
+    } else {
+        "x64"
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/Rise.Player.App/Native")
+        .join(architecture)
+        .join("libmpv-2.dll");
+    if path.is_file() {
+        return Some(path);
+    }
+    eprintln!("skipped: no libmpv at {}", path.display());
+    None
+}
+
+struct Stage {
+    folder: PathBuf,
+    player: Player,
+    events: Receiver<PlayerEvent>,
+}
+
+impl Stage {
+    fn new(name: &str, settings: &Settings) -> Option<Self> {
+        let library = library()?;
+        let folder = std::env::temp_dir().join(format!("rise-mpv-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let (sender, events) = channel();
+        let options = BTreeMap::from([
+            ("vo".to_owned(), "null".to_owned()),
+            ("ao".to_owned(), "null".to_owned()),
+        ]);
+        let settings = Settings {
+            options,
+            volume: 80,
+            loudness_log: Some(folder.join("loudness.txt")),
+            ..settings.clone()
+        };
+        let player = Player::open(&library, &settings, move |event| {
+            let _ = sender.send(event);
+        })
+        .expect("player");
+        Some(Self {
+            folder,
+            player,
+            events,
+        })
+    }
+
+    fn song(&self, name: &str, seconds: f64, loudness: f64) -> String {
+        let path = self.folder.join(name);
+        write_song(&path, seconds, loudness);
+        path.to_string_lossy().into_owned()
+    }
+
+    fn event(&self) -> PlayerEvent {
+        self.events.recv_timeout(PATIENCE).expect("an event")
+    }
+
+    fn quiet_for(&self, time: Duration) {
+        assert_eq!(self.events.recv_timeout(time).ok(), None);
+    }
+
+    fn until(&self, what: &str, is_so: impl Fn(&Player) -> bool) {
+        let started = Instant::now();
+        while !is_so(&self.player) {
+            assert!(
+                started.elapsed() < PATIENCE,
+                "never happened: {what}, at {:?}",
+                self.player.state()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn number(&self, name: &str) -> f64 {
+        self.player.mpv().number(name).unwrap_or(f64::NAN)
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        self.player.close();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn write_song(path: &Path, seconds: f64, loudness: f64) {
+    const RATE: u32 = 44_100;
+    let frames = (seconds * f64::from(RATE)) as u32;
+    let size = frames * 4;
+    let mut file = Vec::with_capacity(44 + size as usize);
+    file.extend(b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16u32.to_le_bytes());
+    file.extend(1u16.to_le_bytes());
+    file.extend(2u16.to_le_bytes());
+    file.extend(RATE.to_le_bytes());
+    file.extend((RATE * 4).to_le_bytes());
+    file.extend(4u16.to_le_bytes());
+    file.extend(16u16.to_le_bytes());
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    for frame in 0..frames {
+        let wave = (f64::from(frame) * 997.0 * TAU / f64::from(RATE)).sin();
+        let sample = ((wave * loudness * 32767.0) as i16).to_le_bytes();
+        file.extend(sample);
+        file.extend(sample);
+    }
+    std::fs::write(path, file).expect("song");
+}
+
+fn request(path: &str) -> LoadRequest {
+    LoadRequest {
+        path: path.to_owned(),
+        ..LoadRequest::default()
+    }
+}
+
+fn next(path: &str) -> Option<NextSong> {
+    Some(NextSong {
+        path: path.to_owned(),
+        direct: None,
+    })
+}
+
+fn advanced(path: &str) -> PlayerEvent {
+    PlayerEvent::Advanced {
+        path: path.to_owned(),
+    }
+}
+
+#[test]
+fn a_song_opens_plays_seeks_and_ends() {
+    let Some(stage) = Stage::new("one", &Settings::default()) else {
+        return;
+    };
+    let song = stage.song("One.wav", 3.0, 0.2);
+    let loaded = stage
+        .player
+        .load(&LoadRequest {
+            position_ms: 1000,
+            paused: true,
+            ..request(&song)
+        })
+        .expect("opened");
+    assert_eq!((loaded.features.audio, loaded.features.video), (1, 0));
+    assert!(loaded.features.seekable);
+    assert_eq!(loaded.metadata.media_title, "One.wav");
+    assert_eq!(loaded.metadata.tracks, ["audio: pcm_s16le"]);
+    assert_eq!(stage.player.tracks().len(), 1);
+
+    stage.until("the start position", |player| {
+        player.state().position_ms == 1000
+    });
+    let state = stage.player.state();
+    assert!(!state.playing);
+    assert_eq!(state.duration_ms, 3000);
+
+    stage.player.seek(2500).expect("seek");
+    stage.player.toggle_pause().expect("resume");
+    assert!(stage.player.state().playing);
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+    assert!(!stage.player.state().playing);
+
+    // Play after the end starts it over.
+    stage.player.toggle_pause().expect("again");
+    stage.until("playing again", |player| {
+        let state = player.state();
+        state.playing && state.position_ms > 0
+    });
+    stage.player.stop().expect("stop");
+    stage.until("stopped", |player| !player.state().playing);
+    stage.quiet_for(Duration::from_millis(200));
+}
+
+#[test]
+fn what_cannot_play_is_reported_and_the_player_goes_on() {
+    let Some(stage) = Stage::new("broken", &Settings::default()) else {
+        return;
+    };
+    let broken = stage.folder.join("Broken.mp3");
+    std::fs::write(&broken, "no sound at all").expect("file");
+    let error = stage
+        .player
+        .load(&request(&broken.to_string_lossy()))
+        .expect_err("not a song");
+    assert!(matches!(error, LoadError::Failed(_)), "{error:?}");
+    let song = stage.song("Fine.wav", 1.0, 0.2);
+    stage.player.load(&request(&song)).expect("opened");
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+}
+
+#[test]
+fn only_the_newest_load_counts() {
+    let Some(stage) = Stage::new("newest", &Settings::default()) else {
+        return;
+    };
+    // An address where nothing ever answers.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let address = format!("http://{}/song", silent.local_addr().expect("address"));
+    let song = stage.song("Song.wav", 5.0, 0.2);
+    let slow = LoadRequest {
+        kind: Kind::Stream,
+        ..request(&address)
+    };
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| stage.player.load(&slow));
+        std::thread::sleep(Duration::from_millis(300));
+        stage.player.load(&request(&song)).expect("opened");
+        assert_eq!(waiting.join().expect("load"), Err(LoadError::Superseded));
+    });
+    assert!(stage.player.state().playing);
+
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| stage.player.load(&slow));
+        std::thread::sleep(Duration::from_millis(300));
+        stage.player.cancel_load();
+        assert_eq!(waiting.join().expect("load"), Err(LoadError::Superseded));
+        let waiting = scope.spawn(|| stage.player.load(&slow));
+        std::thread::sleep(Duration::from_millis(300));
+        stage.player.close();
+        assert_eq!(waiting.join().expect("load"), Err(LoadError::Closed));
+    });
+    stage.quiet_for(Duration::from_millis(100));
+}
+
+#[test]
+fn songs_follow_on_without_a_gap() {
+    let Some(stage) = Stage::new("gapless", &Settings::default()) else {
+        return;
+    };
+    let songs = ["A.wav", "B.wav", "C.wav", "D.wav"].map(|name| stage.song(name, 1.0, 0.2));
+    stage.player.load(&request(&songs[0])).expect("opened");
+    // What is next may change at any time, and only the last answer counts.
+    stage.player.set_next(next(&songs[3]));
+    stage.player.set_next(None);
+    stage.player.set_next(next(&songs[1]));
+    assert_eq!(stage.event(), advanced(&songs[1]));
+    stage.player.set_next(Some(NextSong {
+        path: "https://music.youtube.com/watch?v=x".to_owned(),
+        direct: Some(Direct {
+            url: songs[2].clone(),
+            user_agent: Some("A, browser=1".to_owned()),
+        }),
+    }));
+    assert_eq!(
+        stage.event(),
+        advanced("https://music.youtube.com/watch?v=x")
+    );
+    // Taken back again: this song ends and nothing follows.
+    stage.player.set_next(next(&songs[3]));
+    stage.player.set_next(None);
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+    stage.quiet_for(Duration::from_millis(300));
+}
+
+#[test]
+fn a_song_that_is_ready_opens_when_asked_for() {
+    let Some(stage) = Stage::new("ready", &Settings::default()) else {
+        return;
+    };
+    let songs = ["A.wav", "B.wav", "Gone.wav"].map(|name| stage.song(name, 1.5, 0.2));
+    stage.player.load(&request(&songs[0])).expect("opened");
+    stage.player.set_next(next(&songs[1]));
+    let loaded = stage.player.load(&request(&songs[1])).expect("opened");
+    assert_eq!(loaded.metadata.media_title, "B.wav");
+    // The one that follows disappears meanwhile: the shell is asked to go on.
+    std::fs::write(&songs[2], "gone").expect("spoilt");
+    stage.player.set_next(next(&songs[2]));
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+    stage.quiet_for(Duration::from_millis(1200));
+}
+
+#[test]
+fn songs_fade_into_each_other() {
+    let settings = Settings {
+        crossfade_seconds: 1,
+        ..Settings::default()
+    };
+    let Some(stage) = Stage::new("crossfade", &settings) else {
+        return;
+    };
+    let songs = ["A.wav", "B.wav"].map(|name| stage.song(name, 4.0, 0.2));
+    stage.player.load(&request(&songs[0])).expect("opened");
+    stage.player.set_next(next(&songs[1]));
+    stage.until("faded in", |_| (stage.number("volume") - 80.0).abs() < 0.5);
+    stage.until("fading out", |player| {
+        player.state().position_ms > 3300 && stage.number("volume") < 60.0
+    });
+    assert_eq!(stage.event(), advanced(&songs[1]));
+    let state = stage.player.state();
+    assert!(
+        (500..2500).contains(&state.position_ms),
+        "goes on where the fade was: {state:?}"
+    );
+    stage.until("full volume", |_| {
+        (stage.number("volume") - 80.0).abs() < 0.5
+    });
+    // Nothing comes after it, so it fades out and ends.
+    assert_eq!(stage.event(), PlayerEvent::Completed);
+}
+
+#[test]
+fn seeking_back_or_pausing_undoes_a_fade_out() {
+    let settings = Settings {
+        crossfade_seconds: 1,
+        ..Settings::default()
+    };
+    let Some(stage) = Stage::new("undo", &settings) else {
+        return;
+    };
+    let songs = ["A.wav", "B.wav"].map(|name| stage.song(name, 4.0, 0.2));
+    stage.player.load(&request(&songs[0])).expect("opened");
+    stage.until("faded in", |_| (stage.number("volume") - 80.0).abs() < 0.5);
+    for has_next in [false, true] {
+        stage
+            .player
+            .set_next(has_next.then(|| next(&songs[1])).flatten());
+        stage.player.seek(2700).expect("seek");
+        stage.until("fading out", |player| {
+            player.state().position_ms > 3000 && stage.number("volume") < 70.0
+        });
+        stage.player.seek(1500).expect("seek");
+        assert!((stage.number("volume") - 80.0).abs() < 0.5);
+    }
+    stage.until("fading out", |player| {
+        player.state().position_ms > 3000 && stage.number("volume") < 70.0
+    });
+    stage.player.toggle_pause().expect("pause");
+    assert!((stage.number("volume") - 80.0).abs() < 0.5);
+    stage.quiet_for(Duration::from_millis(1200));
+    stage.player.toggle_pause().expect("resume");
+    assert_eq!(stage.event(), advanced(&songs[1]));
+}
+
+#[test]
+fn the_volume_keeps_to_its_limits() {
+    let Some(stage) = Stage::new("volume", &Settings::default()) else {
+        return;
+    };
+    let player = &stage.player;
+    let set = |percent| {
+        player.set_volume(percent).expect("volume");
+        (player.volume(), stage.number("volume") as i32)
+    };
+    assert_eq!(set(150), (100, 100));
+    player.set_volume_boost(50).expect("boost");
+    assert_eq!(set(150), (150, 150));
+    player.set_volume_boost(0).expect("boost");
+    assert_eq!(player.volume(), 100);
+    assert_eq!(set(-5), (0, 0));
+}
+
+#[test]
+fn quiet_songs_are_brought_up_to_the_others() {
+    let settings = Settings {
+        smart_volume: true,
+        ..Settings::default()
+    };
+    let Some(stage) = Stage::new("smart", &settings) else {
+        return;
+    };
+    let gain = || stage.number("replaygain-fallback");
+    // About -22 and -16 LUFS; the target is -14.
+    let songs = [("A.wav", 0.08), ("B.wav", 0.16)].map(|(name, l)| stage.song(name, 4.0, l));
+    stage.player.load(&request(&songs[0])).expect("opened");
+    stage.player.set_next(next(&songs[1]));
+    stage.until("its own gain", |_| gain() > 7.0 && gain() < 9.1);
+    assert_eq!(stage.event(), advanced(&songs[1]));
+    stage.until("the next one's gain", |_| gain() > 1.0 && gain() < 3.0);
+    stage.player.set_smart_volume(false).expect("off");
+    assert!(gain().abs() < 0.01);
+
+    // Kept for the next time the app runs.
+    let library = library().expect("libmpv");
+    let meter = Arc::new(LoudnessMeter::new(
+        &library,
+        &stage.folder.join("loudness.txt"),
+    ));
+    assert!(meter.known_gain(&songs[0]).is_some_and(|gain| gain > 7.0));
+    std::fs::write(&songs[0], "another song").expect("changed");
+    assert_eq!(meter.known_gain(&songs[0]), None);
+}
+
+#[test]
+fn a_file_is_converted_whole_or_not_at_all() {
+    let Some(library) = library() else {
+        return;
+    };
+    let folder = std::env::temp_dir().join(format!("rise-convert-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let files = || std::fs::read_dir(&folder).expect("list").count();
+    let sound = Conversion {
+        source: "av://lavfi:sine=duration=3".into(),
+        destination: folder.join("a.flac").to_string_lossy().into_owned(),
+        container: "flac".into(),
+        audio_codec: "flac".into(),
+        video_codec: None,
+        is_lossless: true,
+        quality: 0,
+        kbps: 0,
+        deinterlace: false,
+    };
+    let cancelled = sound.run(&library, |_| {}, |_| false);
+    assert_eq!(cancelled, Err(ConvertError::Cancelled));
+    assert_eq!(files(), 0);
+
+    sound.run(&library, |_| {}, |_| true).expect("convert");
+    let bytes = std::fs::read(&sound.destination).expect("file");
+    assert!(bytes.starts_with(b"fLaC") && bytes.len() > 10_000);
+    assert_eq!(files(), 1);
+
+    let missing = Conversion {
+        source: folder.join("missing.mp3").to_string_lossy().into_owned(),
+        ..sound
+    };
+    let failed = missing.run(&library, |_| {}, |_| true);
+    assert!(matches!(failed, Err(ConvertError::Failed(_))), "{failed:?}");
+    assert_eq!(files(), 1);
+    let _ = std::fs::remove_dir_all(&folder);
+}

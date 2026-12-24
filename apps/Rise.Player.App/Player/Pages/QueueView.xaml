@@ -191,6 +191,9 @@
                 <Button x:Name="MoreButton" Style="{StaticResource SidebarToolButtonStyle}" Click="OnMoreClick" x:Uid="Queue_More">
                     <FontIcon Glyph="&#xE712;" FontSize="15" />
                 </Button>
+                <ToggleButton Style="{StaticResource SidebarToolToggleButtonStyle}" Command="{x:Bind ViewModel.ToggleSidebarPinCommand}" IsChecked="{x:Bind ViewModel.IsSidebarPinned, Mode=OneWay}" x:Uid="Sidebar_Pin">
+                    <FontIcon Glyph="&#xE718;" FontSize="15" />
+                </ToggleButton>
                 <Button Style="{StaticResource SidebarToolButtonStyle}" Command="{x:Bind ViewModel.ToggleQueueCommand}" x:Uid="Queue_Close">
                     <FontIcon Glyph="&#xE8BB;" FontSize="13" />
                 </Button>

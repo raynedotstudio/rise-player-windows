@@ -33,6 +33,9 @@ public sealed class LibraryCardState : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    // For x:Load, so a card does not build the lines the View menu has turned off. A rating alone is dozens of controls.
+    public static bool IsShown(Visibility visibility) => visibility == Visibility.Visible;
+
     // Set once a card's art has been fetched, so a template swap does not fetch it again.
     public bool ArtLoaded { get; set; }
 

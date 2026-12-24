@@ -26,6 +26,9 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public partial int CrossfadeSeconds { get; set; }
 
     [ObservableProperty]
+    public partial bool SmartVolume { get; set; }
+
+    [ObservableProperty]
     public partial bool EmbedExternalSubtitles { get; set; }
 
     [ObservableProperty]
@@ -44,7 +47,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
     public partial bool FusedLibrary { get; set; }
 
     [ObservableProperty]
-    public partial PlayerSettings.SubtitleStyle SubtitleStyle { get; set; } = PlayerSettings.SubtitleStyle.Default;
+    public partial SubtitleStyle SubtitleStyle { get; set; } = SubtitleStyle.Default;
 
     [ObservableProperty]
     public partial ElementTheme Theme { get; set; }
@@ -70,6 +73,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         this.settings = settings;
         CrossfadeEnabled = settings.CrossfadeEnabled;
         CrossfadeSeconds = settings.CrossfadeSeconds;
+        SmartVolume = settings.SmartVolume;
         EmbedExternalSubtitles = settings.EmbedExternalSubtitles;
         SubtitleStyle = settings.SubtitleStyle;
         Theme = settings.Theme;
@@ -103,6 +107,13 @@ internal sealed partial class SettingsViewModel : ObservableObject
         if (loading) return;
         settings.CrossfadeSeconds = value;
         player.ApplyCrossfadeSettings();
+    }
+
+    partial void OnSmartVolumeChanged(bool value)
+    {
+        if (loading) return;
+        settings.SmartVolume = value;
+        player.ApplySmartVolume();
     }
 
     partial void OnEmbedExternalSubtitlesChanged(bool value)
@@ -143,7 +154,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         StreamingLibraryStore.SettingsChanged();
     }
 
-    partial void OnSubtitleStyleChanged(PlayerSettings.SubtitleStyle value)
+    partial void OnSubtitleStyleChanged(SubtitleStyle value)
     {
         if (loading) return;
         settings.SubtitleStyle = value;

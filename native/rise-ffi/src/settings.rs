@@ -8,6 +8,7 @@ use std::ffi::c_char;
 use std::path::Path;
 use std::sync::Mutex;
 
+use rise_core::playback::{RecentItem, ResumeStart};
 use rise_core::settings::{Opened, Store};
 use serde_json::Value;
 
@@ -18,7 +19,7 @@ use crate::abi::{
 
 /// An open settings file. Opaque to callers.
 #[derive(Debug)]
-pub struct RiseSettings(Mutex<Store>);
+pub struct RiseSettings(pub(crate) Mutex<Store>);
 
 /// How a settings file came to be open.
 #[repr(i32)]
@@ -30,6 +31,18 @@ pub enum RiseSettingsOpened {
     New = 1,
     /// The file was damaged; it was set aside as `<name>.json.bad` and the store starts empty.
     Recovered = 2,
+}
+
+/// How a freshly opened file returns to where it was left.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiseResumeStart {
+    /// Start from the beginning.
+    FromStart = 0,
+    /// Seek to the position once the file reports itself seekable.
+    Seek = 1,
+    /// Offer the position to the user.
+    Offer = 2,
 }
 
 /// # Safety
@@ -204,33 +217,39 @@ pub unsafe extern "C" fn rise_settings_import(
     })
 }
 
-/// Writes the stored resume position for `path` (compared without regard to case). `out_has` is
-/// false when there is none.
+/// Writes how `path` returns to where it was left, now that it is open, with the position to seek to
+/// or offer (0 for `FromStart`).
 ///
 /// # Safety
 /// `settings` must be a live handle; `path` a valid string argument; both out pointers writable.
 #[no_mangle]
-pub unsafe extern "C" fn rise_settings_resume_get(
+pub unsafe extern "C" fn rise_settings_resume_start(
     settings: *const RiseSettings,
     path: *const c_char,
-    out_has: *mut bool,
+    out_kind: *mut RiseResumeStart,
     out_ms: *mut i64,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
         let path = unsafe { str_arg(path, "path") }?;
         // SAFETY: caller contract.
-        let stored = unsafe { with_store(settings, |s| Ok(s.resume_get(path))) }?;
+        let start = unsafe { with_store(settings, |s| Ok(s.resume_start(path))) }?;
+        let (kind, ms) = match start {
+            ResumeStart::FromStart => (RiseResumeStart::FromStart, 0),
+            ResumeStart::Seek(ms) => (RiseResumeStart::Seek, ms),
+            ResumeStart::Offer(ms) => (RiseResumeStart::Offer, ms),
+        };
         // SAFETY: caller contract.
         unsafe {
-            write_out(out_has, stored.is_some(), "out_has")?;
-            write_out(out_ms, stored.unwrap_or_default(), "out_ms")
+            write_out(out_kind, kind, "out_kind")?;
+            write_out(out_ms, ms, "out_ms")
         }
     })
 }
 
 /// Applies a playback tick to `path`'s resume position: positions near the start or end are
-/// forgotten, small moves are not written, and only the newest 200 files are kept. Writes
+/// forgotten, small moves are not written, and only the newest 200 files are kept. Streams and discs
+/// are ignored, and so is everything while the listener does not want positions kept. Writes
 /// whether anything changed.
 ///
 /// # Safety
@@ -271,6 +290,60 @@ pub unsafe extern "C" fn rise_settings_resume_clear(
         let path = unsafe { opt_str_arg(path, "path") }?;
         // SAFETY: caller contract.
         unsafe { with_store(settings, |s| Ok(s.resume_clear(path)?)) }
+    })
+}
+
+/// Writes what was played lately as a JSON array of `{path, title, artist, album, isVideo}`, newest
+/// first. It is empty while the listener does not want it shown.
+///
+/// # Safety
+/// `settings` must be a live handle; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_settings_recent(
+    settings: *const RiseSettings,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let list = unsafe { with_store(settings, |s| Ok(s.recent())) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, json_buffer(list.items())?, "out") }
+    })
+}
+
+/// Puts `item_json` (`{path, title, artist?, album?, isVideo?}`) first among what was played
+/// lately. A blank title becomes the file's name. Streams and discs are ignored, and so is
+/// everything while the listener does not want it kept.
+///
+/// # Safety
+/// `settings` must be a live handle; `item_json` a valid string argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_settings_recent_record(
+    settings: *const RiseSettings,
+    item_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let item = unsafe { json_arg::<RecentItem>(item_json, "item_json") }?;
+        // SAFETY: caller contract.
+        unsafe { with_store(settings, |s| Ok(s.recent_record(item)?)) }
+    })
+}
+
+/// Forgets that `path` was played, or everything that was when it is null.
+///
+/// # Safety
+/// `settings` must be a live handle; `path` null or a valid string argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_settings_recent_clear(
+    settings: *const RiseSettings,
+    path: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let path = unsafe { opt_str_arg(path, "path") }?;
+        // SAFETY: caller contract.
+        unsafe { with_store(settings, |s| Ok(s.recent_clear(path)?)) }
     })
 }
 
@@ -316,7 +389,7 @@ mod tests {
             assert_eq!(text, "100");
 
             let media = CString::new("C:\\film.mkv").expect("path");
-            let (mut changed, mut has, mut ms) = (false, false, 0);
+            let (mut changed, mut kind, mut ms) = (false, RiseResumeStart::FromStart, 0);
             assert_eq!(
                 rise_settings_resume_update(
                     settings,
@@ -329,12 +402,29 @@ mod tests {
             );
             assert!(changed);
             assert_eq!(
-                rise_settings_resume_get(settings, media.as_ptr(), &mut has, &mut ms),
+                rise_settings_resume_start(settings, media.as_ptr(), &mut kind, &mut ms),
                 RiseStatus::Ok
             );
-            assert!(has && ms == 60_000);
+            assert_eq!((kind, ms), (RiseResumeStart::Offer, 60_000));
             assert_eq!(
                 rise_settings_resume_clear(settings, std::ptr::null()),
+                RiseStatus::Ok
+            );
+            let item = CString::new(r#"{"path":"C:\\film.mkv","title":""}"#).expect("json");
+            assert_eq!(
+                rise_settings_recent_record(settings, item.as_ptr()),
+                RiseStatus::Ok
+            );
+            let mut recent = RiseBuffer::empty();
+            assert_eq!(rise_settings_recent(settings, &mut recent), RiseStatus::Ok);
+            let items: Value =
+                serde_json::from_slice(std::slice::from_raw_parts(recent.data, recent.len))
+                    .expect("json");
+            crate::abi::rise_buffer_free(recent);
+            assert_eq!(items[0]["title"], "film");
+            assert_eq!(items[0]["isVideo"], false);
+            assert_eq!(
+                rise_settings_recent_clear(settings, media.as_ptr()),
                 RiseStatus::Ok
             );
             rise_settings_close(settings);

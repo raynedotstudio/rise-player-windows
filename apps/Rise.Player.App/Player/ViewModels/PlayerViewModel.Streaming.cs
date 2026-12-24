@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -75,16 +76,14 @@ public sealed partial class PlayerViewModel
             }
 
             RegisterResolvedTrack(tracks[firstIndex], firstPath);
-            // Songs swapped in an earlier queue say nothing about this one.
-            queueSubstitutions.Clear();
             folderScanVersion++;
-            queue.Replace(new[] { firstPath }, 0);
+            var others = queue.BeginGathering(firstPath, firstIndex, tracks.Count);
             ApplyQueueReplacement();
             opened = true;
             await OpenCurrentAsync();
             if (disposed || token.IsCancellationRequested || tracks.Count == 1) return;
             expanding = true;
-            _ = ExpandCollectionQueueAsync(tracks, firstIndex, firstPath, cts);
+            _ = ExpandCollectionQueueAsync(tracks, others, cts);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Report(ex); }
@@ -103,62 +102,38 @@ public sealed partial class PlayerViewModel
         }
     }
 
-    // Resolves the remaining tracks sequentially, starting with the one after the current track so Next lights up first.
-    private async Task ExpandCollectionQueueAsync(IReadOnlyList<MusicTrack> tracks, int firstIndex, string firstPath, CancellationTokenSource cts)
+    // Resolves the remaining tracks a few at a time, in the order the queue gives, so Next lights up first.
+    private async Task ExpandCollectionQueueAsync(IReadOnlyList<MusicTrack> tracks, int[] places, CancellationTokenSource cts)
     {
+        const int BatchSize = 3;
         var token = cts.Token;
-        var resolved = new Dictionary<int, string> { [firstIndex] = firstPath };
-        IReadOnlyList<string> lastApplied = new[] { firstPath };
-        var order = new List<int>(tracks.Count - 1);
-        for (var i = firstIndex + 1; i < tracks.Count; i++) order.Add(i);
-        for (var i = 0; i < firstIndex; i++) order.Add(i);
         try
         {
-            const int BatchSize = 3;
-            for (var offset = 0; offset < order.Count; offset += BatchSize)
+            foreach (var batch in places.Chunk(BatchSize))
             {
                 if (disposed || token.IsCancellationRequested || !PlayerSettingsStore.Instance.StreamingEnabled) return;
-                var batch = order.Skip(offset).Take(BatchSize).ToArray();
-                var paths = await Task.WhenAll(batch.Select(i => ResolvePlayableSafeAsync(tracks[i], token)));
+                var paths = await Task.WhenAll(batch.Select(place => ResolvePlayableSafeAsync(tracks[place], token)));
                 if (disposed || token.IsCancellationRequested) return;
 
-                for (var b = 0; b < batch.Length; b++)
+                foreach (var (place, path) in batch.Zip(paths))
                 {
-                    var index = batch[b];
-                    var path = paths[b];
-                    // A song swapped for another source since (see PlayFallbackAsync) is still the queue this built.
-                    lastApplied = lastApplied.Select(Substitute).ToArray();
-                    if (queue.Count != lastApplied.Count || !queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase)) return;
-                    if (path is null) continue;
+                    if (path is not null) RegisterResolvedTrack(tracks[place], path);
+                    var gathered = queue.Gather(place, path, IsShuffling);
+                    if (gathered == QueueGathered.Over) return;
+                    if (path is null || gathered == QueueGathered.Nothing) continue;
 
-                    RegisterResolvedTrack(tracks[index], path);
-                    StreamResolver.Preload(path);
-                    var previousMax = resolved.Keys.DefaultIfEmpty(-1).Max();
-                    resolved[index] = path;
-
-                    var orderedPaths = resolved.OrderBy(pair => pair.Key).Select(pair => Substitute(pair.Value)).ToList();
-                    if (!IsShuffling && index > previousMax &&
-                        queue.Files.SequenceEqual(lastApplied, StringComparer.OrdinalIgnoreCase))
+                    _ = streaming.PreparePlaybackAsync(path);
+                    if (gathered == QueueGathered.Appended)
                     {
-                        queue.Append(new[] { path });
-                        lastApplied = queue.Files.ToArray();
                         AppendQueueItems(queue.Count - 1);
-                        NotifyNavigation();
-                        UpdateNextPath();
-                        continue;
                     }
-
-                    var current = queue.Current;
-                    var currentIndex = orderedPaths.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
-                    if (currentIndex < 0) currentIndex = Math.Max(0, orderedPaths.FindIndex(p => string.Equals(p, Substitute(firstPath), StringComparison.OrdinalIgnoreCase)));
-                    if (queue.Replace(orderedPaths, currentIndex))
+                    else
                     {
-                        lastApplied = orderedPaths;
                         ApplyQueueReplacement();
                         SyncCurrentQueueItem();
-                        NotifyNavigation();
-                        UpdateNextPath();
                     }
+                    NotifyNavigation();
+                    UpdateNextPath();
                 }
             }
         }
@@ -221,12 +196,9 @@ public sealed partial class PlayerViewModel
         {
             try
             {
-                return Directory.EnumerateFiles(dir)
-                    .Where(MediaFormats.IsSupported)
-                    .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+                return MediaFormats.FilesIn(dir);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (RiseCoreException ex)
             {
                 AppLog.Append("crash.log", $"Folder scan failed for {dir}: {ex}");
                 return Array.Empty<string>();
@@ -280,7 +252,7 @@ public sealed partial class PlayerViewModel
             Task<byte[]?>? artworkTask = null;
             if (MediaSource.IsStream(path))
             {
-                if (streaming.TryGet(path, out _))
+                if (streaming.Find(path) is not null)
                     artworkTask = GetArtworkSafeAsync(path);
                 // A station's player says which song is on; its link only names the station.
                 else if (!AppleMusicTrackUri.TryGetStationId(path, out _))
@@ -297,13 +269,13 @@ public sealed partial class PlayerViewModel
             if (playback is IContinuousPlayback { NowPlaying: { } song } && song.Path == path)
             {
                 var info = new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl);
-                if (streaming.TryGet(path, out var station)) info = info.FilledFrom(station);
+                if (streaming.Find(path) is { } station) info = info.FilledFrom(station);
                 streaming.Register(path, info);
                 artworkTask = GetArtworkSafeAsync(path);
                 foreach (var item in QueueItems.Where(item => item.Path == path))
                     item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
             }
-            if (streaming.TryGet(path, out var remote))
+            if (streaming.Find(path) is { } remote)
             {
                 props = props with { Title = remote.Title, Artist = remote.Artist, Album = remote.Album };
                 artworkTask ??= GetArtworkSafeAsync(path);
@@ -337,7 +309,7 @@ public sealed partial class PlayerViewModel
                 lastEqualiserRevision = eqState.Revision;
                 if (Enum.TryParse<SoundProfile>(eqState.Profile, out var syncedProfile) && Enum.IsDefined(syncedProfile))
                     SoundProfile = syncedProfile;
-                var filter = EqualiserBridge.BuildMpvFilter(eqState);
+                var filter = eqState.Filter;
                 await Task.Run(() =>
                 {
                     advanced.WriteProperty("af", filter);
@@ -388,18 +360,13 @@ public sealed partial class PlayerViewModel
             await PlayFallbackAsync(path, fallbackPath, fallbackReason);
     }
 
-    // Songs swapped in the queue for another source, by the path they replaced.
-    private readonly Dictionary<string, string> queueSubstitutions = new(StringComparer.OrdinalIgnoreCase);
-
-    private string Substitute(string path) => queueSubstitutions.TryGetValue(path, out var replacement) ? replacement : path;
-
     private async Task<string?> ResolveFallbackSafeAsync(string path)
     {
         try
         {
             return await streaming.ResolveFallbackUrlAsync(path);
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
         {
             Debug.WriteLine(ex);
             return null;
@@ -410,10 +377,9 @@ public sealed partial class PlayerViewModel
     private async Task PlayFallbackAsync(string path, string fallbackPath, string reason)
     {
         AppLog.Append("streaming.log", $"Playing a song from another source: {reason}");
-        if (streaming.TryGet(path, out var info)) streaming.Register(fallbackPath, info);
-        queueSubstitutions[path] = fallbackPath;
-        var files = queue.Files.Select(Substitute).ToArray();
-        if (queue.Replace(files, queue.Index)) ApplyQueueReplacement();
+        if (streaming.Find(path) is { } info) streaming.Register(fallbackPath, info);
+        queue.ReplaceSong(path, fallbackPath);
+        ApplyQueueReplacement();
         ShowStatusNotice($"{reason} Playing this song from another source.");
         await OpenCurrentAsync();
     }
@@ -481,7 +447,7 @@ public sealed partial class PlayerViewModel
     private async Task<byte[]?> GetArtworkSafeAsync(string path)
     {
         try { return await streaming.GetArtworkAsync(path); }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or OperationCanceledException or InvalidOperationException)
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
         {
             return null;
         }

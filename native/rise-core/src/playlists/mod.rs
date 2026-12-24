@@ -2,6 +2,8 @@
 
 mod codec;
 mod location;
+pub mod saved;
+pub mod service;
 
 use std::fs;
 use std::path::Path;

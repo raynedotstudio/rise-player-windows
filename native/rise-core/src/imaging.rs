@@ -29,7 +29,7 @@ impl<'a> BgraImage<'a> {
     }
 
     /// Returns `(b, g, r, a)` at `(x, y)`. Callers keep coordinates in range.
-    fn pixel(&self, x: usize, y: usize) -> (u8, u8, u8, u8) {
+    pub(crate) fn pixel(&self, x: usize, y: usize) -> (u8, u8, u8, u8) {
         let o = (y * self.width + x) * 4;
         (
             self.pixels[o],
@@ -124,7 +124,7 @@ fn to_index(value: f64, len: usize) -> Option<usize> {
     (floored >= 0.0 && floored < len as f64).then_some(floored as usize)
 }
 
-fn srgb_to_linear(channel: f64) -> f64 {
+pub(crate) fn srgb_to_linear(channel: f64) -> f64 {
     if channel <= 0.04045 {
         channel / 12.92
     } else {
@@ -192,8 +192,156 @@ pub fn dominant_colour(image: &BgraImage<'_>) -> Option<Rgb> {
         .map(average)
 }
 
+/// A video frame as decoders give it: a plane of brightness, then one of half-size colour pairs.
+#[derive(Debug, Clone, Copy)]
+pub struct Nv12Frame<'a> {
+    pub data: &'a [u8],
+    /// Bytes per row, in both planes.
+    pub stride: usize,
+    /// Rows of brightness before the colour plane starts, which can be more than are shown.
+    pub coded_height: usize,
+    /// Where the picture starts within the frame.
+    pub left: usize,
+    pub top: usize,
+}
+
+/// How a video's brightness and colour stand for red, green and blue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YuvColours {
+    /// High definition's standard; otherwise standard definition's, BT.601.
+    pub is_bt709: bool,
+    /// Uses all of 0 to 255; otherwise 16 is black and 235 white.
+    pub is_full_range: bool,
+}
+
+/// Converts a frame's picture to opaque, tightly packed BGRA. False when `dst` or the frame is too
+/// small for it, and then nothing is drawn.
+pub fn nv12_to_bgra(
+    frame: &Nv12Frame<'_>,
+    width: usize,
+    height: usize,
+    colours: YuvColours,
+    dst: &mut [u8],
+) -> bool {
+    let (stride, left, top) = (frame.stride, frame.left, frame.top);
+    if width == 0
+        || height == 0
+        || dst.len() / 4 / width < height
+        || (left + width).next_multiple_of(2) > stride
+        || top + height > frame.coded_height
+        || frame.data.len() < (frame.coded_height + (top + height).div_ceil(2)) * stride
+    {
+        return false;
+    }
+    let (bright, colour) = frame.data.split_at(frame.coded_height * stride);
+
+    // In 1/65536ths. A video's narrower range is stretched to the screen's.
+    let (offset, y_scale, c_scale) = if colours.is_full_range {
+        (0, 65536.0, 1.0)
+    } else {
+        (16, 65536.0 * 255.0 / 219.0, 255.0 / 224.0)
+    };
+    let (kr, kb) = if colours.is_bt709 {
+        (0.2126, 0.0722)
+    } else {
+        (0.299, 0.114)
+    };
+    let kg = 1.0 - kr - kb;
+    #[allow(clippy::cast_possible_truncation)] // At most a few times 65536.
+    let fixed = |share: f64| (share * 65536.0 * c_scale).round() as i32;
+    #[allow(clippy::cast_possible_truncation)]
+    let y_scale = y_scale as i32;
+    let (red_v, blue_u) = (fixed(2.0 * (1.0 - kr)), fixed(2.0 * (1.0 - kb)));
+    let green_u = fixed(2.0 * (1.0 - kb) * kb / kg);
+    let green_v = fixed(2.0 * (1.0 - kr) * kr / kg);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped to a byte.
+    let byte = |value: i32| (value >> 16).clamp(0, 255) as u8;
+
+    for (row, out) in dst.chunks_exact_mut(width * 4).take(height).enumerate() {
+        let line = &bright[(top + row) * stride..][left..left + width];
+        let pairs = &colour[(top + row) / 2 * stride..][..stride];
+        for (x, (&y, out)) in line.iter().zip(out.chunks_exact_mut(4)).enumerate() {
+            let at = (left + x) & !1;
+            let (u, v) = (i32::from(pairs[at]) - 128, i32::from(pairs[at + 1]) - 128);
+            let y = (i32::from(y) - offset) * y_scale + 32768;
+            out[0] = byte(y + blue_u * u);
+            out[1] = byte(y - green_u * u - green_v * v);
+            out[2] = byte(y + red_v * v);
+            out[3] = 255;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
+    const SD: YuvColours = YuvColours {
+        is_bt709: false,
+        is_full_range: false,
+    };
+
+    /// A 4x4 frame of one colour, in rows of 6 bytes.
+    fn plain(y: u8, u: u8, v: u8) -> Vec<u8> {
+        let mut data = vec![y; 24];
+        data.extend([u, v].repeat(6));
+        data
+    }
+
+    fn first_pixel(data: &[u8], colours: YuvColours) -> [u8; 4] {
+        let frame = Nv12Frame {
+            data,
+            stride: 6,
+            coded_height: 4,
+            left: 1,
+            top: 1,
+        };
+        let mut out = [0; 3 * 3 * 4];
+        assert!(nv12_to_bgra(&frame, 3, 3, colours, &mut out));
+        [out[0], out[1], out[2], out[3]]
+    }
+
+    #[test]
+    fn video_colours_become_screen_colours() {
+        assert_eq!(first_pixel(&plain(16, 128, 128), SD), [0, 0, 0, 255]);
+        assert_eq!(first_pixel(&plain(235, 128, 128), SD), [255, 255, 255, 255]);
+        // BT.601's red.
+        let red = first_pixel(&plain(81, 90, 240), SD);
+        assert!(red[0] <= 2 && red[1] <= 2 && red[2] >= 253, "{red:?}");
+        // The same red in BT.709.
+        let hd = YuvColours {
+            is_bt709: true,
+            is_full_range: false,
+        };
+        let red = first_pixel(&plain(63, 102, 240), hd);
+        assert!(red[0] <= 2 && red[1] <= 2 && red[2] >= 252, "{red:?}");
+        let full = YuvColours {
+            is_bt709: false,
+            is_full_range: true,
+        };
+        assert_eq!(first_pixel(&plain(16, 128, 128), full), [16, 16, 16, 255]);
+    }
+
+    #[test]
+    fn a_frame_too_small_for_its_picture_is_not_drawn() {
+        let data = plain(16, 128, 128);
+        let frame = Nv12Frame {
+            data: &data[..30],
+            stride: 6,
+            coded_height: 4,
+            left: 0,
+            top: 0,
+        };
+        assert!(!nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 64]));
+        let frame = Nv12Frame {
+            data: &data,
+            ..frame
+        };
+        assert!(!nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 63]));
+        assert!(!nv12_to_bgra(&frame, 7, 4, SD, &mut [0; 256]));
+        assert!(!nv12_to_bgra(&frame, 4, 5, SD, &mut [0; 256]));
+        assert!(nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 64]));
+    }
+
     use super::*;
 
     #[test]

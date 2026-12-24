@@ -35,7 +35,7 @@ internal sealed class AppleAnimatedArtworkSource : IAnimatedArtworkSource
 
     private static async Task<Uri?> LookUpAsync(string album, string artist, IPlayerSettings settings)
     {
-        var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings).ConfigureAwait(false);
+        var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings, shownSize: AlbumArtView.LargestShownPixels()).ConfigureAwait(false);
         return media?.Video;
     }
 }

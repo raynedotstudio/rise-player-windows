@@ -40,6 +40,9 @@ pub enum Spec {
         max: usize,
         fallback: Option<&'static str>,
     },
+    /// Every one of these names once, in the order the user keeps them, separated by commas. Names
+    /// that are not known are dropped, and those left out follow in their usual order.
+    Order(&'static [&'static str]),
     /// Resume positions; see `Store::resume_*`.
     ResumeMap,
 }
@@ -57,6 +60,9 @@ const fn int(default: i64, min: i64, max: i64) -> Spec {
 
 /// The key the resume positions live under.
 pub const RESUME_POSITIONS: &str = "Player.Resume.Positions";
+/// The controls the user arranged. They are used while the preset is `Custom`.
+pub(super) const TRANSPORT_LAYOUT: &str = "Player.TransportLayout";
+pub(super) const TRANSPORT_PRESET: &str = "Player.TransportPreset";
 /// The most resume positions kept; the oldest are dropped first.
 pub const MAX_RESUME_POSITIONS: usize = 200;
 
@@ -113,13 +119,68 @@ static SPECS: &[(&str, Spec)] = &[
     ("Player.Tracks.PreferredAudio", Spec::LanguageList),
     ("Player.Tracks.PreferredSubtitles", Spec::LanguageList),
     ("Player.HasSeenWelcome", Spec::Bool(false)),
+    ("Player.SmartVolume", Spec::Bool(false)),
+    (
+        "Player.QueueTabs",
+        Spec::Order(&["UpNext", "History", "Album"]),
+    ),
+    (
+        "Player.Visualisation",
+        Spec::TextChoice {
+            default: "Ambience",
+            choices: &[
+                "AlbumArt",
+                "Alchemy",
+                "Bars",
+                "Scope",
+                "OceanMist",
+                "FireStorm",
+                "Battery",
+                "Ambience",
+                "Particle",
+                "Plenoptic",
+                "Custom",
+            ],
+        },
+    ),
+    (
+        TRANSPORT_PRESET,
+        Spec::TextChoice {
+            default: "Default",
+            choices: &["Default", "Custom"],
+        },
+    ),
+    // Copying an audio CD
+    (
+        "Cd.Rip.Format",
+        Spec::TextChoice {
+            default: "AAC",
+            choices: &["AAC", "MP3", "WMA", "FLAC", "ALAC"],
+        },
+    ),
+    (
+        "Cd.Rip.Bitrate",
+        Spec::IntChoice {
+            default: 256,
+            choices: &[96, 128, 192, 256, 320],
+        },
+    ),
     ("Player.Resume.Auto", Spec::Bool(false)),
     (RESUME_POSITIONS, Spec::ResumeMap),
     // Streaming
     ("Player.Stream.Enabled", Spec::Bool(true)),
     ("Player.Stream.Quality", Spec::Text("auto")),
     ("Player.Stream.BrowserCookies", Spec::Bool(false)),
+    ("Player.Stream.SmartQueue", Spec::Bool(false)),
+    ("Player.Stream.FusedLibrary", Spec::Bool(false)),
     // Appearance
+    (
+        "App.Theme",
+        Spec::TextChoice {
+            default: "Default",
+            choices: &["Default", "Light", "Dark"],
+        },
+    ),
     ("Player.AdaptiveAppTheme", Spec::Bool(false)),
     ("Player.AccentColour", Spec::Text("Adaptive")),
     ("Player.VisualiserColourSource", Spec::Text("AlbumArt")),
@@ -191,6 +252,14 @@ static SPECS: &[(&str, Spec)] = &[
     ("Library.Cache.AlbumArt", Spec::Bool(true)),
     ("Library.Cache.VideoThumbnails", Spec::Bool(true)),
     ("Library.AnimatedArt", Spec::Bool(true)),
+    // Whose songs show: 0 is all, 1 this device's, 2 the streaming service's.
+    (
+        "Library.SourceFilter",
+        Spec::IntChoice {
+            default: 0,
+            choices: &[0, 1, 2],
+        },
+    ),
     // Lyrics
     ("Lyrics.InternetFallback", Spec::Bool(true)),
     ("Lyrics.Lrclib", Spec::Bool(true)),
@@ -204,7 +273,32 @@ static SPECS: &[(&str, Spec)] = &[
 
 /// The rules for `key`, or `None` for a key stored as given.
 pub fn spec_for(key: &str) -> Option<Spec> {
-    SPECS.iter().find(|(k, _)| *k == key).map(|&(_, spec)| spec)
+    let known = SPECS.iter().find(|(k, _)| *k == key).map(|&(_, spec)| spec);
+    known.or_else(|| is_component_switch(key).then_some(Spec::Bool(true)))
+}
+
+/// Whether `key` turns a part of the app on or off, as `Component.{name}.Enabled` does.
+fn is_component_switch(key: &str) -> bool {
+    key.starts_with("Component.") && key.ends_with(".Enabled")
+}
+
+/// The switch that must be on as well for `key` to be on.
+pub(super) fn master_switch(key: &str) -> Option<&'static str> {
+    matches!(
+        key,
+        "Internet.ArtistInfo" | "Internet.AlbumInfo" | "Internet.SimilarArtists"
+    )
+    .then_some("Internet.ArtistArt")
+}
+
+/// The languages to prefer for sound and subtitles while the user has chosen none: the English of
+/// the system's `region` (two letters) first.
+pub fn default_languages(region: &str) -> &'static str {
+    match region.to_ascii_uppercase().as_str() {
+        "US" => "en-US,en-CA,en-GB,en,ja",
+        "CA" => "en-CA,en-GB,en-US,en,ja",
+        _ => "en-GB,en-CA,en-US,en,ja",
+    }
 }
 
 impl Spec {
@@ -218,6 +312,7 @@ impl Spec {
             Self::List {
                 fallback: Some(f), ..
             } => Value::Array(vec![Value::from(f)]),
+            Self::Order(names) => Value::from(names.join(",")),
             // A list never saved reads as null, so a shell can tell it from one the user emptied.
             Self::List { .. } | Self::LanguageList | Self::ResumeMap => Value::Null,
         }
@@ -248,6 +343,10 @@ impl Spec {
                 .map(Value::from),
             Self::Colour(_) => value.as_str().filter(|s| is_colour(s)).map(Value::from),
             Self::LanguageList => value.as_str().map(|s| Value::from(normalise_languages(s))),
+            Self::Order(names) => value.as_str().map(|text| {
+                let kept = text.split(',').map(str::trim).filter(|n| names.contains(n));
+                Value::from(distinct(kept.chain(names.iter().copied())).join(","))
+            }),
             Self::List {
                 separator,
                 max,
@@ -346,6 +445,49 @@ mod tests {
         assert_eq!(colours.normalise(&json!("")), Some(json!(["#FF3B30"])));
         assert_eq!(colours.default_value(), json!(["#FF3B30"]));
         assert_eq!(folders.default_value(), Value::Null);
+    }
+
+    #[test]
+    fn an_order_keeps_every_name_once() {
+        let tabs = spec_for("Player.QueueTabs").expect("spec");
+        for (saved, read) in [
+            ("", "UpNext,History,Album"),
+            ("Album", "Album,UpNext,History"),
+            ("History,Played,2,History", "History,UpNext,Album"),
+        ] {
+            assert_eq!(tabs.normalise(&json!(saved)), Some(json!(read)), "{saved}");
+        }
+        assert_eq!(tabs.default_value(), json!("UpNext,History,Album"));
+    }
+
+    #[test]
+    fn what_a_cd_is_copied_to_can_be_chosen() {
+        use crate::cd_rip::{bitrate_of, format_of};
+        let Some(Spec::TextChoice { default, choices }) = spec_for("Cd.Rip.Format") else {
+            panic!("a choice");
+        };
+        assert!(choices.iter().all(|name| format_of(name).name == *name));
+        assert_eq!(format_of("").name, default);
+        let Some(Spec::IntChoice { default, choices }) = spec_for("Cd.Rip.Bitrate") else {
+            panic!("a choice");
+        };
+        let same = |kbps: i64| i64::from(bitrate_of(u32::try_from(kbps).expect("small")));
+        assert!(choices.iter().all(|&kbps| same(kbps) == kbps));
+        assert_eq!(same(0), default);
+    }
+
+    #[test]
+    fn components_are_on_until_turned_off() {
+        let lyrics = spec_for("Component.lyrics.Enabled").expect("spec");
+        assert_eq!(lyrics.default_value(), json!(true));
+        assert_eq!(spec_for("Component.lyrics.Colour"), None);
+    }
+
+    #[test]
+    fn the_systems_own_english_comes_first() {
+        assert!(default_languages("us").starts_with("en-US,"));
+        assert!(default_languages("CA").starts_with("en-CA,"));
+        assert!(default_languages("FR").starts_with("en-GB,"));
     }
 
     #[test]

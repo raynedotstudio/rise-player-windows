@@ -336,6 +336,7 @@ public sealed class LibraryHubController
     {
         var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
             .GetAnimation(AlbumArtBackAnimationKey);
+        if (anim is not null && list is not null) Controls.RestingList.Wake(list);
         if (anim is null || list is null || list.ContainerFromItem(item) is not DependencyObject container)
         {
             anim?.Cancel();
@@ -487,8 +488,7 @@ public sealed class LibraryHubController
     private void Refresh()
     {
         isOutOfDate = false;
-        var scope = LibrarySourceFilterStore.ScopeFor(viewModel.LibraryIndexer.Items.Select(item => item.Path));
-        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, scope);
+        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, LibrarySourceFilterStore.Scope);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
 
         zoom.CanChangeViews = grouped;

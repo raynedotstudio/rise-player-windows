@@ -1,9 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Xml.Linq;
 
 namespace Rise.DeviceSupport;
 
@@ -15,12 +12,6 @@ internal static partial class LibimobiledeviceBridge
     private const int AtcMaxMessages = 8;
     private const int AtcMaxMessageBytes = 16 * 1024 * 1024;
 
-    // Media kinds AirTrafficControl reports that are video; every other kind counts as audio.
-    private static readonly HashSet<string> AtcVideoKinds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Movie", "TVEpisode", "MusicVideo", "VideoPodcast", "HomeVideo", "ITunesUVideo",
-    };
-
     [StructLayout(LayoutKind.Sequential)]
     private struct LockdownServiceDescriptor
     {
@@ -29,14 +20,9 @@ internal static partial class LibimobiledeviceBridge
         public IntPtr Identifier;
     }
 
-    // The device's storage as iTunes shows it, or the lockdown estimate when AirTrafficControl does not answer.
-    private static AppleIosDiskUsage? ReadStorage(IntPtr device, IntPtr lockdown) =>
-        ReadAssetMetrics(device, lockdown) ?? ReadDiskUsage(lockdown);
-
     // AirTrafficControl, the service iTunes syncs through, sends an AssetMetrics message as soon as a host connects.
-    // Each category is its physical size less what iOS can purge (iCloud-optimised photos, caches, streamed music);
-    // free space includes all purgeable space, and Other is what no category accounts for (system, logs, caches).
-    private static AppleIosDiskUsage? ReadAssetMetrics(IntPtr device, IntPtr lockdown)
+    // Null when it does not answer: the device's own estimate is used then.
+    private static string? ReadAssetMetrics(IntPtr device, IntPtr lockdown)
     {
         IntPtr descriptor = IntPtr.Zero;
         IntPtr connection = IntPtr.Zero;
@@ -54,14 +40,13 @@ internal static partial class LibimobiledeviceBridge
             for (var i = 0; i < AtcMaxMessages; i++)
             {
                 if (ReceiveAtcMessage(connection) is not { } message) return null;
-                if (DictValue(message, "Command")?.Value == "AssetMetrics")
-                    return DictValue(message, "Params") is { } metrics ? ParseAssetMetrics(metrics) : null;
+                if (message.Command == "AssetMetrics") return message.Xml;
             }
             return null;
         }
         catch (Exception ex)
         {
-            // The caller falls back to lockdown's own estimate.
+            // The device's own estimate is used instead.
             Debug.WriteLine($"AirTrafficControl storage report failed: {ex}");
             return null;
         }
@@ -72,37 +57,8 @@ internal static partial class LibimobiledeviceBridge
         }
     }
 
-    private static AppleIosDiskUsage? ParseAssetMetrics(XElement metrics)
-    {
-        var total = Integer(metrics, "_PhysicalSize");
-        if (total <= 0) return null;
-        var free = Integer(metrics, "_FreeSize") + Integer(metrics, "_PurgeableSize");
-
-        long audio = Retained(DictValue(metrics, "Ringtone")), video = 0;
-        foreach (var (kind, value) in ApplePlist.Entries(DictValue(metrics, "Media")))
-        {
-            if (AtcVideoKinds.Contains(kind)) video += Retained(value);
-            else audio += Retained(value);
-        }
-        var photos = Retained(DictValue(metrics, "Photo"));
-        var apps = Retained(DictValue(metrics, "Application"));
-        var documents = Retained(DictValue(metrics, "UserData"));
-        var books = Retained(DictValue(metrics, "Book"));
-        var other = Math.Max(0, total - free - audio - video - photos - apps - documents - books);
-        return new AppleIosDiskUsage(total, Math.Min(free, total), audio, video, photos, apps, documents, books, other);
-    }
-
-    // A category is measured itself, or split into kinds (Photo into CameraRoll and synced photos) that are added up.
-    private static long Retained(XElement? category)
-    {
-        if (category is null) return 0;
-        if (DictValue(category, "_PhysicalSize") is not null)
-            return Math.Max(0, Integer(category, "_PhysicalSize") - Integer(category, "_PurgeableSize"));
-        return ApplePlist.Entries(category).Sum(entry => Retained(entry.Value));
-    }
-
     // Frames are a 4-byte little-endian length followed by a binary plist dictionary.
-    private static XElement? ReceiveAtcMessage(IntPtr connection)
+    private static (string? Command, string Xml)? ReceiveAtcMessage(IntPtr connection)
     {
         if (ReceiveExact(connection, 4) is not { } header) return null;
         var length = BitConverter.ToInt32(header, 0);
@@ -112,7 +68,7 @@ internal static partial class LibimobiledeviceBridge
         if (plist == IntPtr.Zero) return null;
         try
         {
-            return ApplePlist.ParseRoot(PlistToXmlString(plist))?.Element("dict");
+            return (PlistString(plist_dict_get_item(plist, "Command")), PlistToXmlString(plist));
         }
         finally
         {
@@ -135,77 +91,12 @@ internal static partial class LibimobiledeviceBridge
         return buffer;
     }
 
-    // Lockdown's own report, for devices whose AirTrafficControl does not answer. It has no purgeable sizes, so its
-    // free space is what a restore would leave, and categories it lacks are filled in by EstimateCategories.
-    private static AppleIosDiskUsage? ReadDiskUsage(IntPtr lockdown)
-    {
-        // The factory domain adds per-category sizes (photos, media) to the capacity figures of the plain one.
-        var dict = ReadLockdownDict(lockdown, "com.apple.disk_usage.factory") ?? ReadLockdownDict(lockdown, "com.apple.disk_usage");
-        if (dict is null) return null;
-
-        var dataCapacity = GetLong(dict, "TotalDataCapacity");
-        var systemCapacity = GetLong(dict, "TotalSystemCapacity");
-        var total = dataCapacity > 0 && systemCapacity > 0 ? dataCapacity + systemCapacity
-            : GetLong(dict, "TotalDiskCapacity") is > 0 and var disk ? disk
-            : dataCapacity;
-        if (total <= 0) return null;
-
-        var free = GetLong(dict, "AmountRestoreAvailable") is > 0 and var restore ? restore
-            : GetLong(dict, "AmountDataAvailable") is > 0 and var data ? data
-            : GetLong(dict, "TotalDataAvailable");
-        var audio = GetLong(dict, "AudioUsage");
-        var video = GetLong(dict, "VideoUsage");
-        if (audio == 0 && video == 0)
-            audio = GetLong(dict, "MediaUsage");
-        var photos = GetLong(dict, "PhotoUsage");
-        var apps = GetLong(dict, "MobileApplicationUsage");
-        return new AppleIosDiskUsage(total, Math.Min(free, total), audio, video, photos, apps, DocumentsBytes: 0, BookBytes: 0, OtherBytes: 0);
-    }
-
-    // Completes lockdown's report with what the app list and the device's media folders show:
-    // apps are their bundles, documents are the apps' data, and Other is the rest of the used space.
-    private static AppleIosDiskUsage EstimateCategories(
-        AppleIosDiskUsage report,
-        (long StaticBytes, long DynamicBytes) apps,
-        (long AudioBytes, long VideoBytes) media)
-    {
-        var used = Math.Max(0, report.TotalBytes - report.FreeBytes);
-        var audio = media.AudioBytes > 0 ? media.AudioBytes : report.AudioBytes;
-        var video = media.VideoBytes > 0 ? media.VideoBytes : report.VideoBytes;
-        var photos = report.PhotoBytes;
-        var appBytes = apps.StaticBytes > 0 ? apps.StaticBytes : report.AppBytes;
-        var documents = Math.Min(apps.DynamicBytes, Math.Max(0, used - audio - video - photos - appBytes));
-        var other = Math.Max(0, used - audio - video - photos - appBytes - documents);
-        return report with
-        {
-            AudioBytes = audio,
-            VideoBytes = video,
-            AppBytes = appBytes,
-            DocumentsBytes = documents,
-            OtherBytes = other,
-        };
-    }
-
-    private static Dictionary<string, string>? ReadLockdownDict(IntPtr lockdown, string domain)
-    {
-        if (lockdownd_get_value(lockdown, domain, null, out var plist) != 0 || plist == IntPtr.Zero)
-            return null;
-        try
-        {
-            var dict = PlistToFlatDict(plist);
-            return dict.Count > 0 ? dict : null;
-        }
-        finally
-        {
-            plist_free(plist);
-        }
-    }
-
-    private static XElement? DictValue(XElement dict, string key) =>
-        ApplePlist.Entries(dict).FirstOrDefault(entry => entry.Key == key).Value;
-
-    private static long Integer(XElement dict, string key) =>
-        DictValue(dict, key) is { Name.LocalName: "integer" } value && long.TryParse(value.Value, out var number) ? Math.Max(0, number) : 0;
+    // The factory domain adds per-category sizes (photos, media) to the capacity figures of the plain one. A device
+    // without it can answer with an empty dictionary.
+    private static string? ReadDiskUsage(IntPtr lockdown) =>
+        ReadLockdownXml(lockdown, "com.apple.disk_usage.factory") is { } factory && factory.Contains("<key>", StringComparison.Ordinal)
+            ? factory
+            : ReadLockdownXml(lockdown, "com.apple.disk_usage");
 
     [DllImport("libimobiledevice-1.0", CallingConvention = CallingConvention.Cdecl)]
     private static extern int lockdownd_start_service(IntPtr client, [MarshalAs(UnmanagedType.LPUTF8Str)] string identifier, out IntPtr service);

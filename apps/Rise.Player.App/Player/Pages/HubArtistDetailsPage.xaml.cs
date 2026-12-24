@@ -347,7 +347,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // Related artists use the same artist card as the Artists hub, so their photo fills Card.Cover.
     private async Task LoadRelatedArtistArtAsync(LibraryHubEntry artist)
     {
-        var uri = await ArtistCardArtwork.LoadAsync(artist.Title, ArtistArtKind.Photo, settings);
+        var uri = await ArtistCardArtwork.LoadAsync(artist.Title, ApplePicture.Photo, settings);
         if (uri is null) return;
 
         LibraryHubController.ApplyCover(artist.Card, uri);
@@ -402,7 +402,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // A page left while loading must not start video or colour changes on a detached view.
     private async Task LoadHeroAsync()
     {
-        var photo = await ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Photo, settings, RequestPriority.Page, AppleMusicId);
+        var photo = await ArtistCardArtwork.LoadAsync(artistName, ApplePicture.Photo, settings, RequestPriority.Page, AppleMusicId);
         if (photo is not null && IsLoaded)
         {
             HeroImage.Source = LibraryHubController.ToBitmap(photo);
@@ -493,7 +493,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // The logo stands in for the name text, so the name is only hidden once a logo has loaded.
     private async Task LoadHeroLogoAsync()
     {
-        var logo = await ArtistCardArtwork.LoadAsync(artistName, ArtistArtKind.Logo, settings, RequestPriority.Page, AppleMusicId);
+        var logo = await ArtistCardArtwork.LoadAsync(artistName, ApplePicture.Logo, settings, RequestPriority.Page, AppleMusicId);
         if (logo is null) return;
 
         var tinted = await ArtistLogoTint.ForThemeAsync(logo, ActualTheme == ElementTheme.Light);

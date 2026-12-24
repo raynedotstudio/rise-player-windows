@@ -115,7 +115,7 @@ public sealed partial class SettingsLibraryPage : UserControl
         if (initializing || CdRipFormatCombo.SelectedItem is not ComboBoxItem item) return;
         var tag = item.Tag?.ToString();
         if (string.IsNullOrEmpty(tag)) return;
-        Preferences.CdRipFormat = CdRipper.NormaliseFormat(tag);
+        Preferences.CdRipFormat = tag;
         UpdateCdRipBitrateEnabled();
     }
 
@@ -123,12 +123,12 @@ public sealed partial class SettingsLibraryPage : UserControl
     {
         if (initializing || CdRipBitrateCombo.SelectedItem is not ComboBoxItem item) return;
         if (int.TryParse(item.Tag?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bitrate))
-            Preferences.CdRipBitrate = CdRipper.NormaliseBitrate(bitrate);
+            Preferences.CdRipBitrate = bitrate;
     }
 
     private void UpdateCdRipBitrateEnabled()
     {
-        var lossless = CdRipper.ParseFormat(Preferences.CdRipFormat) is CdRipFormat.Flac or CdRipFormat.Alac;
+        var lossless = CdRipFormat.Of(Preferences.CdRipFormat).IsLossless;
         CdRipBitrateCombo.IsEnabled = !lossless;
         CdRipBitrateCard.Opacity = lossless ? 0.5 : 1;
     }
@@ -180,6 +180,7 @@ public sealed partial class SettingsLibraryPage : UserControl
     {
         if (initializing) return;
         Preferences.CacheAlbumArt = CacheAlbumArtToggle.IsOn;
+        StreamingLibraryStore.SettingsChanged();
     }
 
     private void OnClearAlbumArtCacheClick(object sender, RoutedEventArgs e)

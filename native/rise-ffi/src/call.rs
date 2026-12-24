@@ -1,0 +1,424 @@
+//! One export for the core's stateless rules. Each is a pure function of a few small arguments
+//! and, for the parsers, the response a service sent; a shell reaches it by name, so adding one
+//! takes a line here and no new symbol. Objects with state, and anything called many times a
+//! second, have exports of their own.
+//!
+//! Names are `area.function`. Arguments cross as one JSON object, whose members are named in
+//! the table in [`dispatch`]; a parser's input crosses as bytes, so a large response is not
+//! escaped and parsed twice.
+
+use std::ffi::c_char;
+use std::path::Path;
+
+use rise_core::colour::{self, Colour};
+use rise_core::imaging::BgraImage;
+use rise_core::lyrics::{self, Sheet};
+use rise_core::media::{details, formats, source};
+use rise_core::playback::{edits, equaliser, filters, plugins};
+use rise_core::settings::{search, sidebar, spec, subtitles};
+use rise_core::streaming::apple::{itunes, link};
+use rise_core::streaming::{albums, deezer, discography, item_ref, quality, spotify};
+use rise_core::transport::TransportLayout;
+use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+
+use crate::abi::{
+    bytes_arg, guard, json_arg, json_buffer, str_arg, write_out, FfiError, FfiResult, RiseBuffer,
+    RiseStatus,
+};
+
+/// Calls the function named `method` with the members of the JSON object `args`, and writes its
+/// result as JSON. `body` is what a parser reads; other functions ignore it. An unknown method or a
+/// missing argument is `InvalidArgument`; a body that a strict parser cannot read is `Parse`.
+///
+/// # Safety
+/// `method` and `args` must be valid string arguments; `body` readable for `body_len` bytes (null
+/// is allowed when it is 0); `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_call(
+    method: *const c_char,
+    args: *const c_char,
+    body: *const u8,
+    body_len: usize,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let method = unsafe { str_arg(method, "method") }?;
+        // SAFETY: caller contract.
+        let args = Args(unsafe { json_arg(args, "args") }?);
+        // SAFETY: caller contract.
+        let body = unsafe { bytes_arg(body, body_len, "body") }?;
+        let result = dispatch(method, &args, body)?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, result, "out") }
+    })
+}
+
+pub(crate) struct Args(pub(crate) Map<String, Value>);
+
+impl Args {
+    pub(crate) fn text(&self, name: &str) -> FfiResult<&str> {
+        self.0
+            .get(name)
+            .and_then(Value::as_str)
+            .ok_or_else(|| FfiError::invalid(format!("`{name}` must be a string")))
+    }
+
+    /// An argument of any type; one left out reads as null.
+    pub(crate) fn get<T: DeserializeOwned>(&self, name: &str) -> FfiResult<T> {
+        T::deserialize(self.0.get(name).unwrap_or(&Value::Null))
+            .map_err(|e| FfiError::invalid(format!("`{name}` is not valid for this call: {e}")))
+    }
+}
+
+/// A body that is text. Anything that is not UTF-8 in it is replaced.
+fn text_of(body: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(body)
+}
+
+/// A picture `width` pixels wide.
+fn picture<'a>(args: &Args, body: &'a [u8]) -> FfiResult<BgraImage<'a>> {
+    let width: usize = args.get("width")?;
+    let height = (body.len() / 4).checked_div(width).unwrap_or(0);
+    BgraImage::new(body, width, height).ok_or_else(|| FfiError::invalid("there is no picture"))
+}
+
+/// Runs a method. The names in quotes after a method are its arguments.
+#[allow(clippy::too_many_lines)] // A flat table: one line for each method.
+fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
+    let a = args;
+    match method {
+        // Colours, as `0xRRGGBB`. A picture is the body: packed BGRA.
+        "colour.pageBackground" => {
+            json_buffer(&colour::page_background(&picture(a, body)?).map(Colour))
+        }
+        "colour.accent" => json_buffer(&colour::accent(&picture(a, body)?).map(Colour)),
+        "colour.pageColours" => json_buffer(&colour::page_colours(
+            a.get::<Colour>("colour")?.0,
+            a.get("lightTheme")?,
+        )),
+        "colour.isLight" => json_buffer(&colour::is_light(a.get::<Colour>("colour")?.0)),
+        "colour.barTint" => json_buffer(&Colour(colour::bar_tint(
+            a.get::<Option<Colour>>("colour")?.map(|c| c.0),
+            a.get("lightTheme")?,
+        ))),
+        "colour.accentShades" => json_buffer(&colour::accent_shades(a.get::<Colour>("colour")?.0)),
+
+        // Albums and artists.
+        "albums.baseTitle" => json_buffer(&albums::base_title(a.text("title")?)),
+        "albums.isSameAlbum" => {
+            json_buffer(&albums::is_same_album(a.text("first")?, a.text("second")?))
+        }
+        "albums.preferFullest" => json_buffer(&albums::prefer_fullest_editions(a.get("albums")?)),
+        "albums.shareAnArtist" => json_buffer(&albums::share_an_artist(
+            a.text("first")?,
+            a.text("second")?,
+        )),
+
+        "albums.notOwned" => json_buffer(&albums::not_owned(
+            &a.get::<Vec<_>>("found")?,
+            &a.get::<Vec<_>>("owned")?,
+            a.get("kind")?,
+        )),
+        "artists.biography" => json_buffer(&text::styled(a.text("html")?)),
+
+        // Queue paths. What one is comes from `rise_media_source`, as it is asked for often.
+        "media.filesIn" => json_buffer(&formats::media_files_in(Path::new(a.text("folder")?))?),
+        "media.displayName" => json_buffer(&source::display_name(a.text("path")?)),
+        "media.publicLink" => json_buffer(&source::public_link(a.text("path")?)),
+        "media.validateStream" => {
+            #[derive(serde::Serialize)]
+            struct Address {
+                address: Option<String>,
+                problem: Option<source::StreamProblem>,
+            }
+            let checked = source::validate_stream(a.text("address")?);
+            json_buffer(&Address {
+                problem: checked.as_ref().err().copied(),
+                address: checked.ok(),
+            })
+        }
+        "disc.read" => json_buffer(&source::disc_of(a.text("address")?)),
+        "disc.address" => json_buffer(&source::disc_address(
+            a.text("scheme")?,
+            a.text("device")?,
+            a.get("track")?,
+        )),
+        "disc.driveName" => json_buffer(&source::drive_name(a.text("name")?)),
+
+        // Apple Music.
+        "apple.parseLink" => json_buffer(&link::Link::parse(a.text("url")?)),
+        "itunes.songOf" => json_buffer(&itunes::song_of(a.text("path")?)),
+
+        // Spotify.
+        "spotify.planOf" => json_buffer(&spotify::account::plan_of(a.text("product")?)),
+
+        // Any service.
+        "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
+        "streaming.formatSelector" => json_buffer(&quality::format_selector(
+            a.text("quality")?,
+            a.get("screenWidth")?,
+            a.get("screenHeight")?,
+        )),
+        "deezer.searchPage" => json_buffer(&deezer::search_page(a.text("query")?)),
+        "deezer.find" => json_buffer(&deezer::find(
+            body,
+            a.get("kind")?,
+            a.text("title")?,
+            a.text("artist")?,
+        )),
+
+        // Discographies.
+        "discography.place" => {
+            #[derive(serde::Serialize)]
+            struct Placement {
+                albums: Vec<discography::PlacedAlbum>,
+                placed: Vec<usize>,
+            }
+            let mut placed = a.get("placed")?;
+            let albums = discography::place(
+                &a.get::<Vec<_>>("owned")?,
+                &a.get::<Vec<_>>("releases")?,
+                &mut placed,
+                a.get("withRest")?,
+            );
+            json_buffer(&Placement {
+                albums,
+                placed: placed.into_iter().collect(),
+            })
+        }
+        "discography.mergeSongs" => json_buffer(&discography::merge_songs(
+            &a.get::<Vec<_>>("owned")?,
+            &a.get::<Vec<_>>("albums")?,
+        )),
+
+        // The queue: each takes the playing `order` and the `current` position.
+        "queue.playNext" => json_buffer(&edits::play_next(&order(a)?, current(a)?, &picked(a)?)),
+        "queue.playLast" => json_buffer(&edits::play_last(&order(a)?, current(a)?, &picked(a)?)),
+        "queue.moveBefore" => json_buffer(&edits::move_before(
+            &order(a)?,
+            current(a)?,
+            &picked(a)?,
+            a.get("before")?,
+        )),
+        "queue.nudge" => json_buffer(&edits::nudge(
+            &order(a)?,
+            current(a)?,
+            a.get("track")?,
+            a.get("offset")?,
+        )),
+        "queue.remove" => json_buffer(&edits::remove(&order(a)?, current(a)?, &picked(a)?)),
+        "queue.clearUpNext" => json_buffer(&edits::clear_up_next(&order(a)?, current(a)?)),
+        "queue.clearPlayed" => json_buffer(&edits::clear_played(&order(a)?, current(a)?)),
+        "queue.removeDuplicates" => json_buffer(&edits::remove_duplicates(
+            &order(a)?,
+            current(a)?,
+            &a.get::<Vec<_>>("keys")?,
+        )),
+        "queue.reverseUpNext" => json_buffer(&edits::reverse_up_next(&order(a)?, current(a)?)),
+        "queue.mixUpNext" => {
+            json_buffer(&edits::mix_up_next(&order(a)?, current(a)?, a.get("seed")?))
+        }
+        // The equaliser, as `{profile, filter, revision}`. `path` is the file it shares with the
+        // equaliser app.
+        "equaliser.read" => json_buffer(&equaliser::read(Path::new(a.text("path")?))?),
+        "equaliser.choose" => {
+            let path = Path::new(a.text("path")?);
+            // It applies here even when the app cannot be told.
+            json_buffer(&equaliser::choose(path, a.text("profile")?).0)
+        }
+        "playback.videoFilters" => {
+            let adjustments: Vec<(String, f64)> = a
+                .get::<Map<String, Value>>("adjustments")?
+                .into_iter()
+                .map(|(name, value)| (name, value.as_f64().unwrap_or(0.0)))
+                .collect();
+            json_buffer(&filters::video_filters(&adjustments, a.get("deinterlace")?))
+        }
+
+        // Settings and the rest.
+        "settings.search" => json_buffer(&search::find(
+            a.text("query")?,
+            &a.get::<Vec<_>>("entries")?,
+            a.get("limit")?,
+        )),
+        "settings.languagesFor" => json_buffer(&spec::default_languages(a.text("region")?)),
+        "settings.subtitleProperties" => {
+            let style: subtitles::Style = a.get("style")?;
+            json_buffer(&style.mpv_properties())
+        }
+        "settings.normaliseSidebar" => {
+            json_buffer(&sidebar::normalise(&a.get::<Vec<_>>("stored")?))
+        }
+        "settings.parseTransportLayout" => json_buffer(&TransportLayout::parse(a.text("text")?)),
+        "cd.nameDisc" => {
+            let release: Option<cd_metadata::LookupRelease> = a.get("release")?;
+            json_buffer(&cd_metadata::name_disc(
+                &a.get::<Vec<_>>("numbers")?,
+                &a.get("text")?,
+                release.as_ref(),
+                a.get("unknown")?,
+            ))
+        }
+        "cd.format" => json_buffer(&cd_rip::format_of(a.text("name")?)),
+        "cd.ripPlan" => json_buffer(&cd_rip::plan(
+            &a.get::<Vec<_>>("tracks")?,
+            a.text("format")?,
+            a.get("kbps")?,
+        )),
+
+        // Lyrics. Text to parse is the body. A `path` may be a stream's, which has none of its own.
+        "lyrics.parse" => json_buffer(&lyrics::parse_lrc(&text_of(body))),
+        "lyrics.read" => json_buffer(&Sheet::of(&lyrics::file::read(a.text("path")?))),
+        "lyrics.embed" => json_buffer(&lyrics::file::embed(a.text("path")?, a.text("lrc")?)?),
+
+        // Installed extensions. Each takes the `host`, and answers with a `value` and a `log`.
+        _ if method.starts_with("extensions.") => crate::extensions::call(method, a),
+
+        // Tags. Null, or false, for a file whose tags are not known here, which is then as it was.
+        "tags.read" => json_buffer(&known(details::read(Path::new(a.text("path")?)))?),
+        "tags.write" => {
+            let written = details::write(Path::new(a.text("path")?), &a.get("edit")?);
+            json_buffer(&known(written)?.is_some())
+        }
+        "tags.copy" => {
+            let source = Path::new(a.text("source")?);
+            let copied = details::copy(source, Path::new(a.text("destination")?));
+            json_buffer(&known(copied)?.is_some())
+        }
+
+        // Colours for the visualiser.
+        "visualiser.accentPalette" => {
+            let Colour(accent) = a.get("colour")?;
+            json_buffer(&visualiser::palette::of_accent(accent))
+        }
+        "visualiser.textPalette" => {
+            let colours: Vec<String> = a.get("colours")?;
+            json_buffer(&visualiser::palette::of_text(&colours))
+        }
+        "visualiser.picturePalette" => {
+            let pixels: Vec<u8> = a.get("pixels")?;
+            let picture = BgraImage::new(&pixels, a.get("width")?, a.get("height")?);
+            json_buffer(&picture.map(|p| visualiser::palette::of_picture(&p)))
+        }
+
+        // Portable devices. A `path` is where an iPod's drive is.
+        "devices.classify" => json_buffer(&devices::classify(&a.get("device")?)),
+        "devices.identify" => json_buffer(&devices::apple::identify(&a.get("clues")?)),
+        "devices.ask" => json_buffer(&devices::usbmux::ask(a.text("udid")?)),
+        "devices.telemetry" => json_buffer(&devices::telemetry::read(&a.get("answers")?)),
+        "devices.name" => json_buffer(&devices::ipod::name(Path::new(a.text("path")?))),
+        "devices.library" => json_buffer(&devices::ipod::library(Path::new(a.text("path")?))),
+        "devices.rename" => json_buffer(&devices::ipod::rename(
+            Path::new(a.text("path")?),
+            a.text("name")?,
+        )?),
+        "devices.wallpaper" => json_buffer(&devices::wallpapers::pick(
+            &a.get::<Vec<_>>("names")?,
+            a.text("version")?,
+            a.get("isPad")?,
+        )),
+
+        // Files. A picture to keep is the body.
+        "files.mediaKey" => json_buffer(&files::media_key(a.text("path")?)?),
+        "files.keepPicture" => json_buffer(&files::keep_picture(
+            Path::new(a.text("folder")?),
+            a.text("key")?,
+            body,
+        )?),
+        "files.plugins" => json_buffer(&plugins::plugins_in(Path::new(a.text("folder")?))),
+        "files.isPlugin" => json_buffer(&plugins::is_plugin(Path::new(a.text("path")?))),
+
+        _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
+    }
+}
+
+fn order(args: &Args) -> FfiResult<Vec<i32>> {
+    args.get("order")
+}
+
+fn current(args: &Args) -> FfiResult<i32> {
+    args.get("current")
+}
+
+fn picked(args: &Args) -> FfiResult<Vec<i32>> {
+    args.get("picked")
+}
+
+/// Takes a file that is not supported as an answer rather than a failure.
+fn known<T>(result: CoreResult<T>) -> FfiResult<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(CoreError::Unsupported(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::rise_buffer_free;
+    use std::ffi::CString;
+
+    fn call(method: &str, args: &str, body: &[u8]) -> Result<String, RiseStatus> {
+        let method = CString::new(method).expect("no NUL");
+        let args = CString::new(args).expect("no NUL");
+        let mut out = RiseBuffer::empty();
+        // SAFETY: valid strings, body and out pointer.
+        let status = unsafe {
+            rise_call(
+                method.as_ptr(),
+                args.as_ptr(),
+                body.as_ptr(),
+                body.len(),
+                &mut out,
+            )
+        };
+        if status != RiseStatus::Ok {
+            return Err(status);
+        }
+        // SAFETY: a buffer of `len` bytes from this library, copied and then freed once.
+        let text = unsafe {
+            String::from_utf8_lossy(std::slice::from_raw_parts(out.data, out.len)).into_owned()
+        };
+        // SAFETY: freed exactly once.
+        unsafe { rise_buffer_free(out) };
+        Ok(text)
+    }
+
+    #[test]
+    fn methods_answer_in_json() {
+        assert_eq!(
+            call("albums.baseTitle", r#"{"title":"Lover (Deluxe)"}"#, b"").as_deref(),
+            Ok("\"lover\"")
+        );
+        assert_eq!(
+            call(
+                "queue.playNext",
+                r#"{"order":[0,1,2],"current":0,"picked":[2]}"#,
+                b""
+            )
+            .as_deref(),
+            Ok("[0,2,1]")
+        );
+        assert_eq!(
+            call("lyrics.parse", "{}", b"[00:01.00]One").map(|text| text.contains("One")),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn mistakes_are_invalid_arguments() {
+        assert_eq!(call("nope", "{}", b""), Err(RiseStatus::InvalidArgument));
+        assert_eq!(
+            call("albums.baseTitle", "{}", b""),
+            Err(RiseStatus::InvalidArgument)
+        );
+        assert_eq!(
+            call("albums.baseTitle", "[]", b""),
+            Err(RiseStatus::InvalidArgument)
+        );
+    }
+}

@@ -23,7 +23,7 @@ internal sealed partial class OnboardingViewModel : ObservableObject
     public OnboardingViewModel(PlayerViewModel player)
     {
         this.player = player;
-        installedExtensions = ExtensionStore.ListInstalled().Count;
+        installedExtensions = ExtensionStore.Packages.Installed().Count;
         LibraryFolders.CollectionChanged += OnLibraryFoldersChanged;
     }
 
@@ -85,7 +85,7 @@ internal sealed partial class OnboardingViewModel : ObservableObject
 
     partial void OnStepIndexChanged(int value)
     {
-        if (CurrentStep == OnboardingStep.Done) installedExtensions = ExtensionStore.ListInstalled().Count;
+        if (CurrentStep == OnboardingStep.Done) installedExtensions = ExtensionStore.Packages.Installed().Count;
         OnPropertyChanged(nameof(CurrentStep));
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(IsLastStep));

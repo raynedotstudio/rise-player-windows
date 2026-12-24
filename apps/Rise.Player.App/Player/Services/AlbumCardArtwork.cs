@@ -65,9 +65,9 @@ internal static class AlbumCardArtwork
 
     private static async Task<Uri?> GetArtworkUriAsync(string mediaPath, bool cacheToDisk)
     {
-        if (StreamingLibraryStore.TryGetArtworkUrl(mediaPath, out var cover))
-            return Uri.TryCreate(cover, UriKind.Absolute, out var remote) ? remote : null;
-        if (MediaSource.IsStream(mediaPath)) return null;
+        // Apple Music and Spotify songs are online without being streams.
+        if (MediaSource.IsOnline(mediaPath))
+            return Uri.TryCreate(StreamingLibraryStore.CoverOf(mediaPath), UriKind.Absolute, out var cover) ? cover : null;
         if (MediaSource.IsDisc(mediaPath))
             return await AudioCdRegistry.LoadArtworkUriAsync(mediaPath, cacheToDisk).ConfigureAwait(false);
         if (!File.Exists(mediaPath)) return null;
@@ -75,14 +75,14 @@ internal static class AlbumCardArtwork
         try
         {
             var folder = ArtworkCache.FolderFor(CacheFolder, cacheToDisk);
-            var key = ArtworkCache.MediaFileKey(mediaPath);
+            var key = CoreFiles.MediaKey(mediaPath);
             var cachedPath = Path.Combine(folder, key + ".img");
             if (File.Exists(cachedPath)) return new Uri(cachedPath);
 
             var artwork = ReadEmbeddedArtwork(mediaPath) ?? ReadSiblingArtwork(mediaPath);
             if (artwork is null || artwork.Length == 0) return null;
 
-            return await ArtworkCache.StoreImageAsync(folder, key, artwork);
+            return new Uri(await Task.Run(() => CoreFiles.KeepPicture(folder, key, artwork)).ConfigureAwait(false));
         }
         catch (Exception ex)
         {

@@ -13,7 +13,7 @@ header = """
  */"""
 
 [export]
-include = ["RiseStatus", "RiseBuffer", "RiseCaptionRegion", "RiseRgb"]
+include = ["RiseStatus", "RiseBuffer", "RiseCaptionRegion", "RiseRgb", "RiseMediaAction", "RiseWebService"]
 
 [enum]
 rename_variants = "ScreamingSnakeCase"

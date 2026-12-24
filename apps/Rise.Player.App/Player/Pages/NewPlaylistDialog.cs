@@ -11,9 +11,6 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-/// <summary>What the user asked for in <see cref="NewPlaylistDialog"/>. The description and cover are optional.</summary>
-public sealed record NewPlaylist(string Name, string? Description = null, string? CoverPath = null);
-
 /// <summary>Asks for a new playlist's name, picture and description.</summary>
 internal static class NewPlaylistDialog
 {

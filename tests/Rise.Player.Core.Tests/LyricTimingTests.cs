@@ -8,58 +8,8 @@ namespace Rise.App.Player.Tests;
 [TestClass]
 public sealed class LyricTimingTests
 {
-    private static LyricLine Line(long timeMs, string text, params (long TimeMs, string Text)[] words) =>
-        new(timeMs, text, hasTimestamp: true, words.Select(word => new LyricWord(word.TimeMs, word.Text)).ToArray());
-
-    [TestMethod]
-    public void Build_ShowsTheIntroAndLongBreaksAsInterludes()
-    {
-        var rows = LyricTimeline.Build(new[] { Line(8_000, "One"), Line(12_000, "♪"), Line(30_000, "Two") });
-
-        CollectionAssert.AreEqual(
-            new[] { LyricRowKind.Interlude, LyricRowKind.Line, LyricRowKind.Interlude, LyricRowKind.Line },
-            rows.Select(row => row.Kind).ToArray());
-        Assert.AreEqual(0, rows[0].StartMs);
-        Assert.AreEqual(8_000, rows[0].EndMs);
-        Assert.AreEqual(30_000, rows[2].EndMs);
-    }
-
-    [TestMethod]
-    public void Build_LeavesOutShortPausesAndClosingNotes()
-    {
-        var rows = LyricTimeline.Build(new[] { Line(1_000, "One"), Line(3_000, ""), Line(4_500, "Two"), Line(9_000, "...") });
-        CollectionAssert.AreEqual(new[] { "One", "Two" }, rows.Select(row => row.Text).ToArray());
-    }
-
-    [TestMethod]
-    public void Build_UntimedLyricsAreNeverCurrent()
-    {
-        var rows = LyricTimeline.Build(new[] { new LyricLine(0, "One", hasTimestamp: false), new LyricLine(0, "Two", hasTimestamp: false) });
-        Assert.AreEqual(2, rows.Count);
-        Assert.AreEqual(-1, LyricTimeline.ActiveIndex(rows, 5_000));
-    }
-
-    [TestMethod]
-    public void Build_WordsEndWhenTheNextStartsOrTheyFadeOut()
-    {
-        var row = LyricTimeline.Build(new[] { Line(1_000, "Hello there", (1_000, "Hel"), (1_200, "lo "), (1_500, "there")), Line(60_000, "End") })[0];
-
-        Assert.AreEqual(1_200, row.Words[0].EndMs);
-        Assert.IsFalse(row.Words[0].EndsWord);
-        Assert.IsTrue(row.Words[1].EndsWord);
-        Assert.AreEqual("lo", row.Words[1].Text);
-        Assert.IsTrue(row.Words[2].EndMs is > 1_500 and < 4_000);
-        Assert.AreEqual(row.Words[2].EndMs, row.EndMs);
-    }
-
-    [TestMethod]
-    public void Build_ReadsSpacesGivenAsWordsOfTheirOwn()
-    {
-        var words = LyricTimeline.Build(new[] { Line(0, "a b", (0, "a"), (100, " "), (200, "b")) })[0].Words;
-        Assert.AreEqual(2, words.Count);
-        Assert.IsTrue(words[0].EndsWord);
-        Assert.AreEqual(200, words[0].EndMs);
-    }
+    private static LyricsState Timed(params long[] starts) =>
+        new(LyricsSheet.Empty with { Rows = starts.Select(start => new LyricRow(LyricRowKind.Line, "La", start, start + 1_000, IsTimed: true, [])).ToArray() });
 
     [TestMethod]
     [DataRow(0, -1)]
@@ -69,9 +19,12 @@ public sealed class LyricTimingTests
     [DataRow(90_000, 1)]
     public void ActiveIndex_IsTheLastRowThatHasStarted(long position, int expected)
     {
-        var rows = LyricTimeline.Build(new[] { Line(1_000, "One"), Line(3_000, "Two") });
-        Assert.AreEqual(expected, LyricTimeline.ActiveIndex(rows, position));
+        Assert.AreEqual(expected, Timed(1_000, 3_000).ActiveIndex(position));
     }
+
+    [TestMethod]
+    public void ActiveIndex_IsNoneForUntimedLyrics() =>
+        Assert.AreEqual(-1, new LyricsState(LyricsSheet.Empty with { Rows = [new LyricRow(LyricRowKind.Line, "La", 0, 0, IsTimed: false, [])] }).ActiveIndex(5_000));
 
     [TestMethod]
     public void Clock_GlidesOverSmallDifferences()

@@ -1,0 +1,1154 @@
+//! Apple Music and Spotify songs, played in full by the service's own web player. It runs out of
+//! sight in a web view, where the browser streams and decrypts the sound; the shell only opens the
+//! view, runs the scripts it is given there, and passes on what the page says. When the view is
+//! opened and closed, who is signed in to it, and what is playing, is decided here.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use url::Url;
+
+use super::sessions::Session;
+use super::{now_ms, Client, Response};
+use crate::playback::web::{linear_gain, Toggle, WebService, WebSession, WebState};
+use crate::streaming::apple::link::{
+    is_library_id, queue_path, song_id_of, station_id_of, DEFAULT_STOREFRONT,
+};
+use crate::streaming::apple::{bridge as apple_bridge, token};
+use crate::streaming::model::Provider;
+use crate::streaming::spotify::{bridge as spotify_bridge, id_of, TRACK_PREFIX};
+use crate::tasks::{both, lock, Shared, Task};
+
+const START_PATIENCE_MS: u64 = 45_000;
+const LOAD_PATIENCE_MS: u64 = 30_000;
+const LOOKUP_PATIENCE_MS: u64 = 10_000;
+/// The view takes a few hundred megabytes, so it is closed once nothing has used it for a while.
+/// The queue may soon come back to the service, and opening takes seconds, so not at once.
+const IDLE_MS: u64 = 180_000;
+/// How long before a Spotify sign-in runs out the page is opened to renew it.
+const RENEWAL_MARGIN_MS: i64 = 120_000;
+/// Apple's web app hands out developer tokens that last weeks. It is opened again a while before
+/// the saved one runs out.
+const RENEW_TOKEN_BEFORE_S: i64 = 7 * 24 * 3600;
+
+/// A text file on Apple's site: `MusicKit` needs the site's origin and cookies, not its web app,
+/// which takes far more memory.
+const LIGHT_PAGE: &str = "https://music.apple.com/robots.txt";
+const SPOTIFY_PAGE: &str = "https://open.spotify.com/";
+
+/// Nobody sees the page, so it is not laid out or painted. Its scripts, and the sound they play,
+/// go on.
+const HIDE_PAGE: &str = "if (window.top === window) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('body { display: none !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}
+";
+
+/// What the shell does with a player's web view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Order {
+    /// Open the view at `url`, with `script` run in every page before the page's own scripts.
+    /// Answered with a status of 200 once it is on its way there, or of 0 and the reason in words.
+    Start { url: String, script: String },
+    /// Go to `url`, also when the view is there already.
+    Go { url: String },
+    /// Run `script` in the page, after those before it. When the order has an id it is answered, as
+    /// `Start` is. `starts_item` is set for the one that starts a song.
+    #[serde(rename_all = "camelCase")]
+    Run { script: String, starts_item: bool },
+    /// Close the view and let go of its memory.
+    Close,
+}
+
+/// What the shell hears from a player.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum PlayerEvent {
+    /// The song has finished.
+    Completed,
+    /// The player broke down, for the reason in `detail`.
+    Failed { detail: String },
+    /// The service only played a clip of the song, which was stopped.
+    PreviewOnly,
+    /// A station has moved on to another song.
+    NowPlaying { song: NowPlaying },
+}
+
+/// The song a station is on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NowPlaying {
+    /// The station's place in the queue.
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub artwork_url: Option<String>,
+}
+
+/// Why an item was not opened. The shell has the words for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayerProblem {
+    /// Not something this service's player plays.
+    NotSupported,
+    /// The web view could not be opened.
+    NoView,
+    /// The page took too long to get ready.
+    NotStarted,
+    /// The listener has to sign in again.
+    SignIn,
+    /// The item took too long to start.
+    TooSlow,
+    /// The station would not play, and nothing else can play it.
+    StationFailed,
+    /// The song would not play here; another source can play it.
+    SongFailed,
+    /// No song can play here, such as without Spotify Premium; another source can play it.
+    Unavailable,
+}
+
+/// An item that was opened, or why it was not.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerOpened {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub problem: Option<PlayerProblem>,
+    /// What the service said about the problem.
+    pub detail: String,
+}
+
+/// Settings of a player; one that is not given stays as it is.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlayerSettings {
+    /// In percent.
+    pub volume: Option<i32>,
+    pub is_muted: Option<bool>,
+    /// How long songs fade in and out; 0 turns that off. Apple Music only.
+    pub crossfade_seconds: Option<u32>,
+    /// Whether songs louder than most are turned down. Apple Music only.
+    pub smart_volume: Option<bool>,
+}
+
+/// What a path in the queue has a player play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PlayerItem {
+    AppleSong(String),
+    Station(String),
+    SpotifyTrack(String),
+}
+
+impl PlayerItem {
+    fn parse(path: &str) -> Option<Self> {
+        let station = station_id_of(path).map(|id| Self::Station(id.to_owned()));
+        station
+            .or_else(|| song_id_of(path).map(|id| Self::AppleSong(id.to_owned())))
+            .or_else(|| id_of(path, TRACK_PREFIX).map(|id| Self::SpotifyTrack(id.to_owned())))
+    }
+
+    fn provider(&self) -> Provider {
+        match self {
+            Self::AppleSong(_) | Self::Station(_) => Provider::AppleMusic,
+            Self::SpotifyTrack(_) => Provider::Spotify,
+        }
+    }
+
+    /// The service's name for its kind, and its id.
+    fn parts(&self) -> (&'static str, &str) {
+        match self {
+            Self::AppleSong(id) => ("song", id),
+            Self::Station(id) => ("station", id),
+            Self::SpotifyTrack(id) => ("track", id),
+        }
+    }
+}
+
+struct Trouble(PlayerProblem, String);
+
+type Tried<T> = Result<T, Trouble>;
+
+fn trouble<T>(problem: PlayerProblem, detail: impl Into<String>) -> Tried<T> {
+    Err(Trouble(problem, detail.into()))
+}
+
+/// How opening the view went.
+#[derive(Debug, Clone)]
+struct Start(Result<(), String>);
+
+impl Default for Start {
+    fn default() -> Self {
+        Self(Err("The player was stopped.".into()))
+    }
+}
+
+/// How the page says a load went.
+#[derive(Debug, Clone, Default)]
+struct Loaded {
+    failure: Option<String>,
+    song: NowPlaying,
+    duration: i64,
+}
+
+/// A load the page has yet to answer.
+#[derive(Debug, Clone)]
+struct Load {
+    path: String,
+    is_station: bool,
+    answer: Arc<Shared<Loaded>>,
+}
+
+#[derive(Debug)]
+struct State {
+    /// Set while the shell has a place for the view.
+    is_attached: bool,
+    session: WebSession,
+    /// The view, from when it is first asked for until it is closed.
+    view: Option<Arc<Shared<Start>>>,
+    /// Whether the page is signed in, once it has said so.
+    ready: Arc<Shared<bool>>,
+    /// The sign-in Apple's light page was last started with; `None` while the web app is open.
+    light: Option<Session>,
+    /// A sign-in the light page did not work with. The web app is used until there is another.
+    rejected: Option<Session>,
+    /// Why no song can play here, as the page last said.
+    unavailable: Option<String>,
+    loads: HashMap<String, Load>,
+    last_load: u64,
+    /// The song the open station is on.
+    station: Option<NowPlaying>,
+    /// What is using the view for a moment.
+    users: usize,
+    /// Set from opening an item until it is stopped.
+    has_item: bool,
+    /// Counts the times the view was used, so that a wait for it to be idle knows it was not.
+    uses: u64,
+    tasks: Vec<Arc<Task>>,
+    volume: i32,
+    is_muted: bool,
+    crossfade: u32,
+    smart_volume: bool,
+}
+
+/// One service's player.
+#[derive(Debug)]
+pub(super) struct Player(Mutex<State>);
+
+impl Player {
+    pub fn new(provider: Provider) -> Self {
+        Self(Mutex::new(State {
+            is_attached: false,
+            session: WebSession::new(match provider {
+                Provider::AppleMusic => WebService::AppleMusic,
+                Provider::Spotify => WebService::Spotify,
+            }),
+            view: None,
+            ready: Shared::empty(),
+            light: None,
+            rejected: None,
+            unavailable: None,
+            loads: HashMap::new(),
+            last_load: 0,
+            station: None,
+            users: 0,
+            has_item: false,
+            uses: 0,
+            tasks: Vec::new(),
+            volume: 100,
+            is_muted: false,
+            crossfade: 0,
+            smart_volume: false,
+        }))
+    }
+}
+
+impl State {
+    /// The next page has yet to say whether it is signed in.
+    fn expect_ready(&mut self) {
+        self.ready = Shared::empty();
+    }
+
+    fn is_idle(&self) -> bool {
+        self.users == 0 && !self.has_item
+    }
+
+    fn volume_call(&self) -> String {
+        format!("setVolume({})", linear_gain(self.volume, self.is_muted))
+    }
+}
+
+/// The view is in use while this is around.
+struct Use<'a>(&'a Arc<Client>, Provider);
+
+impl Drop for Use<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.player(self.1).0).users -= 1;
+        self.0.rest(self.1);
+    }
+}
+
+fn name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::AppleMusic => "Apple Music",
+        Provider::Spotify => "Spotify",
+    }
+}
+
+/// The object the script defines in the page; what the app has the player do are its methods.
+fn bridge(provider: Provider) -> &'static str {
+    match provider {
+        Provider::AppleMusic => "__riseAppleMusic",
+        Provider::Spotify => "__riseSpotify",
+    }
+}
+
+fn page_script(provider: Provider) -> String {
+    let script = match provider {
+        Provider::AppleMusic => include_str!("../apple/bridge.js"),
+        Provider::Spotify => include_str!("../spotify/bridge.js"),
+    };
+    format!("{HIDE_PAGE}{script}")
+}
+
+/// The text as a script has it.
+fn quoted(text: &str) -> String {
+    Value::from(text).to_string()
+}
+
+impl Client {
+    fn player(&self, provider: Provider) -> &Player {
+        match provider {
+            Provider::AppleMusic => &self.apple_player,
+            Provider::Spotify => &self.spotify_player,
+        }
+    }
+
+    /// The shell has a place for this service's web view, or no longer does.
+    pub fn attach_player(&self, provider: Provider, is_attached: bool) {
+        let tasks = {
+            let mut state = lock(&self.player(provider).0);
+            state.is_attached = is_attached;
+            if is_attached {
+                return;
+            }
+            state.view = None;
+            state.session.close();
+            state.expect_ready();
+            state.loads.clear();
+            std::mem::take(&mut state.tasks)
+        };
+        tasks.iter().for_each(|task| task.cancel());
+    }
+
+    pub(super) fn close_players(&self) {
+        self.attach_player(Provider::AppleMusic, false);
+        self.attach_player(Provider::Spotify, false);
+    }
+
+    /// Whether full Spotify songs can play here, as far as is known.
+    pub fn spotify_plays(&self) -> bool {
+        lock(&self.spotify_player.0).unavailable.is_none()
+    }
+
+    /// Opens the view in the background when the listener is signed in, so that the first song
+    /// starts as quickly as the rest. Spotify's page also renews the sign-in, which lasts an hour.
+    pub fn warm_up_player(self: &Arc<Self>, provider: Provider) {
+        let is_signed_in = match provider {
+            Provider::AppleMusic => self.session(provider).is_some(),
+            Provider::Spotify => self.has_signed_in(provider),
+        };
+        if is_signed_in {
+            self.warm_up(provider, false);
+        }
+    }
+
+    /// A new sign-in reaches the page only when it is loaded again, which is done now rather than
+    /// for the next song.
+    pub(super) fn player_follows(self: &Arc<Self>, provider: Provider) {
+        if self.session(provider).is_none() {
+            return;
+        }
+        {
+            let mut state = lock(&self.player(provider).0);
+            if state.ready.known().is_some() {
+                state.expect_ready();
+            }
+            // Another account may have Premium.
+            state.unavailable = None;
+        }
+        self.warm_up(provider, true);
+    }
+
+    fn warm_up(self: &Arc<Self>, provider: Provider, reload: bool) {
+        // The app gets to finish starting first.
+        let delay = match provider {
+            Provider::AppleMusic => 3_000,
+            Provider::Spotify => 4_000,
+        };
+        self.in_background(provider, move |client| async move {
+            client.net.pause(delay).await;
+            let _use = client.use_player(provider);
+            // The first item opens the view itself when this does not.
+            if let Err(Trouble(problem, detail)) = client.try_warm_up(provider, reload).await {
+                client.net.log(format!(
+                    "Warming the {} player failed: {problem:?} {detail}",
+                    name(provider)
+                ));
+            }
+        });
+    }
+
+    async fn try_warm_up(self: &Arc<Self>, provider: Provider, reload: bool) -> Tried<()> {
+        self.open_view(provider, reload).await?;
+        match provider {
+            Provider::AppleMusic => {
+                self.ready(provider).await?;
+                self.tell_page(provider, "warmUp()");
+            }
+            Provider::Spotify => {
+                self.is_ready(provider).await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn in_background<F: Future<Output = ()> + Send + 'static>(
+        self: &Arc<Self>,
+        provider: Provider,
+        work: impl FnOnce(Arc<Self>) -> F,
+    ) {
+        if !lock(&self.player(provider).0).is_attached {
+            return;
+        }
+        let task = Task::start(work(Arc::clone(self)));
+        let mut state = lock(&self.player(provider).0);
+        state.tasks.retain(|task| !task.is_over());
+        if state.is_attached {
+            state.tasks.push(task);
+        } else {
+            drop(state);
+            task.cancel();
+        }
+    }
+
+    // How long the view is kept.
+
+    fn use_player(self: &Arc<Self>, provider: Provider) -> Use<'_> {
+        let mut state = lock(&self.player(provider).0);
+        state.users += 1;
+        state.uses += 1;
+        Use(self, provider)
+    }
+
+    /// Closes the view when nothing uses it for a while from now on.
+    fn rest(self: &Arc<Self>, provider: Provider) {
+        let uses = {
+            let mut state = lock(&self.player(provider).0);
+            if !state.is_idle() {
+                return;
+            }
+            state.uses += 1;
+            state.uses
+        };
+        self.in_background(provider, move |client| async move {
+            client.net.pause(IDLE_MS).await;
+            if client.close_view(provider, uses) {
+                client.renew_later(provider, uses).await;
+            }
+        });
+    }
+
+    /// False when the view was used meanwhile.
+    fn close_view(&self, provider: Provider, uses: u64) -> bool {
+        {
+            let mut state = lock(&self.player(provider).0);
+            if state.uses != uses || !state.is_idle() {
+                return false;
+            }
+            // One that never opened has nothing to close.
+            if !matches!(
+                state.view.as_ref().and_then(|v| v.known()),
+                Some(Start(Ok(())))
+            ) {
+                return true;
+            }
+            state.view = None;
+            state.expect_ready();
+            // Said before anyone can ask for the view again, so that the shell hears it in order.
+            self.shell().player_order(0, provider, &Order::Close);
+        }
+        self.net
+            .log(format!("{} player closed while unused.", name(provider)));
+        true
+    }
+
+    /// Only Spotify's page can renew its sign-in, so it is opened shortly before that runs out.
+    async fn renew_later(self: &Arc<Self>, provider: Provider, uses: u64) {
+        let expiry = self.session(provider).and_then(|s| s.expires_at);
+        let (Provider::Spotify, Some(expiry)) = (provider, expiry) else {
+            return;
+        };
+        let wait = expiry - now_ms() - RENEWAL_MARGIN_MS;
+        self.net.pause(u64::try_from(wait).unwrap_or(0)).await;
+        if lock(&self.player(provider).0).uses == uses {
+            self.warm_up_player(provider);
+        }
+    }
+
+    // The page.
+
+    /// Opens the view, or loads its page again so that it picks up a newer sign-in.
+    async fn open_view(self: &Arc<Self>, provider: Provider, reload: bool) -> Tried<()> {
+        let (view, is_new) = {
+            let mut state = lock(&self.player(provider).0);
+            if !state.is_attached {
+                return trouble(PlayerProblem::NoView, "The player is shutting down.");
+            }
+            let known = state.view.clone();
+            match known.filter(|v| !matches!(v.known(), Some(Start(Err(_))))) {
+                Some(view) => (view, false),
+                None => {
+                    let view = Shared::empty();
+                    state.view = Some(Arc::clone(&view));
+                    (view, true)
+                }
+            }
+        };
+        if is_new {
+            let (client, order) = (
+                Arc::clone(self),
+                Order::Start {
+                    url: self.start_url(provider),
+                    script: page_script(provider),
+                },
+            );
+            view.run(async move { Start(client.do_order(provider, &order).await) });
+        }
+        if let Err(why) = view.get().await.0 {
+            return trouble(PlayerProblem::NoView, why);
+        }
+        if reload && !is_new {
+            let url = self.start_url(provider);
+            self.shell().player_order(0, provider, &Order::Go { url });
+        }
+        Ok(())
+    }
+
+    fn start_url(&self, provider: Provider) -> String {
+        if provider == Provider::Spotify {
+            return SPOTIFY_PAGE.into();
+        }
+        let saved = self.session(provider);
+        let mut state = lock(&self.player(provider).0);
+        state.light = saved
+            .clone()
+            .filter(|saved| works_on_light_page(saved) && state.rejected.as_ref() != Some(saved));
+        if state.light.is_some() {
+            return LIGHT_PAGE.into();
+        }
+        // Any page of the web app has the player. The search page has the least else on it.
+        let storefront = saved.and_then(|saved| saved.storefront);
+        let storefront = storefront.filter(|s| !s.trim().is_empty());
+        let storefront = storefront.as_deref().unwrap_or(DEFAULT_STOREFRONT);
+        format!("https://music.apple.com/{storefront}/search")
+    }
+
+    async fn do_order(&self, provider: Provider, order: &Order) -> Result<(), String> {
+        let Response { status, body, .. } = self
+            .net
+            .ask(|shell, id| shell.player_order(id, provider, order))
+            .await;
+        if status == 200 {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&body).into_owned())
+        }
+    }
+
+    /// Has the page do something, if its script is there.
+    fn tell_page(&self, provider: Provider, call: &str) {
+        if lock(&self.player(provider).0).view.is_none() {
+            return;
+        }
+        self.shell()
+            .player_order(0, provider, &run_order(provider, call, false));
+    }
+
+    /// The page has loaded, and is now at `url`.
+    pub fn player_page_loaded(&self, provider: Provider, url: &str) {
+        let light = lock(&self.player(provider).0).light.clone();
+        if let Some(session) = light.filter(|_| url == LIGHT_PAGE) {
+            let user = session.secondary_token.unwrap_or_default();
+            let tokens = (quoted(&session.access_token), quoted(&user));
+            self.tell_page(provider, &format!("configure({}, {})", tokens.0, tokens.1));
+        }
+    }
+
+    /// Waits for the page to say whether it is signed in with a player.
+    async fn is_ready(&self, provider: Provider) -> Tried<bool> {
+        let ready = Arc::clone(&lock(&self.player(provider).0).ready);
+        match self.net.within(START_PATIENCE_MS, ready.get()).await {
+            Some(is_ready) => Ok(is_ready),
+            None => trouble(PlayerProblem::NotStarted, ""),
+        }
+    }
+
+    /// Opens the view and waits for its player. A page that is not signed in is loaded again once:
+    /// the listener may have signed in since, and Apple's web app takes over from a light page that
+    /// did not work.
+    async fn ready(self: &Arc<Self>, provider: Provider) -> Tried<()> {
+        self.open_view(provider, false).await?;
+        if self.is_ready(provider).await? {
+            return Ok(());
+        }
+        self.check_available(provider)?;
+        let saved = self.session(provider);
+        {
+            let mut state = lock(&self.player(provider).0);
+            // The light page has failed with this sign-in, unless there has been another since.
+            if state.light.is_some() && state.light == saved {
+                state.rejected = saved;
+            }
+            state.expect_ready();
+        }
+        self.open_view(provider, true).await?;
+        if self.is_ready(provider).await? {
+            return Ok(());
+        }
+        self.check_available(provider)?;
+        trouble(PlayerProblem::SignIn, "")
+    }
+
+    fn check_available(&self, provider: Provider) -> Tried<()> {
+        match lock(&self.player(provider).0).unavailable.clone() {
+            Some(why) => trouble(PlayerProblem::Unavailable, why),
+            None => Ok(()),
+        }
+    }
+
+    // Playing.
+
+    /// Opens an item and starts it. It is played by the service its path belongs to.
+    pub async fn open_in_player(self: &Arc<Self>, path: &str) -> PlayerOpened {
+        let opened = match PlayerItem::parse(path) {
+            Some(item) => self.try_open(path, &item).await,
+            None => trouble(PlayerProblem::NotSupported, path),
+        };
+        opened.unwrap_or_else(|Trouble(problem, detail)| PlayerOpened {
+            problem: Some(problem),
+            detail,
+            ..PlayerOpened::default()
+        })
+    }
+
+    async fn try_open(self: &Arc<Self>, path: &str, item: &PlayerItem) -> Tried<PlayerOpened> {
+        let provider = item.provider();
+        let (kind, id) = item.parts();
+        let is_station = matches!(item, PlayerItem::Station(_));
+        self.check_available(provider)?;
+        {
+            let mut state = lock(&self.player(provider).0);
+            state.has_item = true;
+            state.uses += 1;
+        }
+        let title = format!("{} {kind} {id}", name(provider));
+        self.net.log(format!("Opening {title}."));
+        // The catalogue's song is looked up while the player starts. A library song without one is
+        // tried as it is.
+        let (ready, catalog_id) = both(self.ready(provider), self.catalog_id_of(item)).await;
+        ready?;
+        let id = catalog_id.as_deref().unwrap_or(id);
+
+        let load = Shared::empty();
+        let (request, settings) = {
+            let mut state = lock(&self.player(provider).0);
+            state.last_load += 1;
+            let request = state.last_load.to_string();
+            let pending = Load {
+                path: path.to_owned(),
+                is_station,
+                answer: Arc::clone(&load),
+            };
+            state.loads.insert(request.clone(), pending);
+            state.session.close();
+            state.station = None;
+            // Told before every item, as the page may have been loaded again since.
+            let mut settings = vec![state.volume_call()];
+            if provider == Provider::AppleMusic {
+                settings.push(format!("setCrossfade({})", state.crossfade));
+                settings.push(format!("setSmartVolume({})", state.smart_volume));
+            }
+            (request, settings)
+        };
+        for call in &settings {
+            self.tell_page(provider, call);
+        }
+        let call = match provider {
+            Provider::AppleMusic => format!("load({}, '{kind}', {})", quoted(&request), quoted(id)),
+            Provider::Spotify => format!("load({}, {})", quoted(&request), quoted(id)),
+        };
+        let order = run_order(provider, &call, true);
+        let loading = async {
+            self.do_order(provider, &order).await?;
+            Ok::<_, String>(load.get().await)
+        };
+        let loaded = self.net.within(LOAD_PATIENCE_MS, loading).await;
+        lock(&self.player(provider).0).loads.remove(&request);
+        let loaded = match loaded {
+            None => return trouble(PlayerProblem::TooSlow, kind),
+            Some(Err(why)) => return trouble(PlayerProblem::NoView, why),
+            Some(Ok(loaded)) => loaded,
+        };
+        if let Some(why) = loaded.failure {
+            self.net.log(format!("{title} could not be started: {why}"));
+            self.check_available(provider)?;
+            let problem = if is_station {
+                PlayerProblem::StationFailed
+            } else {
+                PlayerProblem::SongFailed
+            };
+            return trouble(problem, why);
+        }
+        Ok(PlayerOpened {
+            title: loaded.song.title,
+            artist: loaded.song.artist,
+            album: loaded.song.album,
+            ..PlayerOpened::default()
+        })
+    }
+
+    /// `None` for what has a catalogue id already or no match there, and when the lookup fails: the
+    /// song is then tried with the id it has.
+    async fn catalog_id_of(self: &Arc<Self>, item: &PlayerItem) -> Option<String> {
+        let PlayerItem::AppleSong(id) = item else {
+            return None;
+        };
+        if !is_library_id(id) {
+            return None;
+        }
+        let known = queue_path(id).and_then(|path| self.known_song(&path));
+        let lookup = self.catalog_song_id(id, known);
+        let why = match self.net.within(LOOKUP_PATIENCE_MS, lookup).await {
+            Some(Ok(found)) => return found,
+            Some(Err(error)) => error.to_string(),
+            None => "it took too long".into(),
+        };
+        self.net
+            .log(format!("Finding the catalog song for {id} failed: {why}"));
+        None
+    }
+
+    /// Has the player look up the song that plays next, so that it starts sooner. Does nothing
+    /// while the player is not running.
+    pub fn prepare_in_player(self: &Arc<Self>, path: &str) {
+        let Some(item @ PlayerItem::AppleSong(_)) = PlayerItem::parse(path) else {
+            return;
+        };
+        let provider = Provider::AppleMusic;
+        if lock(&self.player(provider).0).ready.known() != Some(true) {
+            return;
+        }
+        self.in_background(provider, move |client| async move {
+            // The id must be the one the song will be opened with.
+            let catalog_id = client.catalog_id_of(&item).await;
+            let id = catalog_id.as_deref().unwrap_or(item.parts().1);
+            client.tell_page(provider, &format!("prepare({})", quoted(id)));
+        });
+    }
+
+    pub fn player_state(&self, provider: Provider) -> WebState {
+        lock(&self.player(provider).0).session.state(Instant::now())
+    }
+
+    /// The song the open station is on.
+    pub fn player_station_song(&self, provider: Provider) -> Option<NowPlaying> {
+        let state = lock(&self.player(provider).0);
+        let is_open = state.session.state(Instant::now()).has_media;
+        state.station.clone().filter(|_| is_open)
+    }
+
+    pub fn toggle_player(&self, provider: Provider) {
+        let toggle = lock(&self.player(provider).0)
+            .session
+            .toggle(Instant::now());
+        match toggle {
+            Toggle::Nothing => {}
+            Toggle::Play => self.tell_page(provider, "play()"),
+            Toggle::Pause => self.tell_page(provider, "pause()"),
+        }
+    }
+
+    /// Moves a station on to its next song.
+    pub fn skip_in_player(&self, provider: Provider) {
+        if self.player_station_song(provider).is_some() {
+            self.tell_page(provider, "skip()");
+        }
+    }
+
+    pub fn stop_player(self: &Arc<Self>, provider: Provider) {
+        let had_item = {
+            let mut state = lock(&self.player(provider).0);
+            state.session.close();
+            state.station = None;
+            std::mem::take(&mut state.has_item)
+        };
+        if had_item {
+            self.rest(provider);
+        }
+        self.tell_page(provider, "stop()");
+    }
+
+    pub fn seek_player(&self, provider: Provider, position: i64) {
+        let is_open = lock(&self.player(provider).0)
+            .session
+            .seek(position, Instant::now());
+        if !is_open {
+            return;
+        }
+        let position = position.max(0);
+        match provider {
+            Provider::AppleMusic => {
+                let (seconds, rest) = (position / 1000, position % 1000);
+                self.tell_page(provider, &format!("seek({seconds}.{rest:03})"));
+            }
+            Provider::Spotify => self.tell_page(provider, &format!("seek({position})")),
+        }
+    }
+
+    pub fn set_up_player(&self, provider: Provider, settings: &PlayerSettings) {
+        let calls = {
+            let mut state = lock(&self.player(provider).0);
+            let mut calls = Vec::new();
+            state.volume = settings.volume.unwrap_or(state.volume).max(0);
+            state.is_muted = settings.is_muted.unwrap_or(state.is_muted);
+            if settings.volume.is_some() || settings.is_muted.is_some() {
+                calls.push(state.volume_call());
+            }
+            if let Some(seconds) = settings.crossfade_seconds {
+                state.crossfade = seconds;
+                calls.push(format!("setCrossfade({seconds})"));
+            }
+            if let Some(is_on) = settings.smart_volume.filter(|on| *on != state.smart_volume) {
+                state.smart_volume = is_on;
+                calls.push(format!("setSmartVolume({is_on})"));
+            }
+            calls
+        };
+        for call in &calls {
+            self.tell_page(provider, call);
+        }
+    }
+
+    // What the page says.
+
+    /// A page of the view, at `source`, said something. Only the service's own page is listened to.
+    pub fn player_message(self: &Arc<Self>, provider: Provider, source: &str, message: &Value) {
+        let host = match provider {
+            Provider::AppleMusic => "music.apple.com",
+            Provider::Spotify => "open.spotify.com",
+        };
+        let is_own = Url::parse(source).is_ok_and(|url| url.host_str() == Some(host));
+        if !is_own {
+            return;
+        }
+        let json = message.to_string();
+        match provider {
+            Provider::AppleMusic => {
+                if let Some(message) = apple_bridge::parse_message(json.as_bytes()) {
+                    self.on_apple_message(message);
+                }
+            }
+            Provider::Spotify => {
+                if let Some(message) = spotify_bridge::parse_message(json.as_bytes()) {
+                    self.on_spotify_message(message);
+                }
+            }
+        }
+    }
+
+    fn on_apple_message(&self, message: apple_bridge::Message) {
+        let provider = Provider::AppleMusic;
+        match message.kind {
+            "ready" => {
+                self.set_ready(provider, message.is_authorized);
+                self.net.log(format!(
+                    "Apple Music player ready, signed in: {}. {}",
+                    message.is_authorized, message.message
+                ));
+            }
+            "session" => self.on_apple_session(message),
+            "loaded" => {
+                self.net.log(format!(
+                    "Apple Music started a {} s item: queued in {} ms, started in {} ms. {}",
+                    message.catalog_duration_ms / 1000,
+                    message.queue_ms,
+                    message.start_ms,
+                    message.diagnostics
+                ));
+                let loaded = Loaded {
+                    failure: None,
+                    duration: message.catalog_duration_ms,
+                    song: apple_song(&message, String::new()),
+                };
+                self.finish_load(provider, &message.request_id, loaded);
+            }
+            "loadFailed" => self.fail_load(provider, &message.request_id, message.message),
+            "nowPlaying" => {
+                let song = {
+                    let mut state = lock(&self.player(provider).0);
+                    let Some(path) = state.station.as_ref().map(|song| song.path.clone()) else {
+                        return;
+                    };
+                    // Each song a station moves on to starts its own clock and preview check.
+                    if !state.session.next_song(message.catalog_duration_ms) {
+                        return;
+                    }
+                    let song = apple_song(&message, path);
+                    state.station = Some(song.clone());
+                    song
+                };
+                self.shell()
+                    .player_event(provider, &PlayerEvent::NowPlaying { song });
+            }
+            "state" => {
+                let is_full = lock(&self.player(provider).0).session.report(
+                    message.position_ms,
+                    message.duration_ms,
+                    message.is_playing,
+                    Instant::now(),
+                );
+                if !is_full {
+                    self.net.log(format!(
+                        "Apple Music played a {} s preview instead of the full song.",
+                        message.duration_ms / 1000
+                    ));
+                    self.tell_page(provider, "stop()");
+                    self.shell()
+                        .player_event(provider, &PlayerEvent::PreviewOnly);
+                }
+            }
+            "ended" => self.on_ended(provider),
+            "warmedUp" => self.net.log(format!(
+                "Apple Music warm-up {} ({} ms).",
+                message.message, message.start_ms
+            )),
+            "note" => self.net.log(message.message),
+            "error" => {
+                self.net
+                    .log(format!("Apple Music player error: {}", message.message));
+                self.on_error(provider, true, message.message);
+            }
+            _ => {}
+        }
+    }
+
+    /// Apple's web app renews the sign-in, and either page knows the account's country. Saving them
+    /// keeps the light page and the app's other requests signed in, and in the right catalogue.
+    fn on_apple_session(&self, message: apple_bridge::Message) {
+        if message.developer_token.trim().is_empty() || message.user_token.trim().is_empty() {
+            return;
+        }
+        let saved = self.session(Provider::AppleMusic);
+        let storefront = Some(message.storefront).filter(|s| !s.trim().is_empty());
+        let renewed = Session {
+            provider: Provider::AppleMusic,
+            access_token: message.developer_token,
+            secondary_token: Some(message.user_token),
+            storefront: storefront.or_else(|| saved.as_ref()?.storefront.clone()),
+            expires_at: None,
+        };
+        if saved.as_ref() != Some(&renewed) {
+            let mut state = lock(&self.player(Provider::AppleMusic).0);
+            if state.light.is_some() {
+                state.light = Some(renewed.clone());
+            }
+            drop(state);
+            self.renew(renewed);
+            self.net.log("Apple Music sign-in renewed.");
+        }
+    }
+
+    fn on_spotify_message(self: &Arc<Self>, message: spotify_bridge::Message) {
+        let provider = Provider::Spotify;
+        match message.kind {
+            "ready" => {
+                self.set_ready(provider, true);
+                self.net.log("Spotify player ready.");
+            }
+            "unavailable" => {
+                self.net.log(format!(
+                    "Spotify can't play full tracks here: {}",
+                    message.message
+                ));
+                let ready = {
+                    let mut state = lock(&self.player(provider).0);
+                    state.unavailable = Some(message.message);
+                    Arc::clone(&state.ready)
+                };
+                ready.finish(false);
+                // Spotify in Rise is for Premium accounts only; one signed in before that was
+                // checked is signed out.
+                if message.premium_required {
+                    self.sign_out(provider);
+                }
+            }
+            "token" => self.on_spotify_token(message),
+            "loaded" => {
+                self.net.log(format!(
+                    "Spotify started a {} s track in {} ms.",
+                    message.duration_ms / 1000,
+                    message.start_ms
+                ));
+                let loaded = Loaded {
+                    failure: None,
+                    duration: message.duration_ms,
+                    song: NowPlaying {
+                        title: message.title,
+                        artist: message.artist,
+                        album: message.album,
+                        ..NowPlaying::default()
+                    },
+                };
+                self.finish_load(provider, &message.request_id, loaded);
+            }
+            "loadFailed" => self.fail_load(provider, &message.request_id, message.message),
+            "state" => {
+                // Spotify has no preview clips to tell from a song.
+                let _ = lock(&self.player(provider).0).session.report(
+                    message.position_ms,
+                    message.duration_ms,
+                    message.is_playing,
+                    Instant::now(),
+                );
+            }
+            "ended" => self.on_ended(provider),
+            "error" => {
+                self.net
+                    .log(format!("Spotify player error: {}", message.message));
+                let had_item = lock(&self.player(provider).0)
+                    .session
+                    .failed(Instant::now());
+                self.on_error(provider, had_item, message.message);
+            }
+            _ => {}
+        }
+    }
+
+    /// The page renews its own token. Saving it keeps the app's other Spotify requests signed in.
+    fn on_spotify_token(&self, message: spotify_bridge::Message) {
+        if message.access_token.trim().is_empty() {
+            return;
+        }
+        // Spotify's private endpoints need the client token too; without one, this waits for the
+        // next renewal.
+        let client_token = Some(message.client_token).filter(|t| !t.trim().is_empty());
+        let client_token =
+            client_token.or_else(|| self.session(Provider::Spotify)?.secondary_token);
+        let Some(client_token) = client_token.filter(|t| !t.trim().is_empty()) else {
+            return;
+        };
+        let expiry = message.expires_at_ms;
+        self.renew(Session {
+            provider: Provider::Spotify,
+            access_token: message.access_token,
+            secondary_token: Some(client_token),
+            storefront: None,
+            expires_at: Some(if expiry > 0 {
+                expiry
+            } else {
+                now_ms() + 50 * 60_000
+            }),
+        });
+    }
+
+    /// A later sign-in or sign-out inside the page replaces the answer the next item sees.
+    fn set_ready(&self, provider: Provider, is_ready: bool) {
+        let ready = {
+            let mut state = lock(&self.player(provider).0);
+            if state.ready.known().is_some() {
+                state.expect_ready();
+            }
+            Arc::clone(&state.ready)
+        };
+        ready.finish(is_ready);
+    }
+
+    /// The item counts as open from here on, so that the reports that follow are its own.
+    fn finish_load(&self, provider: Provider, request: &str, loaded: Loaded) {
+        let answer = {
+            let mut state = lock(&self.player(provider).0);
+            let Some(load) = state.loads.get(request).cloned() else {
+                return;
+            };
+            if loaded.failure.is_none() {
+                state.session.opened(loaded.duration, load.is_station);
+                // The player names a station's first song before the station counts as open.
+                state.station = load.is_station.then(|| NowPlaying {
+                    path: load.path,
+                    ..loaded.song.clone()
+                });
+            }
+            load.answer
+        };
+        answer.finish(loaded);
+    }
+
+    fn fail_load(&self, provider: Provider, request: &str, why: String) {
+        let loaded = Loaded {
+            failure: Some(why),
+            ..Loaded::default()
+        };
+        self.finish_load(provider, request, loaded);
+    }
+
+    fn on_ended(&self, provider: Provider) {
+        if lock(&self.player(provider).0).session.ended() {
+            self.shell().player_event(provider, &PlayerEvent::Completed);
+        }
+    }
+
+    /// A failure while an item is being loaded is reported by the load instead.
+    fn on_error(&self, provider: Provider, had_item: bool, detail: String) {
+        if had_item && lock(&self.player(provider).0).loads.is_empty() {
+            self.shell()
+                .player_event(provider, &PlayerEvent::Failed { detail });
+        }
+    }
+}
+
+fn run_order(provider: Provider, call: &str, starts_item: bool) -> Order {
+    let bridge = bridge(provider);
+    Order::Run {
+        script: format!("window.{bridge} && window.{bridge}.{call};"),
+        starts_item,
+    }
+}
+
+/// Whether `MusicKit` alone can be started with a sign-in.
+fn works_on_light_page(session: &Session) -> bool {
+    let has_user = session
+        .secondary_token
+        .as_ref()
+        .is_some_and(|t| !t.is_empty());
+    let runs_out = token::expires_at(&session.access_token)
+        .is_some_and(|expiry| expiry.saturating_sub(now_ms() / 1000) <= RENEW_TOKEN_BEFORE_S);
+    !session.access_token.is_empty() && has_user && !runs_out
+}
+
+fn apple_song(message: &apple_bridge::Message, path: String) -> NowPlaying {
+    NowPlaying {
+        path,
+        title: message.title.clone(),
+        artist: message.artist.clone(),
+        album: message.album.clone(),
+        artwork_url: Some(message.artwork_url.clone()).filter(|url| !url.trim().is_empty()),
+    }
+}

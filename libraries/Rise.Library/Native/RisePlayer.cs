@@ -1,0 +1,271 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using static Rise.Library.Native.RiseInterop;
+
+namespace Rise.Library.Native;
+
+/// <summary>What a <see cref="RisePlayer"/> starts with.</summary>
+public sealed record RisePlayerSettings
+{
+    /// <summary>mpv options of this shell's own, such as the audio device. They win over the player's.</summary>
+    public Dictionary<string, string> Options { get; init; } = [];
+
+    /// <summary>Where measured loudness is kept. Songs are not measured without it.</summary>
+    public string? LoudnessLog { get; init; }
+
+    public int Volume { get; init; }
+    public int VolumeBoost { get; init; }
+    public int CrossfadeSeconds { get; init; }
+    public bool SmartVolume { get; init; }
+}
+
+public enum RiseMediaKind
+{
+    File,
+    Stream,
+    /// <summary>A song on a video site, of which only the sound is wanted.</summary>
+    Music,
+    /// <summary>A DVD or Blu-ray.</summary>
+    Disc,
+    AudioCd,
+}
+
+/// <summary>A media address that was looked up ahead of time, and the browser name it was given out to.</summary>
+public sealed record RiseDirectStream(string Url, string? UserAgent);
+
+/// <summary>What to open, and how. <see cref="Url"/> is what mpv opens when that is not <see cref="Path"/>.</summary>
+public sealed record RiseLoadRequest(string Path)
+{
+    public RiseMediaKind Kind { get; init; }
+    public string? Url { get; init; }
+    public RiseDirectStream? Direct { get; init; }
+    public string Referrer { get; init; } = "";
+
+    /// <summary>The drive or image file of a disc.</summary>
+    public string? Device { get; init; }
+
+    /// <summary>Whether to give a moving spectrum as the picture of a sound.</summary>
+    public bool Spectrum { get; init; }
+
+    public long PositionMs { get; init; }
+    public bool Paused { get; init; }
+
+    /// <summary>Preferred languages, as mpv's <c>alang</c>. Null leaves them as they are.</summary>
+    public string? AudioLanguages { get; init; }
+
+    public string? SubtitleLanguages { get; init; }
+}
+
+/// <summary>How many of each kind of track the open item has, and what can be done with it.</summary>
+public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapters, bool Seekable);
+
+/// <summary>What the open item says about itself. <see cref="MediaTitle"/> falls back to the file name.</summary>
+public sealed record RiseMetadata(string Title, string MediaTitle, string Artist, string Album, string[] Tracks);
+
+public sealed record RiseLoaded(RiseFeatures Features, RiseMetadata Metadata);
+
+public enum RiseTrackKind { Audio, Subtitle, Video }
+
+public sealed record RiseTrack(
+    RiseTrackKind Kind, int Id, string Title, string Language, string Codec,
+    bool Selected, bool Secondary, int Width, int Height, long Bitrate);
+
+public sealed record RiseAudioDevice(string Name, string Description);
+
+public enum RisePlayerEventKind { Completed, Advanced, Failed, VideoSize }
+
+/// <summary>Something that happened while playing. The members that go with other kinds are left at their defaults.</summary>
+public sealed record RisePlayerEvent(RisePlayerEventKind Event, string Path = "", string Message = "", int Width = 0, int Height = 0);
+
+/// <summary>Where the open item is.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct RisePlayerState
+{
+    private readonly byte playing;
+    private readonly byte seekable;
+    public readonly long PositionMs;
+    public readonly long DurationMs;
+
+    public bool Playing => playing != 0;
+    public bool Seekable => seekable != 0;
+}
+
+/// <summary>A chapter of a video or a long recording. An intro is an opening the viewer may want to skip.</summary>
+public sealed record RiseChapter(string Title, double TimeMs, double EndMs, bool IsIntro);
+
+/// <summary>
+/// The player shared with the macOS and Linux apps (<c>native/rise-mpv</c>): it opens items, moves on to the next one
+/// without a gap or with a crossfade, and keeps songs at one loudness. This shell draws the picture, with a render
+/// context it makes on <see cref="MpvHandle"/>. Every member may be used from any thread.
+/// </summary>
+public sealed unsafe class RisePlayer : IDisposable
+{
+    private readonly RisePlayerHandle player;
+    private GCHandle events;
+
+    /// <summary>
+    /// Loads libmpv from <paramref name="library"/> and starts it. <paramref name="onEvent"/> is called on the player's
+    /// own thread and must not throw.
+    /// </summary>
+    public RisePlayer(string library, RisePlayerSettings settings, Action<RisePlayerEvent> onEvent)
+    {
+        events = GCHandle.Alloc(onEvent);
+        try
+        {
+            Check(RiseNative.rise_player_open(library, Json(settings, RisePlayerJson.Default.RisePlayerSettings),
+                &OnEvent, GCHandle.ToIntPtr(events), out var handle));
+            player = new RisePlayerHandle(handle);
+        }
+        catch
+        {
+            events.Free();
+            throw;
+        }
+    }
+
+    /// <summary>The <c>mpv_handle*</c>, valid until this is disposed of. It must not be waited on for events.</summary>
+    public nint MpvHandle => RiseNative.rise_player_mpv_handle(player);
+
+    public RisePlayerState State
+    {
+        get
+        {
+            Check(RiseNative.rise_player_state(player, out var state));
+            return state;
+        }
+    }
+
+    /// <summary>Opens an item and blocks until it plays, or is ready if it is to start paused.</summary>
+    /// <exception cref="OperationCanceledException">Something else was opened, or this was closed.</exception>
+    /// <exception cref="TimeoutException">Nothing answered.</exception>
+    /// <exception cref="RiseCoreException">It cannot be played.</exception>
+    public RiseLoaded Load(RiseLoadRequest request)
+    {
+        try
+        {
+            Check(RiseNative.rise_player_load(player, Json(request, RisePlayerJson.Default.RiseLoadRequest), out var loaded));
+            return TakeJson(loaded, RisePlayerJson.Default.RiseLoaded);
+        }
+        catch (RiseCoreException ex) when (ex.Status == RiseStatus.Cancelled)
+        {
+            throw new OperationCanceledException(ex.Message, ex);
+        }
+        catch (RiseCoreException ex) when (ex.Status == RiseStatus.TimedOut)
+        {
+            throw new TimeoutException(ex.Message, ex);
+        }
+    }
+
+    /// <summary>Makes a <see cref="Load"/> in progress give up.</summary>
+    public void CancelLoad() => Do("cancelLoad");
+
+    /// <summary>Says what follows the current item, so it can be got ready; null for nothing.</summary>
+    public void SetNext(string? path, RiseDirectStream? direct = null) => Do("setNext", new RiseArguments().Add("next",
+        path is null ? null : new RiseNextSong(path, direct), RisePlayerJson.Default.RiseNextSong!));
+
+    /// <summary>Pauses or resumes, or plays the item again when it is over.</summary>
+    public void TogglePause() => Do("togglePause");
+
+    public void Stop() => Do("stop");
+    public void Seek(long positionMs) => Do("seek", new RiseArguments().Add("positionMs", positionMs));
+    public void SetVolume(int percent) => Do("setVolume", new RiseArguments().Add("percent", percent));
+    public void SetVolumeBoost(int percent) => Do("setVolumeBoost", new RiseArguments().Add("percent", percent));
+    public void SetCrossfade(int seconds) => Do("setCrossfade", new RiseArguments().Add("seconds", seconds));
+    public void SetSmartVolume(bool on) => Do("setSmartVolume", new RiseArguments().Add("on", on));
+
+    public RiseFeatures Features => Ask("features", RisePlayerJson.Default.RiseFeatures);
+    public RiseMetadata Metadata => Ask("metadata", RisePlayerJson.Default.RiseMetadata);
+    public RiseTrack[] Tracks => Ask("tracks", RisePlayerJson.Default.RiseTrackArray);
+
+    /// <summary>The chapters of the current item, which is this long.</summary>
+    public RiseChapter[] Chapters(double durationMs) =>
+        Ask("chapters", RisePlayerJson.Default.RiseChapterArray, new RiseArguments().Add("durationMs", (long)durationMs));
+
+    public RiseAudioDevice[] AudioDevices => Ask("audioDevices", RisePlayerJson.Default.RiseAudioDeviceArray);
+
+    /// <summary>Reads an mpv property; empty when it is unavailable right now.</summary>
+    public string Get(string property) => Ask("get", RisePlayerJson.Default.String, new RiseArguments().Add("name", property));
+
+    public void Set(string property, string value) =>
+        Do("set", new RiseArguments().Add("name", property).Add("value", value));
+
+    /// <summary>Runs an mpv command, one word for each of its arguments.</summary>
+    public void Command(params string[] words) =>
+        Do("command", new RiseArguments().Add("words", words, RisePlayerJson.Default.StringArray));
+
+    /// <summary>Runs commands written as in mpv's <c>input.conf</c>.</summary>
+    public void CommandLine(string line) => Do("commandLine", new RiseArguments().Add("line", line));
+
+    /// <summary>Stops the player. Render contexts on <see cref="MpvHandle"/> must have been freed.</summary>
+    public void Dispose()
+    {
+        if (player.IsClosed) return;
+        RiseNative.rise_player_shut_down(player);
+        // Calls still running on other threads keep the player itself alive until they return.
+        player.Dispose();
+        if (events.IsAllocated) events.Free();
+    }
+
+    private void Do(string method, RiseArguments? arguments = null) =>
+        RiseNative.rise_buffer_free(Call(method, arguments));
+
+    private T Ask<T>(string method, JsonTypeInfo<T> type, RiseArguments? arguments = null) =>
+        TakeJson(Call(method, arguments), type);
+
+    private RiseBuffer Call(string method, RiseArguments? arguments)
+    {
+        fixed (byte* args = arguments is null ? "{}\0"u8 : arguments.Finish())
+        {
+            Check(RiseNative.rise_player_call(player, method, args, out var answer));
+            return answer;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnEvent(nint context, byte* json)
+    {
+        try
+        {
+            var text = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(json);
+            if (System.Text.Json.JsonSerializer.Deserialize(text, RisePlayerJson.Default.RisePlayerEvent) is { } happened)
+                (GCHandle.FromIntPtr(context).Target as Action<RisePlayerEvent>)?.Invoke(happened);
+        }
+        catch (Exception ex)
+        {
+            // Nothing may be thrown into the player's thread.
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+    }
+}
+
+internal sealed class RisePlayerHandle : SafeHandle
+{
+    public RisePlayerHandle(nint handle) : base(0, true) => SetHandle(handle);
+
+    public override bool IsInvalid => handle == 0;
+
+    protected override bool ReleaseHandle()
+    {
+        RiseNative.rise_player_close(handle);
+        return true;
+    }
+}
+
+internal sealed record RiseNextSong(string Path, RiseDirectStream? Direct);
+
+internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Text.Json.JsonNamingPolicy.CamelCase) where T : struct, Enum;
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    Converters = [typeof(CamelCaseEnum<RiseMediaKind>), typeof(CamelCaseEnum<RiseTrackKind>), typeof(CamelCaseEnum<RisePlayerEventKind>)])]
+[JsonSerializable(typeof(RisePlayerSettings))]
+[JsonSerializable(typeof(RiseLoadRequest))]
+[JsonSerializable(typeof(RiseNextSong))]
+[JsonSerializable(typeof(RiseLoaded))]
+[JsonSerializable(typeof(RiseTrack[]))]
+[JsonSerializable(typeof(RiseAudioDevice[]))]
+[JsonSerializable(typeof(RiseChapter[]))]
+[JsonSerializable(typeof(RisePlayerEvent))]
+[JsonSerializable(typeof(string[]))]
+internal sealed partial class RisePlayerJson : JsonSerializerContext;

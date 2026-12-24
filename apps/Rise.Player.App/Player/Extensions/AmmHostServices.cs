@@ -6,6 +6,7 @@ using System.Threading;
 using System.Linq;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.Storage.Pickers;
 
 namespace Rise.App.Player.Extensions;
@@ -92,24 +93,17 @@ internal static class PlayerHostServices
     {
         var sourcePath = Str(payload, "sourcePath");
         var profile = Get(payload, "profile");
-        var request = new MpvConvertRequest(
-            sourcePath,
-            Str(payload, "destinationPath"),
-            new MpvConvertProfile(
-                Str(profile, "containerFormat"),
-                Str(profile, "videoCodec"),
-                Str(profile, "audioCodec"),
-                Bool(profile, "isVideoOutput"),
-                Bool(profile, "isLossless")),
-            Int(payload, "qualityPercent"),
-            Bool(payload, "deinterlace"));
+        var conversion = new RiseConversion(sourcePath, Str(payload, "destinationPath"),
+            Str(profile, "containerFormat"), Str(profile, "audioCodec"),
+            Bool(profile, "isVideoOutput") ? Str(profile, "videoCodec") : null,
+            Bool(profile, "isLossless"), Int(payload, "qualityPercent"), Deinterlace: Bool(payload, "deinterlace"));
 
         using var cts = new CancellationTokenSource();
         ConvertCancels[sourcePath] = cts;
         try
         {
-            var progress = new Progress<double>(percent => PublishProgress(sourcePath, percent));
-            await new MpvMediaConverter().ConvertAsync(request, progress, cts.Token);
+            IProgress<double> progress = new Progress<double>(percent => PublishProgress(sourcePath, percent));
+            await MediaConverter.ConvertAsync(conversion, progress.Report, cts.Token);
             return Json(true);
         }
         catch (OperationCanceledException)

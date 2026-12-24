@@ -129,8 +129,7 @@ public sealed partial class ExploreViewModel : ObservableObject
     {
         if (!feeds.TryGetValue(tab, out var feed))
         {
-            IStreamingHomeProvider provider = service == StreamingProvider.Spotify ? new SpotifyHomeProvider() : new AppleMusicHomeProvider();
-            feeds[tab] = feed = new StreamingProviderHomeViewModel(provider, tab, playItem,
+            feeds[tab] = feed = new StreamingProviderHomeViewModel(service ?? StreamingProvider.AppleMusic, tab, playItem,
                 album => AlbumOpened?.Invoke(this, album),
                 playlist => PlaylistOpened?.Invoke(this, playlist));
         }

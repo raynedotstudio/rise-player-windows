@@ -101,7 +101,7 @@ public static class LibraryHubEntries
         Source = SourceOf(entry.Paths, out var partlyLocal, out var inLibrary),
         PartlyLocal = partlyLocal,
         InLibrary = inLibrary,
-        ArtworkUrl = entry.Paths.Length > 0 && StreamingLibraryStore.TryGetArtworkUrl(entry.Paths[0], out var cover) ? cover : null,
+        ArtworkUrl = entry.ArtworkUrl,
     };
 
     // A library row takes the service of its first song that is not on this device. Only songs the service's own
@@ -189,14 +189,4 @@ public static class LibraryHubEntries
         ArtworkUrl = album.ArtworkUrl,
         Paths = new[] { album.Url },
     };
-
-    public static LibraryHubEntry? FindAlbumContaining(IEnumerable<LibraryHubEntry> albums, IEnumerable<string> paths)
-    {
-        var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
-        return wanted.Count == 0 ? null : albums.FirstOrDefault(album => album.Paths.Any(wanted.Contains));
-    }
-
-    // The album with this title by this artist, as AlbumIdentity tells one album from another.
-    public static LibraryHubEntry? FindAlbum(IEnumerable<LibraryHubEntry> albums, string title, string artist) =>
-        albums.FirstOrDefault(album => AlbumIdentity.IsAlbum(album.Title, album.Artist, title, artist));
 }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
@@ -13,6 +14,8 @@ internal sealed record PathPayload([property: JsonPropertyName("path")] string P
 internal sealed record FamilyPayload([property: JsonPropertyName("family")] string Family);
 
 internal sealed record OpenStatePayload([property: JsonPropertyName("open")] bool Open);
+
+internal sealed record PinnedStatePayload([property: JsonPropertyName("pinned")] bool Pinned);
 
 internal sealed record LaunchFilePayload(
     [property: JsonPropertyName("mode")] string Mode,
@@ -46,38 +49,22 @@ internal sealed record OperationResultPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Error = null);
 
-internal sealed record PersistedQueryInfo(
-    [property: JsonPropertyName("version")] int Version,
-    [property: JsonPropertyName("sha256Hash")] string Sha256Hash);
-
-internal sealed record PathfinderExtensionsPayload(
-    [property: JsonPropertyName("persistedQuery")] PersistedQueryInfo PersistedQuery);
-
-internal sealed record SpotifyPathfinderRequest(
-    [property: JsonPropertyName("variables")] IReadOnlyDictionary<string, object?> Variables,
-    [property: JsonPropertyName("operationName")] string OperationName,
-    [property: JsonPropertyName("extensions")] PathfinderExtensionsPayload Extensions);
-
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(JsonObject))]
-[JsonSerializable(typeof(ExtensionManifest))]
-[JsonSerializable(typeof(EqualiserState))]
-[JsonSerializable(typeof(Dictionary<string, StreamingSession>))]
 [JsonSerializable(typeof(IdPayload))]
 [JsonSerializable(typeof(PathPayload))]
 [JsonSerializable(typeof(FamilyPayload))]
 [JsonSerializable(typeof(OpenStatePayload))]
+[JsonSerializable(typeof(PinnedStatePayload))]
 [JsonSerializable(typeof(LaunchFilePayload))]
 [JsonSerializable(typeof(ConvertProgressPayload))]
 [JsonSerializable(typeof(PlaybackPositionPayload))]
 [JsonSerializable(typeof(CurrentMediaPayload))]
 [JsonSerializable(typeof(MediaDescriptionPayload))]
 [JsonSerializable(typeof(OperationResultPayload))]
-[JsonSerializable(typeof(SpotifyPathfinderRequest))]
-[JsonSerializable(typeof(StreamingLibraryCache))]
-[JsonSerializable(typeof(AppleMusicPage))]
 [JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class AppJsonContext : JsonSerializerContext
 {

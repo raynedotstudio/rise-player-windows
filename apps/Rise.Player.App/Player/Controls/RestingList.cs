@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Rise.App.Player.Helpers;
+using Rise.App.Player.Services;
+
+namespace Rise.App.Player.Controls;
+
+/// <summary>
+/// Frees the rows or cards of a list nobody can see, and makes them again where they were when it is next shown. Pages
+/// are kept so that going back to one finds it as it was, but a screenful of cards takes several megabytes. The page
+/// itself, with its search text, sort order and scroll position, stays.
+/// </summary>
+public sealed class RestingList
+{
+    // A page left for less than this comes back as it was, with nothing to make again.
+    private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(5);
+    private static readonly HashSet<RestingList> Shown = [];
+    private static DependencyObject? coveredRoot;
+
+    public static readonly DependencyProperty IsEnabledProperty = DependencyProperty.RegisterAttached(
+        "IsEnabled", typeof(bool), typeof(RestingList), new PropertyMetadata(false, OnIsEnabledChanged));
+
+    private static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
+        "State", typeof(object), typeof(RestingList), new PropertyMetadata(null));
+
+    private readonly ListViewBase list;
+    private readonly DispatcherQueueTimer timer;
+    private object? source;
+    private int firstIndex;
+    private double horizontalOffset;
+    private double verticalOffset;
+    private double height;
+    private bool isHidden;
+    private bool isChangingSource;
+
+    private RestingList(ListViewBase list)
+    {
+        this.list = list;
+        timer = list.DispatcherQueue.CreateTimer();
+        timer.Interval = QuietTime;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => Rest();
+        list.Loaded += (_, _) => OnLoaded();
+        list.Unloaded += (_, _) => OnUnloaded();
+        // An unloaded list no longer knows how tall it was.
+        list.SizeChanged += (_, e) =>
+        {
+            if (source is null) height = e.NewSize.Height;
+        };
+        list.RegisterPropertyChangedCallback(ItemsControl.ItemsSourceProperty, (_, _) => OnSourceChanged());
+    }
+
+    public static bool GetIsEnabled(ListViewBase list) => (bool)list.GetValue(IsEnabledProperty);
+
+    public static void SetIsEnabled(ListViewBase list, bool value) => list.SetValue(IsEnabledProperty, value);
+
+    /// <summary>Told when something covers everything in <paramref name="root"/>, and null when nothing does.</summary>
+    internal static void SetCovered(DependencyObject? root)
+    {
+        if (ReferenceEquals(coveredRoot, root)) return;
+        coveredRoot = root;
+        foreach (var shown in new List<RestingList>(Shown))
+        {
+            if (shown.IsCovered()) shown.Hide();
+            else shown.Wake();
+        }
+    }
+
+    /// <summary>Puts the list's items back now, for something that needs one before the list has been shown.</summary>
+    internal static void Wake(ListViewBase list) => (list.GetValue(StateProperty) as RestingList)?.Wake();
+
+    private static void OnIsEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is ListViewBase list && list.GetValue(StateProperty) is null) list.SetValue(StateProperty, new RestingList(list));
+    }
+
+    private void OnLoaded()
+    {
+        Shown.Add(this);
+        if (IsCovered()) Hide();
+        else Wake();
+    }
+
+    // Moving a list raises Unloaded after it has been loaded in its new place.
+    private void OnUnloaded()
+    {
+        if (list.IsLoaded) return;
+        Shown.Remove(this);
+        Hide();
+    }
+
+    private bool IsCovered()
+    {
+        if (coveredRoot is null) return false;
+        for (DependencyObject? at = list; at is not null; at = VisualTreeHelper.GetParent(at))
+            if (ReferenceEquals(at, coveredRoot)) return true;
+        return false;
+    }
+
+    private void Hide()
+    {
+        isHidden = true;
+        timer.Start();
+    }
+
+    // The page has given the list something else to show, which replaces what was put aside.
+    private void OnSourceChanged()
+    {
+        if (isChangingSource) return;
+        if (source is not null)
+        {
+            source = null;
+            list.ClearValue(FrameworkElement.MinHeightProperty);
+        }
+        if (isHidden) timer.Start();
+    }
+
+    private void Rest()
+    {
+        if (!isHidden || source is not null || list.ItemsSource is not { } items) return;
+        firstIndex = list.ItemsPanelRoot switch
+        {
+            ItemsStackPanel stack => stack.FirstVisibleIndex,
+            ItemsWrapGrid grid => grid.FirstVisibleIndex,
+            _ => -1,
+        };
+        var scroll = VisualTreeHelpers.FindDescendant<ScrollViewer>(list);
+        horizontalOffset = scroll?.HorizontalOffset ?? 0;
+        verticalOffset = scroll?.VerticalOffset ?? 0;
+        // A list inside a scrolling page keeps its height, so that the page stays where it was scrolled to.
+        if (height > 0) list.MinHeight = height;
+        source = items;
+        SetSource(null);
+        MemoryTrimmer.TrimSoon();
+    }
+
+    private void Wake()
+    {
+        isHidden = false;
+        timer.Stop();
+        if (source is not { } items) return;
+        source = null;
+        SetSource(items);
+        list.ClearValue(FrameworkElement.MinHeightProperty);
+        if (horizontalOffset <= 0 && verticalOffset <= 0) return;
+        // Going to the item first makes the right ones at once; the offset then puts it exactly where it was.
+        if (firstIndex >= 0 && firstIndex < list.Items.Count) list.ScrollIntoView(list.Items[firstIndex], ScrollIntoViewAlignment.Leading);
+        list.UpdateLayout();
+        VisualTreeHelpers.FindDescendant<ScrollViewer>(list)?.ChangeView(horizontalOffset, verticalOffset, null, disableAnimation: true);
+    }
+
+    private void SetSource(object? items)
+    {
+        isChangingSource = true;
+        try { list.ItemsSource = items; }
+        finally { isChangingSource = false; }
+    }
+}

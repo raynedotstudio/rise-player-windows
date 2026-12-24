@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Rise.App.Player;
 
-public sealed record ChapterItem(string Title, double TimeMs, double EndMs = 0)
+public sealed record ChapterItem(string Title, double TimeMs, double EndMs = 0, bool IsIntro = false)
 {
     // Start time and the span up to the next chapter, e.g. "1:02 - 3:45".
     public string TimeRange => $"{PlaybackTiming.FormatTime((long)TimeMs)} - {PlaybackTiming.FormatTime((long)EndMs)}";
@@ -36,22 +36,7 @@ public static class PlaybackTiming
 
     // The chapter to skip over while inside an intro, or null when the position is not in one.
     public static ChapterItem? IntroAt(ChapterItem? current, double positionMs) =>
-        current is { EndMs: > 0 } c && IsIntroTitle(c.Title) && positionMs < c.EndMs ? c : null;
-
-    public static bool IsIntroTitle(string title) =>
-        title.Contains("intro", StringComparison.OrdinalIgnoreCase) || title.Contains("opening", StringComparison.OrdinalIgnoreCase);
-
-    // Each chapter runs until the next one starts; the last runs to the end of the media.
-    public static List<ChapterItem> WithEnds(IReadOnlyList<ChapterItem> chapters, double durationMs)
-    {
-        var result = new List<ChapterItem>(chapters.Count);
-        for (var i = 0; i < chapters.Count; i++)
-        {
-            var end = i + 1 < chapters.Count ? chapters[i + 1].TimeMs : durationMs;
-            result.Add(chapters[i] with { EndMs = end });
-        }
-        return result;
-    }
+        current is { IsIntro: true } c && positionMs < c.EndMs ? c : null;
 
     // Chapter starts as a fraction of the duration, for drawing ticks on the seek bar.
     public static double[] ChapterFractions(IEnumerable<ChapterItem> chapters, double durationMs) =>

@@ -1,4 +1,4 @@
-using System.Globalization;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
@@ -6,14 +6,6 @@ namespace Rise.App.Player;
 public static class VideoFilterChain
 {
     // Adjustments are sent as an eq filter, skipping any that are zero. Deinterlacing is appended as yadif.
-    public static string Build(IReadOnlyDictionary<string, double> adjustments, bool deinterlace)
-    {
-        var filters = new List<string>();
-        var eq = string.Join(":", adjustments
-            .Where(pair => pair.Value != 0)
-            .Select(pair => $"{pair.Key}={pair.Value.ToString("0.00", CultureInfo.InvariantCulture)}"));
-        if (eq.Length > 0) filters.Add($"eq={eq}");
-        if (deinterlace) filters.Add("yadif");
-        return string.Join(",", filters);
-    }
+    public static string Build(IReadOnlyDictionary<string, double> adjustments, bool deinterlace) =>
+        Ask("playback.videoFilters", With("adjustments", adjustments.ToDictionary(), Json.DictionaryStringDouble).Add("deinterlace", deinterlace), Json.String)!;
 }

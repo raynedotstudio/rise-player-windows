@@ -4,19 +4,11 @@ using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Rise.DeviceSupport;
-
-internal sealed record AppleFirmwareUpdateInfo(
-    string LatestVersion,
-    string BuildId,
-    string DownloadUrl,
-    long FileSizeBytes,
-    bool IsUpdateAvailable);
 
 internal sealed record AppleFirmwareProgress(double? Percent, string Status);
 
@@ -52,57 +44,6 @@ internal static partial class AppleFirmwareService
             }
         }
         return null;
-    }
-
-    public static async Task<AppleFirmwareUpdateInfo?> CheckForUpdateAsync(
-        string productType,
-        string currentVersion,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(productType))
-            return null;
-
-        var url = $"https://api.ipsw.me/v4/device/{Uri.EscapeDataString(productType.Trim())}?type=ipsw";
-        using var resp = await Http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return null;
-
-        await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (!doc.RootElement.TryGetProperty("firmwares", out var firmwares) || firmwares.ValueKind != JsonValueKind.Array)
-            return null;
-
-        Version? bestVer = null;
-        string bestVerStr = string.Empty;
-        string bestBuild = string.Empty;
-        string bestUrl = string.Empty;
-        long bestSize = 0;
-
-        foreach (var fw in firmwares.EnumerateArray())
-        {
-            if (!fw.TryGetProperty("signed", out var signedEl) || signedEl.ValueKind != JsonValueKind.True)
-                continue;
-
-            var verStr = fw.TryGetProperty("version", out var vEl) ? vEl.GetString() ?? string.Empty : string.Empty;
-            var parsed = ParseOsVersion(verStr);
-            if (parsed is null) continue;
-
-            if (bestVer is null || parsed > bestVer)
-            {
-                bestVer = parsed;
-                bestVerStr = verStr;
-                bestBuild = fw.TryGetProperty("buildid", out var bEl) ? bEl.GetString() ?? string.Empty : string.Empty;
-                bestUrl = fw.TryGetProperty("url", out var uEl) ? uEl.GetString() ?? string.Empty : string.Empty;
-                bestSize = fw.TryGetProperty("filesize", out var sEl) && sEl.TryGetInt64(out var sz) ? sz : 0;
-            }
-        }
-
-        if (bestVer is null || string.IsNullOrWhiteSpace(bestUrl))
-            return null;
-
-        var currentParsed = ParseOsVersion(currentVersion);
-        var updateAvailable = currentParsed is null || bestVer > currentParsed;
-        return new AppleFirmwareUpdateInfo(bestVerStr, bestBuild, bestUrl, bestSize, updateAvailable);
     }
 
     public static async Task DownloadIpswAsync(
@@ -363,16 +304,6 @@ internal static partial class AppleFirmwareService
             // It exited by itself first, or Windows refused to end one of its processes.
             Debug.WriteLine($"idevicerestore could not be stopped: {ex.Message}");
         }
-    }
-
-    private static Version? ParseOsVersion(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var clean = raw.Trim();
-        var space = clean.IndexOf(' ');
-        if (space > 0) clean = clean[..space];
-        if (!clean.Contains('.')) clean += ".0";
-        return Version.TryParse(clean, out var ver) ? ver : null;
     }
 
     [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*%")]

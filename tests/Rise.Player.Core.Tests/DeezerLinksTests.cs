@@ -8,14 +8,8 @@ namespace Rise.App.Player.Tests;
 public sealed class DeezerLinksTests
 {
     [TestMethod]
-    public void ApiUrl_SearchesForTheFirstArtistAndTheTitle()
-    {
-        Assert.AreEqual("https://api.deezer.com/search/track?q=" + Uri.EscapeDataString("artist:\"Clean Bandit\" track:\"Say  Hi\"") + "&limit=10",
-            DeezerLinks.ApiUrl(DeezerItemKind.Track, "Say \"Hi\"", "Clean Bandit, Sean Paul & Anne-Marie"));
-        Assert.AreEqual("https://api.deezer.com/search/album?q=album%3A%22Hits%22&limit=10", DeezerLinks.ApiUrl(DeezerItemKind.Album, "Hits", ""));
-        Assert.AreEqual("https://api.deezer.com/search/artist?q=Dua%20Lipa&limit=10", DeezerLinks.ApiUrl(DeezerItemKind.Artist, "Dua Lipa", ""));
+    public void SearchPage_EscapesTheQuery() =>
         Assert.AreEqual("https://www.deezer.com/search/a%20%26%20b", DeezerLinks.SearchPage(" a & b "));
-    }
 
     [TestMethod]
     public void Find_TakesTheResultWithTheSameTitleAndArtist()

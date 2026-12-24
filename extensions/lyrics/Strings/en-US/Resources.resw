@@ -190,6 +190,9 @@
   <data name="Credits_Role_Engineer" xml:space="preserve">
     <value>Engineer</value>
   </data>
+  <data name="Lyrics_Pin" xml:space="preserve">
+    <value>Pin to the side</value>
+  </data>
   <data name="Lyrics_Customise_Text" xml:space="preserve">
     <value>Text</value>
   </data>

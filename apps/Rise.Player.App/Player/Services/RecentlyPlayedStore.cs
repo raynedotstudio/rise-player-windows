@@ -16,20 +16,15 @@ public sealed record RecentlyPlayedItem(string Path, string Title, string Artist
         string.IsNullOrEmpty(Subtitle) ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 }
 
-// Keeps the recently played list in settings. The list rules (newest first, one entry per path, a limit, and
-// the stored format) live in the Rust core; the stored value is an opaque string to this class.
+// What was played lately. The list and its rules (what is kept, in what order, how many, and whether the user wants
+// one at all) live in the Rust core's settings file.
 internal static class RecentlyPlayedStore
 {
-    private const string Key = "Player.RecentlyPlayed";
-    // A change reads the list and writes it back, so two at once would lose one of them.
-    private static readonly object Gate = new();
-
     internal static IReadOnlyList<RecentlyPlayedItem> Load()
     {
-        if (!PlayerSettingsStore.Instance.ShowRecentMedia) return Array.Empty<RecentlyPlayedItem>();
         try
         {
-            return RiseRecent.Parse(Stored)
+            return PlayerSettings.Store.Recent()
                 .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo))
                 .ToArray();
         }
@@ -40,37 +35,18 @@ internal static class RecentlyPlayedStore
         }
     }
 
-    // Streams and discs have no stable path to return to, so they are not recorded.
-    internal static void Record(MediaProperties properties)
-    {
-        if (!PlayerSettingsStore.Instance.ShowRecentMedia) return;
-        if (properties.IsStream || string.IsNullOrWhiteSpace(properties.Path) || MediaSource.IsDisc(properties.Path)) return;
-        var item = new RecentItem(properties.Path, properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo);
-        Save(stored => RiseRecent.Record(stored, item));
-    }
+    internal static void Record(MediaProperties properties) => Change(settings => settings.RecentRecord(new RecentItem(
+        properties.Path ?? "", properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo)));
 
-    internal static void Remove(RecentlyPlayedItem item) => Save(stored => RiseRecent.Remove(stored, item.Path));
+    internal static void Remove(RecentlyPlayedItem item) => Change(settings => settings.RecentClear(item.Path));
 
-    internal static void Clear()
-    {
-        try { lock (Gate) PlayerSettings.Store.Remove(Key); }
-        catch (Exception ex) { AppLog.Append("settings.log", $"Could not clear recently played: {ex}"); }
-    }
+    internal static void Clear() => Change(settings => settings.RecentClear());
 
-    private static string Stored => PlayerSettings.Store.GetString(Key) ?? "";
-
-    private static void Save(Func<string, string> change)
+    private static void Change(Action<RiseSettings> change)
     {
         try
         {
-            lock (Gate)
-            {
-                var updated = change(Stored);
-                if (updated.Length == 0)
-                    PlayerSettings.Store.Remove(Key);
-                else
-                    PlayerSettings.Store.Set(Key, updated);
-            }
+            change(PlayerSettings.Store);
         }
         catch (Exception ex)
         {

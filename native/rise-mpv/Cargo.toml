@@ -9,6 +9,10 @@ publish.workspace = true
 
 [dependencies]
 libloading = "0.8"
+rise-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

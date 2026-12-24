@@ -27,7 +27,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="TagLibSharp" Private="true" />
   </ItemGroup>
 
   <PropertyGroup>

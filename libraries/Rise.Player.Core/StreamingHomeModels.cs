@@ -96,8 +96,6 @@ public sealed record StreamingAccountProfile(
     string? Subtitle = null,
     string? AvatarUrl = null)
 {
-    public static StreamingAccountProfile Guest(StreamingProvider provider) =>
-        new(provider, IsSignedIn: false, DisplayName: "Not signed in", Subtitle: "Showing public catalog");
 }
 
 public sealed record StreamingSession(
@@ -107,12 +105,25 @@ public sealed record StreamingSession(
     string? Storefront = null,
     DateTimeOffset? ExpiresAt = null)
 {
-    public bool IsExpired => ExpiresAt is { } expiry && expiry <= DateTimeOffset.UtcNow.AddMinutes(1);
 }
+
+/// <summary>What a page says above its shelves.</summary>
+public enum StreamingNotice
+{
+    SignIn,
+    SessionExpired,
+    /// <summary>The service has nothing for this listener yet, so the page shows what everyone sees.</summary>
+    NothingPersonal,
+    LibraryEmpty,
+    Unavailable
+}
+
+/// <summary>Names for shelves that a service does not name.</summary>
+public sealed record StreamingHomeTitles(string Featured, string LiveRadio, string RadioEpisodes, string YourStation);
 
 public sealed record StreamingHomeFeed(
     StreamingProvider Provider,
     StreamingAccountProfile Account,
     IReadOnlyList<StreamingHomeSection> Sections,
     bool IsPersonalized,
-    string? Notice = null);
+    StreamingNotice? Notice = null);

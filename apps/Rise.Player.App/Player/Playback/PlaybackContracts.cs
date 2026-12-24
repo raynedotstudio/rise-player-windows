@@ -202,6 +202,7 @@ public interface IAdvancedPlaybackService
     string ReadProperty(string name);
     void WriteProperty(string name, string value);
     IReadOnlyList<AudioDeviceInfo> GetAudioDevices();
+    IReadOnlyList<ChapterItem> GetChapters(double durationMs);
     PlaybackRequirement GetAvailableFeatures();
 }
 
@@ -274,6 +275,18 @@ public interface IAnimatedArtworkSource
 public interface IPlaybackWarmUp
 {
     void WarmUp();
+}
+
+/// <summary>An engine that can get a queue's next item ready while the current one plays.</summary>
+public interface INextItemPlayback
+{
+    void PrepareNext(string path);
+}
+
+/// <summary>An engine that can play every song at about the same loudness.</summary>
+public interface ISmartVolumePlayback
+{
+    bool SmartVolume { get; set; }
 }
 
 /// <summary>An engine that can fade between songs.</summary>

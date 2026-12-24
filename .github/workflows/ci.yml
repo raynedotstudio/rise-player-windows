@@ -82,12 +82,17 @@ jobs:
       if: steps.check-step.outcome == 'failure'
       run: exit 1
 
+  # The core is shared by the Windows, macOS and Linux apps, so it has to build and pass on all three.
   rust-core:
-    name: Rust core
+    name: Rust core (${{ matrix.os }})
 
     if: github.repository_owner == 'Rise-Software'
 
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
     defaults:
       run:
         working-directory: native

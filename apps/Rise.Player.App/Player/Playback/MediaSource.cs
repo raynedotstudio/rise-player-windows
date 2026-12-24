@@ -1,20 +1,12 @@
 using System;
 using System.Collections.Generic;
+using Rise.Library.Native;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
-/// <summary>Where an item's media comes from. What can be done with it follows from this (<see cref="MediaSource.ActionsFor(string?)"/>).</summary>
-internal enum MediaOrigin
-{
-    /// <summary>A file on this PC.</summary>
-    LocalFile,
-    /// <summary>A CD, DVD or Blu-ray track.</summary>
-    Disc,
-    /// <summary>Played from the internet: a stream, an Apple Music song, or a music service link.</summary>
-    Online
-}
-
-/// <summary>What the menus may offer for an item. Decided once, by origin, so no menu checks for streams itself.</summary>
+/// <summary>What the menus may offer for an item. Decided once, by where it is from, so no menu checks for
+/// streams itself. The values are those of the core's <c>RiseMediaAction</c>.</summary>
 [Flags]
 internal enum MediaActions
 {
@@ -36,27 +28,14 @@ internal enum MediaActions
     HideFromLibrary = 1 << 10,
     Delete = 1 << 11,
 
-    Disc = Play | Queue,
-    Online = Play | Queue | ShareInfo | ShareLink | Details,
-    LocalFile = Online | AddToPlaylist | ShareFile | ShowInExplorer | Properties | FileTools | HideFromLibrary | Delete,
     All = ~0,
 }
 
+/// <summary>What a queue path is and allows, going by its look alone. The core decides.</summary>
 internal static class MediaSource
 {
-    internal static MediaOrigin OriginOf(string source) =>
-        IsOnline(source) ? MediaOrigin.Online
-        : IsDisc(source) ? MediaOrigin.Disc
-        : MediaOrigin.LocalFile;
-
-    internal static MediaActions ActionsFor(string? source) => string.IsNullOrWhiteSpace(source)
-        ? MediaActions.None
-        : OriginOf(source) switch
-        {
-            MediaOrigin.Online => MediaActions.Online,
-            MediaOrigin.Disc => MediaActions.Disc,
-            _ => MediaActions.LocalFile
-        };
+    internal static MediaActions ActionsFor(string? source) =>
+        string.IsNullOrWhiteSpace(source) ? MediaActions.None : (MediaActions)RiseMedia.SourceOf(source).Actions;
 
     internal static bool Allows(string? source, MediaActions action) => (ActionsFor(source) & action) == action;
 
@@ -78,15 +57,11 @@ internal static class MediaSource
         return actions;
     }
 
-    internal static bool IsStream(string source) => Uri.TryCreate(source, UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https" or "rtsp" or "rtmp" or "rtmps" && !string.IsNullOrEmpty(uri.Host);
+    internal static bool IsStream(string source) => RiseMedia.SourceOf(source).IsStream;
 
-    internal static bool IsYouTube(string source) => Uri.TryCreate(source, UriKind.Absolute, out var uri)
-        && (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase));
+    internal static bool IsYouTube(string source) => RiseMedia.SourceOf(source).IsYouTube;
 
-    internal static bool IsYouTubeMusic(string source) => Uri.TryCreate(source, UriKind.Absolute, out var uri)
-        && uri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsYouTubeMusic(string source) => RiseMedia.SourceOf(source).IsYouTubeMusic;
 
     /// <summary>A song played in full by Apple Music (<c>applemusic://song/{id}</c>) rather than by mpv.</summary>
     internal static bool IsAppleMusic(string source) => AppleMusicTrackUri.IsAppleMusicTrack(source);
@@ -98,51 +73,29 @@ internal static class MediaSource
     internal static bool PlaysInService(string source) => IsAppleMusic(source) || IsSpotify(source);
 
     /// <summary>Anything played from the internet: network streams and Apple Music and Spotify songs.</summary>
-    internal static bool IsOnline(string source) => IsStream(source) || PlaysInService(source);
+    internal static bool IsOnline(string source) =>
+        RiseMedia.SourceOf(source) is { IsStream: true } or { IsAppleMusic: true } or { IsSpotify: true };
 
     /// <summary>
     /// A web page anyone can open for an online item: its Apple Music or Spotify page, or its YouTube link. Null for local
     /// files and for other streams, whose addresses can carry private tokens.
     /// </summary>
-    internal static string? PublicLinkFor(string? source)
-    {
-        if (AppleMusicTrackUri.TryGetSongId(source, out var songId)) return AppleMusicLink.SongUrl(songId, AppleMusicLink.DefaultStorefront);
-        if (SpotifyTrackUri.TryGetTrackId(source, out var trackId)) return SpotifyTrackUri.WebUrl(trackId);
-        if (source is null) return null;
-        if (AppleMusicLinkParser.IsAppleMusicUrl(source) || SpotifyLinkParser.IsSpotifyUrl(source)) return source;
-        return IsYouTube(source) || IsYouTubeMusic(source) ? source : null;
-    }
+    internal static string? PublicLinkFor(string? source) =>
+        source is null ? null : Ask("media.publicLink", With("path", source), Json.String);
 
-    internal static bool IsDisc(string source) =>
-        source.StartsWith("cdda://", StringComparison.OrdinalIgnoreCase) ||
-        source.StartsWith("dvd://", StringComparison.OrdinalIgnoreCase) ||
-        source.StartsWith("bd://", StringComparison.OrdinalIgnoreCase) ||
-        source.StartsWith("dvdnav://", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsDisc(string source) => RiseMedia.SourceOf(source).IsDisc;
 
     internal static string ValidateStream(string source)
     {
-        var address = source.Trim();
-        if (!IsStream(address))
-            throw new ArgumentException("Enter an absolute HTTP, HTTPS, RTSP, RTMP, or RTMPS media URL.");
-        var uri = new Uri(address);
-        if (!string.IsNullOrEmpty(uri.UserInfo))
-            throw new ArgumentException("URLs with embedded credentials are not supported. Use a direct media URL without a username or password.");
-        return uri.AbsoluteUri;
+        var (address, problem) = Ask("media.validateStream", With("address", source), Json.StreamAddressDto)!;
+        return address ?? throw new ArgumentException(problem == "hasCredentials"
+            ? "URLs with embedded credentials are not supported. Use a direct media URL without a username or password."
+            : "Enter an absolute HTTP, HTTPS, RTSP, RTMP, or RTMPS media URL.");
     }
 
-    internal static bool IsSupported(string source) => IsOnline(source) || IsDisc(source) || MediaFormats.IsSupported(source);
-    internal static bool IsMidi(string source) => !IsOnline(source) && !IsDisc(source) && MediaFormats.IsMidi(source);
-    internal static string DisplayName(string source)
-    {
-        if (IsAppleMusic(source)) return "Apple Music";
-        if (IsSpotify(source)) return "Spotify";
-        if (IsDisc(source))
-        {
-            var (_, device) = DiscHelper.ParseDiscUri(source);
-            var label = source.StartsWith("cdda://", StringComparison.OrdinalIgnoreCase) ? "Audio CD"
-                : source.StartsWith("bd://", StringComparison.OrdinalIgnoreCase) ? "Blu-ray" : "DVD Video";
-            return string.IsNullOrEmpty(device) ? label : $"{label} ({device})";
-        }
-        return IsStream(source) ? new Uri(source).GetLeftPart(UriPartial.Path) : System.IO.Path.GetFileName(source);
-    }
+    internal static bool IsSupported(string source) => RiseMedia.SourceOf(source).IsSupported;
+
+    internal static bool IsMidi(string source) => RiseMedia.SourceOf(source).IsMidi;
+
+    internal static string DisplayName(string source) => Ask("media.displayName", With("path", source), Json.String)!;
 }

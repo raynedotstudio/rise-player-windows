@@ -32,7 +32,7 @@ internal static class ExtensionDialogs
     // Asks for confirmation, then removes the extension through the catalog view model. Returns true if it was removed.
     public static async Task<bool> ConfirmRemoveAsync(XamlRoot xamlRoot, ExtensionCatalogViewModel catalog, string id)
     {
-        var name = ExtensionStore.ListInstalled().FirstOrDefault(m => m.Id == id)?.Name ?? id;
+        var name = ExtensionStore.Packages.Installed().FirstOrDefault(m => m.Id == id)?.Name ?? id;
         var theme = xamlRoot.Content is FrameworkElement fe ? fe.ActualTheme : ElementTheme.Default;
         var confirm = new ContentDialog
         {

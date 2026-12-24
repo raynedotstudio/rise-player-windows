@@ -12,6 +12,8 @@ internal interface IPlayerSettings
 
     bool CrossfadeEnabled { get; set; }
     int CrossfadeSeconds { get; set; }
+    /// <summary>Whether local songs are all played at about the same loudness.</summary>
+    bool SmartVolume { get; set; }
     int SeekBackSeconds { get; set; }
     int SeekForwardSeconds { get; set; }
     bool EmbedExternalSubtitles { get; set; }
@@ -25,7 +27,7 @@ internal interface IPlayerSettings
     /// <summary>The queue panel's tabs in the order the user keeps them.</summary>
     IReadOnlyList<QueueTab> QueueTabs { get; set; }
     bool FusedLibrary { get; set; }
-    PlayerSettings.SubtitleStyle SubtitleStyle { get; set; }
+    SubtitleStyle SubtitleStyle { get; set; }
     ElementTheme Theme { get; set; }
     string VisualiserColourSource { get; set; }
     (bool ShowMenu, bool ShowProperties, bool ShowConvert) AmmContextMenu { get; set; }

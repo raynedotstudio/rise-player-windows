@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using static Rise.Library.Native.RiseInterop;
 
 namespace Rise.Library.Native;
@@ -122,16 +123,17 @@ public sealed class RiseSettings : IDisposable
         return checked((int)count);
     }
 
-    /// <summary>The stored resume position for <paramref name="path"/>, or null.</summary>
-    public long? ResumeGet(string path)
+    /// <summary>How <paramref name="path"/> returns to where it was left, now that it is open.</summary>
+    public ResumeStart ResumeStart(string path)
     {
-        Check(RiseNative.rise_settings_resume_get(_handle, path, out var has, out var ms));
-        return has ? ms : null;
+        Check(RiseNative.rise_settings_resume_start(_handle, path, out var kind, out var ms));
+        return new ResumeStart(kind, ms);
     }
 
     /// <summary>
     /// Applies a playback tick to a file's resume position: positions near the start or end are
-    /// forgotten, small moves are not written, and only the newest files are kept.
+    /// forgotten, small moves are not written, and only the newest files are kept. Streams and discs are ignored, and so
+    /// is everything while the listener does not want positions kept.
     /// </summary>
     public bool ResumeUpdate(string path, long positionMs, long durationMs)
     {
@@ -141,6 +143,49 @@ public sealed class RiseSettings : IDisposable
 
     /// <summary>Forgets one file's resume position, or every position when <paramref name="path"/> is null.</summary>
     public void ResumeClear(string? path = null) => Check(RiseNative.rise_settings_resume_clear(_handle, path));
+
+    /// <summary>What was played lately, newest first; nothing while the listener does not want it shown.</summary>
+    public RecentItem[] Recent()
+    {
+        Check(RiseNative.rise_settings_recent(_handle, out var items));
+        return TakeJson(items, RiseJsonContext.Default.RecentItemArray);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="item"/> first among what was played lately. A blank title becomes the file's name. Streams
+    /// and discs are ignored, and so is everything while the listener does not want it kept.
+    /// </summary>
+    public void RecentRecord(RecentItem item) =>
+        Check(RiseNative.rise_settings_recent_record(_handle, Json(item, RiseJsonContext.Default.RecentItem)));
+
+    /// <summary>Forgets that one file was played, or everything that was when <paramref name="path"/> is null.</summary>
+    public void RecentClear(string? path = null) => Check(RiseNative.rise_settings_recent_clear(_handle, path));
+
+    /// <summary>
+    /// Calls a function of the listener's playlists, whose list these settings hold (see <c>rise_playlists_call</c> in
+    /// <c>rise_core.h</c>).
+    /// </summary>
+    /// <param name="folder">Where the playlists made in the app are kept.</param>
+    /// <param name="library">Knows the running times of songs, for the functions that give those.</param>
+    /// <exception cref="RiseCoreException">It could not be done. The message can be shown.</exception>
+    public unsafe T? Playlists<T>(string folder, string method, RiseArguments? arguments, JsonTypeInfo<T> type, RiseLibraryIndex? library = null)
+    {
+        var index = library?.Handle;
+        var isHeld = false;
+        try
+        {
+            index?.DangerousAddRef(ref isHeld);
+            fixed (byte* args = arguments is null ? "{}\0"u8 : arguments.Finish())
+            {
+                Check(RiseNative.rise_playlists_call(_handle, index?.DangerousGetHandle() ?? 0, folder, method, args, out var answer));
+                return TakeJson(answer, type);
+            }
+        }
+        finally
+        {
+            if (isHeld) index!.DangerousRelease();
+        }
+    }
 
     public void Dispose() => _handle.Dispose();
 

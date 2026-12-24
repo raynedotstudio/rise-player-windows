@@ -26,7 +26,7 @@ internal static class SubtitleStyling
     }
 
     // Applies the text, outline and shadow-copy properties to a foreground/shadow text pair.
-    internal static void ApplyText(TextBlock text, TextBlock shadowText, TranslateTransform shadowOffset, PlayerSettings.SubtitleStyle style)
+    internal static void ApplyText(TextBlock text, TextBlock shadowText, TranslateTransform shadowOffset, SubtitleStyle style)
     {
         text.FontSize = style.FontSize * SizeScale;
         text.Foreground = new SolidColorBrush(ParseColour(style.TextColour));
@@ -40,13 +40,13 @@ internal static class SubtitleStyling
         shadowOffset.Y = style.Outline ? 0 : style.ShadowDepth;
     }
 
-    internal static Brush BoxBackground(PlayerSettings.SubtitleStyle style) =>
+    internal static Brush BoxBackground(SubtitleStyle style) =>
         style.Background
             ? new SolidColorBrush(ColourWithOpacity(style.BackgroundColour, style.BackgroundOpacity))
             : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
     // A real blur needs a Composition effect; the offset text copy alone reads as a hard edge.
-    internal static void ApplyDropShadow(UIElement element, PlayerSettings.SubtitleStyle style)
+    internal static void ApplyDropShadow(UIElement element, SubtitleStyle style)
     {
         var compositor = ElementCompositionPreview.GetElementVisual(element).Compositor;
         if (style.Outline || style.ShadowDepth <= 0)

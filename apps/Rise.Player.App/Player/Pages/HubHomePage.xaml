@@ -54,6 +54,7 @@
         <local:ContentUnavailableView
             x:Name="EmptyView"
             Grid.Row="3"
+            x:Uid="HubHome_Empty"
             IsOpen="False">
             <local:ContentUnavailableView.Content>
                 <FontIcon Glyph="&#xE823;" FontSize="72" />
@@ -63,6 +64,7 @@
         <TextBlock Grid.Row="2" x:Uid="HubHome_RecentlyPlayed" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
 
         <GridView
+            playerctl:RestingList.IsEnabled="True"
             x:Name="RecentList"
             Grid.Row="3"
             SelectionMode="None"

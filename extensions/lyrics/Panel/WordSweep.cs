@@ -20,16 +20,18 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
     private TextBlock? block;
     private SpriteVisual? light;
     private CompositionMaskBrush? shape;
-    private CompositionBrush? letters;
     private CompositionLinearGradientBrush? gradient;
     private double startedAtMs;
     private long startedAt;
     private bool isMoving;
 
+    /// <summary>Whether <paramref name="word"/> has been laid out and is still on a page. Its shape cannot be read otherwise.</summary>
+    internal static bool CanSweep(TextBlock word) => word.IsLoaded && word.ActualWidth > 0;
+
     /// <summary>Has the sweep be where the song is, and move on with it while it plays.</summary>
     internal void Follow(TextBlock word, TimedWord timing, double positionMs, bool isPlaying)
     {
-        if (word.ActualWidth <= 0) return;
+        if (!CanSweep(word)) return;
         if (block == word && isMoving == isPlaying && Math.Abs(PositionMs - positionMs) < DriftMs) return;
         if (block != word)
         {
@@ -53,11 +55,9 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
         block = null;
         light?.Dispose();
         shape?.Dispose();
-        letters?.Dispose();
         gradient?.Dispose();
         light = null;
         shape = null;
-        letters = null;
         gradient = null;
     }
 
@@ -72,9 +72,9 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
         gradient = compositor.CreateLinearGradientBrush();
         gradient.ColorStops.Add(compositor.CreateColorGradientStop(0, colour));
         gradient.ColorStops.Add(compositor.CreateColorGradientStop(1, Windows.UI.Color.FromArgb(0, colour.R, colour.G, colour.B)));
-        letters = word.GetAlphaMask();
         shape = compositor.CreateMaskBrush();
-        shape.Mask = letters;
+        // The block keeps this brush and hands it out again, so it is not ours to dispose.
+        shape.Mask = word.GetAlphaMask();
         shape.Source = gradient;
         light = compositor.CreateSpriteVisual();
         light.Brush = shape;

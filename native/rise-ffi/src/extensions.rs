@@ -1,66 +1,74 @@
-//! Extension manifests: what a shell checks before it loads an extension package.
+//! Extension packages: installing, removing and preparing them to be loaded.
 
-use std::ffi::c_char;
+use std::path::Path;
 
-use rise_core::extensions::manifest::{glyph, Manifest};
+use rise_core::extensions::manifest::glyph;
+use rise_core::extensions::package::Package;
+use rise_core::extensions::store::Store;
 use serde::Serialize;
 
-use crate::abi::{guard, json_buffer, str_arg, write_out, RiseBuffer, RiseStatus};
+use crate::abi::{json_buffer, FfiError, FfiResult, RiseBuffer};
+use crate::call::Args;
 
-/// Parses and checks `manifest.json` for a host speaking extension API `host_api`. Writes JSON:
-/// the manifest's fields (`id`, `name`, `version`, `apiVersion`, `entry`, `runtime` as `"dotnet"`
-/// or `"native"`, `provider`, `glyph`), plus `entryCandidates` (where the entry may be in the
-/// package for runtime identifier `rid`, most specific first) and `glyphText` (the glyph as a
-/// string, or null). Fails with `Parse` for malformed JSON and `InvalidArgument`, with a message
-/// fit to show, for a manifest that breaks the rules.
-///
-/// # Safety
-/// `json` and `rid` must be valid string arguments; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_extension_manifest_parse(
-    json: *const c_char,
-    host_api: i64,
-    rid: *const c_char,
-    out: *mut RiseBuffer,
-) -> RiseStatus {
+/// What the store said, and the lines it has for the log.
+fn answer<T: Serialize>(store: &mut Store, value: &T) -> FfiResult<RiseBuffer> {
     #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Checked {
-        #[serde(flatten)]
-        manifest: Manifest,
-        entry_candidates: Vec<String>,
-        glyph_text: Option<String>,
+    struct Answer<'a, T> {
+        value: &'a T,
+        log: Vec<String>,
     }
-
-    guard(|| {
-        // SAFETY: caller contract.
-        let (json, rid) = unsafe { (str_arg(json, "json")?, str_arg(rid, "rid")?) };
-        let manifest = Manifest::parse(json.as_bytes(), host_api)?;
-        let checked = Checked {
-            entry_candidates: manifest.entry_candidates(rid),
-            glyph_text: manifest.glyph_char().map(String::from),
-            manifest,
-        };
-        // SAFETY: caller contract.
-        unsafe { write_out(out, json_buffer(&checked)?, "out") }
+    json_buffer(&Answer {
+        value,
+        log: store.take_log(),
     })
 }
 
-/// Reads an icon glyph written as a hex code point (`E8D6`, `0xE8D6` or `&#xE8D6;`) and writes
-/// it as a UTF-8 string, or an empty buffer when it is not a valid code point.
-///
-/// # Safety
-/// `hex` must be a valid string argument; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_extension_glyph(
-    hex: *const c_char,
-    out: *mut RiseBuffer,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let hex = unsafe { str_arg(hex, "hex") }?;
-        let text = glyph(hex).map_or_else(RiseBuffer::empty, |c| RiseBuffer::from_string(c.into()));
-        // SAFETY: caller contract.
-        unsafe { write_out(out, text, "out") }
-    })
+/// The names in quotes after a method are its arguments.
+pub(crate) fn call(method: &str, a: &Args) -> FfiResult<RiseBuffer> {
+    if method == "extensions.glyph" {
+        return json_buffer(&glyph(a.text("hex")?));
+    }
+    let mut store = Store::new(a.get("host")?)?;
+    let s = &mut store;
+    match method {
+        "extensions.installed" => {
+            let installed = s.installed();
+            answer(s, &installed)
+        }
+        "extensions.dataFolder" => {
+            let folder = s.data_folder(a.text("id")?)?;
+            answer(s, &folder)
+        }
+        "extensions.keepIcon" => {
+            let icon = s.keep_icon(a.text("id")?);
+            answer(s, &icon)
+        }
+        // Null for a file that is no package.
+        "extensions.read" => {
+            let package = Package::open(Path::new(a.text("path")?));
+            let listing = package.ok().and_then(|mut p| s.read_package(&mut p));
+            answer(s, &listing)
+        }
+        "extensions.install" => {
+            let installed = s.install(&mut Package::open(Path::new(a.text("path")?))?)?;
+            answer(s, &installed)
+        }
+        "extensions.installBundled" => {
+            s.install_bundled(Path::new(a.text("folder")?));
+            answer(s, &())
+        }
+        "extensions.begin" => {
+            s.begin();
+            answer(s, &())
+        }
+        "extensions.prepare" => {
+            let prepared = s.prepare(a.text("id")?)?;
+            answer(s, &prepared)
+        }
+        "extensions.uninstall" => {
+            let removal = s.uninstall(a.text("id")?)?;
+            answer(s, &removal)
+        }
+        _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
+    }
 }

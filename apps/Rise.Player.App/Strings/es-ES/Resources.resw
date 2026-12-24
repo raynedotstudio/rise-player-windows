@@ -1875,6 +1875,12 @@ n del dispositivo</value>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve">
     <value>Más opciones</value>
   </data>
+  <data name="Sidebar_Pin.AutomationProperties.Name" xml:space="preserve">
+    <value>Fijar al lateral</value>
+  </data>
+  <data name="Sidebar_Pin.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Fijar al lateral</value>
+  </data>
   <data name="Queue_Close.AutomationProperties.Name" xml:space="preserve">
     <value>Cerrar cola</value>
   </data>
@@ -3208,7 +3214,13 @@ n del dispositivo</value>
     <value>Añadir a la cola</value>
   </data>
   <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
-    <value>Apple Music protege su audio, así que los visualizadores y los efectos de sonido no están disponibles</value>
+    <value>El audio de esta canción está protegido, así que los visualizadores y los efectos de sonido no están disponibles</value>
+  </data>
+  <data name="Settings_SmartVolume.Header" xml:space="preserve">
+    <value>Volumen inteligente</value>
+  </data>
+  <data name="Settings_SmartVolume.Description" xml:space="preserve">
+    <value>Reproducir mi música con un volumen similar para no tener que ajustarlo entre canciones. En Apple Music se baja el volumen de las canciones altas, pero no se sube el de las bajas</value>
   </data>
   <data name="Settings_SmartQueue.Header" xml:space="preserve">
     <value>Cola inteligente</value>

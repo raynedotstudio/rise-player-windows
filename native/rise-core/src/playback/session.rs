@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{PlaybackQueue, RepeatMode};
+use crate::streaming::apple::link::station_id_of;
 
 /// What the player does when the current track finishes on its own.
 #[repr(u8)]
@@ -33,6 +34,16 @@ pub fn track_end_action(
         RepeatMode::All if !queue.is_empty() => TrackEndAction::ReplayCurrent,
         _ => TrackEndAction::Stop,
     }
+}
+
+/// Whether nothing follows the current track, so that Smart queue may add songs. A station never
+/// runs out: it picks its own next song.
+pub fn runs_out(queue: &PlaybackQueue, repeat: RepeatMode, shuffling: bool) -> bool {
+    repeat == RepeatMode::Off
+        && queue
+            .current()
+            .is_some_and(|path| station_id_of(path).is_none())
+        && queue.next_index(false, shuffling).is_none()
 }
 
 /// The track worth preloading for a gapless change, or `None` when the next track is unknown or
@@ -260,6 +271,22 @@ mod tests {
         let mut queue = PlaybackQueue::new(7);
         queue.replace((0..len).map(|i| format!("{i}.mp3")).collect(), index);
         queue
+    }
+
+    #[test]
+    fn a_queue_runs_out_at_its_last_song() {
+        let queue_of = |paths: &[&str], index| {
+            let mut queue = PlaybackQueue::new(1);
+            queue.replace(paths.iter().map(|&p| p.to_owned()).collect(), index);
+            queue
+        };
+        let last = queue_of(&["a", "b"], 1);
+        assert!(runs_out(&last, RepeatMode::Off, false));
+        assert!(!runs_out(&last, RepeatMode::All, false));
+        assert!(!runs_out(&queue_of(&["a", "b"], 0), RepeatMode::Off, false));
+        let station = queue_of(&["applemusic://station/ra.1"], 0);
+        assert!(!runs_out(&station, RepeatMode::Off, false));
+        assert!(!runs_out(&PlaybackQueue::new(1), RepeatMode::Off, false));
     }
 
     #[test]

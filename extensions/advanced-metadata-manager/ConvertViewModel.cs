@@ -174,7 +174,7 @@ public sealed partial class ConvertViewModel : ObservableObject
                 Quality,
                 ShowDeinterlace && Deinterlace);
             await host.ConvertAsync(request, OnProgress, convertCts.Token);
-            MediaTagService.CopyMetadata(SourcePath, DestinationPath);
+            await host.Tags.CopyMetadataAsync(SourcePath, DestinationPath);
             ProgressValue = 100;
             IsCompleted = true;
             ConvertSucceeded?.Invoke(this, EventArgs.Empty);

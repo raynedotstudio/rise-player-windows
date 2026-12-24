@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Rise.App.Player.Extensions;
@@ -19,15 +18,8 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
     }
 
     // Catalogue packages that are missing or newer than the installed copy.
-    public async Task<IReadOnlyList<CatalogEntry>> GetInstallableAsync()
-    {
-        var entries = await ExtensionStore.FetchCatalogAsync();
-        var installed = ExtensionStore.InstalledVersions();
-        return entries
-            .Where(entry => !installed.TryGetValue(entry.Id, out var current)
-                || ExtensionStore.IsNewerVersion(entry.Version, current))
-            .ToList();
-    }
+    public async Task<IReadOnlyList<CatalogEntry>> GetInstallableAsync() =>
+        await ExtensionStore.Packages.NewerAsync(StreamingShell.Client, withMissing: true);
 
     public static string CatalogLabel(CatalogEntry entry) =>
         string.IsNullOrEmpty(entry.Version) ? entry.Name : $"{entry.Name} {entry.Version}";
@@ -38,9 +30,9 @@ internal sealed partial class ExtensionCatalogViewModel : ObservableObject
     public void Run(Func<Task> action) => player.Run(action);
 
     // Reads a picked package and reports an invalid one. Returns the manifest, or null after setting the error.
-    public ExtensionManifest? ReadLocalPackage(string path)
+    public ExtensionListing? ReadLocalPackage(string path)
     {
-        var manifest = ExtensionStore.ReadLocalPackage(path);
+        var manifest = ExtensionStore.Packages.Read(path);
         if (manifest == null) player.Error = Strings.Get("Settings_InvalidPackage.Text");
         return manifest;
     }

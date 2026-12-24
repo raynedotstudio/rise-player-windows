@@ -3,7 +3,7 @@
 use std::ffi::c_char;
 use std::path::Path;
 
-use rise_core::media::{self, formats, spherical, tags};
+use rise_core::media::{self, formats, source, spherical, tags};
 use serde::Serialize;
 
 use crate::abi::{
@@ -41,22 +41,76 @@ pub unsafe extern "C" fn rise_media_format_tables(out: *mut RiseBuffer) -> RiseS
     })
 }
 
-/// Classifies a source string. Writes the JSON string `"file"`, `"stream"` or `"disc"`, or `null`
-/// for something the player cannot open.
+/// What a queue path is. One can be several of these.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RiseMediaSource {
+    /// An address on a network.
+    pub stream: bool,
+    pub disc: bool,
+    /// Played by Apple Music's own player.
+    pub apple_music: bool,
+    /// Played by Spotify's own player.
+    pub spotify: bool,
+    pub youtube: bool,
+    /// Also `youtube`.
+    pub youtube_music: bool,
+    /// A MIDI file, which libmpv cannot play.
+    pub midi: bool,
+    /// The player can open it.
+    pub supported: bool,
+    /// What a menu may offer for it: the values of `RiseMediaAction`, added up.
+    pub actions: u32,
+}
+
+/// What a menu may offer for an item.
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiseMediaAction {
+    Play = 1,
+    /// Play next and Add to queue.
+    Queue = 2,
+    /// Saved playlists hold file paths, so only files can join one.
+    AddToPlaylist = 4,
+    ShareInfo = 8,
+    ShareLink = 16,
+    ShareFile = 32,
+    /// Album and artist pages.
+    Details = 64,
+    ShowInFolder = 128,
+    Properties = 256,
+    /// Open with and Convert.
+    FileTools = 512,
+    HideFromLibrary = 1024,
+    Delete = 2048,
+}
+
+/// Writes what a queue path is, going by its look alone. Cheap enough to ask for each row of a list.
 ///
 /// # Safety
-/// `source` must be a valid string argument; `out` must be valid for writes.
+/// `path` must be a valid string argument; `out` must be valid for writes.
 #[no_mangle]
-pub unsafe extern "C" fn rise_media_classify_source(
-    source: *const c_char,
-    out: *mut RiseBuffer,
+pub unsafe extern "C" fn rise_media_source(
+    path: *const c_char,
+    out: *mut RiseMediaSource,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let source = unsafe { str_arg(source, "source") }?;
-        let kind = formats::classify_source(source);
+        let kinds = source::kinds_of(unsafe { str_arg(path, "path") }?);
+        let is = |kind| kinds & kind != 0;
+        let found = RiseMediaSource {
+            stream: is(source::is::STREAM),
+            disc: is(source::is::DISC),
+            apple_music: is(source::is::APPLE_MUSIC),
+            spotify: is(source::is::SPOTIFY),
+            youtube: is(source::is::YOUTUBE),
+            youtube_music: is(source::is::YOUTUBE_MUSIC),
+            midi: is(source::is::MIDI),
+            supported: is(source::is::SUPPORTED),
+            actions: source::actions_for(kinds),
+        };
         // SAFETY: caller contract.
-        unsafe { write_out(out, json_buffer(&kind)?, "out") }
+        unsafe { write_out(out, found, "out") }
     })
 }
 
@@ -178,4 +232,46 @@ pub extern "C" fn rise_media_display_aspect(
     reported_aspect: f64,
 ) -> f64 {
     media::display_aspect(width, height, rotation_degrees, reported_aspect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    fn source_of(path: &str) -> RiseMediaSource {
+        let path = CString::new(path).expect("no NUL");
+        let mut found = RiseMediaSource::default();
+        // SAFETY: a valid string and out pointer.
+        let status = unsafe { rise_media_source(path.as_ptr(), &mut found) };
+        assert_eq!(status, RiseStatus::Ok);
+        found
+    }
+
+    #[test]
+    fn sources_and_their_actions_cross_the_abi() {
+        use source::can;
+        use RiseMediaAction as Action;
+        for (action, bit) in [
+            (Action::Play, can::PLAY),
+            (Action::Queue, can::QUEUE),
+            (Action::AddToPlaylist, can::ADD_TO_PLAYLIST),
+            (Action::ShareInfo, can::SHARE_INFO),
+            (Action::ShareLink, can::SHARE_LINK),
+            (Action::ShareFile, can::SHARE_FILE),
+            (Action::Details, can::DETAILS),
+            (Action::ShowInFolder, can::SHOW_IN_FOLDER),
+            (Action::Properties, can::PROPERTIES),
+            (Action::FileTools, can::FILE_TOOLS),
+            (Action::HideFromLibrary, can::HIDE_FROM_LIBRARY),
+            (Action::Delete, can::DELETE),
+        ] {
+            assert_eq!(action as u32, bit, "{action:?}");
+        }
+        let video = source_of("https://music.youtube.com/watch?v=1");
+        assert!(video.stream && video.youtube && video.youtube_music && video.supported);
+        assert_eq!(video.actions, can::ONLINE);
+        assert!(source_of("applemusic://song/1").apple_music);
+        assert!(!source_of("notes.txt").supported);
+    }
 }

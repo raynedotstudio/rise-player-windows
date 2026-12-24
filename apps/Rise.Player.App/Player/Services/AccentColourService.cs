@@ -219,16 +219,10 @@ internal static class AccentColourService
 
     private static AccentPalette FromBaseColor(Color c)
     {
-        var (l, a, b) = ArtistArtColor.SrgbToOklab(c);
-
-        // Match Windows 11 perceptual accent shades: deeper in light mode, brighter & vivid in dark mode.
-        var light1 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Max(l + 0.10, 0.68), 0.68, 0.84), a, b);
-        var light2 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Max(l + 0.20, 0.76), 0.76, 0.88), a, b);
-        var light3 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Max(l + 0.26, 0.82), 0.82, 0.92), a, b);
-        var dark1 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Min(l - 0.045, 0.53), 0.30, 0.53), a, b);
-        var dark2 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Min(l - 0.09, 0.48), 0.25, 0.48), a, b);
-        var dark3 = ArtistArtColor.OklabToSrgb(Math.Clamp(Math.Min(l - 0.14, 0.42), 0.20, 0.42), a, b);
-
-        return new AccentPalette(c, light1, light2, light3, dark1, dark2, dark3);
+        // The Windows 11 shades: deeper in light mode, brighter and vivid in dark mode.
+        var shades = ArtworkColours.ShadesOf(ArtistArtColor.ToRgb(c));
+        return new AccentPalette(c,
+            ArtistArtColor.FromRgb(shades.Light1), ArtistArtColor.FromRgb(shades.Light2), ArtistArtColor.FromRgb(shades.Light3),
+            ArtistArtColor.FromRgb(shades.Dark1), ArtistArtColor.FromRgb(shades.Dark2), ArtistArtColor.FromRgb(shades.Dark3));
     }
 }

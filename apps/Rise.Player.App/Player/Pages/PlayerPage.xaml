@@ -84,8 +84,11 @@
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
-            <ColumnDefinition x:Name="PanelColumn" Width="0" />
+            <!-- Has a width only while the sidebar is pinned. -->
+            <ColumnDefinition x:Name="SidebarColumn" Width="0" />
         </Grid.ColumnDefinitions>
+        <!-- Tints the window's background with the colour of the artwork, as the content hub does for an album's page. -->
+        <Rectangle x:Name="ArtworkTintLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0" />
         <Grid x:Name="VideoArea" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0" Background="Transparent" Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
             <Grid.RenderTransform>
                 <CompositeTransform x:Name="VideoAreaScale" ScaleX="1" ScaleY="1" />
@@ -247,23 +250,8 @@
 
         </Grid>
 
-        <!-- Lies over the column kept free for it, so it can slide out at full width. -->
-        <Grid x:Name="SidebarHost" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" Margin="0,48,0,0" Visibility="Collapsed">
-            <Grid.RenderTransform>
-                <TranslateTransform x:Name="SidebarTransform" />
-            </Grid.RenderTransform>
-        <!-- Lyrics content is provided by the lyrics extension and added in code-behind. -->
-        <Grid x:Name="LyricsPanel" x:Load="False" Background="Transparent" HorizontalAlignment="Stretch" Padding="4,8,4,0" Visibility="Collapsed" />
-
-            <Grid x:Name="SettingsPanel" x:Load="False" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed"/>
-
-            <Grid x:Name="VideoPanel" x:Load="False" HorizontalAlignment="Stretch" Padding="16,16,16,0" Visibility="Collapsed" />
-
-            <!-- Filled in code-behind with a QueueView when the queue is first opened. -->
-            <Grid x:Name="QueuePanel" x:Load="False" HorizontalAlignment="Stretch" Visibility="Collapsed" />
-        </Grid>
-
-        <controls:GridSplitter x:Name="PanelSplitter" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="BasedOnAlignment" IsThumbVisible="False" Visibility="Collapsed" />
+        <!-- Holds the MediaSidebar, which lies over the content unless it is pinned to its column. -->
+        <Grid x:Name="SidebarHost" Grid.Row="1" Grid.ColumnSpan="2" />
 
         <Canvas x:Name="SeekToolTipLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False">
             <Border x:Name="SeekToolTip" x:Load="False" Visibility="Collapsed" Padding="8,4" CornerRadius="4" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">

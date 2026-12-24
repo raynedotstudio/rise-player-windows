@@ -10,6 +10,8 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+        <!-- Keeps out of the column of a pinned sidebar, which has a material of its own. -->
+        <SystemBackdropElement x:Name="WindowBackground" IsHitTestVisible="False" />
         <!-- Holds the streaming services' own web players while they run. They have no visible UI. -->
         <Grid x:Name="ServicePlayers" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top" Opacity="0" IsHitTestVisible="False" />
         <ContentDialog x:Name="StreamDialog" Grid.RowSpan="2" x:Uid="StreamDialog" DefaultButton="Primary" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}"

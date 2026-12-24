@@ -51,33 +51,31 @@ public sealed class AmmExtension : IRiseExtension
         host.Handle("launch.file", payload => OnLaunch(payload, host));
         host.Handle("amm.saveRequest", payload => SaveFromPlayerAsync(payload));
 
-        host.Handle("amm.read", payload =>
+        host.Handle("amm.read", async payload =>
         {
             var request = Deserialize<ReadRequest>(payload);
-            var data = MediaTagService.Read(request.Input, request.DefaultAppName);
-            return Task.FromResult<JsonElement?>(Serialize(data));
+            return Serialize(await hostServices.Tags.ReadAsync(request.Input, request.DefaultAppName));
         });
 
         host.Handle("amm.save", async payload =>
         {
-            var update = Deserialize<MediaTagUpdate>(payload);
-            await MediaTagService.SaveAsync(update);
+            await hostServices.Tags.SaveAsync(Deserialize<MediaTagUpdate>(payload));
             return null;
         });
 
-        host.Handle("amm.copyMetadata", payload =>
+        host.Handle("amm.copyMetadata", async payload =>
         {
             var request = Deserialize<CopyMetadataRequest>(payload);
-            MediaTagService.CopyMetadata(request.SourcePath, request.DestinationPath);
-            return Task.FromResult<JsonElement?>(null);
+            await hostServices.Tags.CopyMetadataAsync(request.SourcePath, request.DestinationPath);
+            return null;
         });
     }
 
     private async Task OpenProperties(string path, IExtensionHost host)
     {
         var input = await DescribeAsync(path, host);
-        var data = MediaTagService.Read(input, null);
-        var lyricsAvailable = await hostServices!.IsLyricsExtensionAvailableAsync();
+        var data = await hostServices!.Tags.ReadAsync(input);
+        var lyricsAvailable = await hostServices.IsLyricsExtensionAvailableAsync();
         propertiesWindow?.Close();
         var window = new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable);
         propertiesWindow = window;
@@ -108,10 +106,9 @@ public sealed class AmmExtension : IRiseExtension
         return (success, error);
     }
 
-    private static async Task<JsonElement?> SaveFromPlayerAsync(JsonElement? payload)
+    private async Task<JsonElement?> SaveFromPlayerAsync(JsonElement? payload)
     {
-        var update = Deserialize<MediaTagUpdate>(payload);
-        await MediaTagService.SaveAsync(update);
+        await hostServices!.Tags.SaveAsync(Deserialize<MediaTagUpdate>(payload));
         return Serialize(new { success = true });
     }
 

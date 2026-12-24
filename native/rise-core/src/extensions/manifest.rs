@@ -39,6 +39,9 @@ pub struct Manifest {
 /// Native libraries an extension of [`Runtime::Native`] may name as its entry.
 const NATIVE_SUFFIXES: &[&str] = &[".dll", ".so", ".dylib"];
 
+/// The first version of the API whose extensions still work.
+const OLDEST_API: i64 = 2;
+
 impl Manifest {
     /// Parses `manifest.json` and checks it for a host that speaks extension API `host_api`.
     /// A missing name falls back to the id.
@@ -55,12 +58,7 @@ impl Manifest {
     /// Checks the id, entry, runtime and API version.
     pub fn validate(&self, host_api: i64) -> CoreResult<()> {
         let invalid = |message: String| Err(CoreError::InvalidArgument(message));
-        if self.id.is_empty()
-            || !self
-                .id
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-        {
+        if !is_id(&self.id) {
             return invalid("The manifest has an invalid id.".into());
         }
         if !is_safe_entry(&self.entry) {
@@ -72,7 +70,7 @@ impl Manifest {
                 return invalid("A native extension's entry must be a .dll, .so or .dylib.".into());
             }
         }
-        if self.api_version != host_api {
+        if !(OLDEST_API..=host_api).contains(&self.api_version) {
             return invalid(format!(
                 "This extension needs API version {}; this app supports {host_api}.",
                 self.api_version
@@ -100,6 +98,12 @@ impl Manifest {
     pub fn glyph_char(&self) -> Option<char> {
         glyph(&self.glyph)
     }
+}
+
+/// Letters, digits, `-` and `_`. The id names the extension's folder.
+pub(super) fn is_id(id: &str) -> bool {
+    let is_allowed = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    !id.is_empty() && id.chars().all(is_allowed)
 }
 
 /// Reads an icon glyph written as a hex code point: `E8D6`, `0xE8D6` or `&#xE8D6;`.
@@ -183,6 +187,9 @@ mod tests {
         }
         let error = parse(r#"{"id":"a","entry":"x.dll","apiVersion":3}"#).expect_err("api");
         assert!(error.to_string().contains("API version 3"));
+        let older = br#"{"id":"a","entry":"x.dll","apiVersion":2}"#;
+        assert!(Manifest::parse(older, 3).is_ok());
+        assert!(Manifest::parse(older, 1).is_err());
     }
 
     #[test]

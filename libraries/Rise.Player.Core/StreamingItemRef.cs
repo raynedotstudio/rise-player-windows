@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
@@ -26,9 +27,6 @@ public sealed record StreamingItemRef(StreamingProvider Provider, StreamingRefKi
         : Provider == StreamingProvider.AppleMusic ? AppleMusicTrackUri.Create(Id)
         : SpotifyTrackUri.Create(Id);
 
-    /// <summary>Names this item among every service's items, for caching what is known about it.</summary>
-    public string CacheKey => $"{Provider}:{Kind}:{Id}";
-
     /// <summary>
     /// Reads a queue path or a service link. Playlists, stations and anything that is not a streaming item give false.
     /// </summary>
@@ -41,31 +39,9 @@ public sealed record StreamingItemRef(StreamingProvider Provider, StreamingRefKi
             reference = new StreamingItemRef(StreamingProvider.AppleMusic, StreamingRefKind.Song, songId);
         else if (SpotifyTrackUri.TryGetTrackId(pathOrUrl, out var trackId))
             reference = new StreamingItemRef(StreamingProvider.Spotify, StreamingRefKind.Song, trackId);
-        else if (AppleMusicLink.TryParse(pathOrUrl, out var apple))
-        {
-            // A library link names no storefront, so the one the parser assumes for it is not passed on.
-            if (KindOf(apple.Kind) is { } kind)
-                reference = new StreamingItemRef(StreamingProvider.AppleMusic, kind, apple.Id, apple.IsLibrary ? null : apple.Storefront);
-        }
-        else if (SpotifyLinkParser.TryParseUrl(pathOrUrl, out var spotify) && SpotifyTrackUri.IsTrackId(spotify.Id) && KindOf(spotify.Kind) is { } kind)
-            reference = new StreamingItemRef(StreamingProvider.Spotify, kind, spotify.Id);
+        else if (AppleMusicLink.IsWebAddress(pathOrUrl))
+            reference = Ask("streaming.parseItemRef", With("pathOrUrl", pathOrUrl), Json.StreamingItemRef);
 
         return reference is not null;
     }
-
-    private static StreamingRefKind? KindOf(AppleMusicLinkKind kind) => kind switch
-    {
-        AppleMusicLinkKind.Song => StreamingRefKind.Song,
-        AppleMusicLinkKind.Album => StreamingRefKind.Album,
-        AppleMusicLinkKind.Artist => StreamingRefKind.Artist,
-        _ => null
-    };
-
-    private static StreamingRefKind? KindOf(SpotifyLinkKind kind) => kind switch
-    {
-        SpotifyLinkKind.Track => StreamingRefKind.Song,
-        SpotifyLinkKind.Album => StreamingRefKind.Album,
-        SpotifyLinkKind.Artist => StreamingRefKind.Artist,
-        _ => null
-    };
 }

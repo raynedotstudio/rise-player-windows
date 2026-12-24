@@ -9,7 +9,6 @@
   <ItemGroup>
     <EmbeddedResource Include="Strings\en-US\Resources.resw" LogicalName="risems-ex-lyrics.Strings.en-US.Resources.resw" />
     <Compile Include="..\shared\EmbeddedResw.cs" Link="Shared\EmbeddedResw.cs" />
-    <Compile Include="..\..\apps\Rise.Player.App\Player\Services\NetworkStatus.cs" Link="Shared\NetworkStatus.cs" />
     <Compile Include="..\..\apps\Rise.Player.App\Player\Services\AudioLevelMeter.cs" Link="Shared\AudioLevelMeter.cs" />
     <Compile Include="..\..\apps\Rise.Player.App\Player\Services\MusicPulse.cs" Link="Shared\MusicPulse.cs" />
   </ItemGroup>
@@ -18,13 +17,11 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="TagLibSharp" Private="true" />
   </ItemGroup>
 
   <PropertyGroup>
     <RmpxPackageName>risems-ex-lyrics</RmpxPackageName>
     <RmpxAssemblies>risems_ex_lyrics</RmpxAssemblies>
-    <RmpxExtras>TagLibSharp.dll</RmpxExtras>
   </PropertyGroup>
   <Import Project="..\tools\Rmpx.targets" />
 </Project>

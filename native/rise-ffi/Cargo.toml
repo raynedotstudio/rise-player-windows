@@ -18,9 +18,14 @@ doctest = false
 
 [dependencies]
 rise-core.workspace = true
+rise-http.workspace = true
 rise-mpv.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
 
 [build-dependencies]
 cbindgen.workspace = true

@@ -186,8 +186,8 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     {
         try
         {
-            var photoTask = ArtistCardArtwork.LoadAsync(entry.Title, ArtistArtKind.Photo, settings);
-            var logoTask = ArtistCardArtwork.LoadAsync(entry.Title, ArtistArtKind.Logo, settings);
+            var photoTask = ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Photo, settings);
+            var logoTask = ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Logo, settings);
             var photo = await photoTask.WaitAsync(ct);
             var logo = await logoTask.WaitAsync(ct);
             if (!settings.InternetArtistArt || ct.IsCancellationRequested) return;

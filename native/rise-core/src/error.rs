@@ -25,6 +25,10 @@ pub enum CoreError {
         source: std::io::Error,
     },
 
+    /// Something that is not accepted, in words for the listener.
+    #[error("{0}")]
+    Refused(String),
+
     #[error("library database error: {0}")]
     Database(#[from] rusqlite::Error),
 

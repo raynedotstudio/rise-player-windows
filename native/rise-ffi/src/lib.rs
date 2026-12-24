@@ -6,27 +6,31 @@
 //! `include/rise_core.h` is generated from this crate by `build.rs`.
 
 mod abi;
+mod call;
 mod cd;
-mod devices;
-mod engine;
+mod client;
+mod convert;
 mod extensions;
 mod hub;
 mod imaging;
 mod library;
-mod lyrics;
 mod media;
 mod playback;
+mod player;
 mod playlists;
-mod search;
-mod session;
 mod settings;
 mod streaming;
+mod system;
+mod video_loop;
+mod visualiser;
+mod web_player;
 
 pub use abi::{RiseBuffer, RiseStatus};
+pub use media::RiseMediaAction;
 
 /// Bumped whenever an export is removed or changes meaning; adding exports does not bump it.
 /// Shells compare it with the value they were built against and refuse to start on a mismatch.
-pub const RISE_ABI_VERSION: u32 = 2;
+pub const RISE_ABI_VERSION: u32 = 3;
 
 /// The ABI version this library implements (see `RISE_ABI_VERSION`).
 #[no_mangle]

@@ -1,6 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
@@ -26,37 +24,26 @@ public sealed record DiscographySongGroup(string Album, uint Year, IReadOnlyList
 /// </summary>
 public sealed class ArtistDiscography(IReadOnlyList<OwnedAlbum> owned)
 {
-    private readonly HashSet<int> placed = [];
+    private HashSet<int> placed = [];
 
     /// <summary>
     /// One section's albums, newest first: the service's releases, with the library's own album in place of each it
     /// has. An album saved only in part from the service keeps the service's release, which has all of its songs.
     /// </summary>
-    public IReadOnlyList<DiscographyAlbum> Place(IReadOnlyList<StreamingHomeItem> releases)
-    {
-        var distinct = releases.DistinctBy(release => (release.Title.Trim().ToUpperInvariant(), release.Year)).ToArray();
-        var albums = new List<DiscographyAlbum>(distinct.Length);
-        foreach (var release in distinct)
-        {
-            var sharesTitle = distinct.Count(other => SameTitle(other.Title, release.Title)) > 1;
-            var match = FindOwned(release, sharesTitle);
-            if (match is { } index) placed.Add(index);
-            albums.Add(match is { } own && !IsPartOf(owned[own], release)
-                ? new DiscographyAlbum(own, null, release.Year)
-                : new DiscographyAlbum(null, release, release.Year));
-        }
-        return NewestFirst(albums);
-    }
+    public IReadOnlyList<DiscographyAlbum> Place(IReadOnlyList<StreamingHomeItem> releases) => Place(releases, withRest: false);
 
-    /// <summary>As <see cref="Place"/>, for the last section: the library's albums that no section listed are added.</summary>
-    public IReadOnlyList<DiscographyAlbum> PlaceWithRest(IReadOnlyList<StreamingHomeItem> releases)
+    /// <summary>As <see cref="Place(IReadOnlyList{StreamingHomeItem})"/>, for the last section: the library's albums that no section listed are added.</summary>
+    public IReadOnlyList<DiscographyAlbum> PlaceWithRest(IReadOnlyList<StreamingHomeItem> releases) => Place(releases, withRest: true);
+
+    private IReadOnlyList<DiscographyAlbum> Place(IReadOnlyList<StreamingHomeItem> releases, bool withRest)
     {
-        var albums = Place(releases).ToList();
-        for (var index = 0; index < owned.Count; index++)
-        {
-            if (placed.Add(index)) albums.Add(new DiscographyAlbum(index, null, owned[index].Year));
-        }
-        return NewestFirst(albums);
+        var placement = Ask("discography.place", With("owned", owned, Json.IReadOnlyListOwnedAlbum)
+            .Add("releases", releases.Select(release => new ReleaseDto(release.Title, release.Year, release.TrackCount)).ToArray(), Json.ReleaseDtoArray)
+            .Add("placed", placed.ToArray(), Json.Int32Array)
+            .Add("withRest", withRest), Json.PlacementDto)!;
+        placed = placement.Placed;
+        return Array.ConvertAll(placement.Albums, album =>
+            new DiscographyAlbum(album.Owned, album.Release is { } release ? releases[release] : null, album.Year));
     }
 
     /// <summary>
@@ -65,69 +52,11 @@ public sealed class ArtistDiscography(IReadOnlyList<OwnedAlbum> owned)
     /// </summary>
     public static IReadOnlyList<DiscographySongGroup> MergeSongs(IReadOnlyList<OwnedSong> owned, IReadOnlyList<StreamingAlbumSongs> albums)
     {
-        // The first of several copies is used; the others follow as songs the service does not list.
-        var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var byTitle = new Dictionary<(string Album, string Title), int>();
-        for (var index = 0; index < owned.Count; index++)
-        {
-            byPath.TryAdd(owned[index].Path, index);
-            byTitle.TryAdd((Key(owned[index].Album), Key(owned[index].Title)), index);
-        }
-
-        var used = new HashSet<int>();
-        var groups = new List<(string Album, uint Year, List<DiscographySong> Songs)>();
-        foreach (var (album, songs) in albums)
-        {
-            if (songs.Count == 0) continue;
-            var rows = new List<DiscographySong>(songs.Count);
-            for (var position = 0; position < songs.Count; position++)
-            {
-                var song = songs[position];
-                var found = song.QueuePath is { } path && byPath.TryGetValue(path, out var samePath) && !used.Contains(samePath) ? samePath
-                    : byTitle.TryGetValue((Key(album.Title), Key(song.Title)), out var sameTitle) && !used.Contains(sameTitle) ? sameTitle
-                    : (int?)null;
-                if (found is { } own) used.Add(own);
-                rows.Add(new DiscographySong(found, found is null ? song : null, position + 1));
-            }
-            groups.Add((album.Title, album.Year, rows));
-        }
-
-        foreach (var rest in Enumerable.Range(0, owned.Count).Where(index => !used.Contains(index)).GroupBy(index => Key(owned[index].Album)))
-        {
-            var rows = rest.Select(index => new DiscographySong(index, null, TrackNumber: 0));
-            var group = groups.FindIndex(candidate => Key(candidate.Album) == rest.Key);
-            if (group >= 0) groups[group].Songs.AddRange(rows);
-            else groups.Add((owned[rest.First()].Album, rest.Max(index => owned[index].Year), rows.ToList()));
-        }
-
-        return groups
-            .OrderByDescending(group => group.Year)
-            .Select(group => new DiscographySongGroup(group.Album, group.Year, group.Songs))
-            .ToArray();
+        var listed = albums.Select(album => new ListedAlbumDto(
+            album.Album.Title, album.Album.Year, album.Songs.Select(song => new ListedSongDto(song.Title, song.QueuePath)).ToArray())).ToArray();
+        var groups = Ask("discography.mergeSongs",
+            With("owned", owned, Json.IReadOnlyListOwnedSong).Add("albums", listed, Json.ListedAlbumDtoArray), Json.SongGroupDtoArray)!;
+        return Array.ConvertAll(groups, group => new DiscographySongGroup(group.Album, group.Year, Array.ConvertAll(group.Songs, song =>
+            new DiscographySong(song.Owned, song.Listed is [var album, var place] ? albums[album].Songs[place] : null, song.TrackNumber))));
     }
-
-    // Some artists have several albums of one title, told apart by their years. Otherwise the title is enough: a
-    // file's year is often that of a reissue.
-    private int? FindOwned(StreamingHomeItem release, bool sharesTitle)
-    {
-        for (var index = 0; index < owned.Count; index++)
-        {
-            if (placed.Contains(index) || !SameTitle(owned[index].Title, release.Title)) continue;
-            if (!sharesTitle || owned[index].Year == 0 || owned[index].Year == release.Year) return index;
-        }
-        return null;
-    }
-
-    private static bool IsPartOf(OwnedAlbum album, StreamingHomeItem release) =>
-        !album.OnDevice && release.TrackCount > album.SongCount;
-
-    // An album with no year goes last.
-    private static IReadOnlyList<DiscographyAlbum> NewestFirst(IEnumerable<DiscographyAlbum> albums) =>
-        albums.OrderByDescending(album => album.Year).ToArray();
-
-    private static bool SameTitle(string first, string second) =>
-        string.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    // Case, spacing and punctuation differ between a file's tags and a service's titles.
-    private static string Key(string text) => SmartQueuePicker.Normalize(text);
 }

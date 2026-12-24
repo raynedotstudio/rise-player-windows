@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.Library;
+using Rise.Library.Native;
 
 namespace Rise.Library.Tests;
 
@@ -27,7 +28,12 @@ public sealed class LibraryIndexerTests
         // Indexers hold the database open until disposed.
         foreach (var indexer in _indexers) indexer.Dispose();
         _indexers.Clear();
-        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        // A scan that a change set off lets go of the database just after it has said it is finished.
+        for (var tries = 0; Directory.Exists(_root); tries++)
+        {
+            try { Directory.Delete(_root, recursive: true); }
+            catch (IOException) when (tries < 40) { System.Threading.Thread.Sleep(50); }
+        }
     }
 
     [TestMethod]
@@ -70,25 +76,38 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
-    public async Task OpenCatalog_FusesSongsWithoutFilesIntoEverySection()
+    public async Task StartWatching_RescansAfterAFileIsAdded()
     {
         var mediaFolder = Path.Combine(_root, "media");
-        WriteMp3(Path.Combine(mediaFolder, "song.mp3"));
         var indexer = CreateIndexer();
         await indexer.RefreshAsync([mediaFolder]);
-        RemoteLibrarySong[] streamed =
-        [
-            new("applemusic://song/1", "Cloud Song", "Cloud Album", "Sky Artist", "Pop", 2024, 1, 180_000, 0),
-            new("applemusic://song/2", "Rain Song", "Cloud Album", "Sky Artist", "Pop", 2024, 2, 200_000, 0),
-        ];
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        indexer.IndexingStarted += (_, _) => started++;
+        indexer.IndexingFinished += (_, _) => { if (indexer.Items.Count > 0) finished.TrySetResult(); };
+        indexer.StartWatching([mediaFolder, Path.Combine(_root, "missing")]);
 
-        using var catalog = indexer.OpenCatalog(["applemusic://song/2"], streamed);
+        WriteMp3(Path.Combine(mediaFolder, "nested", "new.mp3"));
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
-        Assert.AreEqual(2, catalog.Entries(LibraryHubKind.Songs).Length);
-        var album = catalog.Entries(LibraryHubKind.Albums).Single(entry => entry.Title == "Cloud Album");
-        CollectionAssert.AreEqual(new[] { "applemusic://song/1" }, album.Paths);
-        Assert.IsTrue(catalog.Entries(LibraryHubKind.Artists).Any(entry => entry.Title == "Sky Artist"));
-        Assert.AreEqual(LibraryHubKind.Songs, catalog.Search("cloud song", LibrarySearchFilter.Songs, LibrarySortField.Title, descending: false).Single().Kind);
+        Assert.AreEqual("new.mp3", indexer.Items.Single().Name);
+        Assert.IsTrue(started > 0);
+        Assert.IsFalse(indexer.IsIndexing);
+    }
+
+    [TestMethod]
+    public async Task Dispose_DuringAScanIsSafe()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        for (var i = 0; i < 200; i++) WriteMp3(Path.Combine(mediaFolder, $"{i}.mp3"));
+        var indexer = CreateIndexer();
+        var scanning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        indexer.IndexingStarted += (_, _) => scanning.TrySetResult();
+        var refresh = indexer.RefreshAsync([mediaFolder]);
+        await scanning.Task;
+        indexer.Dispose();
+        await refresh;
+        Assert.ThrowsExactly<ObjectDisposedException>(() => indexer.StartWatching([mediaFolder]));
     }
 
     [TestMethod]

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Windows.ApplicationModel;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -60,7 +61,17 @@ internal sealed partial class UpdateViewModel : ObservableObject
 
     private async Task CheckForAppUpdateAsync()
     {
-        var release = await AppUpdateService.FindUpdateAsync();
+        AppRelease? release;
+        try
+        {
+            var running = Package.Current.Id.Version;
+            release = await StreamingShell.Client.NewerReleaseAsync(new Version(running.Major, running.Minor, running.Build, running.Revision));
+        }
+        catch (InvalidOperationException)
+        {
+            // Not packaged, so there is no version to compare.
+            return;
+        }
         if (release is null) return;
         AppUpdateUrl = release.PageUrl;
         AppUpdateVersion = release.Version;
@@ -71,8 +82,8 @@ internal sealed partial class UpdateViewModel : ObservableObject
     {
         try
         {
-            var updates = await ExtensionStore.FindUpdatesAsync();
-            if (updates.Count == 0) return;
+            var updates = await ExtensionStore.Packages.NewerAsync(StreamingShell.Client, withMissing: false);
+            if (updates.Length == 0) return;
             pendingUpdates.Clear();
             pendingUpdates.AddRange(updates.Select(entry => new ExtensionUpdateItem(entry)));
             ExtensionUpdatesAvailable?.Invoke(this, EventArgs.Empty);

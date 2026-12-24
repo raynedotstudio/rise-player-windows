@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Rise.App.Player;
@@ -45,8 +44,7 @@ internal static class CdStreamProtocol
     private static readonly IntPtr SizePointer = Marshal.GetFunctionPointerForDelegate(SizeHandler);
     private static readonly IntPtr ClosePointer = Marshal.GetFunctionPointerForDelegate(CloseHandler);
 
-    internal static string BuildUri(string device, int trackNumber) =>
-        $"{Scheme}://?device={DiscHelper.NormalizeDriveName(device)}&track={trackNumber.ToString(CultureInfo.InvariantCulture)}";
+    internal static string BuildUri(string device, int trackNumber) => DiscAddress.Of(Scheme, device, trackNumber);
 
     internal static int Register(IntPtr player) =>
         MpvNative.mpv_stream_cb_add_ro(player, Scheme, IntPtr.Zero, OpenPointer);

@@ -27,8 +27,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer timer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer hoverTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer overlayHideTimer;
-    private readonly SidebarColumnController sidebarColumn;
-    private QueueView? queueView;
+    private readonly MediaSidebar sidebar;
+    // The controls have no height while they are hidden, but the sidebar keeps clear of where they come back.
+    private double controlsRoom = 116;
     private double lastMusicShiftY = double.NaN;
     private MediaProperties? lastTrackProps;
     private readonly IntPtr windowHandle;
@@ -65,14 +66,14 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.SubscribeExtensionViews();
         ViewModel.ExtensionsReloaded += ViewModel.SubscribeExtensionViews;
         ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
-        ViewModel.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(PlayerViewModel.SidebarElement) && isOnScreen) MountLyrics();
-        };
-        sidebarColumn = new SidebarColumnController(
-            PanelColumn, SidebarHost, SidebarTransform, PanelSplitter, WindowLayout, Root, MoveContentAside);
-        sidebarColumn.Finished += CollapseClosedPanels;
         menus = new PlayerMenus(viewModel, owner, ToggleVideoPanel, ToggleSettingsPanelFromMenu, ShowBarFlyoutFromMenu);
+        sidebar = new MediaSidebar(viewModel, menus, _ => OnAppThemeChanged(ElementTheme.Default), SidebarColumn, MoveContentAside)
+        {
+            ShowsSettingsWithoutMedia = true,
+        };
+        sidebar.SettingsShownChanged += Transport.SetSettingsChecked;
+        sidebar.PinnedBackdropChanged += width => PinnedBackdropChanged?.Invoke(width);
+        SidebarHost.Children.Add(sidebar);
         Transport.Menus = menus;
         Transport.SettingsRequested += OnSettingsPanelRequested;
         Transport.LyricsRequested += OnLyricsRequested;
@@ -88,14 +89,23 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         UpdatePanelBackgrounds();
         Loaded += (_, _) =>
         {
-            UpdatePanelBackgrounds();
+            RefreshTheme();
             UpdateControls();
             UpdateArtworkPlayStateAnimation(animate: false);
         };
-        ActualThemeChanged += (_, _) => UpdatePanelBackgrounds();
-        WindowLayout.ActualThemeChanged += (_, _) => UpdatePanelBackgrounds();
+        PlayerSettingsStore.Instance.WindowGlazeChanged += OnWindowGlazeChanged;
         PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
-        WindowLayout.SizeChanged += (_, _) => ApplyResponsiveLayout();
+        WindowLayout.SizeChanged += (_, _) =>
+        {
+            ApplyResponsiveLayout();
+            PlaceSidebar();
+        };
+        ControlsSurface.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Height <= 0) return;
+            controlsRoom = e.NewSize.Height;
+            PlaceSidebar();
+        };
         WindowLayout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnWindowPointerPressed), true);
         SeekBar.ScrubTooltipRequested += (_, args) => OnScrubTooltipRequested(args);
         timer = DispatcherQueue.CreateTimer();
@@ -129,9 +139,10 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         VideoArea.PointerWheelChanged += OnSphericalPointerWheel;
         foreach (var flyout in menus.Flyouts) TrackFlyout(flyout);
         TrackFlyout(OpenFilesFlyout);
-        SidebarGrabber.ShowOnHover(PanelSplitter, SidebarHost, sidebarColumn.RememberWidth);
+        sidebar.SetActive(isOnScreen);
         ApplyResponsiveLayout();
         UpdateControls();
+        ShowArtworkTint();
     }
 
     public void AttachRenderer(MpvPlaybackService playback) => VideoView.Attach(playback);
@@ -143,7 +154,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     // The overlay replaces mpv's subtitle drawing, so every style option is applied here.
-    internal void ApplySubtitleOverlayStyle(PlayerSettings.SubtitleStyle style)
+    internal void ApplySubtitleOverlayStyle(SubtitleStyle style)
     {
         SubtitleStyling.ApplyText(SubtitleOverlayText, SubtitleShadowText, SubtitleShadowOffset, style);
         SubtitleStyling.ApplyDropShadow(SubtitleOverlayText, style);
@@ -156,7 +167,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         SubtitleOverlay.Background = SubtitleStyling.BoxBackground(style);
     }
 
-    private void UpdateSubtitleOverlayMargin(PlayerSettings.SubtitleStyle style)
+    private void UpdateSubtitleOverlayMargin(SubtitleStyle style)
     {
         var side = hasAppliedMetrics ? pageMetrics.SubtitleSideMargin : 24;
         SubtitleOverlay.Margin = new Thickness(side, 0, side, style.BottomMargin);
@@ -187,7 +198,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var introMargin = new Thickness(0, 0, metrics.CompactLayout ? 8 : 24, 22);
         if (SkipIntroButton.Margin != introMargin) SkipIntroButton.Margin = introMargin;
 
-        UpdateSubtitleOverlayMargin(ViewModel?.CurrentSubtitleStyle ?? PlayerSettings.SubtitleStyle.Default);
+        UpdateSubtitleOverlayMargin(ViewModel?.CurrentSubtitleStyle ?? SubtitleStyle.Default);
         UpdateVideoBounds();
         UpdateMusicNowPlayingShift();
     }
@@ -195,6 +206,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(PlayerViewModel.VideoAspect)) UpdateControls();
+        if (args.PropertyName == nameof(PlayerViewModel.ArtworkColour)) ShowArtworkTint();
         if (args.PropertyName == nameof(PlayerViewModel.CurrentSubtitleStyle)) ApplySubtitleOverlayStyle(ViewModel.CurrentSubtitleStyle);
         if (args.PropertyName == nameof(PlayerViewModel.IsFullScreen))
         {
@@ -206,7 +218,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             if (ViewModel.HasMedia) RecordInteraction();
             if (!ViewModel.HasMedia) { menus.Hide(); _ = ViewModel.RefreshDiscAvailabilityAsync(); }
             SyncTimers();
-            UpdateWaveformAnimation();
+            PlaceSidebar();
         }
         if (args.PropertyName is nameof(PlayerViewModel.IsImmersive) or nameof(PlayerViewModel.IsVisualising))
         {
@@ -224,19 +236,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             UpdateHover();
             UpdateVideoBounds();
         }
-        if (args.PropertyName == nameof(PlayerViewModel.ShowQueue))
-        {
-            ShowOrHideQueue();
-            UpdateControls();
-            UpdateMusicNowPlayingShift();
-            UpdateWaveformAnimation();
-        }
-        if (args.PropertyName == nameof(PlayerViewModel.ShowLyrics))
-        {
-            ShowOrHideLyrics();
-            UpdateControls();
-            UpdateMusicNowPlayingShift();
-        }
+        if (args.PropertyName is nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics)) UpdateControls();
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.ShowProperties)
             or nameof(PlayerViewModel.ArtworkVisibility) or nameof(PlayerViewModel.Properties)
             or nameof(PlayerViewModel.UsesDarkVisualiserOverlay)
@@ -246,7 +246,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             if (args.PropertyName == nameof(PlayerViewModel.IsPlaying))
             {
                 SyncTimers();
-                UpdateWaveformAnimation();
                 UpdateArtworkPlayStateAnimation(animate: true);
             }
             RefreshChromeSoon();
@@ -256,6 +255,16 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
 
     private void RecordInteraction() => lastInteraction = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    /// <summary>
+    /// Takes the colours of the theme now showing. The window calls this: WinUI stops raising ActualThemeChanged on the
+    /// elements of a page once it has been taken out of the window and put back, as this one is for now playing.
+    /// </summary>
+    internal void RefreshTheme()
+    {
+        ShowArtworkTint();
+        Transport.RefreshTheme();
+    }
 
     private void OnAppThemeChanged(ElementTheme _)
     {
@@ -272,6 +281,47 @@ public sealed partial class PlayerPage : UserControl, IDisposable
                 UpdatePanelBackgrounds();
             });
         }
+    }
+
+    private void OnWindowGlazeChanged() => DispatcherQueue.TryEnqueue(ShowArtworkTint);
+
+    // The same as the media bar in the content hub.
+    private const double TintedVisualiserOpacity = 0.6;
+    private Storyboard? artworkTintStoryboard;
+
+    // Fades from the last song's colour to this one's, at the strength the user chose for the window's tint.
+    private void ShowArtworkTint()
+    {
+        var tint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        var opacity = tint is null ? 0 : PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0;
+        var brush = ArtworkTintLayer.Fill as SolidColorBrush;
+        if (brush is null) ArtworkTintLayer.Fill = brush = new SolidColorBrush(tint ?? Microsoft.UI.Colors.Transparent);
+        var fromColour = ArtworkTintLayer.Opacity > 0 ? brush.Color : tint ?? brush.Color;
+        var fromOpacity = ArtworkTintLayer.Opacity;
+        var fromVisualiser = VisualiserAcrylicBrush.TintColor;
+        artworkTintStoryboard?.Stop();
+        brush.Color = tint ?? brush.Color;
+        UpdatePanelBackgrounds();
+        ArtworkTintLayer.Opacity = opacity;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(400));
+        ColorAnimation FadeColour(DependencyObject target, string property, Windows.UI.Color from, Windows.UI.Color to)
+        {
+            var animation = new ColorAnimation { From = from, To = to, Duration = duration, EnableDependentAnimation = true, FillBehavior = FillBehavior.Stop };
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            return animation;
+        }
+        var fade = new DoubleAnimation { From = fromOpacity, To = opacity, Duration = duration, FillBehavior = FillBehavior.Stop };
+        Storyboard.SetTarget(fade, ArtworkTintLayer);
+        Storyboard.SetTargetProperty(fade, nameof(UIElement.Opacity));
+        artworkTintStoryboard = new Storyboard { Children =
+        {
+            FadeColour(brush, nameof(SolidColorBrush.Color), fromColour, brush.Color),
+            FadeColour(VisualiserAcrylicBrush, nameof(AcrylicBrush.TintColor), fromVisualiser, VisualiserAcrylicBrush.TintColor),
+            fade,
+        } };
+        artworkTintStoryboard.Begin();
     }
 
     private void UpdateOmbreTheme()
@@ -311,17 +361,20 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         VideoArea.Background = transparentVis ? null : new SolidColorBrush(Microsoft.UI.Colors.Black);
 
         var acrylic = PlayerThemePalette.Visualiser(WindowLayout.ActualTheme == ElementTheme.Light);
-        VisualiserAcrylicBrush.TintColor = ToColor(acrylic.Tint);
-        VisualiserAcrylicBrush.FallbackColor = ToColor(acrylic.Fallback);
-        VisualiserAcrylicBrush.TintOpacity = acrylic.TintOpacity;
+        // It hides the window's background and with it the tint there, so it takes the colour itself.
+        var tint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        VisualiserAcrylicBrush.TintColor = tint ?? ToColor(acrylic.Tint);
+        VisualiserAcrylicBrush.FallbackColor = tint ?? ToColor(acrylic.Fallback);
+        VisualiserAcrylicBrush.TintOpacity = tint is null ? acrylic.TintOpacity : TintedVisualiserOpacity;
         VisualiserAcrylicBrush.TintLuminosityOpacity = acrylic.TintLuminosityOpacity;
 
         // Only force a theme where the panel sits on a fixed dark surface; otherwise follow the app theme.
         var darkCards = ViewModel.Properties?.IsVideo == true || (ViewModel.IsVisualising && !transparentVis);
         var cardTheme = darkCards ? ElementTheme.Dark : ElementTheme.Default;
 
-        if (QueuePanel is not null) QueuePanel.RequestedTheme = cardTheme;
-        if (LyricsPanel is not null) LyricsPanel.RequestedTheme = cardTheme;
+        sidebar.RequestedTheme = cardTheme;
+        var sidebarTint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, darkCards ? ElementTheme.Dark : WindowLayout.ActualTheme);
+        sidebar.SetTint(sidebarTint, PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0);
     }
 
     private void UpdateVideoBounds()
@@ -513,7 +566,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (ControlsRevealed != reveal)
         {
             ControlsRevealed = reveal;
-            UpdateDockedPanelChrome(reveal);
             ControlsRevealedChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -700,10 +752,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     private void OnOpenFlyoutItemClick(object sender, RoutedEventArgs args) => OpenFilesFlyout.Hide();
-
-    // The waveform lives in the queue panel, so it only ticks while that panel is open and media is playing.
-    private void UpdateWaveformAnimation() =>
-        queueView?.SetWaveformRunning(ViewModel.HasMedia && ViewModel.IsPlaying && ViewModel.ShowQueue && isOnScreen);
 
     private void OnPlaybackEnded(object? sender, EventArgs args)
     {
@@ -1169,7 +1217,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
 
         // Worked out rather than read, because the sidebar may have only just taken its room.
-        var columnWidth = WindowLayout.ActualWidth - sidebarColumn.ReservedWidth;
+        var columnWidth = WindowLayout.ActualWidth - sidebar.ReservedWidth;
         if (columnWidth <= 0) columnWidth = Root.ActualWidth > 0 ? Root.ActualWidth : (WindowLayout.ActualWidth > 0 ? WindowLayout.ActualWidth : 1000);
         var winH = WindowLayout.ActualHeight > 0 ? WindowLayout.ActualHeight : 700;
         var musicMargin = hasAppliedMetrics ? pageMetrics.MusicMargin : 24;
@@ -1237,7 +1285,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void OnLyricsRequested(object? sender, EventArgs e)
     {
         if (!ViewModel.IsMusic) return;
-        if (!ViewModel.ShowLyrics) HideSettingsPanel();
         ViewModel.ToggleSidebarCommand.Execute(null);
     }
 
@@ -1248,20 +1295,14 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     /// <summary>Raised by the menus the player shares with the hub's media bar when the hub should open the panel.</summary>
     internal event Action<HubPlayerAction>? HubPanelRequested;
 
+    /// <summary>Raised with the width pinned lyrics give their own background, or 0.</summary>
+    internal event Action<double>? PinnedBackdropChanged;
+
     internal void SetOnScreen(bool onScreen)
     {
         if (isOnScreen == onScreen) return;
         isOnScreen = onScreen;
-        if (onScreen) MountLyrics();
-        else
-        {
-            HideSettingsPanel();
-            HideVideoPanel();
-            LyricsPanel?.Children.Clear();
-        }
-        ShowOrHideQueue();
-        ShowOrHideLyrics();
-        UpdateWaveformAnimation();
+        sidebar.SetActive(onScreen);
         if (onScreen) RefreshChromeSoon();
     }
 
@@ -1279,48 +1320,20 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         });
     }
 
-    private void ShowOrHideQueue()
-    {
-        if (isOnScreen && ViewModel.ShowQueue && ViewModel.HasMedia)
-        {
-            ShowSidebarPage(EnsureQueuePanel());
-            queueView?.ShowFromTop();
-        }
-        else if (QueuePanel is { Visibility: Visibility.Visible } queuePanel)
-        {
-            HideSidebarPage(queuePanel);
-        }
-    }
-
-    private void ShowOrHideLyrics()
-    {
-        if (isOnScreen && ViewModel.ShowLyrics && ViewModel.IsMusic) ShowSidebarPage(EnsureLyricsPanel());
-        else if (LyricsPanel is { } lyricsPanel) HideSidebarPage(lyricsPanel);
-    }
-
-    internal bool ShowSettingsPanel { get; private set; }
-
-    internal void OpenSettingsSidebar()
-    {
-        if (!ShowSettingsPanel) ShowSettingsPanelExclusive();
-    }
+    internal void OpenSettingsSidebar() => sidebar.ShowSettings();
 
     /// <summary>Opens the settings panel at the lyrics options.</summary>
-    internal void OpenLyricsSettings()
-    {
-        OpenSettingsSidebar();
-        settingsPanelView?.ShowLyricsSettings();
-    }
+    internal void OpenLyricsSettings() => sidebar.ShowLyricsSettings();
 
-    private void ToggleSettingsPanelFromMenu()
+    // The menus are shared with the hub's media bar, so these open the sidebar of whichever page is on screen.
+    private void ToggleSettingsPanelFromMenu() => TogglePanel(HubPlayerAction.Settings);
+
+    internal void ToggleVideoPanel() => TogglePanel(HubPlayerAction.Video);
+
+    private void TogglePanel(HubPlayerAction page)
     {
-        if (!isOnScreen)
-        {
-            HubPanelRequested?.Invoke(HubPlayerAction.Settings);
-            return;
-        }
-        if (ShowSettingsPanel) HideSettingsPanel();
-        else ShowSettingsPanelExclusive();
+        if (isOnScreen) sidebar.Toggle(page);
+        else HubPanelRequested?.Invoke(page);
     }
 
     private void OnExtensionsReloaded() => DispatcherQueue.TryEnqueue(menus.RebuildExtensionItems);
@@ -1334,116 +1347,22 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         else if (control == TransportControl.Tracks) menus.Subtitles.ShowAt(Transport.TracksAnchor);
     }
 
-    private void OnSettingsPanelRequested(object? sender, EventArgs e)
+    private void OnSettingsPanelRequested(object? sender, EventArgs e) => sidebar.Toggle(HubPlayerAction.Settings);
+
+    private void PlaceSidebar()
     {
-        if (ShowSettingsPanel) { HideSettingsPanel(); return; }
-        ShowSettingsPanelExclusive();
-    }
-
-    // Queue and lyrics share the sidebar with settings, so close them first.
-    private void ShowSettingsPanelExclusive()
-    {
-        if (ViewModel.ShowQueue) ViewModel.ToggleQueueCommand.Execute(null);
-        if (ViewModel.ShowLyrics) ViewModel.ToggleSidebarCommand.Execute(null);
-        ShowSettingsPanelContent();
-    }
-
-    private void ShowSettingsPanelContent()
-    {
-        ShowSettingsPanel = true;
-        var panel = EnsureSettingsPanel();
-        if (settingsPanelView is null)
-        {
-            settingsPanelView = new SettingsView(ViewModel, _ => OnAppThemeChanged(ElementTheme.Default), compactSidebar: true, showTitle: false);
-            SidebarPanelLook.Fill(panel, settingsPanelView, Strings.Get("Settings_Title.Text"), HideSettingsPanel);
-        }
-        ShowSidebarPage(panel);
-        Transport.SetSettingsChecked(true);
-    }
-
-    private void HideSettingsPanel()
-    {
-        if (!ShowSettingsPanel) return;
-        ShowSettingsPanel = false;
-        Transport.SetSettingsChecked(false);
-        if (SettingsPanel is not null) HideSidebarPage(SettingsPanel);
-    }
-
-    internal bool ShowVideoPanel { get; private set; }
-
-    // Video enhancements share the sidebar, so the queue, lyrics and settings pages close first.
-    internal void ToggleVideoPanel()
-    {
-        if (!isOnScreen)
-        {
-            HubPanelRequested?.Invoke(HubPlayerAction.Video);
-            return;
-        }
-        if (ShowVideoPanel) { HideVideoPanel(); return; }
-        if (ViewModel.ShowQueue) ViewModel.ToggleQueueCommand.Execute(null);
-        if (ViewModel.ShowLyrics) ViewModel.ToggleSidebarCommand.Execute(null);
-        HideSettingsPanel();
-        ShowVideoPanel = true;
-        var panel = EnsureVideoPanel();
-        if (panel.Children.Count == 0)
-        {
-            // The controls are taller than a small window.
-            var content = new ScrollViewer { Content = VideoEnhancementsFlyout.CreateContent(ViewModel) };
-            SidebarPanelLook.Fill(panel, content, Strings.Get("Menu_Video_Settings.Text"), HideVideoPanel);
-        }
-        ShowSidebarPage(panel);
-    }
-
-    private void HideVideoPanel()
-    {
-        if (!ShowVideoPanel) return;
-        ShowVideoPanel = false;
-        if (VideoPanel is not null) HideSidebarPage(VideoPanel);
-    }
-
-    private SettingsView? settingsPanelView;
-
-    private FrameworkElement? activeSidebarPage;
-
-    // Only one page is shown at a time; the host slides in and out as a unit.
-    private void ShowSidebarPage(FrameworkElement page)
-    {
-        foreach (var other in new FrameworkElement?[] { QueuePanel, LyricsPanel, SettingsPanel, VideoPanel })
-            if (other is not null && other != page) other.Visibility = Visibility.Collapsed;
-        if (page == QueuePanel || page == LyricsPanel) HideSettingsPanel();
-        if (page != VideoPanel && ShowVideoPanel) HideVideoPanel();
-        var replacesPage = SidebarHost.Visibility == Visibility.Visible && page.Visibility != Visibility.Visible;
-        activeSidebarPage = page;
-        page.Visibility = Visibility.Visible;
-        if (replacesPage) HoverAnimation.SlideInX(page);
-        // Extension content is measured while the panel was collapsed, so it must be measured again now it is shown.
-        if (page == LyricsPanel) foreach (var child in LyricsPanel.Children) child.InvalidateMeasure();
-        SidebarHost.Margin = PinnedLyricsMargin(ControlsRevealed);
-        sidebarColumn.Open();
-        UpdateMusicNowPlayingShift();
-    }
-
-    private void HideSidebarPage(FrameworkElement page)
-    {
-        // Another page took over the host, so it must stay on screen. Sliding it out here would hide the new page.
-        if (activeSidebarPage != page)
-        {
-            if (activeSidebarPage != null) page.Visibility = Visibility.Collapsed;
-            return;
-        }
-        // It keeps its contents while it slides out. CollapseClosedPanels clears them away once it has gone.
-        activeSidebarPage = null;
-        sidebarColumn.Close();
-        UpdateMusicNowPlayingShift();
+        // The controls run the whole width of the page, so there is never room beside them. Their padding is empty.
+        var bar = ViewModel.HasMedia ? controlsRoom - ControlsSurface.Padding.Top + Root.Padding.Bottom : 0;
+        sidebar.Place(WindowLayout.ActualWidth, bar, besideBar: 0);
     }
 
     // The content already has its new size and place. These start it from where it was, so it is seen to move over for
     // the sidebar and back again.
     private List<SettleAnimation.Track> MoveContentAside(double lost)
     {
-        var motion = sidebarColumn.Motion;
+        var motion = sidebar.Motion;
         var tracks = new List<SettleAnimation.Track>();
-        var width = WindowLayout.ActualWidth - sidebarColumn.ReservedWidth;
+        var width = WindowLayout.ActualWidth - sidebar.ReservedWidth;
         if (Math.Abs(lost) < 0.5 || width <= 0) return tracks;
 
         void Scale(CompositeTransform transform, double ratio)
@@ -1478,31 +1397,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         return tracks;
     }
 
-    private void CollapseClosedPanels()
-    {
-        foreach (var panel in new FrameworkElement?[] { QueuePanel, LyricsPanel, SettingsPanel, VideoPanel })
-            if (panel is not null) panel.Visibility = Visibility.Collapsed;
-    }
-
-    // The title bar hides on idle, so the docked panels only need to follow their top offset.
-    private void UpdateDockedPanelChrome(bool revealed) => sidebarColumn.UpdateChrome(PinnedLyricsMargin(revealed));
-
-    // Mounts the element an extension attached to the sidebar slot. The panel stays empty until an extension provides one.
-    private void MountLyrics()
-    {
-        var element = ViewModel.SidebarElement;
-        if (element == null)
-        {
-            LyricsPanel?.Children.Clear();
-            return;
-        }
-        var panel = EnsureLyricsPanel();
-        panel.Children.Clear();
-        panel.Children.Add(element);
-        // The element can arrive after the panel is already open, so it must be measured against the visible panel.
-        if (panel.Visibility == Visibility.Visible) element.InvalidateMeasure();
-    }
-
     private Border EnsureCompactTrackCard()
     {
         if (CompactTrackCard is not null) return CompactTrackCard;
@@ -1512,28 +1406,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     private Border EnsureSeekToolTip() => SeekToolTip ?? (Border)FindName(nameof(SeekToolTip));
-
-    private Grid EnsureLyricsPanel()
-    {
-        if (LyricsPanel is not null) return LyricsPanel;
-        var panel = (Grid)FindName(nameof(LyricsPanel));
-        UpdatePanelBackgrounds();
-        return panel;
-    }
-
-    private Grid EnsureSettingsPanel() => SettingsPanel ?? (Grid)FindName(nameof(SettingsPanel));
-
-    private Grid EnsureVideoPanel() => VideoPanel ?? (Grid)FindName(nameof(VideoPanel));
-
-    private Grid EnsureQueuePanel()
-    {
-        if (QueuePanel is not null) return QueuePanel;
-        var panel = (Grid)FindName(nameof(QueuePanel));
-        queueView = new QueueView(ViewModel, () => menus.QueueNavigation);
-        panel.Children.Add(queueView);
-        UpdatePanelBackgrounds();
-        return panel;
-    }
 
     private bool hostVisible = true;
 
@@ -1573,8 +1445,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
     }
 
-    private static Thickness PinnedLyricsMargin(bool revealed) => new(0, revealed ? 48 : 24, 0, 0);
-
     public static Visibility ToVisibility(bool visible) => visible.ToVisibility();
 
     public static Visibility HiddenWhen(bool hidden) => (!hidden).ToVisibility();
@@ -1586,10 +1456,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.PropertyChanged -= OnViewModelChanged;
         ViewModel.ExtensionsReloaded -= ViewModel.SubscribeExtensionViews;
         ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
-        queueView?.SetWaveformRunning(false);
+        sidebar.SetActive(false);
         ViewModel.AdvancedConsoleRequested -= OnAdvancedConsoleRequested;
         ViewModel.PlaybackEnded -= OnPlaybackEnded;
         PlayerSettingsStore.Instance.AppThemeChanged -= OnAppThemeChanged;
+        PlayerSettingsStore.Instance.WindowGlazeChanged -= OnWindowGlazeChanged;
         menus.Hide();
         advancedConsoleWindow?.Close();
         Transport.HideFlyouts();

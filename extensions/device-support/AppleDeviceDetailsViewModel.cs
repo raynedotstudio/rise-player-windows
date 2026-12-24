@@ -90,9 +90,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         DeviceName = device.Name;
         StorageText = device.StorageText;
         DeviceType = FormatSubtitle(device.Hardware, device.Name, device.Model);
-        var rel = AppleDeviceParser.ResolveIconRelativePath(
-            device.Hardware ?? new AppleDeviceHardwareInfo(DeviceType, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty));
-        DeviceIconBitmap = device.IconBitmap ?? (string.IsNullOrEmpty(rel) ? null : bridge.LoadIconBitmap(rel));
+        DeviceIconBitmap = device.IconBitmap ?? (device.Hardware is { IconPath.Length: > 0 } hardware ? bridge.LoadIconBitmap(hardware.IconPath) : null);
     }
 
     private bool IsPad => DeviceType.Contains("iPad", StringComparison.OrdinalIgnoreCase);
@@ -207,7 +205,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
             timeoutCts.CancelAfter(LoadTimeout);
-            var snapshot = await AppleDeviceLibraryService.LoadAsync(device.Id, device.Name, device.Model, device.RootPath, device.Hardware, timeoutCts.Token);
+            var snapshot = await AppleDeviceLibraryService.LoadAsync(bridge.Core, device.Id, device.Name, device.Model, device.RootPath, device.Hardware, timeoutCts.Token);
             if (cts.IsCancellationRequested) return;
             if (service.GetDevice(device.Id) is null)
             {
@@ -263,10 +261,10 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         latestHardware = snapshot.Hardware;
         BuildVersion = snapshot.BuildVersion;
         DeviceType = FormatSubtitle(snapshot.Hardware, snapshot.DeviceName, device.Model);
-        var rel = AppleDeviceParser.ResolveIconRelativePath(snapshot.Hardware);
-        DeviceIconBitmap = string.IsNullOrEmpty(rel) ? null : bridge.LoadIconBitmap(rel);
+        var icon = snapshot.Hardware.IconPath;
+        DeviceIconBitmap = icon.Length == 0 ? null : bridge.LoadIconBitmap(icon);
         WallpaperPath = await AppleDeviceWallpapers.CacheDeviceWallpaperAsync(snapshot.WallpaperPng, bridge.DataFolder)
-            ?? (IsIosDevice ? AppleDeviceWallpapers.ResolveBundled(CurrentSoftwareVersion, IsPad) : null);
+            ?? (IsIosDevice ? await AppleDeviceWallpapers.ResolveBundledAsync(bridge.Core, CurrentSoftwareVersion, IsPad) : null);
 
         MusicItems = snapshot.Music;
         MovieItems = snapshot.Movies;
@@ -278,7 +276,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         StorageSegments = BuildStorageSegments(snapshot);
         if (snapshot.TotalBytesOverride is > 0 && snapshot.FreeBytesOverride is >= 0)
         {
-            StorageText = MediaDeviceClassifier.FormatStorageSummary((ulong)snapshot.TotalBytesOverride.Value, (ulong)snapshot.FreeBytesOverride.Value);
+            StorageText = DeviceStorageText.Summarise((ulong)snapshot.TotalBytesOverride.Value, (ulong)snapshot.FreeBytesOverride.Value);
             StorageSummary = ResourceStrings.Format("AppleDevice_StorageAvailableFormat",
                 FormatBytes(snapshot.FreeBytesOverride.Value), FormatBytes(snapshot.TotalBytesOverride.Value));
         }
@@ -471,7 +469,10 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
         var ct = BeginFirmwareOperation("Checking for software updates...", indeterminate: true);
         try
         {
-            return await AppleFirmwareService.CheckForUpdateAsync(ProductType, CurrentSoftwareVersion, ct);
+            var update = await bridge.Core.FindFirmwareAsync(ProductType, CurrentSoftwareVersion).WaitAsync(ct);
+            if (update is null)
+                await bridge.ShowNoticeAsync("Update check failed: no software was found for this device.", "\uE783");
+            return update;
         }
         catch (OperationCanceledException) { return null; }
         catch (Exception ex)
@@ -706,7 +707,7 @@ internal sealed partial class AppleDeviceDetailsViewModel : ObservableObject, ID
 
     private static string FormatSubtitle(AppleDeviceHardwareInfo? hw, string name, string model)
     {
-        if (hw is null) return AppleDeviceParser.DetectDeviceType(name, model, null);
+        if (hw is null) return string.IsNullOrWhiteSpace(model) ? name : model;
         return hw.Generation.StartsWith(hw.DeviceType, StringComparison.OrdinalIgnoreCase)
             ? hw.Generation
             : hw.DeviceType;

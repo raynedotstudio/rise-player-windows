@@ -5,6 +5,8 @@ mod artists;
 pub mod hub;
 mod index;
 pub mod search;
+pub mod service;
 
 pub use hub::{HubCatalog, HubEntry, HubKind, HubScope, SearchFilter, SearchRequest, SortField};
 pub use index::{IndexedItem, ItemPage, LibraryIndex, ScanSummary};
+pub use service::{Library, LibraryEvent};

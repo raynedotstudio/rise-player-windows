@@ -55,7 +55,7 @@ internal static class AudioCdRegistry
         try
         {
             var folder = ArtworkCache.FolderFor(ArtworkCache.AlbumFolder, cacheToDisk);
-            return await ArtworkCache.StoreImageAsync(folder, "cd-" + Identity(metadata), artwork).ConfigureAwait(false);
+            return new Uri(await Task.Run(() => CoreFiles.KeepPicture(folder, "cd-" + Identity(metadata), artwork)).ConfigureAwait(false));
         }
         catch (Exception ex)
         {

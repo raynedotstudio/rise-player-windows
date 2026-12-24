@@ -17,7 +17,7 @@ public sealed class ExtensionListItem
         Id = id;
         Name = name;
         Version = version;
-        Glyph = ExtensionManifest.ToGlyph(glyph);
+        Glyph = ExtensionPackages.Glyph(glyph);
         IconPath = iconPath;
         IsInstalled = isInstalled;
         CatalogEntry = catalogEntry;
@@ -63,13 +63,13 @@ internal sealed partial class ExtensionsSettingsViewModel : ObservableObject
         IsLoading = true;
         try
         {
-            var installed = await Task.Run(ExtensionStore.ListInstalled);
+            var installed = await Task.Run(ExtensionStore.Packages.Installed);
             var available = await catalog.GetInstallableAsync();
             var items = installed
-                .Select(m => new ExtensionListItem(m.Id, m.Name, m.Version, m.Glyph, ExtensionStore.InstalledIconPath(m.Id), isInstalled: true, catalogEntry: null))
+                .Select(m => new ExtensionListItem(m.Id, m.Name, m.Version, m.Glyph, m.Icon, isInstalled: true, catalogEntry: null))
                 .Concat(available
                     .Where(entry => installed.All(m => !string.Equals(m.Id, entry.Id, StringComparison.OrdinalIgnoreCase)))
-                    .Select(entry => new ExtensionListItem(entry.Id, entry.Name, entry.Version, entry.Glyph, entry.IconPath, isInstalled: false, catalogEntry: entry)))
+                    .Select(entry => new ExtensionListItem(entry.Id, entry.Name, entry.Version, entry.Glyph, entry.Icon, isInstalled: false, catalogEntry: entry)))
                 .OrderBy(item => item.Name)
                 .ToList();
 

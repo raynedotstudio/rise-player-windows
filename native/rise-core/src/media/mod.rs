@@ -1,7 +1,9 @@
 //! Media files themselves: which formats are playable, their embedded metadata, and
 //! container-level facts such as 360-degree projection and display aspect.
 
+pub mod details;
 pub mod formats;
+pub mod source;
 pub mod spherical;
 pub mod tags;
 

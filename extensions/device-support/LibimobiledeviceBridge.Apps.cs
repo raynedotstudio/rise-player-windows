@@ -260,7 +260,7 @@ internal static partial class LibimobiledeviceBridge
             if (house_arrest_get_result(houseArrest, out var result) != 0 || result == IntPtr.Zero) return false;
             try
             {
-                return PlistToFlatDict(result).TryGetValue("Status", out var status) && status == "Complete";
+                return PlistString(plist_dict_get_item(result, "Status")) == "Complete";
             }
             finally
             {

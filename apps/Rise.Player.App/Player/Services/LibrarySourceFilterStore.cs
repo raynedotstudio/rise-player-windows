@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
@@ -40,10 +39,10 @@ internal static class LibrarySourceFilterStore
     }
 
     /// <summary>The scope that shows only the filtered songs, or null to show everything.</summary>
-    internal static HubScope? ScopeFor(IEnumerable<string> localPaths) => Effective switch
+    internal static HubScope? Scope => Effective switch
     {
-        LibrarySourceFilter.Local => new HubScope(Paths: new List<string>(localPaths)),
-        LibrarySourceFilter.Streaming => new HubScope(Paths: StreamingLibraryStore.ActivePaths),
+        LibrarySourceFilter.Local => new HubScope(Source: HubSource.Local),
+        LibrarySourceFilter.Streaming => new HubScope(Source: HubSource.Streaming),
         _ => null,
     };
 }

@@ -1,0 +1,390 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Rise.App.Player.Controls;
+using Rise.App.Player.Services;
+using Rise.App.Player.ViewModels;
+using Windows.UI;
+
+namespace Rise.App.Player;
+
+/// <summary>
+/// The panel that slides in over the right of the content hub and of now playing with the queue, lyrics, settings or
+/// video settings. Pinned, it takes a column of its own and the content moves aside for it. The queue and lyrics are
+/// open or closed for the whole app: moving between the two pages with one of them open shows it there.
+/// </summary>
+public sealed partial class MediaSidebar : UserControl
+{
+    private const double DefaultWidth = 360;
+    private const double EdgeGap = 8;
+    private const double WidestWidth = 560;
+    // The title bar lies over the top of both pages.
+    private const double TitleBarHeight = 48;
+
+    private readonly PlayerViewModel viewModel;
+    private readonly PlayerMenus menus;
+    private readonly Action<ElementTheme> onThemeChanged;
+    private readonly ColumnDefinition column;
+    private readonly Func<double, IEnumerable<SettleAnimation.Track>> contentMoves;
+    private readonly SettleAnimation motion = new();
+    private readonly Dictionary<HubPlayerAction, FrameworkElement> pages = new();
+    private QueueView? queueView;
+    private SettingsView? settingsView;
+    // Settings and video settings, which only this sidebar knows are open.
+    private HubPlayerAction? ownPage;
+    private HubPlayerAction? shownPage;
+    private bool isActive;
+    private double pageWidth;
+    private double barHeight;
+    private double besideBar;
+    private double pinnedBackdropWidth;
+    private (Color? Colour, double Opacity) tint;
+    private Storyboard? tintFade;
+
+    /// <param name="column">The column at the right of the page that a pinned sidebar takes its room from.</param>
+    /// <param name="contentMoves">Told how much width the content has just lost, and answers with what should move.</param>
+    internal MediaSidebar(
+        PlayerViewModel viewModel,
+        PlayerMenus menus,
+        Action<ElementTheme> onThemeChanged,
+        ColumnDefinition column,
+        Func<double, IEnumerable<SettleAnimation.Track>> contentMoves)
+    {
+        this.viewModel = viewModel;
+        this.menus = menus;
+        this.onThemeChanged = onThemeChanged;
+        this.column = column;
+        this.contentMoves = contentMoves;
+        InitializeComponent();
+        SizeChanged += (_, _) => ArrangeInPlace();
+        PinnedBackdrop.Margin = WindowTint.Margin = new Thickness(0, -TitleBarHeight, -EdgeGap, -EdgeGap);
+        viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        SidebarGrabber.ShowOnHover(Edge, this, RememberWidth);
+    }
+
+    /// <summary>Raised when settings open or close here, so the media bar's button can show it.</summary>
+    internal event Action<bool>? SettingsShownChanged;
+
+    /// <summary>Now playing can show its settings with nothing playing. The hub has them on a page of their own.</summary>
+    internal bool ShowsSettingsWithoutMedia { get; init; }
+
+    /// <summary>Fades the background of the pinned panel to the tint the page gives the rest of the window.</summary>
+    internal void SetTint(Color? colour, double opacity)
+    {
+        if (colour is null) opacity = 0;
+        if (tint == (colour, opacity)) return;
+        tint = (colour, opacity);
+
+        if (WindowTint.Fill is not SolidColorBrush brush) WindowTint.Fill = brush = new SolidColorBrush(colour ?? Microsoft.UI.Colors.Transparent);
+        var fromOpacity = WindowTint.Opacity;
+        var fromColour = fromOpacity > 0 ? brush.Color : colour ?? brush.Color;
+        tintFade?.Stop();
+        brush.Color = colour ?? fromColour;
+        WindowTint.Opacity = opacity;
+
+        var duration = new Duration(TimeSpan.FromMilliseconds(400));
+        var colourFade = new ColorAnimation { From = fromColour, To = brush.Color, Duration = duration, EnableDependentAnimation = true, FillBehavior = FillBehavior.Stop };
+        Storyboard.SetTarget(colourFade, brush);
+        Storyboard.SetTargetProperty(colourFade, nameof(SolidColorBrush.Color));
+        var opacityFade = new DoubleAnimation { From = fromOpacity, To = opacity, Duration = duration, FillBehavior = FillBehavior.Stop };
+        Storyboard.SetTarget(opacityFade, WindowTint);
+        Storyboard.SetTargetProperty(opacityFade, nameof(Opacity));
+        tintFade = new Storyboard { Children = { colourFade, opacityFade } };
+        tintFade.Begin();
+    }
+
+    internal SettleAnimation Motion => motion;
+
+    /// <summary>The width a pinned sidebar takes from the content once it has settled.</summary>
+    internal double ReservedWidth { get; private set; }
+
+    /// <summary>
+    /// Raised with the width of the column at the right of the window that a pinned panel fills with its own background,
+    /// or 0. The window's background has to end there.
+    /// </summary>
+    internal event Action<double>? PinnedBackdropChanged;
+
+    /// <summary>
+    /// Whether this sidebar's page is the one on screen. The hub and now playing each have a sidebar, but an extension
+    /// gives the app a single lyrics view, so only one of them can hold it.
+    /// </summary>
+    internal void SetActive(bool active)
+    {
+        if (isActive == active) return;
+        isActive = active;
+        if (active)
+        {
+            Update();
+            return;
+        }
+        ownPage = null;
+        ShowPage(null, animate: false);
+        if (pages.TryGetValue(HubPlayerAction.Lyrics, out var lyrics)) ((Grid)lyrics).Children.Clear();
+    }
+
+    internal void Toggle(HubPlayerAction page)
+    {
+        switch (page)
+        {
+            case HubPlayerAction.Queue:
+                viewModel.ToggleQueueCommand.Execute(null);
+                break;
+            case HubPlayerAction.Lyrics:
+                if (viewModel.IsMusic) viewModel.ToggleSidebarCommand.Execute(null);
+                break;
+            default:
+                // Set first, so the page replaces the queue or lyrics instead of the sidebar closing between them.
+                ownPage = ownPage == page ? null : page;
+                if (ownPage is not null)
+                {
+                    if (viewModel.ShowQueue) viewModel.ToggleQueueCommand.Execute(null);
+                    if (viewModel.ShowLyrics) viewModel.ToggleSidebarCommand.Execute(null);
+                }
+                Update();
+                break;
+        }
+    }
+
+    internal void ShowSettings()
+    {
+        if (ownPage != HubPlayerAction.Settings) Toggle(HubPlayerAction.Settings);
+    }
+
+    internal void ShowLyricsSettings()
+    {
+        ShowSettings();
+        settingsView?.ShowLyricsSettings();
+    }
+
+    /// <summary>Fits the sidebar to its page. It ends above the playback controls where the two would meet.</summary>
+    /// <param name="pageWidth">The whole width of the page, with the sidebar's column.</param>
+    /// <param name="barHeight">How far the playback controls reach up from the bottom, or 0 without any.</param>
+    /// <param name="besideBar">The free width to the right of the controls while the sidebar lies over the page.</param>
+    internal void Place(double pageWidth, double barHeight, double besideBar)
+    {
+        if (pageWidth <= 0) return;
+        this.pageWidth = pageWidth;
+        this.barHeight = barHeight;
+        this.besideBar = besideBar;
+        ArrangeInPlace();
+    }
+
+    // For changes that do not make the sidebar slide. If it is sliding already, OnSettled follows when it is done.
+    private void ArrangeInPlace()
+    {
+        Arrange();
+        if (motion.Current(Slide, nameof(TranslateTransform.X), 0) == 0) OnSettled();
+    }
+
+    // What a pinned sidebar can have and still leave the content usable.
+    private double PinnedRoom => ResponsiveLayout.ClampSidebarWidth(ResponsiveLayout.MaximumSidebarWidth, pageWidth);
+
+    // On a narrow page there is no room for both, so there even a pinned sidebar lies over the content.
+    private bool TakesColumn => viewModel.IsSidebarPinned && shownPage is not null && PinnedRoom >= MinWidth + EdgeGap;
+
+    private double PanelWidth => Math.Clamp(Width, MinWidth, MaxWidth);
+
+    private void Arrange()
+    {
+        // It keeps its place while it slides out.
+        if (pageWidth <= 0 || shownPage is null) return;
+        var room = TakesColumn ? PinnedRoom - EdgeGap : pageWidth - (EdgeGap * 2);
+        MaxWidth = Math.Clamp(room, MinWidth, WidestWidth);
+        var clearsBar = TakesColumn || barHeight == 0 || besideBar >= PanelWidth + (EdgeGap * 2);
+        Margin = new Thickness(EdgeGap, TitleBarHeight, EdgeGap, clearsBar ? EdgeGap : barHeight + EdgeGap);
+        TakeRoom();
+
+        ShowBackground();
+        // While it slides the window's background stays whole, or there would be nothing behind the gap.
+        if (PinnedBackdrop.Visibility != Visibility.Visible) SetPinnedBackdropWidth(0);
+    }
+
+    // Pinned, it is part of the window: acrylic up to the edges, tinted like the rest. Over the page it is on a plain card.
+    private void ShowBackground()
+    {
+        // It keeps its look while it slides out.
+        if (shownPage is null) return;
+        var onBackdrop = TakesColumn;
+        PinnedBackdrop.Visibility = WindowTint.Visibility = onBackdrop.ToVisibility();
+        Card.Visibility = (!onBackdrop).ToVisibility();
+    }
+
+    private void SetPinnedBackdropWidth(double width)
+    {
+        if (Math.Abs(pinnedBackdropWidth - width) < 0.01) return;
+        pinnedBackdropWidth = width;
+        PinnedBackdropChanged?.Invoke(width);
+    }
+
+    private void OnSettled()
+    {
+        if (PinnedBackdrop.Visibility == Visibility.Visible && shownPage is not null) SetPinnedBackdropWidth(ReservedWidth);
+    }
+
+    // Takes or gives back the column in a single layout, and returns the width the content lost by it.
+    private double TakeRoom()
+    {
+        var wanted = TakesColumn ? PanelWidth + EdgeGap : 0;
+        var lost = wanted - ReservedWidth;
+        if (Math.Abs(lost) < 0.5) return 0;
+        ReservedWidth = wanted;
+        column.Width = new GridLength(wanted);
+        return lost;
+    }
+
+    private void OnPinnedChanged()
+    {
+        if (shownPage is null) return;
+        var from = motion.Current(Slide, nameof(TranslateTransform.X), 0);
+        var before = ReservedWidth;
+        Arrange();
+        Settle(from, 0, ReservedWidth - before, animate: true, OnSettled);
+    }
+
+    // The sidebar slides, and the content glides to the place it has just been given.
+    private void Settle(double from, double to, double lost, bool animate, Action? completed = null)
+    {
+        Slide.X = to;
+        var tracks = new List<SettleAnimation.Track> { new(Slide, nameof(TranslateTransform.X), from, to) };
+        if (Math.Abs(lost) >= 0.5) tracks.AddRange(contentMoves(lost));
+        motion.Start(tracks, animate, completed);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics):
+                if (viewModel.ShowQueue || viewModel.ShowLyrics) ownPage = null;
+                Update();
+                break;
+            case nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsMusic):
+                if (!viewModel.HasMedia && !(ShowsSettingsWithoutMedia && ownPage == HubPlayerAction.Settings)) ownPage = null;
+                Update();
+                break;
+            case nameof(PlayerViewModel.IsSidebarPinned):
+                OnPinnedChanged();
+                break;
+            case nameof(PlayerViewModel.SidebarElement):
+                if (isActive) MountLyrics();
+                break;
+            case nameof(PlayerViewModel.IsPlaying):
+                RunWaveform();
+                break;
+        }
+    }
+
+    private void Update()
+    {
+        if (!isActive) return;
+        var hasPages = viewModel.HasMedia || (ShowsSettingsWithoutMedia && ownPage == HubPlayerAction.Settings);
+        HubPlayerAction? wanted = !hasPages ? null
+            : ownPage is { } own ? own
+            : viewModel.ShowQueue ? HubPlayerAction.Queue
+            : viewModel.ShowLyrics && viewModel.IsMusic ? HubPlayerAction.Lyrics
+            : null;
+        ShowPage(wanted, animate: true);
+    }
+
+    private void ShowPage(HubPlayerAction? page, bool animate)
+    {
+        if (page == shownPage) return;
+        var previous = shownPage;
+        shownPage = page;
+        if (page is null) Close(animate);
+        else
+        {
+            var content = PageFor(page.Value);
+            foreach (var other in pages.Values) other.Visibility = (other == content).ToVisibility();
+            if (page == HubPlayerAction.Lyrics) MountLyrics();
+            if (page == HubPlayerAction.Queue) queueView?.ShowFromTop();
+            if (previous is null) Open();
+            else
+            {
+                ArrangeInPlace();
+                HoverAnimation.SlideInX(content);
+            }
+        }
+        RunWaveform();
+        if (previous == HubPlayerAction.Settings || page == HubPlayerAction.Settings)
+            SettingsShownChanged?.Invoke(page == HubPlayerAction.Settings);
+    }
+
+    private void Open()
+    {
+        var opening = Visibility != Visibility.Visible;
+        if (opening) Width = Math.Clamp(PlayerSettingsStore.Instance.LoadSidebarWidth(DefaultWidth), MinWidth, WidestWidth);
+        var before = ReservedWidth;
+        Arrange();
+        // Still sliding out: come back from there. Otherwise start just outside the window.
+        var from = opening ? PanelWidth + EdgeGap : motion.Current(Slide, nameof(TranslateTransform.X), 0);
+        Visibility = Visibility.Visible;
+        IsHitTestVisible = true;
+        Settle(from, 0, ReservedWidth - before, animate: true, OnSettled);
+    }
+
+    private void Close(bool animate)
+    {
+        IsHitTestVisible = false;
+        SetPinnedBackdropWidth(0);
+        var from = motion.Current(Slide, nameof(TranslateTransform.X), 0);
+        var away = ActualWidth + EdgeGap;
+        Settle(from, away, TakeRoom(), animate, () =>
+        {
+            if (shownPage is null) Visibility = Visibility.Collapsed;
+        });
+    }
+
+    private void RememberWidth()
+    {
+        if (shownPage is not null && Width > 0) PlayerSettingsStore.Instance.SaveSidebarWidth(PanelWidth);
+    }
+
+    private FrameworkElement PageFor(HubPlayerAction page)
+    {
+        if (pages.TryGetValue(page, out var existing)) return existing;
+        var panel = new Grid { Padding = new Thickness(8, 16, 16, 0) };
+        switch (page)
+        {
+            case HubPlayerAction.Queue:
+                panel.Padding = default;
+                queueView = new QueueView(viewModel, () => menus.QueueNavigation);
+                panel.Children.Add(queueView);
+                break;
+            case HubPlayerAction.Lyrics:
+                panel.Padding = new Thickness(0, 8, 4, 0);
+                break;
+            case HubPlayerAction.Settings:
+                settingsView = new SettingsView(viewModel, onThemeChanged, compactSidebar: true, showTitle: false);
+                SidebarPanelLook.Fill(panel, settingsView, Strings.Get("Settings_Title.Text"), viewModel, () => Toggle(HubPlayerAction.Settings));
+                break;
+            case HubPlayerAction.Video:
+                // The controls are taller than a small window.
+                var content = new ScrollViewer { Content = VideoEnhancementsFlyout.CreateContent(viewModel) };
+                SidebarPanelLook.Fill(panel, content, Strings.Get("Menu_Video_Settings.Text"), viewModel, () => Toggle(HubPlayerAction.Video));
+                break;
+        }
+        pages[page] = panel;
+        Pages.Children.Add(panel);
+        return panel;
+    }
+
+    private void MountLyrics()
+    {
+        if (!pages.TryGetValue(HubPlayerAction.Lyrics, out var page)) return;
+        var panel = (Grid)page;
+        var element = viewModel.SidebarElement;
+        if (panel.Children.Count == 1 && panel.Children[0] == element) return;
+        panel.Children.Clear();
+        if (element is null) return;
+        panel.Children.Add(element);
+        // It may have last been measured somewhere it could not be seen.
+        element.InvalidateMeasure();
+    }
+
+    private void RunWaveform() => queueView?.SetWaveformRunning(viewModel.IsPlaying && shownPage == HubPlayerAction.Queue);
+}

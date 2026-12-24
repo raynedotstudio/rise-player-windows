@@ -15,7 +15,13 @@
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- Named only to leave them out of the app (see Rise.Player.App.csproj). -->
+    <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.103" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.ML" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="2.7.2" />
     <PackageVersion Include="TagLibSharp" Version="2.3.0" />
     <PackageVersion Include="CommunityToolkit.WinUI.Extensions" Version="8.2.251219" />
     <PackageVersion Include="Vortice.Direct3D11" Version="3.8.3" />

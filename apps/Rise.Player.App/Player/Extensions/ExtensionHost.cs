@@ -19,7 +19,7 @@ internal sealed class ExtensionHost : IExtensionHost
     {
         get
         {
-            var folder = ExtensionStore.DataFolderFor(extensionId);
+            var folder = ExtensionStore.Packages.DataFolder(extensionId);
             Directory.CreateDirectory(folder);
             return folder;
         }

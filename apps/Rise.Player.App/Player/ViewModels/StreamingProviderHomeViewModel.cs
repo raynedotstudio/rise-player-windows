@@ -1,17 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player.ViewModels;
 
 public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 {
-    private readonly IStreamingHomeProvider provider;
     private readonly ExploreTab tab;
     private readonly Action<StreamingHomeItem> onPlayItem;
     private readonly Action<LibraryHubEntry> onOpenAlbum;
@@ -20,20 +21,20 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     private DateTime loadedAt;
 
     internal StreamingProviderHomeViewModel(
-        IStreamingHomeProvider provider,
+        StreamingProvider provider,
         ExploreTab tab,
         Action<StreamingHomeItem> onPlayItem,
         Action<LibraryHubEntry> onOpenAlbum,
         Action<StreamingHomeItem> onOpenPlaylist)
     {
-        this.provider = provider;
+        Provider = provider;
         this.tab = tab;
         this.onPlayItem = onPlayItem;
         this.onOpenAlbum = onOpenAlbum;
         this.onOpenPlaylist = onOpenPlaylist;
     }
 
-    public StreamingProvider Provider => provider.Provider;
+    public StreamingProvider Provider { get; }
     public string ProviderTitle => Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
 
     public ObservableCollection<StreamingSectionViewModel> Sections { get; } = new();
@@ -85,7 +86,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
         try
         {
-            var feed = await Task.Run(() => provider.LoadAsync(tab, StreamingSessionStore.Load(Provider), cts.Token), cts.Token);
+            var feed = await StreamingShell.Client.HomeAsync(Provider, tab, Country, Titles, cts.Token);
             if (cts.IsCancellationRequested) return;
 
             // Build section view models off the UI thread so switching or refreshing stays smooth.
@@ -110,6 +111,24 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         }
     }
 
+    private static string Country => RegionInfo.CurrentRegion.TwoLetterISORegionName.ToLowerInvariant();
+
+    private static StreamingHomeTitles Titles => new(
+        Strings.Get("Explore_Featured.Text"), Strings.Get("Explore_LiveRadio.Text"),
+        Strings.Get("Explore_RadioEpisodes.Text"), Strings.Get("Explore_YourStation.Text"));
+
+    private string TextOf(StreamingNotice notice) => (Provider, notice) switch
+    {
+        (_, StreamingNotice.LibraryEmpty) => Strings.Get("Explore_LibraryEmpty.Text"),
+        (_, StreamingNotice.Unavailable) => Strings.Get("Explore_Unavailable.Text"),
+        (StreamingProvider.AppleMusic, StreamingNotice.SignIn) => Strings.Get("Explore_SignInApple.Text"),
+        (StreamingProvider.AppleMusic, StreamingNotice.SessionExpired) => Strings.Get("Explore_ExpiredApple.Text"),
+        (StreamingProvider.AppleMusic, _) => Strings.Get("Explore_NothingPersonal.Text"),
+        (_, StreamingNotice.SignIn) => "Sign in with Spotify to load your personalized Home, playlists, and recently played tracks.",
+        (_, StreamingNotice.SessionExpired) => "Your Spotify session expired. Sign in again to load your personalized Home.",
+        _ => "Connected to Spotify, but no personalized items were returned. Showing public catalog.",
+    };
+
     private IReadOnlyList<StreamingSectionViewModel> BuildSections(IReadOnlyList<StreamingHomeSection> sourceSections)
     {
         var result = new List<StreamingSectionViewModel>(sourceSections.Count);
@@ -120,7 +139,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
     private void ApplyFeed(StreamingHomeFeed feed, IReadOnlyList<StreamingSectionViewModel> builtSections)
     {
-        StatusNotice = feed.Notice;
+        StatusNotice = feed.Notice is { } notice ? TextOf(notice) : null;
 
         Sections.Clear();
         foreach (var section in builtSections)

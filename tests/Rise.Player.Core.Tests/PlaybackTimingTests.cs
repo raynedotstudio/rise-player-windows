@@ -36,7 +36,7 @@ public sealed class PlaybackTimingTests
     [TestMethod]
     public void IntroAt_ReturnsChapterWhileInsideIntro()
     {
-        var intro = new ChapterItem("Opening", 0, 90_000);
+        var intro = new ChapterItem("Opening", 0, 90_000, IsIntro: true);
 
         Assert.AreSame(intro, PlaybackTiming.IntroAt(intro, 30_000));
     }
@@ -44,7 +44,7 @@ public sealed class PlaybackTimingTests
     [TestMethod]
     public void IntroAt_ReturnsNullAfterIntroEnds()
     {
-        var intro = new ChapterItem("Intro", 0, 90_000);
+        var intro = new ChapterItem("Intro", 0, 90_000, IsIntro: true);
 
         Assert.IsNull(PlaybackTiming.IntroAt(intro, 90_000));
     }
@@ -55,17 +55,6 @@ public sealed class PlaybackTimingTests
         var chapter = new ChapterItem("Verse", 0, 90_000);
 
         Assert.IsNull(PlaybackTiming.IntroAt(chapter, 30_000));
-    }
-
-    [TestMethod]
-    public void WithEnds_EachChapterRunsUntilNextStarts_LastRunsToDuration()
-    {
-        var chapters = new List<ChapterItem> { new("A", 0), new("B", 40_000) };
-
-        var result = PlaybackTiming.WithEnds(chapters, 100_000);
-
-        Assert.AreEqual(40_000, result[0].EndMs);
-        Assert.AreEqual(100_000, result[1].EndMs);
     }
 
     [TestMethod]

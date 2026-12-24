@@ -38,7 +38,7 @@ Create a new folder for your extension and copy the lyrics layout as a starting 
 | `id`         | Unique identifier. Use lowercase with hyphens. Keep it stable between versions. |
 | `name`       | Display name shown in the app. |
 | `version`    | Four-part version (`major.minor.build.revision`). Increase it for every release. |
-| `apiVersion` | Version of the extensibility API the extension targets. The lyrics extension uses `2`. |
+| `apiVersion` | Version of the extensibility API the extension targets. `3` adds the `core.call`, `core.ask`, `core.visualiser.draw` and `core.visualiser.change` services; extensions for `2` still load. |
 | `entry`      | The DLL that contains the extension's entry point. |
 | `glyph`      | Segoe MDL2 glyph code (hex) used for the extension's icon. The lyrics extension uses `F12E`. |
 

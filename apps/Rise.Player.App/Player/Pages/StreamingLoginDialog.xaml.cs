@@ -20,7 +20,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     private string? capturedSpotifyClientToken;
     private bool probingSession;
     // Spotify in Rise needs Premium. The plan is read from what the page itself loads; only if the page has not said
-    // within a few seconds is Spotify asked (see SpotifyAccount), and then no sooner than nextPlanCheck. A free
+    // within a few seconds is Spotify asked (see StreamingClient.SpotifyPlanAsync), and then no sooner than nextPlanCheck. A free
     // account's token is refused.
     private static readonly TimeSpan PlanFromPageWait = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan PlanRetryInterval = TimeSpan.FromSeconds(15);
@@ -262,15 +262,15 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         if (!string.IsNullOrWhiteSpace(json))
         {
             using var doc = JsonDocument.Parse(json);
-            var jsBearer = doc.RootElement.ReadString("token");
+            var jsBearer = ReadString(doc.RootElement, "token");
             if (!string.IsNullOrWhiteSpace(jsBearer))
                 bearer = jsBearer;
-            var jsClient = doc.RootElement.ReadString("clientToken");
+            var jsClient = ReadString(doc.RootElement, "clientToken");
             if (!string.IsNullOrWhiteSpace(jsClient))
                 clientToken = jsClient;
             if (doc.RootElement.TryGetProperty("expires", out var expProp) && expProp.TryGetInt64(out var ms) && ms > 0)
                 expiresAt = DateTimeOffset.FromUnixTimeMilliseconds(ms);
-            var product = doc.RootElement.ReadString("product");
+            var product = ReadString(doc.RootElement, "product");
             if (!string.IsNullOrWhiteSpace(product)) spotifyProduct = product;
         }
 
@@ -300,7 +300,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                 return false;
             }
             nextPlanCheck = now + PlanRetryInterval;
-            plan = await SpotifyAccount.GetPlanAsync(session);
+            plan = await StreamingShell.Client.SpotifyPlanAsync(session);
         }
         switch (plan)
         {
@@ -361,15 +361,15 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         if (string.IsNullOrWhiteSpace(json)) return null;
 
         using var doc = JsonDocument.Parse(json);
-        var devToken = doc.RootElement.ReadString("devToken");
-        var userToken = doc.RootElement.ReadString("userToken");
+        var devToken = ReadString(doc.RootElement, "devToken");
+        var userToken = ReadString(doc.RootElement, "userToken");
         if (string.IsNullOrWhiteSpace(userToken))
             userToken = userTokenCookie ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(devToken) || string.IsNullOrWhiteSpace(userToken))
             return null;
 
-        var storefront = doc.RootElement.ReadString("storefront", "us");
+        var storefront = ReadString(doc.RootElement, "storefront", "us");
         return new StreamingSession(
             StreamingProvider.AppleMusic,
             AccessToken: devToken,
@@ -389,4 +389,11 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             return null;
         }
     }
+
+    private static string ReadString(JsonElement element, string propertyName, string fallback = "") =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty(propertyName, out var prop) &&
+        prop.ValueKind == JsonValueKind.String
+            ? prop.GetString() ?? fallback
+            : fallback;
 }

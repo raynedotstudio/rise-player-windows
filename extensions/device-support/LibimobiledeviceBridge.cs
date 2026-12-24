@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -7,32 +6,12 @@ using System.Text;
 
 namespace Rise.DeviceSupport;
 
-internal sealed record AppleIosDiskUsage(
-    long TotalBytes,
-    long FreeBytes,
-    long AudioBytes,
-    long VideoBytes,
-    long PhotoBytes,
-    long AppBytes,
-    long DocumentsBytes,
-    long BookBytes,
-    long OtherBytes);
-
-internal sealed record AppleIosBatteryInfo(
-    int LevelPercent,
-    bool IsCharging,
-    bool ExternalConnected);
-
-internal sealed record AppleIosTelemetry(
-    AppleIosDiskUsage? DiskUsage,
-    AppleIosBatteryInfo? Battery,
-    IReadOnlyList<AppleDeviceAppItem> Apps,
-    byte[]? WallpaperPng = null,
-    string BuildVersion = "");
+/// <summary>What an iOS device answered, with its wallpaper and the build of its software.</summary>
+internal sealed record AppleIosReading(AppleIosAnswers Answers, byte[]? WallpaperPng = null, string BuildVersion = "");
 
 /// <summary>
-/// Queries paired iOS/iPadOS telemetry (disk usage breakdown, battery/charging, and installed apps)
-/// using the bundled libimobiledevice-1.0.dll and libplist-2.0.dll libraries.
+/// Asks paired iOS/iPadOS devices about their storage, battery and installed apps, using the bundled
+/// libimobiledevice-1.0.dll and libplist-2.0.dll libraries. What they answer is read by <see cref="DeviceCore"/>.
 /// </summary>
 internal static partial class LibimobiledeviceBridge
 {
@@ -74,10 +53,10 @@ internal static partial class LibimobiledeviceBridge
         }
     }
 
-    public static AppleIosTelemetry QueryTelemetry(string? udid)
+    public static AppleIosReading ReadDevice(string? udid)
     {
         if (!LibrariesReady)
-            return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
+            return new AppleIosReading(new AppleIosAnswers());
 
         IntPtr device = IntPtr.Zero;
         IntPtr lockdown = IntPtr.Zero;
@@ -85,7 +64,7 @@ internal static partial class LibimobiledeviceBridge
         {
             var normalizedUdid = NormalizeUdid(udid);
             if (!TryOpenDevice(normalizedUdid, out device))
-                return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
+                return new AppleIosReading(new AppleIosAnswers());
 
             if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
             {
@@ -94,42 +73,39 @@ internal static partial class LibimobiledeviceBridge
                     lockdownd_pair(plainClient, IntPtr.Zero);
                     lockdownd_client_free(plainClient);
                     if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
-                        return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
+                        return new AppleIosReading(new AppleIosAnswers());
                 }
                 else
                 {
-                    return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
+                    return new AppleIosReading(new AppleIosAnswers());
                 }
             }
 
-            var diskUsage = ReadAssetMetrics(device, lockdown);
-            var lockdownReport = diskUsage is null ? ReadDiskUsage(lockdown) : null;
-            var battery = ReadBattery(lockdown);
+            var metrics = ReadAssetMetrics(device, lockdown);
+            var diskUsage = ReadDiskUsage(lockdown);
+            var battery = ReadLockdownXml(lockdown, "com.apple.mobile.battery");
             var iosMajor = ParseMajorVersion(ReadLockdownString(lockdown, "ProductVersion"));
             var buildVersion = ReadLockdownString(lockdown, "BuildVersion") ?? string.Empty;
 
             lockdownd_client_free(lockdown);
             lockdown = IntPtr.Zero;
 
-            (IReadOnlyList<AppleDeviceAppItem> Apps, long StaticBytes, long DynamicBytes) appResult = (Array.Empty<AppleDeviceAppItem>(), 0, 0);
-            (long AudioBytes, long VideoBytes) afcResult = (0, 0);
+            string? apps = null;
+            (long AudioBytes, long VideoBytes) media = (0, 0);
             byte[]? wallpaperPng = null;
 
             System.Threading.Tasks.Parallel.Invoke(
-                () => appResult = ReadInstalledApps(device),
+                () => apps = ReadInstalledApps(device),
                 // The media folders are only measured when AirTrafficControl gave no breakdown.
-                () => { if (lockdownReport is not null) afcResult = ReadAfcMediaUsageOnNewConnection(normalizedUdid); },
+                () => { if (metrics is null) media = ReadAfcMediaUsageOnNewConnection(normalizedUdid); },
                 () => wallpaperPng = ReadWallpaper(normalizedUdid, iosMajor));
 
-            var (apps, appStaticBytes, appDynamicBytes) = appResult;
-            if (lockdownReport is not null)
-                diskUsage = EstimateCategories(lockdownReport, (appStaticBytes, appDynamicBytes), afcResult);
-            return new AppleIosTelemetry(diskUsage, battery, apps, wallpaperPng, buildVersion);
+            return new AppleIosReading(new AppleIosAnswers(metrics, diskUsage, battery, apps, media.AudioBytes, media.VideoBytes), wallpaperPng, buildVersion);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Device telemetry failed: {ex}");
-            return new AppleIosTelemetry(null, null, Array.Empty<AppleDeviceAppItem>());
+            return new AppleIosReading(new AppleIosAnswers());
         }
         finally
         {
@@ -138,28 +114,29 @@ internal static partial class LibimobiledeviceBridge
         }
     }
 
-    public static (ulong? TotalBytes, ulong? FreeBytes) TryQueryDiskCapacity(string? udid)
+    /// <summary>Only what a device answers about its storage, which is quicker than <see cref="ReadDevice"/>.</summary>
+    public static AppleIosAnswers ReadStorage(string? udid)
     {
-        if (!LibrariesReady) return (null, null);
+        if (!LibrariesReady) return new AppleIosAnswers();
         IntPtr device = IntPtr.Zero;
         IntPtr lockdown = IntPtr.Zero;
         try
         {
             if (!TryOpenDevice(udid, out device))
-                return (null, null);
+                return new AppleIosAnswers();
 
             if (lockdownd_client_new_with_handshake(device, out lockdown, ClientLabel) != 0 || lockdown == IntPtr.Zero)
-                return (null, null);
+                return new AppleIosAnswers();
 
-            var disk = ReadStorage(device, lockdown);
-            return disk is not null
-                ? ((ulong)Math.Max(0, disk.TotalBytes), (ulong)Math.Max(0, disk.FreeBytes))
-                : (null, null);
+            // The device's storage as iTunes shows it, or the device's own estimate when AirTrafficControl does not answer.
+            return ReadAssetMetrics(device, lockdown) is { } metrics
+                ? new AppleIosAnswers(Metrics: metrics)
+                : new AppleIosAnswers(DiskUsage: ReadDiskUsage(lockdown));
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Device capacity query failed: {ex}");
-            return (null, null);
+            return new AppleIosAnswers();
         }
         finally
         {
@@ -208,8 +185,7 @@ internal static partial class LibimobiledeviceBridge
             return null;
         try
         {
-            var value = ApplePlist.ParseRoot(PlistToXmlString(plist))?.Element("string")?.Value.Trim();
-            return string.IsNullOrEmpty(value) ? null : value;
+            return PlistString(plist)?.Trim() is { Length: > 0 } value ? value : null;
         }
         finally { plist_free(plist); }
     }
@@ -224,32 +200,17 @@ internal static partial class LibimobiledeviceBridge
         finally { idevice_free(device); }
     }
 
-    private static AppleIosBatteryInfo? ReadBattery(IntPtr lockdown)
+    // A whole lockdown domain, as a property list. Null when the device does not have it.
+    private static string? ReadLockdownXml(IntPtr lockdown, string domain)
     {
-        if (lockdownd_get_value(lockdown, "com.apple.mobile.battery", null, out var plist) != 0 || plist == IntPtr.Zero)
+        if (lockdownd_get_value(lockdown, domain, null, out var plist) != 0 || plist == IntPtr.Zero)
             return null;
-
-        try
-        {
-            var dict = PlistToFlatDict(plist);
-            if (!dict.TryGetValue("BatteryCurrentCapacity", out var capStr) || !int.TryParse(capStr, out var level))
-                return null;
-
-            var isCharging = dict.TryGetValue("BatteryIsCharging", out var chStr) && chStr.Equals("true", StringComparison.OrdinalIgnoreCase);
-            var extConnected = dict.TryGetValue("ExternalConnected", out var extStr) && extStr.Equals("true", StringComparison.OrdinalIgnoreCase);
-            return new AppleIosBatteryInfo(Math.Clamp(level, 0, 100), isCharging, extConnected);
-        }
-        finally
-        {
-            plist_free(plist);
-        }
+        try { return PlistToXmlString(plist); }
+        finally { plist_free(plist); }
     }
 
-    private static (IReadOnlyList<AppleDeviceAppItem> Apps, long StaticBytes, long DynamicBytes) ReadInstalledApps(IntPtr device)
+    private static string? ReadInstalledApps(IntPtr device)
     {
-        var apps = new List<AppleDeviceAppItem>();
-        long staticTotal = 0;
-        long dynamicTotal = 0;
         IntPtr instproxy = IntPtr.Zero;
         IntPtr opts = IntPtr.Zero;
         IntPtr result = IntPtr.Zero;
@@ -257,7 +218,7 @@ internal static partial class LibimobiledeviceBridge
         try
         {
             if (instproxy_client_start_service(device, out instproxy, ClientLabel) != 0 || instproxy == IntPtr.Zero)
-                return (apps, 0, 0);
+                return null;
 
             opts = plist_new_dict();
             plist_dict_set_item(opts, "ApplicationType", plist_new_string("User"));
@@ -267,36 +228,15 @@ internal static partial class LibimobiledeviceBridge
             plist_dict_set_item(opts, "ReturnAttributes", attrs);
 
             if (instproxy_browse(instproxy, opts, out result) != 0 || result == IntPtr.Zero)
-                return (apps, 0, 0);
+                return null;
 
-            var array = ApplePlist.ParseRoot(PlistToXmlString(result))?.Element("array");
-            if (array is null) return (apps, 0, 0);
-
-            foreach (var appDict in array.Elements("dict"))
-            {
-                var flat = ApplePlist.ReadFlatDict(appDict);
-                staticTotal += GetLong(flat, "StaticDiskUsage");
-                dynamicTotal += GetLong(flat, "DynamicDiskUsage");
-                var bundleId = flat.TryGetValue("CFBundleIdentifier", out var bid) ? bid : string.Empty;
-                var name = flat.TryGetValue("CFBundleDisplayName", out var dn) && !string.IsNullOrWhiteSpace(dn) ? dn
-                    : flat.TryGetValue("CFBundleName", out var bn) && !string.IsNullOrWhiteSpace(bn) ? bn
-                    : bundleId;
-                var version = flat.TryGetValue("CFBundleShortVersionString", out var sv) && !string.IsNullOrWhiteSpace(sv) ? sv
-                    : flat.TryGetValue("CFBundleVersion", out var bv) ? bv
-                    : string.Empty;
-
-                var sharesFiles = flat.TryGetValue("UIFileSharingEnabled", out var sharing) && sharing == "true";
-
-                if (!string.IsNullOrWhiteSpace(name))
-                    apps.Add(new AppleDeviceAppItem(name, bundleId, version, sharesFiles));
-            }
-
-            apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            return PlistToXmlString(result);
         }
         catch (Exception ex)
         {
-            // Runs beside the wallpaper and media reads, which must not be lost with it. Apps read so far are kept.
+            // Runs beside the wallpaper and media reads, which must not be lost with it.
             Debug.WriteLine($"App list failed: {ex}");
+            return null;
         }
         finally
         {
@@ -304,8 +244,6 @@ internal static partial class LibimobiledeviceBridge
             if (opts != IntPtr.Zero) plist_free(opts);
             if (instproxy != IntPtr.Zero) instproxy_client_free(instproxy);
         }
-
-        return (apps, staticTotal, dynamicTotal);
     }
 
     private static (long AudioBytes, long VideoBytes) ReadAfcMediaUsage(IntPtr device)
@@ -376,8 +314,15 @@ internal static partial class LibimobiledeviceBridge
         return clean;
     }
 
-    private static Dictionary<string, string> PlistToFlatDict(IntPtr plist) =>
-        ApplePlist.ParseFlatDict(PlistToXmlString(plist));
+    // The text of a string in a property list. Null for a value of another kind, or none.
+    private static string? PlistString(IntPtr value)
+    {
+        if (value == IntPtr.Zero) return null;
+        plist_get_string_val(value, out var text);
+        if (text == IntPtr.Zero) return null;
+        try { return Marshal.PtrToStringUTF8(text); }
+        finally { plist_mem_free(text); }
+    }
 
     private static string PlistToXmlString(IntPtr plist)
     {
@@ -394,9 +339,6 @@ internal static partial class LibimobiledeviceBridge
             plist_mem_free(xmlPtr);
         }
     }
-
-    private static long GetLong(Dictionary<string, string> dict, string key) =>
-        dict.TryGetValue(key, out var raw) && long.TryParse(raw, out var val) ? Math.Max(0, val) : 0;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadLibraryExW(string lpLibFileName, IntPtr hFile, uint dwFlags);
@@ -478,4 +420,7 @@ internal static partial class LibimobiledeviceBridge
 
     [DllImport("libplist-2.0", CallingConvention = CallingConvention.Cdecl)]
     private static extern void plist_dict_set_item(IntPtr dict, [MarshalAs(UnmanagedType.LPUTF8Str)] string key, IntPtr item);
+
+    [DllImport("libplist-2.0", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void plist_get_string_val(IntPtr node, out IntPtr value);
 }

@@ -1,31 +1,23 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Windows.Storage;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.System;
 
 namespace Rise.App.Player;
 
-internal sealed class EqualiserState
-{
-    public bool Enabled { get; set; } = true;
-    public string Profile { get; set; } = "Flat";
-    public string Target { get; set; } = "RiseMediaPlayer";
-    public double[] Bands { get; set; } = new double[9];
-    public long Revision { get; set; }
-}
-
+/// <summary>
+/// The equaliser, which the separate equaliser app changes too. What the two share, the presets and the filter are in the
+/// shared core; this finds the shared file and the app on Windows.
+/// </summary>
 internal static class EqualiserBridge
 {
     private static readonly string SharedStateFilePath = ResolveSharedStateFilePath();
-    private static long lastKnownWriteTicks = -1;
-    private static EqualiserState cachedState = new();
+    private static volatile Equaliser last = new("Flat", "", 0);
 
     private static string ResolveSharedStateFilePath()
     {
@@ -44,75 +36,21 @@ internal static class EqualiserBridge
 
     internal const string ReleasesUrl = "https://github.com/raynedotstudio/risems-equaliser/releases";
 
-    internal static readonly int[] Frequencies = { 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
-
-    internal static double[] GetPresetBands(SoundProfile profile) => profile switch
-    {
-        SoundProfile.BassBoost => new[] { 8.0, 6.5, 4.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0 },
-        SoundProfile.Vocal => new[] { -4.0, -2.5, 0.0, 3.0, 6.0, 6.0, 3.5, 1.0, 0.0 },
-        SoundProfile.TrebleBoost => new[] { 0.0, 0.0, 0.0, 0.0, 0.0, 2.5, 5.5, 7.5, 8.0 },
-        SoundProfile.NightMode => new[] { 2.5, 1.5, 0.0, 0.0, 1.5, 1.5, 0.0, -1.5, -2.5 },
-        SoundProfile.Cinema => new[] { 6.0, 4.5, 2.5, 0.0, 0.0, 2.0, 3.5, 4.0, 2.5 },
-        _ => new double[9]
-    };
-
-    internal static EqualiserState ReadState()
+    /// <summary>What was chosen last, in either app. While the file cannot be read, that is what it said before.</summary>
+    internal static Equaliser ReadState()
     {
         try
         {
-            if (!File.Exists(SharedStateFilePath)) return cachedState;
-            var writeTicks = File.GetLastWriteTimeUtc(SharedStateFilePath).Ticks;
-            if (writeTicks == lastKnownWriteTicks) return cachedState;
-
-            var json = File.ReadAllText(SharedStateFilePath);
-            if (!string.IsNullOrWhiteSpace(json))
-            {
-                var state = JsonSerializer.Deserialize(json, AppJsonContext.Default.EqualiserState);
-                if (state != null)
-                {
-                    if (state.Bands == null || state.Bands.Length != 9) state.Bands = new double[9];
-                    cachedState = state;
-                    lastKnownWriteTicks = writeTicks;
-                    return cachedState;
-                }
-            }
+            last = Equaliser.Read(SharedStateFilePath);
         }
-        catch { }
-        return cachedState;
-    }
-
-    internal static void WriteState(EqualiserState state)
-    {
-        try
+        catch (RiseCoreException ex)
         {
-            state.Revision = DateTimeOffset.UtcNow.Ticks;
-            var json = JsonSerializer.Serialize(state, AppJsonContext.Default.EqualiserState);
-            var temp = SharedStateFilePath + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, SharedStateFilePath, overwrite: true);
-            cachedState = state;
-            lastKnownWriteTicks = File.GetLastWriteTimeUtc(SharedStateFilePath).Ticks;
+            Debug.WriteLine(ex);
         }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Unable to write equaliser state: {ex.Message}");
-        }
+        return last;
     }
 
-    internal static string BuildMpvFilter(EqualiserState state)
-    {
-        if (!state.Enabled || string.Equals(state.Profile, "Off", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(state.Target, "Windows", StringComparison.OrdinalIgnoreCase))
-            return "";
-
-        var filters = Frequencies
-            .Select((freq, i) => (freq, gain: Math.Clamp(state.Bands[i], -12.0, 12.0)))
-            .Where(x => Math.Abs(x.gain) > 0.05)
-            .Select(x => string.Create(CultureInfo.InvariantCulture, $"equalizer=f={x.freq}:width_type=o:width=1.2:g={x.gain:0.##}"))
-            .ToList();
-        if (filters.Count == 0) return "";
-        return $"lavfi=[{string.Join(",", filters)}]";
-    }
+    internal static Equaliser Choose(SoundProfile profile) => last = Equaliser.Choose(SharedStateFilePath, profile.ToString());
 
     internal static async Task<bool> IsInstalledAsync()
     {

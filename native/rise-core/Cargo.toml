@@ -8,13 +8,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+flate2.workspace = true
 lofty.workspace = true
+memchr.workspace = true
+notify.workspace = true
+percent-encoding.workspace = true
 quick-xml.workspace = true
 rayon.workspace = true
+regex.workspace = true
+rsa.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Service responses are read in document order ("the first of each thing"), so maps must keep it.
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 walkdir.workspace = true
 

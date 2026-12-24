@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static Rise.Library.Native.RiseInterop;
 
@@ -17,25 +18,61 @@ internal sealed class LibraryIndexHandle : SafeHandle
     }
 }
 
+/// <summary>How a scan goes. Mirrors <c>RiseLibraryEvent</c>.</summary>
+public enum RiseLibraryEvent
+{
+    Started = 0,
+    /// <summary>The index is up to date, and no different.</summary>
+    Unchanged = 1,
+    /// <summary>The index is up to date, and different.</summary>
+    Changed = 2,
+    Finished = 3,
+    /// <summary>A scan that a change in the folders set off did not work. The index is as it was.</summary>
+    Failed = 4,
+}
+
 /// <summary>
 /// The persistent, SQLite-backed library index. Thread-safe: queries run alongside a scan and see
 /// its result once it commits.
 /// </summary>
-public sealed class RiseLibraryIndex : IDisposable
+public sealed unsafe class RiseLibraryIndex : IDisposable
 {
     private readonly LibraryIndexHandle _handle;
+    private GCHandle _listener;
 
     private RiseLibraryIndex(LibraryIndexHandle handle) => _handle = handle;
 
-    /// <summary>Opens (creating if needed) the index at <paramref name="dbPath"/>.</summary>
+    internal LibraryIndexHandle Handle => _handle;
+
+    /// <summary>
+    /// Opens (creating if needed) the index at <paramref name="dbPath"/>. <paramref name="listener"/> is told of every
+    /// scan, on the thread that scans, and with why when one failed. It may read from the index, but not scan or close it.
+    /// </summary>
     /// <exception cref="RiseCoreException">The database could not be opened.</exception>
-    public static RiseLibraryIndex Open(string dbPath)
+    public static RiseLibraryIndex Open(string dbPath, Action<RiseLibraryEvent, string?> listener)
     {
         Check(RiseNative.rise_library_open(dbPath, out var raw));
         var handle = new LibraryIndexHandle();
         Marshal.InitHandle(handle, raw);
-        return new RiseLibraryIndex(handle);
+        var index = new RiseLibraryIndex(handle) { _listener = GCHandle.Alloc(listener) };
+        try
+        {
+            Check(RiseNative.rise_library_listen(handle, &OnEvent, GCHandle.ToIntPtr(index._listener)));
+            return index;
+        }
+        catch
+        {
+            index.Dispose();
+            throw;
+        }
     }
+
+    /// <summary>
+    /// Scans the folders again whenever something in them has changed and they have been still for a moment, instead of
+    /// those watched before. Folders that are not there are passed over.
+    /// </summary>
+    public void Watch(IEnumerable<string> folders, IEnumerable<string>? extensions = null) => Check(RiseNative.rise_library_watch(
+        _handle, Json(new ScanRequestDto(folders.ToArray(), extensions?.ToArray()), RiseJsonContext.Default.ScanRequestDto)));
 
     /// <summary>
     /// Brings the index in line with the files under <paramref name="folders"/>. Blocking; call it
@@ -75,10 +112,31 @@ public sealed class RiseLibraryIndex : IDisposable
     /// <summary>
     /// Builds the browsable library from everything indexed plus <paramref name="extraSongs"/>, leaving out <paramref name="hiddenPaths"/>.
     /// </summary>
-    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths, IEnumerable<RemoteLibrarySong>? extraSongs = null) =>
-        RiseHubCatalog.Open(_handle, hiddenPaths, extraSongs ?? Array.Empty<RemoteLibrarySong>());
+    public RiseHubCatalog OpenCatalog(IEnumerable<string> hiddenPaths, RiseClient? streaming = null) =>
+        RiseHubCatalog.Open(_handle, hiddenPaths, streaming);
 
-    public void Dispose() => _handle.Dispose();
+    public void Dispose()
+    {
+        if (_handle.IsClosed) return;
+        // Waits for a call to the listener to return; a scan still going on then ends unheard.
+        RiseNative.rise_library_listen(_handle, null, 0);
+        _handle.Dispose();
+        if (_listener.IsAllocated) _listener.Free();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnEvent(nint context, RiseLibraryEvent happened, byte* problem)
+    {
+        try
+        {
+            (GCHandle.FromIntPtr(context).Target as Action<RiseLibraryEvent, string?>)?.Invoke(happened, Marshal.PtrToStringUTF8((nint)problem));
+        }
+        catch (Exception ex)
+        {
+            // Nothing may be thrown into the thread that scans.
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+    }
 
     private static IndexedMediaItem ToItem(IndexedItemDto item) => new(
         Path: item.Path,
