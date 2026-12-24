@@ -2,52 +2,50 @@
     x:Class="Rise.App.Player.StreamingLoginDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:player="using:Rise.App.Player"
     Style="{StaticResource DefaultContentDialogStyle}"
-    Title="{x:Bind ViewModel.Title}"
-    CloseButtonText="Cancel"
-    DefaultButton="Close"
     Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}">
 
     <ContentDialog.Resources>
         <!-- A sign-in page needs more room than the standard 548 px dialog allows. -->
-        <x:Double x:Key="ContentDialogMaxWidth">760</x:Double>
-        <x:Double x:Key="ContentDialogMaxHeight">860</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">720</x:Double>
+        <x:Double x:Key="ContentDialogMaxHeight">800</x:Double>
     </ContentDialog.Resources>
 
-    <Grid x:Name="Layout" Width="680" RowSpacing="12">
+    <Grid x:Name="Layout" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TextBlock
-            Grid.Row="0"
-            Style="{ThemeResource BodyTextBlockStyle}"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Text="{x:Bind ViewModel.Instructions}"
-            TextWrapping="Wrap" />
+        <Grid ColumnSpacing="12" Margin="4,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Image x:Name="Logo" Width="24" Height="24" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{x:Bind ViewModel.Title}" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
+            <Button x:Name="CloseButton" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
+                <FontIcon Glyph="&#xE8BB;" FontSize="13" />
+            </Button>
+        </Grid>
 
-        <InfoBar
-            Grid.Row="1"
-            Severity="Error"
-            IsClosable="False"
-            IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
-            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" />
+        <Grid Grid.Row="1" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <!-- The service's own page. It loads unseen, and is only shown when something has to be typed into it. -->
+            <WebView2 x:Name="Browser" Opacity="0" IsHitTestVisible="False" IsTabStop="False" />
+            <ProgressBar VerticalAlignment="Top" IsIndeterminate="{x:Bind ViewModel.IsPageLoading, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsPageLoading), Mode=OneWay}" />
 
-        <Grid
-            x:Name="BrowserCard"
-            Grid.Row="2"
-            Height="540"
-            BorderThickness="1"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            CornerRadius="{ThemeResource OverlayCornerRadius}">
-            <WebView2 x:Name="Browser" />
-            <ProgressBar
-                VerticalAlignment="Top"
-                IsIndeterminate="True"
-                Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+            <StackPanel Spacing="12" Padding="16" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowsStatus), Mode=OneWay}">
+                <ProgressRing Width="32" Height="32" HorizontalAlignment="Center" IsActive="{x:Bind ViewModel.IsWorking, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsWorking), Mode=OneWay}" />
+                <FontIcon Glyph="{x:Bind ViewModel.StatusGlyph, Mode=OneWay}" FontSize="32" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}" />
+                <TextBlock Text="{x:Bind ViewModel.StatusTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasStatusText), Mode=OneWay}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0" HorizontalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}">
+                    <Button x:Name="OtherAccountButton" x:Uid="StreamingSignIn_OtherAccount" Click="OnOtherAccountClick" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.CanUseOtherAccount), Mode=OneWay}" />
+                    <Button x:Name="PrimaryButton" Content="{x:Bind ViewModel.PrimaryText, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}" Click="OnPrimaryClick" />
+                </StackPanel>
+            </StackPanel>
         </Grid>
     </Grid>
 </ContentDialog>

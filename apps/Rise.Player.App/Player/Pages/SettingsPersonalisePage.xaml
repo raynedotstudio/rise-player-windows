@@ -5,42 +5,6 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:player="using:Rise.App.Player">
 
-    <UserControl.Resources>
-        <DataTemplate x:Key="TransportChipTemplate" x:DataType="player:TransportChip">
-            <Border Margin="0,0,6,6" Padding="8,12" CornerRadius="6" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Spacing="6" HorizontalAlignment="Center">
-                    <FontIcon Glyph="{x:Bind Glyph}" FontFamily="{x:Bind Font}" FontSize="20" HorizontalAlignment="Center" />
-                    <TextBlock Text="{x:Bind Label}" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </Border>
-        </DataTemplate>
-        <Style x:Key="TransportLayoutGridStyle" TargetType="GridView">
-            <Setter Property="SelectionMode" Value="None" />
-            <Setter Property="IsItemClickEnabled" Value="False" />
-            <Setter Property="CanDragItems" Value="True" />
-            <Setter Property="CanReorderItems" Value="False" />
-            <Setter Property="AllowDrop" Value="True" />
-            <Setter Property="MinHeight" Value="56" />
-            <Setter Property="ItemTemplate" Value="{StaticResource TransportChipTemplate}" />
-            <Setter Property="ItemsPanel">
-                <Setter.Value>
-                    <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="ItemContainerStyle">
-                <Setter.Value>
-                    <Style TargetType="GridViewItem">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="Margin" Value="0" />
-                    </Style>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
-
     <StackPanel Spacing="2" HorizontalAlignment="Stretch">
         <StackPanel.ChildrenTransitions>
             <TransitionCollection>
@@ -238,30 +202,5 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
         </StackPanel>
-
-        <ContentDialog x:Name="CustomiseControlsDialog" x:FieldModifier="internal" x:Uid="Settings_CustomiseControlsDialog" CloseButtonText="">
-            <ScrollViewer MaxHeight="520">
-                <StackPanel Spacing="2">
-                    <TextBlock x:Uid="Settings_CustomiseControlsDialogHint" TextWrapping="Wrap" />
-                    <TextBlock x:Uid="Settings_ControlsLeft" FontWeight="SemiBold" />
-                    <GridView x:Name="LeftLayoutGrid" Style="{StaticResource TransportLayoutGridStyle}" />
-                    <TextBlock x:Uid="Settings_ControlsCentre" FontWeight="SemiBold" />
-                    <GridView x:Name="CentreLayoutGrid" Style="{StaticResource TransportLayoutGridStyle}" />
-                    <TextBlock x:Uid="Settings_ControlsRight" FontWeight="SemiBold" />
-                    <GridView x:Name="RightLayoutGrid" Style="{StaticResource TransportLayoutGridStyle}" />
-                    <TextBlock x:Uid="Settings_ControlsOverflow" FontWeight="SemiBold" />
-                    <GridView x:Name="OverflowLayoutGrid" Style="{StaticResource TransportLayoutGridStyle}" />
-                    <controls:SettingsCard x:Uid="Settings_TimeOnSeekBar">
-                        <ToggleSwitch x:Name="TimeOnSeekBarCheck" Toggled="OnTimeOnSeekBarClick" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ShuffleRepeatInQueue">
-                        <ToggleSwitch x:Name="ShuffleRepeatInQueueCheck" Toggled="OnShuffleRepeatInQueueClick" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ControlsPreset">
-                        <ComboBox x:Name="PresetPicker" MinWidth="180" SelectionChanged="OnPresetPickerChanged" />
-                    </controls:SettingsCard>
-                </StackPanel>
-            </ScrollViewer>
-        </ContentDialog>
     </StackPanel>
 </UserControl>

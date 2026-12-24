@@ -583,9 +583,14 @@ public sealed partial class ShellWindow : Window
     private WelcomePage EnsureWelcomePage()
     {
         if (welcomePage is not null) return welcomePage;
-        welcomePage = new WelcomePage();
-        welcomePage.Initialize(ViewModel, theme => WindowLayout.RequestedTheme = theme);
-        welcomePage.GetStartedRequested += (_, _) => ShowPage();
+        welcomePage = new WelcomePage(ViewModel);
+        welcomePage.Finished += (_, _) =>
+        {
+            // Setup runs once, so its page is let go.
+            welcomePage = null;
+            if (PlayerSettingsStore.Instance.LoadStartInContentHub()) OpenContentHub();
+            else ShowPage();
+        };
         return welcomePage;
     }
 
@@ -1021,6 +1026,8 @@ public sealed partial class ShellWindow : Window
     private void OnWindowActualThemeChanged(FrameworkElement sender, object args)
     {
         UpdateTitleBarVisibility();
+        // With nothing playing, the line above leaves the window buttons in the old theme's colour.
+        if (!ViewModel.HasMedia) ApplyCaptionColours(video: false, hidden: false);
         RefreshNoticeBrushes();
         playerPage.RefreshTheme();
     }

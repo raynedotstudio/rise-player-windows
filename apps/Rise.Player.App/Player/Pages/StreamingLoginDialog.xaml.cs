@@ -4,8 +4,11 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
+using Rise.App.Player.Controls;
+using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
@@ -19,6 +22,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     private string? capturedSpotifyBearer;
     private string? capturedSpotifyClientToken;
     private bool probingSession;
+    private bool isStarted;
+    private bool isClosed;
     // Spotify in Rise needs Premium. The plan is read from what the page itself loads; only if the page has not said
     // within a few seconds is Spotify asked (see StreamingClient.SpotifyPlanAsync), and then no sooner than nextPlanCheck. A free
     // account's token is refused.
@@ -28,8 +33,15 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     private DateTimeOffset? planWaitStarted;
     private string? refusedSpotifyToken;
     private DateTimeOffset nextPlanCheck;
-    // A message that outlasts the page loads after it (the reason a sign-in was refused).
-    private string signInNotice = "";
+    // How long a page that looks signed in may stay unseen without giving a session, before the user gets to see why.
+    private static readonly TimeSpan UnseenPageWait = TimeSpan.FromSeconds(15);
+    private DateTimeOffset? unseenSince;
+    // The page being left still has the old account, so nothing is read until the next one has loaded.
+    private bool isLeavingPage;
+    private bool isErrorPage;
+    // The user has seen the page, so a session it gives is one they just signed in to.
+    private bool hasShownPage;
+    private StreamingSession? sessionFound;
 
     internal StreamingSession? ResultSession { get; private set; }
 
@@ -40,6 +52,11 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         this.provider = provider;
         ViewModel = new StreamingSignInViewModel(provider);
         InitializeComponent();
+        AutomationProperties.SetName(this, ViewModel.Title);
+        Logo.Source = ServiceIcons.LogoSource(StreamingLogos.For(provider));
+        var close = Strings.Get("Common_Close");
+        AutomationProperties.SetName(CloseButton, close);
+        ToolTipService.SetToolTip(CloseButton, close);
 
         pollTimer = DispatcherQueue.CreateTimer();
         pollTimer.Interval = TimeSpan.FromMilliseconds(1000);
@@ -52,11 +69,35 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         FitToWindow();
+        XamlRoot.Changed += OnWindowChanged;
+        await StartAsync();
+    }
+
+    private string LoginUrl => provider == StreamingProvider.AppleMusic
+        // Opens Apple's sign-in sheet straight away; any other page of the web player opens signed out.
+        ? "https://music.apple.com/login"
+        : SpotifyLoginUrl;
+
+    private void Show(StreamingSignInStage stage, string text = "")
+    {
+        ViewModel.Show(stage, text);
+        var isPage = stage == StreamingSignInStage.Page;
+        hasShownPage |= isPage;
+        Browser.Opacity = isPage ? 1 : 0;
+        Browser.IsHitTestVisible = isPage;
+        Browser.IsTabStop = isPage;
+    }
+
+    private async Task StartAsync()
+    {
+        Show(StreamingSignInStage.Connecting);
         try
         {
             // The shared profile is the one the Apple Music player plays with, so signing in here enables full songs.
             await Browser.EnsureCoreWebView2Async(await StreamingWebEnvironment.GetAsync());
+            if (isClosed) return;
             var core = Browser.CoreWebView2;
+            core.Profile.PreferredColorScheme = ActualTheme == ElementTheme.Light ? CoreWebView2PreferredColorScheme.Light : CoreWebView2PreferredColorScheme.Dark;
             core.NavigationStarting += OnNavigationStarting;
             core.NavigationCompleted += OnNavigationCompleted;
 
@@ -114,36 +155,77 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                 core.WebResourceRequested += OnSpotifyWebResourceRequested;
             }
 
-            var loginUrl = provider == StreamingProvider.AppleMusic
-                // Opens Apple's sign-in sheet straight away; any other page of the web player opens signed out.
-                ? "https://music.apple.com/login"
-                : SpotifyLoginUrl;
-
-            Browser.Source = new Uri(loginUrl);
-            pollTimer.Start();
+            core.ContentLoading += OnContentLoading;
+            core.DOMContentLoaded += OnDomContentLoaded;
+            isStarted = true;
+            OpenLoginPage();
         }
         catch (Exception ex)
         {
-            ViewModel.ErrorMessage = $"The sign-in page couldn't open: {ex.Message}";
-            ViewModel.IsLoading = false;
+            Show(StreamingSignInStage.Failed, ex.Message);
         }
     }
 
-    // The sign-in page gets as much room as the window allows, from a narrow window up to a comfortable 680 x 540.
+    // The same size at every stage, so the dialog does not jump.
     private void FitToWindow()
     {
-        if (XamlRoot is not { } root) return;
-        Layout.Width = Math.Clamp(root.Size.Width - 96, 320, 680);
-        BrowserCard.Height = Math.Clamp(root.Size.Height - 300, 320, 540);
+        Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 288, 560);
+        Layout.Height = Math.Clamp(XamlRoot.Size.Height - 96, 320, 680);
+    }
+
+    private void OnWindowChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitToWindow();
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Hide();
+
+    private async void OnPrimaryClick(object sender, RoutedEventArgs e)
+    {
+        switch (ViewModel.Stage)
+        {
+            case StreamingSignInStage.AlreadySignedIn:
+                Finish(sessionFound!);
+                break;
+            case StreamingSignInStage.NeedsPremium:
+                await UseOtherAccountAsync();
+                break;
+            case StreamingSignInStage.Failed when isStarted:
+                OpenLoginPage();
+                break;
+            case StreamingSignInStage.Failed:
+                await StartAsync();
+                break;
+        }
+    }
+
+    private async void OnOtherAccountClick(object sender, RoutedEventArgs e) => await UseOtherAccountAsync();
+
+    private void OpenLoginPage()
+    {
+        isLeavingPage = true;
+        hasShownPage = false;
+        unseenSince = null;
+        Show(StreamingSignInStage.Connecting);
+        pollTimer.Stop();
+        Browser.CoreWebView2.Navigate(LoginUrl);
+    }
+
+    private void Finish(StreamingSession session)
+    {
+        ResultSession = session;
+        pollTimer.Stop();
+        Hide();
     }
 
     private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
     {
+        isClosed = true;
         pollTimer.Stop();
+        XamlRoot.Changed -= OnWindowChanged;
         if (Browser.CoreWebView2 is { } core)
         {
             core.NavigationStarting -= OnNavigationStarting;
             core.NavigationCompleted -= OnNavigationCompleted;
+            core.ContentLoading -= OnContentLoading;
+            core.DOMContentLoaded -= OnDomContentLoaded;
             core.WebResourceRequested -= OnSpotifyWebResourceRequested;
         }
     }
@@ -168,22 +250,45 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
-        ViewModel.IsLoading = true;
+        ViewModel.ShowPageLoading(true);
+    }
+
+    // The old page is gone from here on, and with it the old account.
+    private void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
+    {
+        isErrorPage = args.IsErrorPage;
+        if (!isLeavingPage) return;
+        isLeavingPage = false;
+        ForgetCapturedTokens();
+    }
+
+    // The page can be used from here. Its pictures and scripts can take several seconds more.
+    private async void OnDomContentLoaded(CoreWebView2 sender, CoreWebView2DOMContentLoadedEventArgs args)
+    {
+        if (isErrorPage) return;
+        pollTimer.Start();
+        await TryCaptureSessionAsync();
     }
 
     private async void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
     {
-        ViewModel.IsLoading = false;
-        // A redirect cancels the navigation it replaces; only a real failure is worth showing.
-        if (args.IsSuccess) ViewModel.ErrorMessage = signInNotice;
-        else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-            ViewModel.ErrorMessage = "The sign-in page didn't load. Check your connection and try again.";
+        ViewModel.ShowPageLoading(false);
+        // A redirect cancels the navigation it replaces.
+        if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+        // An error the service answered with is a page of its own, which may be one to act on.
+        if (!args.IsSuccess && args.HttpStatusCode == 0)
+        {
+            pollTimer.Stop();
+            Show(StreamingSignInStage.Failed, Strings.Get("StreamingSignIn_CheckConnection"));
+            return;
+        }
+        pollTimer.Start();
         await TryCaptureSessionAsync();
     }
 
     private async Task TryCaptureSessionAsync()
     {
-        if (probingSession || ResultSession is not null || Browser.CoreWebView2 is null)
+        if (probingSession || isLeavingPage || ResultSession is not null || Browser.CoreWebView2 is null || ViewModel.HasActions)
             return;
 
         probingSession = true;
@@ -195,15 +300,25 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             var captured = provider == StreamingProvider.Spotify
                 ? await TryCaptureSpotifyAsync(currentUri)
                 : await TryCaptureAppleMusicAsync(currentUri);
-            if (captured is not null && provider == StreamingProvider.Spotify && !await AcceptSpotifyPlanAsync(captured))
-                captured = null;
-
-            if (captured is not null)
+            // The page may have been left, or the dialog closed, while it was being read.
+            if (isLeavingPage || isClosed || ViewModel.HasActions) return;
+            if (captured is null)
             {
-                ResultSession = captured;
-                pollTimer.Stop();
-                Hide();
+                await ShowPageWhenNeededAsync(currentUri);
+                return;
             }
+            if (provider == StreamingProvider.Spotify && !await AcceptSpotifyPlanAsync(captured)) return;
+            if (isLeavingPage || isClosed) return;
+
+            if (hasShownPage)
+            {
+                Finish(captured);
+                return;
+            }
+            // Signing out of Rise leaves the page signed in, so ask before using that account again.
+            pollTimer.Stop();
+            sessionFound = captured;
+            Show(StreamingSignInStage.AlreadySignedIn);
         }
         catch (Exception)
         {
@@ -213,6 +328,23 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         {
             probingSession = false;
         }
+    }
+
+    // The page stays unseen while it looks signed in, as it only needs a moment to give the session.
+    private async Task ShowPageWhenNeededAsync(Uri currentUri)
+    {
+        if (provider == StreamingProvider.AppleMusic && ViewModel.Stage == StreamingSignInStage.Page) return;
+        var isSignedIn = provider == StreamingProvider.Spotify
+            ? currentUri.Host.Equals("open.spotify.com", StringComparison.OrdinalIgnoreCase)
+            : (await Browser.CoreWebView2.CookieManager.GetCookiesAsync("https://music.apple.com")).Any(cookie => cookie.Name == "media-user-token");
+        if (!isSignedIn)
+        {
+            unseenSince = null;
+            Show(StreamingSignInStage.Page);
+            return;
+        }
+        unseenSince ??= DateTimeOffset.UtcNow;
+        Show(DateTimeOffset.UtcNow - unseenSince < UnseenPageWait ? StreamingSignInStage.Checking : StreamingSignInStage.Page);
     }
 
     private async Task<StreamingSession?> TryCaptureSpotifyAsync(Uri currentUri)
@@ -285,7 +417,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     }
 
     // Only a Spotify Premium account can sign in: Spotify plays full songs in Rise through its player API, which it
-    // opens to Premium accounts alone. A free account is signed out of the page so another can sign in.
+    // opens to Premium accounts alone. With a free account the user is offered to use another.
     private async Task<bool> AcceptSpotifyPlanAsync(StreamingSession session)
     {
         if (session.AccessToken == refusedSpotifyToken) return false;
@@ -296,7 +428,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             planWaitStarted ??= now;
             if (now - planWaitStarted < PlanFromPageWait || now < nextPlanCheck)
             {
-                ViewModel.ErrorMessage = "";
+                Show(StreamingSignInStage.Checking);
                 return false;
             }
             nextPlanCheck = now + PlanRetryInterval;
@@ -308,28 +440,48 @@ public sealed partial class StreamingLoginDialog : ContentDialog
                 return true;
             case SpotifyPlan.Free:
                 refusedSpotifyToken = session.AccessToken;
-                spotifyProduct = "";
-                planWaitStarted = null;
-                capturedSpotifyBearer = null;
-                capturedSpotifyClientToken = null;
-                signInNotice = "This Spotify account doesn't have Premium. Rise Player needs Spotify Premium to play Spotify songs. Sign in with a Premium account, or close this window.";
-                ViewModel.ErrorMessage = signInNotice;
-                await SignOutOfSpotifyPageAsync();
+                pollTimer.Stop();
+                Show(StreamingSignInStage.NeedsPremium, Strings.Get("StreamingSignIn_NeedsPremiumText"));
                 return false;
             default:
                 // Neither the page nor Spotify said yet; the page is watched every second, Spotify asked twice a minute.
-                ViewModel.ErrorMessage = "Couldn't check your Spotify plan yet. Trying again in a moment.";
+                Show(StreamingSignInStage.Checking, Strings.Get("StreamingSignIn_PlanRetry"));
                 return false;
         }
     }
 
-    private async Task SignOutOfSpotifyPageAsync()
+    private void ForgetCapturedTokens()
     {
-        var cookies = Browser.CoreWebView2.CookieManager;
-        foreach (var site in new[] { "https://open.spotify.com", "https://accounts.spotify.com", "https://www.spotify.com" })
-            foreach (var cookie in await cookies.GetCookiesAsync(site))
-                cookies.DeleteCookie(cookie);
-        Browser.Source = new Uri(SpotifyLoginUrl);
+        capturedSpotifyBearer = null;
+        capturedSpotifyClientToken = null;
+        spotifyProduct = "";
+        planWaitStarted = null;
+        sessionFound = null;
+    }
+
+    // Signs the service's page out, so that it asks who to sign in.
+    private async Task UseOtherAccountAsync()
+    {
+        isLeavingPage = true;
+        Show(StreamingSignInStage.Connecting);
+        try
+        {
+            var core = Browser.CoreWebView2;
+            string[] sites = provider == StreamingProvider.Spotify
+                ? ["https://open.spotify.com", "https://accounts.spotify.com", "https://www.spotify.com"]
+                : ["https://music.apple.com", "https://authorize.music.apple.com", "https://idmsa.apple.com", "https://appleid.apple.com"];
+            foreach (var site in sites)
+            {
+                foreach (var cookie in await core.CookieManager.GetCookiesAsync(site)) core.CookieManager.DeleteCookie(cookie);
+                await core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin", $$"""{"origin":"{{site}}","storageTypes":"all"}""");
+            }
+            if (!isClosed) OpenLoginPage();
+        }
+        catch (Exception ex)
+        {
+            isLeavingPage = false;
+            if (!isClosed) Show(StreamingSignInStage.Failed, ex.Message);
+        }
     }
 
     private async Task<StreamingSession?> TryCaptureAppleMusicAsync(Uri currentUri)

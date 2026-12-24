@@ -1,257 +1,151 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using System;
-using System.Collections.Specialized;
 using System.ComponentModel;
 
 namespace Rise.App.Player;
 
+// First-run setup, one subject to a page. Everything has a working default, so any page can be passed by.
 public sealed partial class WelcomePage : UserControl
 {
-    private const double SlideDistance = 26;
-    private static readonly TimeSpan StepDuration = TimeSpan.FromMilliseconds(340);
-    private PlayerViewModel? player;
-    private Action<ElementTheme>? themeChanged;
-    private SettingsView? settingsView;
-    private Storyboard? stepStoryboard;
-    private Storyboard? logoStoryboard;
-    private Storyboard? doneStoryboard;
-    private Storyboard? progressStoryboard;
-    private int previousStepIndex = -1;
-    private bool initializedAnimations;
+    private const double SlideDistance = 48;
 
-    public event EventHandler? GetStartedRequested;
+    private int shownStep;
+    private Storyboard? slide;
+    private InputActivationListener? activation;
 
-    public WelcomePage()
+    internal WelcomePage(PlayerViewModel player)
     {
+        var dispatcher = new UiDispatcher(DispatcherQueue);
+        ViewModel = new OnboardingViewModel(player, dispatcher);
+        Settings = new SettingsViewModel(player, PlayerSettingsStore.Instance);
+        Streaming = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), dispatcher);
         InitializeComponent();
-        BuildStepDots();
-        Loaded += OnLoaded;
-    }
-
-    internal OnboardingViewModel ViewModel { get; private set; } = null!;
-
-    // Builds the onboarding flow. Must be called before the page is shown.
-    internal void Initialize(PlayerViewModel model, Action<ElementTheme> onThemeChanged)
-    {
-        player = model;
-        themeChanged = onThemeChanged;
-        ViewModel = new OnboardingViewModel(model);
+        var customAccent = Strings.Get("Settings_CustomAccentColour.Header");
+        ToolTipService.SetToolTip(CustomAccentButton, customAccent);
+        AutomationProperties.SetName(CustomAccentButton, customAccent);
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        ViewModel.LibraryFolders.CollectionChanged += OnLibraryFoldersChanged;
-        ViewModel.Finished += (_, _) => GetStartedRequested?.Invoke(this, EventArgs.Empty);
-        Bindings.Update();
+        ViewModel.Finished += OnFinished;
+        StreamingSessionStore.SessionChanged += OnSessionChanged;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    // Raised once, when setup is finished or skipped.
+    internal event EventHandler? Finished;
+
+    internal OnboardingViewModel ViewModel { get; }
+
+    internal SettingsViewModel Settings { get; }
+
+    internal StreamingServicesSettingsViewModel Streaming { get; }
+
+    internal LyricsSettingsViewModel Lyrics { get; } = new();
+
+    internal string BackgroundHeader { get; } = Strings.Get("Settings_WindowBackground.Header");
+
+    internal static Visibility OnStep(int current, int step) => (current == step).ToVisibility();
+
+    internal static Visibility PastStart(int current) => (current > 0).ToVisibility();
+
+    internal static Visibility EitherVisible(bool first, bool second) => (first || second).ToVisibility();
+
+    internal static Visibility StatusVisibility(bool isSignedIn, string? blockedBy) => (isSignedIn || blockedBy is not null).ToVisibility();
+
+    internal static string ServiceActionName(string action, string service) => $"{action}, {service}";
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (ViewModel is null || initializedAnimations) return;
-        initializedAnimations = true;
-        previousStepIndex = ViewModel.StepIndex;
-        UpdateStepChrome(animateProgress: false);
-        AnimateCurrentPanel(forward: true);
+        // Coming back from Windows Settings, the default apps may have changed.
+        activation = InputActivationListener.GetForWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId);
+        activation.InputActivationChanged += OnActivationChanged;
+        if (ViewModel.StepIndex == 0) StartButton.Focus(FocusState.Programmatic);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (activation is not null) activation.InputActivationChanged -= OnActivationChanged;
+        activation = null;
+    }
+
+    private void OnActivationChanged(InputActivationListener sender, InputActivationListenerActivationChangedEventArgs args)
+    {
+        if (ViewModel.StepIndex == OnboardingViewModel.DefaultPlayerStep) ShowDefaultApps();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(OnboardingViewModel.CurrentStep)) PlayStepTransition();
+        if (e.PropertyName != nameof(OnboardingViewModel.StepIndex)) return;
+        var from = shownStep;
+        shownStep = ViewModel.StepIndex;
+        if (shownStep == OnboardingViewModel.OnlineStep) _ = LoadLyricsAsync();
+        if (shownStep == OnboardingViewModel.DefaultPlayerStep) ShowDefaultApps();
+        StepScroll.ChangeView(null, 0, null, disableAnimation: true);
+        // The button that was pressed is gone when setup leaves or returns to its first page.
+        if (from == 0) DispatcherQueue.TryEnqueue(() => NextButton.Focus(FocusState.Programmatic));
+        else if (shownStep == 0) DispatcherQueue.TryEnqueue(() => StartButton.Focus(FocusState.Programmatic));
+        Slide(shownStep > from ? SlideDistance : -SlideDistance);
     }
 
-    private void OnLibraryFoldersChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-        Bindings.Update();
-
-    private void BuildStepDots()
+    // The new page comes in from the side being moved towards.
+    private void Slide(double from)
     {
-        StepDots.Children.Clear();
-        for (var i = 0; i < OnboardingViewModel.Steps.Count; i++)
-            StepDots.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 12, Height = 4, RadiusX = 2, RadiusY = 2 });
-    }
-
-    private void UpdateStepChrome(bool animateProgress)
-    {
-        if (ViewModel is null) return;
-        var current = ViewModel.StepIndex;
-        var activeBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        var idleBrush = (Brush)Application.Current.Resources["ControlStrongStrokeColorDefaultBrush"];
-        for (var i = 0; i < StepDots.Children.Count; i++)
-        {
-            if (StepDots.Children[i] is not Microsoft.UI.Xaml.Shapes.Rectangle dot) continue;
-            dot.Fill = i == current ? activeBrush : idleBrush;
-            dot.Opacity = i <= current ? 1 : 0.45;
-            dot.Width = i == current ? 22 : 10;
-        }
-
-        AnimateProgress(animateProgress);
-    }
-
-    private void AnimateProgress(bool animate)
-    {
-        var target = ViewModel.Progress;
-        progressStoryboard?.Stop();
-        progressStoryboard = null;
-        if (!animate)
-        {
-            StepProgress.Value = target;
-            return;
-        }
-        var from = double.IsNaN(StepProgress.Value) ? 0 : StepProgress.Value;
-        var animation = new DoubleAnimation
-        {
-            From = from,
-            To = target,
-            Duration = StepDuration,
-            EnableDependentAnimation = true,
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        progressStoryboard = new Storyboard();
-        progressStoryboard.Children.Add(animation);
-        Storyboard.SetTarget(animation, StepProgress);
-        Storyboard.SetTargetProperty(animation, "Value");
-        progressStoryboard.Begin();
-    }
-
-    // Fades and slides the new step in the direction of travel. Any running step animation is stopped first.
-    private void PlayStepTransition()
-    {
-        if (ViewModel is null) return;
-        var forward = ViewModel.StepIndex >= previousStepIndex;
-        previousStepIndex = ViewModel.StepIndex;
-        UpdateStepChrome(animateProgress: true);
-        AnimateCurrentPanel(forward);
-    }
-
-    private FrameworkElement EnsureSettingsView()
-    {
-        if (settingsView is null && player is not null)
-        {
-            settingsView = new SettingsView(player, theme => themeChanged?.Invoke(theme));
-            SettingsHost.Content = settingsView;
-        }
-        return SettingsPanel;
-    }
-
-    private void AnimateCurrentPanel(bool forward)
-    {
-        var step = ViewModel.CurrentStep;
-        WelcomeScroll.Visibility = step == OnboardingStep.Welcome ? Visibility.Visible : Visibility.Collapsed;
-        DoneScroll.Visibility = step == OnboardingStep.Done ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPanel.Visibility = step == OnboardingStep.Settings ? Visibility.Visible : Visibility.Collapsed;
-        if (step == OnboardingStep.Settings)
-        {
-            EnsureSettingsView();
-            if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) { SettingsPanel.Opacity = 1; return; }
-            SettingsPanel.Opacity = 0;
-            stepStoryboard?.Stop();
-            stepStoryboard = new Storyboard();
-            stepStoryboard.Children.Add(CreateAnimation(SettingsPanel, "Opacity", 0, 1));
-            stepStoryboard.Begin();
-            StopLogo();
-            StopDoneIcon();
-            return;
-        }
-
-        var panel = step == OnboardingStep.Welcome ? WelcomePanel : (FrameworkElement)DonePanel;
-        stepStoryboard?.Stop();
-        var offset = forward ? SlideDistance : -SlideDistance;
-        var transform = panel.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        panel.RenderTransform = transform;
-        panel.Opacity = 0;
-        transform.Y = offset;
-
-        if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
-        {
-            panel.Opacity = 1;
-            transform.Y = 0;
-        }
-        else
-        {
-            stepStoryboard = new Storyboard();
-            stepStoryboard.Children.Add(CreateAnimation(panel, "Opacity", 0, 1));
-            stepStoryboard.Children.Add(CreateAnimation(transform, nameof(TranslateTransform.Y), offset, 0));
-            stepStoryboard.Begin();
-        }
-
-        if (step == OnboardingStep.Welcome) PulseLogo();
-        else StopLogo();
-
-        if (step == OnboardingStep.Done) BounceDoneIcon();
-        else StopDoneIcon();
-    }
-
-    // Slow, subtle breathing on the logo. It runs only on the welcome step.
-    private void PulseLogo()
-    {
-        logoStoryboard?.Stop();
-        var scale = WelcomeLogo.RenderTransform as ScaleTransform ?? new ScaleTransform { CenterX = 44, CenterY = 44 };
-        WelcomeLogo.RenderTransform = scale;
+        slide?.Stop();
         if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
-        logoStoryboard = new Storyboard { RepeatBehavior = RepeatBehavior.Forever, AutoReverse = true };
-        logoStoryboard.Children.Add(CreateAnimation(scale, nameof(ScaleTransform.ScaleX), 1, 1.04, duration: TimeSpan.FromMilliseconds(2400), easing: new SineEase { EasingMode = EasingMode.EaseInOut }));
-        logoStoryboard.Children.Add(CreateAnimation(scale, nameof(ScaleTransform.ScaleY), 1, 1.04, duration: TimeSpan.FromMilliseconds(2400), easing: new SineEase { EasingMode = EasingMode.EaseInOut }));
-        logoStoryboard.Begin();
-    }
+        slide = new Storyboard();
+        Add(StepOffset, "X", from, 0);
+        Add(StepHost, "Opacity", 0, 1);
+        slide.Begin();
 
-    private void StopLogo()
-    {
-        logoStoryboard?.Stop();
-        logoStoryboard = null;
-        if (WelcomeLogo.RenderTransform is ScaleTransform scale)
+        void Add(DependencyObject target, string property, double start, double end)
         {
-            scale.ScaleX = 1;
-            scale.ScaleY = 1;
+            var animation = new DoubleAnimation
+            {
+                From = start,
+                To = end,
+                Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            slide!.Children.Add(animation);
         }
     }
 
-    // A small pop on the completion badge makes finishing setup feel rewarding.
-    private void BounceDoneIcon()
+    private async System.Threading.Tasks.Task LoadLyricsAsync()
     {
-        doneStoryboard?.Stop();
-        var scale = DoneIcon.RenderTransform as CompositeTransform ?? new CompositeTransform { CenterX = 28, CenterY = 28 };
-        DoneIcon.RenderTransform = scale;
-        if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
-        {
-            scale.ScaleX = scale.ScaleY = 1;
-            return;
-        }
-        scale.ScaleX = scale.ScaleY = 0.7;
-        doneStoryboard = new Storyboard();
-        var x = new DoubleAnimation { From = 0.7, To = 1, Duration = TimeSpan.FromMilliseconds(460), EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
-        var y = new DoubleAnimation { From = 0.7, To = 1, Duration = TimeSpan.FromMilliseconds(460), EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } };
-        Storyboard.SetTarget(x, scale);
-        Storyboard.SetTargetProperty(x, nameof(CompositeTransform.ScaleX));
-        Storyboard.SetTarget(y, scale);
-        Storyboard.SetTargetProperty(y, nameof(CompositeTransform.ScaleY));
-        doneStoryboard.Children.Add(x);
-        doneStoryboard.Children.Add(y);
-        doneStoryboard.Begin();
+        await ErrorDialog.Guard(XamlRoot, Lyrics.LoadAsync);
+        LyricsCard.Visibility = Lyrics.IsExtensionLoaded.ToVisibility();
     }
 
-    private void StopDoneIcon()
+    private void ShowDefaultApps()
     {
-        doneStoryboard?.Stop();
-        doneStoryboard = null;
-        if (DoneIcon.RenderTransform is CompositeTransform scale)
-        {
-            scale.ScaleX = 1;
-            scale.ScaleY = 1;
-        }
+        MusicAppText.Text = WindowsMediaPropertyStorage.DefaultAppName(".mp3");
+        VideoAppText.Text = WindowsMediaPropertyStorage.DefaultAppName(".mp4");
     }
 
-    private static DoubleAnimation CreateAnimation(DependencyObject target, string propertyName, double from, double to, TimeSpan? duration = null, EasingFunctionBase? easing = null)
+    // Someone who signs in during setup most likely wants their library here, and the switch for it appears as it turns on.
+    private void OnSessionChanged(object? sender, StreamingProvider provider) =>
+        DispatcherQueue.TryEnqueue(() => Settings.FusedLibrary = StreamingSessionStore.SignedInProvider is not null);
+
+    private void OnFinished(object? sender, EventArgs e)
     {
-        var animation = new DoubleAnimation
-        {
-            From = from,
-            To = to,
-            Duration = duration ?? StepDuration,
-            EasingFunction = easing ?? new CubicEase { EasingMode = EasingMode.EaseOut },
-        };
-        Storyboard.SetTarget(animation, target);
-        Storyboard.SetTargetProperty(animation, propertyName);
-        return animation;
+        StreamingSessionStore.SessionChanged -= OnSessionChanged;
+        Streaming.Unsubscribe();
+        Finished?.Invoke(this, EventArgs.Empty);
     }
+
+    private void OnRemoveFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: LibraryFolderItem folder })
+            ViewModel.RemoveFolderCommand.Execute(folder);
+    }
+
+    private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e) =>
+        _ = ErrorDialog.Guard(XamlRoot, SettingsGeneralPage.OpenDefaultAppsAsync);
 }

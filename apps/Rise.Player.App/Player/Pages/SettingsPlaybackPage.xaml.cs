@@ -165,38 +165,3 @@ public sealed partial class SettingsPlaybackPage : UserControl
             ViewModel.SelectSoundProfileCommand.Execute(tag);
     }
 }
-
-// One now-playing bar control as shown in settings: its icon and label.
-internal sealed record TransportChip(TransportControl Control, string Glyph, FontFamily Font, string Label)
-{
-    private static readonly FontFamily Segoe = new("Segoe Fluent Icons");
-
-    internal static TransportChip For(TransportControl control)
-    {
-        var media = (FontFamily)Application.Current.Resources["MediaPlayerIcons"];
-        return control switch
-        {
-            TransportControl.Play => new(control, "\uE768", Segoe, "Play"),
-            TransportControl.SkipBack => new(control, "\uED3C", media, "Skip back"),
-            TransportControl.Previous => new(control, "\uE892", Segoe, "Previous"),
-            TransportControl.Next => new(control, "\uE893", Segoe, "Next"),
-            TransportControl.SkipForward => new(control, "\uED3D", media, "Skip forward"),
-            TransportControl.Chapters => new(control, "\uE8FD", Segoe, "Chapters"),
-            TransportControl.Time => new(control, "\uE916", Segoe, "Time"),
-            TransportControl.Volume => new(control, "\uE995", Segoe, "Volume"),
-            TransportControl.Tracks => new(control, "\uED1E", Segoe, "Subtitles"),
-            TransportControl.Lyrics => new(control, "\uF12E", Segoe, "Lyrics"),
-            TransportControl.Queue => new(control, "\uE90B", Segoe, "Queue"),
-            TransportControl.Fit => new(control, "\uE799", Segoe, "Zoom"),
-            TransportControl.FullScreen => new(control, "\uE740", Segoe, "Full screen"),
-            TransportControl.Speed => new(control, "\uEC57", Segoe, "Speed"),
-            TransportControl.Share => new(control, "\uE72D", Segoe, "Share"),
-            TransportControl.Cast => new(control, "\uEC15", Segoe, "Cast"),
-            TransportControl.Open => new(control, "\uE8E5", Segoe, "Open"),
-            TransportControl.OpenFileLocation => new(control, "\uEC50", Segoe, "Show in File Explorer"),
-            TransportControl.Shuffle => new(control, "\uE8B1", Segoe, "Shuffle"),
-            TransportControl.Repeat => new(control, "\uE8EE", Segoe, "Repeat"),
-            _ => new(control, "\uE713", Segoe, "Settings")
-        };
-    }
-}

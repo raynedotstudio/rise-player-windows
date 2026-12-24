@@ -70,7 +70,9 @@ internal sealed class WindowsMediaPropertyStorage(IntPtr owner)
         return target?.Path;
     }
 
-    public string GetDefaultAppName(string extensionOrPath)
+    public string GetDefaultAppName(string extensionOrPath) => DefaultAppName(extensionOrPath);
+
+    internal static string DefaultAppName(string extensionOrPath)
     {
         var ext = Path.GetExtension(extensionOrPath);
         if (string.IsNullOrWhiteSpace(ext)) return Strings.Get("Picker_Unknown_App.Text");

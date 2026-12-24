@@ -33,6 +33,15 @@ public sealed class TransportLayoutModel
         list.Insert(Math.Clamp(index, 0, list.Count), control);
     }
 
+    // Turns a place among the controls the user can see into an index for Move. The hidden controls keep their places,
+    // and the control being moved is not counted.
+    public int IndexAmongShown(TransportControl control, TransportSection target, int shownIndex, TransportControl hidden)
+    {
+        var others = sections[target].Where(item => item != control).ToList();
+        var next = others.Where(item => (hidden & item) == 0).Skip(Math.Max(0, shownIndex)).FirstOrDefault();
+        return next == TransportControl.None ? others.Count : others.IndexOf(next);
+    }
+
     // Format: "Left:Play,Next|Center:|Right:Volume". Missing controls return to their default section.
     public string Serialize() => string.Join("|", Enum.GetValues<TransportSection>()
         .Select(section => $"{section}:{string.Join(",", sections[section])}"));

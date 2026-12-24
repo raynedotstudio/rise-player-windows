@@ -65,7 +65,7 @@ public sealed partial class SettingsGeneralPage : UserControl
     private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e) =>
         _ = ErrorDialog.Guard(XamlRoot, OpenDefaultAppsAsync);
 
-    private static async Task OpenDefaultAppsAsync()
+    internal static async Task OpenDefaultAppsAsync()
     {
         // Packaged apps that declare file types are addressed by their AUMID rather than a registered app name.
         var aumid = Uri.EscapeDataString($"{Package.Current.Id.FamilyName}!App");

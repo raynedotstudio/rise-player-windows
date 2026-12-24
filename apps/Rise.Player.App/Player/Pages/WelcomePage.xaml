@@ -4,159 +4,270 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:vm="using:Rise.App.Player.ViewModels"
     FontFamily="{ThemeResource ContentControlThemeFontFamily}">
+
+    <UserControl.Resources>
+        <Style x:Key="StepIconStyle" TargetType="FontIcon">
+            <Setter Property="FontSize" Value="40" />
+            <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="StepTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+        </Style>
+        <Style x:Key="StepStyle" TargetType="StackPanel">
+            <Setter Property="MaxWidth" Value="560" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <DataTemplate x:Key="FolderTemplate" x:DataType="local:LibraryFolderItem">
+            <Grid Padding="16,10,8,10" ColumnSpacing="16" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE8B7;" FontSize="20" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind Path}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button x:Uid="Welcome_RemoveFolder" Grid.Column="2" Style="{StaticResource SidebarToolButtonStyle}" Tag="{x:Bind}" Click="OnRemoveFolderClick">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" />
+                </Button>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ServiceTemplate" x:DataType="vm:StreamingProviderAccountViewModel">
+            <Grid Padding="16,24,16,16" RowSpacing="12" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Image Width="48" Height="48" Source="{x:Bind playerctl:ServiceIcons.LogoSource(Logo)}" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Grid.Row="1" Text="{x:Bind Name}" HorizontalAlignment="Center" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                <!-- "Not signed in" would only repeat the button. -->
+                <TextBlock
+                    Grid.Row="2"
+                    Text="{x:Bind StatusDescription, Mode=OneWay}"
+                    Visibility="{x:Bind local:WelcomePage.StatusVisibility(IsSignedIn, BlockedBy), Mode=OneWay}"
+                    HorizontalAlignment="Center"
+                    TextAlignment="Center"
+                    Style="{ThemeResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button
+                    Grid.Row="3"
+                    HorizontalAlignment="Stretch"
+                    Content="{x:Bind ActionButtonText, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind local:WelcomePage.ServiceActionName(ActionButtonText, Name), Mode=OneWay}"
+                    Command="{x:Bind ToggleAuthCommand}"
+                    IsEnabled="{x:Bind CanToggleAuth, Mode=OneWay}" />
+            </Grid>
+        </DataTemplate>
+
+        <!-- A small window, drawn in whichever theme the control showing it has. -->
+        <DataTemplate x:Key="WindowPreview">
+            <Grid Width="116" Height="76" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="32" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="8,12,0,0" Spacing="6">
+                    <Rectangle Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                    <Rectangle Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource ControlStrongFillColorDefaultBrush}" Opacity="0.5" />
+                    <Rectangle Height="4" RadiusX="2" RadiusY="2" Fill="{ThemeResource ControlStrongFillColorDefaultBrush}" Opacity="0.5" />
+                </StackPanel>
+                <Border Grid.Column="1" Margin="8,8,0,0" CornerRadius="6,0,0,0" BorderThickness="1,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
+                    <StackPanel Margin="8" Spacing="6">
+                        <Rectangle Width="28" Height="5" HorizontalAlignment="Left" RadiusX="2" RadiusY="2" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Rectangle Width="24" Height="24" RadiusX="3" RadiusY="3" Fill="{ThemeResource ControlStrongFillColorDefaultBrush}" Opacity="0.5" />
+                            <Rectangle Width="24" Height="24" RadiusX="3" RadiusY="3" Fill="{ThemeResource ControlStrongFillColorDefaultBrush}" Opacity="0.5" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header: step dots, counter and a slim progress bar that glides between steps. -->
-        <Grid Grid.Row="0" Padding="24,56,24,12" MaxWidth="800" HorizontalAlignment="Stretch">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel x:Name="StepDots" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
-            <TextBlock
-                Grid.Column="1"
-                Text="{x:Bind ViewModel.StepCounterText, Mode=OneWay}"
-                Style="{ThemeResource CaptionTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                VerticalAlignment="Center" />
-            <ProgressBar
-                x:Name="StepProgress"
-                Grid.Row="1"
-                Grid.ColumnSpan="2"
-                Margin="0,10,0,0"
-                Height="3"
-                CornerRadius="2"
-                Maximum="100" />
-        </Grid>
+        <ScrollViewer x:Name="StepScroll" Margin="0,48,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="StepHost" Padding="24,16,24,32">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="StepOffset" />
+                </Grid.RenderTransform>
 
-        <Grid Grid.Row="1">
-            <ScrollViewer x:Name="WelcomeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="800" Padding="24,12,24,24">
-                    <StackPanel x:Name="WelcomePanel" Spacing="16" HorizontalAlignment="Stretch" Visibility="{x:Bind ViewModel.WelcomeVisibility, Mode=OneWay}">
-                        <Image
-                            x:Name="WelcomeLogo"
-                            Width="88"
-                            Height="88"
-                            HorizontalAlignment="Center"
-                            Source="ms-appx:///Assets/App/StoreLogo.png"
-                            AutomationProperties.Name="Rise Player logo" />
-                        <TextBlock
-                            x:Name="WelcomeTitle"
-                            x:Uid="Welcome_Title"
-                            Style="{ThemeResource TitleTextBlockStyle}"
-                            TextAlignment="Center"
-                            TextWrapping="Wrap"
-                            AutomationProperties.HeadingLevel="Level1" />
-                        <TextBlock
-                            x:Name="WelcomeSubtitle"
-                            x:Uid="Welcome_Subtitle"
-                            Style="{ThemeResource BodyTextBlockStyle}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextAlignment="Center"
-                            TextWrapping="Wrap" />
-                        <Border
-                            Margin="0,8,0,0"
-                            Padding="20,8"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                            <StackPanel Spacing="4">
-                                <Grid ColumnSpacing="12" Padding="0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xF2CE;" FontSize="20" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock x:Uid="Onboarding_Feature_Library_Title" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                        <TextBlock x:Uid="Onboarding_Feature_Library_Description" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 0), Mode=OneWay}">
+                    <Image Width="112" Height="112" Margin="0,0,0,24" AutomationProperties.AccessibilityView="Raw">
+                        <Image.Source>
+                            <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="112" />
+                        </Image.Source>
+                    </Image>
+                    <TextBlock x:Uid="Welcome_Title" Style="{StaticResource StepTitleStyle}" />
+                    <Button x:Name="StartButton" x:Uid="Welcome_Start" MinWidth="200" Margin="0,32,0,8" HorizontalAlignment="Center" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind ViewModel.NextCommand}" />
+                    <HyperlinkButton x:Uid="Welcome_Skip" HorizontalAlignment="Center" Command="{x:Bind ViewModel.FinishCommand}" />
+                </StackPanel>
+
+                <!-- The Windows Music and Videos folders are listed from the start, so most people have nothing to add. -->
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 1), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE8B7;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_Folders" Style="{StaticResource StepTitleStyle}" />
+                    <TextBlock Margin="0,4,0,24" HorizontalAlignment="Center" Text="{x:Bind ViewModel.LibraryStatus, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                    <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.LibraryFolders}" ItemTemplate="{StaticResource FolderTemplate}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="4" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <Button x:Uid="HubEmpty_AddFolder" Margin="0,16,0,0" HorizontalAlignment="Center" Command="{x:Bind ViewModel.AddFolderCommand}" />
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 2), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE753;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_Streaming" Margin="0,0,0,24" Style="{StaticResource StepTitleStyle}" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ContentControl IsTabStop="False" Content="{x:Bind Streaming.AppleMusic}" ContentTemplate="{StaticResource ServiceTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                        <ContentControl Grid.Column="1" IsTabStop="False" Content="{x:Bind Streaming.Spotify}" ContentTemplate="{StaticResource ServiceTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                    </Grid>
+                    <!-- Means nothing until a service is signed in to. -->
+                    <controls:SettingsCard
+                        x:Uid="Settings_FusedLibrary"
+                        Margin="0,12,0,0"
+                        Visibility="{x:Bind local:WelcomePage.EitherVisible(Streaming.AppleMusic.IsSignedIn, Streaming.Spotify.IsSignedIn), Mode=OneWay}">
+                        <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
+                    </controls:SettingsCard>
+                    <InfoBar
+                        Margin="0,12,0,0"
+                        IsOpen="True"
+                        IsClosable="False"
+                        Severity="Error"
+                        Message="{x:Bind Streaming.ErrorMessage, Mode=OneWay}"
+                        Visibility="{x:Bind Streaming.ErrorVisibility, Mode=OneWay}" />
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 3), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE790;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_Personalise" Margin="0,0,0,24" Style="{StaticResource StepTitleStyle}" />
+                    <GridView x:Uid="Welcome_ThemeList" HorizontalAlignment="Center" Margin="0,0,0,16" SelectionMode="Single" SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                                <Setter Property="Margin" Value="4" />
+                                <Setter Property="Padding" Value="0" />
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                        <GridViewItem x:Uid="Welcome_ThemeSystemItem">
+                            <StackPanel>
+                                <Grid>
+                                    <ContentControl IsTabStop="False" RequestedTheme="Light" ContentTemplate="{StaticResource WindowPreview}" />
+                                    <ContentControl IsTabStop="False" RequestedTheme="Dark" ContentTemplate="{StaticResource WindowPreview}">
+                                        <ContentControl.Clip>
+                                            <RectangleGeometry Rect="58,0,58,76" />
+                                        </ContentControl.Clip>
+                                    </ContentControl>
                                 </Grid>
-                                <Grid ColumnSpacing="12" Padding="0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE774;" FontSize="20" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock x:Uid="Onboarding_Feature_Streaming_Title" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                        <TextBlock x:Uid="Onboarding_Feature_Streaming_Description" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Grid>
-                                <Grid ColumnSpacing="12" Padding="0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE71D;" FontSize="20" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock x:Uid="Onboarding_Feature_Extensions_Title" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                        <TextBlock x:Uid="Onboarding_Feature_Extensions_Description" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Grid>
+                                <TextBlock x:Uid="Welcome_ThemeSystem" Margin="0,6,0,8" HorizontalAlignment="Center" />
                             </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
-            </ScrollViewer>
+                        </GridViewItem>
+                        <GridViewItem x:Uid="Welcome_ThemeLightItem">
+                            <StackPanel>
+                                <ContentControl IsTabStop="False" RequestedTheme="Light" ContentTemplate="{StaticResource WindowPreview}" />
+                                <TextBlock x:Uid="Welcome_ThemeLight" Margin="0,6,0,8" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </GridViewItem>
+                        <GridViewItem x:Uid="Welcome_ThemeDarkItem">
+                            <StackPanel>
+                                <ContentControl IsTabStop="False" RequestedTheme="Dark" ContentTemplate="{StaticResource WindowPreview}" />
+                                <TextBlock x:Uid="Welcome_ThemeDark" Margin="0,6,0,8" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </GridViewItem>
+                    </GridView>
+                    <controls:SettingsCard x:Uid="Settings_AccentColour">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <controls:ColorPickerButton x:Name="CustomAccentButton" SelectedColor="{x:Bind ViewModel.CustomAccent, Mode=TwoWay}" Visibility="{x:Bind ViewModel.IsCustomAccent, Mode=OneWay}" />
+                            <ComboBox MinWidth="160" SelectedIndex="{x:Bind ViewModel.AccentIndex, Mode=TwoWay}">
+                                <ComboBoxItem x:Uid="Settings_AccentColour_Adaptive" />
+                                <ComboBoxItem x:Uid="Settings_AccentColour_AlbumArt" />
+                                <ComboBoxItem x:Uid="Settings_AccentColour_System" />
+                                <ComboBoxItem x:Uid="Settings_AccentColour_Custom" />
+                            </ComboBox>
+                        </StackPanel>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="{x:Bind BackgroundHeader}" Margin="0,4,0,0">
+                        <ComboBox MinWidth="160" SelectedIndex="{x:Bind ViewModel.MaterialIndex, Mode=TwoWay}">
+                            <ComboBoxItem x:Uid="Settings_WindowBackground_Tabbed" />
+                            <ComboBoxItem x:Uid="Settings_WindowBackground_Mica" />
+                            <ComboBoxItem x:Uid="Settings_WindowBackground_Acrylic" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                </StackPanel>
 
-            <!-- The settings step embeds the real SettingsView, so every settings page is available during onboarding. -->
-            <Grid x:Name="SettingsPanel" Padding="24,8,24,0" MaxWidth="800" Visibility="{x:Bind ViewModel.SettingsVisibility, Mode=OneWay}">
-                <ContentControl x:Name="SettingsHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 4), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE768;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_Playback" Margin="0,0,0,24" Style="{StaticResource StepTitleStyle}" />
+                    <controls:SettingsCard x:Uid="Settings_Crossfade">
+                        <ToggleSwitch IsOn="{x:Bind Settings.CrossfadeEnabled, Mode=TwoWay}" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_SmartVolume" Margin="0,4,0,0">
+                        <ToggleSwitch IsOn="{x:Bind Settings.SmartVolume, Mode=TwoWay}" />
+                    </controls:SettingsCard>
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 5), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE774;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_Online" Margin="0,0,0,24" Style="{StaticResource StepTitleStyle}" />
+                    <!-- Lyrics come from an extension, which may be turned off. -->
+                    <controls:SettingsCard x:Name="LyricsCard" x:Uid="Settings_LyricsInternet" Margin="0,0,0,4" Visibility="Collapsed">
+                        <ToggleSwitch IsOn="{x:Bind Lyrics.IsInternetFallbackEnabled, Mode=TwoWay}" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Welcome_ArtistInfo">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.ArtistInfo, Mode=TwoWay}" />
+                    </controls:SettingsCard>
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 6), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE7AC;" Style="{StaticResource StepIconStyle}" />
+                    <TextBlock x:Uid="Welcome_DefaultPlayer" Margin="0,0,0,24" Style="{StaticResource StepTitleStyle}" />
+                    <controls:SettingsCard x:Uid="Welcome_MusicFiles">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8D6;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <TextBlock x:Name="MusicAppText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Welcome_VideoFiles" Margin="0,4,0,0">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE714;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <TextBlock x:Name="VideoAppText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </controls:SettingsCard>
+                    <Button x:Uid="Settings_OpenDefaultApps" Margin="0,16,0,0" HorizontalAlignment="Center" Click="OnOpenDefaultAppsClick" />
+                </StackPanel>
             </Grid>
+        </ScrollViewer>
 
-            <ScrollViewer x:Name="DoneScroll" MaxWidth="800" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center"  Padding="24,12,24,24">
-                    <StackPanel x:Name="DonePanel" Spacing="16" HorizontalAlignment="Stretch" Visibility="{x:Bind ViewModel.DoneVisibility, Mode=OneWay}">
-                        <FontIcon x:Name="DoneIcon" Glyph="&#xE930;" FontSize="56" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="DoneTitle" x:Uid="Onboarding_Done_Title" Style="{ThemeResource TitleTextBlockStyle}" TextAlignment="Center" TextWrapping="Wrap" />
-                        <TextBlock x:Uid="Onboarding_Done_Description" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                        <Border
-                            Margin="0,8,0,0"
-                            Padding="20,16"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                            <StackPanel Spacing="8">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="&#xF2CE;" FontSize="16" VerticalAlignment="Center" />
-                                    <TextBlock Text="{x:Bind ViewModel.LibraryFolderSummary, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <FontIcon Glyph="&#xE71D;" FontSize="16" VerticalAlignment="Center" />
-                                    <TextBlock Text="{x:Bind ViewModel.DoneSummaryText, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
-            </ScrollViewer>
-        </Grid>
-
-        <Grid Grid.Row="2" Padding="16,12,16,16" ColumnSpacing="4">
+        <Grid Grid.Row="1" Padding="24,16" Visibility="{x:Bind local:WelcomePage.PastStart(ViewModel.StepIndex), Mode=OneWay}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button x:Uid="Onboarding_Skip" Padding="24,6" Grid.Column="0" Command="{x:Bind ViewModel.FinishCommand}" Visibility="{x:Bind ViewModel.SkipVisibility, Mode=OneWay}" />
-            <Button x:Uid="Onboarding_Back" Padding="24,6" Grid.Column="2" Margin="0,0,4,0" Command="{x:Bind ViewModel.BackCommand}" Visibility="{x:Bind ViewModel.BackVisibility, Mode=OneWay}" />
-            <Button Grid.Column="3" Padding="24,6" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind ViewModel.NextCommand}" Visibility="{x:Bind ViewModel.NextVisibility, Mode=OneWay}" Content="{x:Bind ViewModel.NextLabel, Mode=OneWay}" />
-            <Button x:Uid="Onboarding_Finish" Padding="24,6" Grid.Column="3" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind ViewModel.FinishCommand}" Visibility="{x:Bind ViewModel.FinishVisibility, Mode=OneWay}" />
+            <Button x:Uid="Welcome_Back" MinWidth="96" HorizontalAlignment="Left" Command="{x:Bind ViewModel.BackCommand}" />
+            <PipsPager x:Uid="Welcome_Pages" Grid.Column="1" VerticalAlignment="Center" NumberOfPages="{x:Bind vm:OnboardingViewModel.PageCount}" MaxVisiblePips="{x:Bind vm:OnboardingViewModel.PageCount}" SelectedPageIndex="{x:Bind ViewModel.PageIndex, Mode=TwoWay}" />
+            <Button x:Name="NextButton" Grid.Column="2" MinWidth="96" HorizontalAlignment="Right" Style="{ThemeResource AccentButtonStyle}" Content="{x:Bind ViewModel.NextLabel, Mode=OneWay}" Command="{x:Bind ViewModel.NextCommand}" />
         </Grid>
     </Grid>
 </UserControl>

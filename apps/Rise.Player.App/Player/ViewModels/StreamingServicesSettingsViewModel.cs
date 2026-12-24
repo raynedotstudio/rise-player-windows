@@ -136,7 +136,7 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
 
     public string StatusDescription =>
         IsSignedIn ? "Signed in"
-        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. Rise Player uses one streaming service at a time."
+        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. You can only be signed in to one at a time."
         : "Not signed in";
 
     public string ActionButtonText => IsSignedIn ? "Sign out" : "Sign in";

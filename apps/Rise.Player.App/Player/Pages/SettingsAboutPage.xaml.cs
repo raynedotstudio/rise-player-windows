@@ -12,25 +12,30 @@ using Windows.System;
 namespace Rise.App.Player;
 
 /// <summary>A project the app is built on.</summary>
-internal sealed record AboutCredit(string Name, string Purpose, string Licence, string Url);
+internal sealed record AboutCredit(string Name, string? Licence, string Url);
 
 public sealed partial class SettingsAboutPage : UserControl
 {
     private const string ReleasesUrl = "https://github.com/raynedotstudio/rise-player-windows/releases";
 
     private readonly string version;
+    private readonly string architecture;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? copiedTimer;
 
     internal IReadOnlyList<AboutCredit> Credits { get; } = new AboutCredit[]
     {
-        new("mpv", Strings.Get("About_Credit_Mpv.Text"), "GPL-2.0+", "https://github.com/mpv-player/mpv"),
-        new("FFmpeg", Strings.Get("About_Credit_Ffmpeg.Text"), "", "https://github.com/shinchiro/mpv-winbuild-cmake"),
-        new("VLC", Strings.Get("About_Credit_Vlc.Text"), "GPL-2.0+", "https://github.com/videolan/vlc"),
-        new("LRCLIB", Strings.Get("About_Credit_Lrclib.Text"), "", "https://github.com/tranxuanthang/lrclib"),
-        new("Unison", Strings.Get("About_Credit_Unison.Text"), "", "https://docs.betterlyrics.org/unison"),
-        new("Windows App SDK", Strings.Get("About_Credit_WindowsAppSdk.Text"), "MIT", "https://github.com/microsoft/WindowsAppSDK"),
-        new("Windows Community Toolkit", Strings.Get("About_Credit_Toolkit.Text"), "MIT", "https://github.com/CommunityToolkit/Windows"),
-        new("TagLib#", Strings.Get("About_Credit_TagLib.Text"), "LGPL-2.1", "https://github.com/mono/taglib-sharp"),
+        new("mpv", "GPL-2.0+", "https://github.com/mpv-player/mpv"),
+        new("FFmpeg", null, "https://github.com/shinchiro/mpv-winbuild-cmake"),
+        new("yt-dlp", "Unlicense", "https://github.com/yt-dlp/yt-dlp"),
+        new("VLC", "GPL-2.0+", "https://github.com/videolan/vlc"),
+        new("LRCLIB", null, "https://github.com/tranxuanthang/lrclib"),
+        new("Unison", null, "https://docs.betterlyrics.org/unison"),
+        new("MusicBrainz", null, "https://musicbrainz.org"),
+        new("Cover Art Archive", null, "https://coverartarchive.org"),
+        new("libimobiledevice", "LGPL-2.1", "https://libimobiledevice.org"),
+        new("Windows App SDK", "MIT", "https://github.com/microsoft/WindowsAppSDK"),
+        new("Windows Community Toolkit", "MIT", "https://github.com/CommunityToolkit/Windows"),
+        new("TagLib#", "LGPL-2.1", "https://github.com/mono/taglib-sharp"),
     };
 
     public SettingsAboutPage()
@@ -40,10 +45,10 @@ public sealed partial class SettingsAboutPage : UserControl
         var number = package.Id.Version;
         version = $"{number.Major}.{number.Minor}.{number.Build}.{number.Revision}";
         AppName.Text = package.DisplayName;
-        VersionText.Text = Strings.Format("About_Version.Text", version);
-        ArchitectureText.Text = package.Id.Architecture.ToString().ToUpperInvariant();
+        architecture = package.Id.Architecture.ToString().ToUpperInvariant();
+        VersionText.Text = $"{Strings.Format("About_Version.Text", version)} ({architecture})";
         // Feedback goes through the GitHub extension, which may be turned off.
-        Loaded += (_, _) => FeedbackButton.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
+        Loaded += (_, _) => FeedbackCard.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
     }
 
     private void OnWhatsNewClick(object sender, RoutedEventArgs e) => Open(ReleasesUrl);
@@ -53,15 +58,13 @@ public sealed partial class SettingsAboutPage : UserControl
 
     private void OnLinkCardClick(object sender, RoutedEventArgs e) => Open((string)((FrameworkElement)sender).Tag);
 
-    private void OnLinkButtonClick(object sender, RoutedEventArgs e) => Open((string)((FrameworkElement)sender).Tag);
-
     private void Open(string url) => _ = ErrorDialog.Guard(XamlRoot, async () => await Launcher.LaunchUriAsync(new Uri(url)));
 
     // What a bug report needs to say, and nothing that identifies the person sending it.
     private void OnCopyDetailsClick(object sender, RoutedEventArgs e)
     {
         var details = new DataPackage();
-        details.SetText($"{AppName.Text} {version} ({ArchitectureText.Text})\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
+        details.SetText($"{AppName.Text} {version} ({architecture})\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
         Clipboard.SetContent(details);
 
         // A tick for a moment, so it is clear something happened.

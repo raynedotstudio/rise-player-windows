@@ -44,6 +44,25 @@ public sealed class TransportLayoutModelTests
     }
 
     [TestMethod]
+    public void IndexAmongShownSkipsHiddenControlsAndTheOneMoving()
+    {
+        var model = TransportLayoutModel.Parse("Left:Time,Play,Next,Previous|Center:|Right:");
+        Assert.AreEqual(1, model.IndexAmongShown(TransportControl.Volume, TransportSection.Left, 0, TransportControl.Time));
+        Assert.AreEqual(2, model.IndexAmongShown(TransportControl.Volume, TransportSection.Left, 1, TransportControl.Time));
+        // Play is the one moving, so the first place left is before Next.
+        Assert.AreEqual(1, model.IndexAmongShown(TransportControl.Play, TransportSection.Left, 0, TransportControl.Time));
+    }
+
+    [TestMethod]
+    public void IndexAmongShownPastTheEndIsTheEnd()
+    {
+        var model = TransportLayoutModel.Default();
+        Assert.AreEqual(model.Items(TransportSection.Right).Count,
+            model.IndexAmongShown(TransportControl.Play, TransportSection.Right, int.MaxValue, TransportControl.None));
+        Assert.AreEqual(0, model.IndexAmongShown(TransportControl.Play, TransportSection.Center, 5, TransportControl.None));
+    }
+
+    [TestMethod]
     public void SerializeThenParseRoundTripsTheLayout()
     {
         var model = TransportLayoutModel.Default();

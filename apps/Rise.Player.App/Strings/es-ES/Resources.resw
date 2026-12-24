@@ -649,7 +649,7 @@
     <value>Establecer como reproductor multimedia predeterminado</value>
   </data>
   <data name="Settings_DefaultPlayer.Description" xml:space="preserve">
-    <value>Elige Rise Player para los archivos de audio y vídeo en Aplicaciones predeterminadas de Windows</value>
+    <value>Elige qué abre los archivos de audio y vídeo en Aplicaciones predeterminadas de Windows</value>
   </data>
   <data name="Settings_OpenDefaultApps.Content" xml:space="preserve">
     <value>Abrir Aplicaciones predeterminadas</value>
@@ -725,75 +725,6 @@
   </data>
   <data name="Welcome_Title.Text" xml:space="preserve">
     <value>Bienvenido a Rise Player</value>
-  </data>
-  <data name="Welcome_Subtitle.Text" xml:space="preserve">
-    <value>Bring your media to a whole new level.</value>
-  </data>
-  <data name="Welcome_Extensions_Header.Text" xml:space="preserve">
-    <value>Extensiones</value>
-  </data>
-  <data name="Welcome_Extensions_Description.Text" xml:space="preserve">
-    <value>Añade o quita extensiones ahora, o más tarde desde Ajustes.</value>
-  </data>
-  <data name="Welcome_Extensions_Install.Content" xml:space="preserve">
-    <value>Instalar extensión...</value>
-  </data>
-  <data name="Onboarding_AddMedia_Title.Text" xml:space="preserve">
-    <value>Add your music and videos</value>
-  </data>
-  <data name="Onboarding_AddMedia_Description.Text" xml:space="preserve">
-    <value>Choose a folder with your media. You can add more folders at any time from the library.</value>
-  </data>
-  <data name="Onboarding_KeySettings_Title.Text" xml:space="preserve">
-    <value>Set a few key preferences</value>
-  </data>
-  <data name="Onboarding_Done_Title.Text" xml:space="preserve">
-    <value>You are all set</value>
-  </data>
-  <data name="Onboarding_Done_Description.Text" xml:space="preserve">
-    <value>You can change any of these settings later in Settings.</value>
-  </data>
-  <data name="Onboarding_Skip.Content" xml:space="preserve">
-    <value>Skip</value>
-  </data>
-  <data name="Onboarding_Back.Content" xml:space="preserve">
-    <value>Back</value>
-  </data>
-  <data name="Onboarding_Next.Content" xml:space="preserve">
-    <value>Next</value>
-  </data>
-  <data name="Onboarding_Finish.Content" xml:space="preserve">
-    <value>Finish</value>
-  </data>
-  <data name="Onboarding_RemoveFolder.Content" xml:space="preserve">
-    <value>Quitar</value>
-  </data>
-  <data name="Onboarding_AdaptiveTheme.Header" xml:space="preserve">
-    <value>Adaptar colores a la portada</value>
-  </data>
-  <data name="Onboarding_StartInContentHub.Description" xml:space="preserve">
-    <value>Abre Content Hub al iniciar la app</value>
-  </data>
-  <data name="Onboarding_Crossfade.Header" xml:space="preserve">
-    <value>Fundido entre pistas</value>
-  </data>
-  <data name="Onboarding_AddMedia_Card.Header" xml:space="preserve">
-    <value>Añadir una carpeta de música</value>
-  </data>
-  <data name="Onboarding_AdaptiveTheme.Description" xml:space="preserve">
-    <value>Tiñe la app con colores de la portada actual</value>
-  </data>
-  <data name="Onboarding_Crossfade.Description" xml:space="preserve">
-    <value>Mezcla el final de una pista con la siguiente</value>
-  </data>
-  <data name="Onboarding_AddMedia_Empty.Text" xml:space="preserve">
-    <value>Aún no has añadido carpetas. Puedes hacerlo luego en la configuración de la biblioteca.</value>
-  </data>
-  <data name="Onboarding_AddMedia_Card.Description" xml:space="preserve">
-    <value>Elige carpetas con tu música y vídeos</value>
-  </data>
-  <data name="Onboarding_StartInContentHub.Header" xml:space="preserve">
-    <value>Empezar en Content Hub</value>
   </data>
   <data name="StreamDialog.Title" xml:space="preserve">
     <value>Abrir stream web</value>
@@ -1825,7 +1756,7 @@ n del dispositivo</value>
     <value>Opciones</value>
   </data>
   <data name="Advanced_Help.Text" xml:space="preserve">
-    <value>Usa track-list y chapter-list para ver los IDs disponibles. Filtros: vf / af. Subtítulos externos: sub-add "ruta". Capturas: screenshot-to-file "ruta.png". Consulta el manual de mpv para los argumentos de comandos y option-info/NOMBRE para detalles de opciones. Los comandos loadfile/playlist sin procesar eluden la cola y los metadatos de Rise; usa Abrir archivos para la reproducción normal.</value>
+    <value>Usa track-list y chapter-list para ver los IDs disponibles. Filtros: vf / af. Subtítulos externos: sub-add "ruta". Capturas: screenshot-to-file "ruta.png". Consulta el manual de mpv para los argumentos de comandos y option-info/NOMBRE para detalles de opciones. Los comandos loadfile/playlist sin procesar eluden la cola y los metadatos; usa Abrir archivos para la reproducción normal.</value>
   </data>
   <data name="Advanced_Result.Header" xml:space="preserve">
     <value>Salida</value>
@@ -2095,7 +2026,7 @@ n del dispositivo</value>
     <value>Nueva versión de Rise Player</value>
   </data>
   <data name="Ui_AppUpdate_Body.Text" xml:space="preserve">
-    <value>La versión {0} de Rise Player está disponible. Abre la página de la versión para descargarla.</value>
+    <value>La versión {0} está disponible. Abre la página de la versión para descargarla.</value>
   </data>
   <data name="Ui_AppUpdate_Open.Text" xml:space="preserve">
     <value>Abrir página de la versión</value>
@@ -2706,14 +2637,8 @@ n del dispositivo</value>
   <data name="Settings_CustomiseControlsButton.Content" xml:space="preserve">
     <value>Personalizar controles</value>
   </data>
-  <data name="Settings_CustomiseControlsDialog.Title" xml:space="preserve">
-    <value>Personalizar controles</value>
-  </data>
-  <data name="Settings_CustomiseControlsDialog.CloseButtonText" xml:space="preserve">
-    <value>Listo</value>
-  </data>
   <data name="Settings_CustomiseControlsDialogHint.Text" xml:space="preserve">
-    <value>Arrastra los controles para reorganizarlos. Guarda un diseño como preajuste para restaurarlo después.</value>
+    <value>Arrastra los controles para reorganizarlos. Los que no quepan pasan al menú …</value>
   </data>
   <data name="Settings_ControlsLeft.Text" xml:space="preserve">
     <value>Izquierda</value>
@@ -2725,7 +2650,7 @@ n del dispositivo</value>
     <value>Derecha</value>
   </data>
   <data name="Settings_ControlsOverflow.Text" xml:space="preserve">
-    <value>Desbordamiento (solo en el menú ...)</value>
+    <value>Menú …</value>
   </data>
   <data name="Settings_TimeOnSeekBar.Header" xml:space="preserve">
     <value>Tiempo en la barra de progreso</value>
@@ -2738,12 +2663,6 @@ n del dispositivo</value>
   </data>
   <data name="Settings_ShuffleRepeatInQueue.Description" xml:space="preserve">
     <value>Si está desactivado, aleatorio y repetir se mueven a la barra de reproducción, donde puedes colocarlos con los demás controles</value>
-  </data>
-  <data name="Settings_ControlsPreset.Header" xml:space="preserve">
-    <value>Preajuste</value>
-  </data>
-  <data name="Settings_ControlsPreset.Description" xml:space="preserve">
-    <value>El predeterminado es el diseño integrado. Personalizado conserva tus cambios a medida que los haces</value>
   </data>
   <data name="Settings_VolumeBoost.Header" xml:space="preserve">
     <value>Amplificación del volumen</value>
@@ -2930,52 +2849,7 @@ n del dispositivo</value>
   </data>
   <data name="Hub_CardSize_Large.Text" xml:space="preserve">
     <value>Large</value>
-  </data>  <data name="Onboarding_StepCounter.Text" xml:space="preserve">
-    <value>Step {0} of {1}</value>
-  </data>
-  <data name="Onboarding_GetStarted.Content" xml:space="preserve">
-    <value>Get started</value>
-  </data>
-  <data name="Onboarding_Feature_Library_Title.Text" xml:space="preserve">
-    <value>Your media, organised</value>
-  </data>
-  <data name="Onboarding_Feature_Library_Description.Text" xml:space="preserve">
-    <value>Songs, albums, artists, genres and videos are indexed automatically from your folders.</value>
-  </data>
-  <data name="Onboarding_Feature_Streaming_Title.Text" xml:space="preserve">
-    <value>Links and streams</value>
-  </data>
-  <data name="Onboarding_Feature_Streaming_Description.Text" xml:space="preserve">
-    <value>Paste a link from Apple Music, Spotify or YouTube, or open any direct stream.</value>
-  </data>
-  <data name="Onboarding_Feature_Extensions_Title.Text" xml:space="preserve">
-    <value>Make it yours</value>
-  </data>
-  <data name="Onboarding_Feature_Extensions_Description.Text" xml:space="preserve">
-    <value>Add lyrics, visualisers and more with extensions from the built-in catalogue.</value>
-  </data>
-  <data name="Onboarding_KeySettings_Description.Text" xml:space="preserve">
-    <value>Ajusta el aspecto y el comportamiento de Rise Player. Puedes cambiarlo más tarde en Configuración.</value>
-  </data>
-  <data name="Onboarding_AddMedia_FolderCount_One.Text" xml:space="preserve">
-    <value>1 folder ready to index</value>
-  </data>
-  <data name="Onboarding_AddMedia_FolderCount_Many.Text" xml:space="preserve">
-    <value>{0} folders ready to index</value>
-  </data>
-  <data name="Onboarding_Extensions_Loading.Text" xml:space="preserve">
-    <value>Loading extensions…</value>
-  </data>
-  <data name="Onboarding_Extensions_None_Installed.Text" xml:space="preserve">
-    <value>No extensions installed yet. You can add them later from Settings.</value>
-  </data>
-  <data name="Onboarding_Extensions_Installed_One.Text" xml:space="preserve">
-    <value>1 extension installed</value>
-  </data>
-  <data name="Onboarding_Extensions_Installed_Many.Text" xml:space="preserve">
-    <value>{0} extensions installed</value>
-  </data>
-  <data name="PlaylistDescription_Placeholder.Text" xml:space="preserve">
+  </data>  <data name="PlaylistDescription_Placeholder.Text" xml:space="preserve">
     <value>What is this playlist about?</value>
   </data>
   <data name="Playlists_DescriptionTitle.Text" xml:space="preserve">
@@ -3241,7 +3115,7 @@ n del dispositivo</value>
     <value>Leyendo tu biblioteca de {0}… {1} canciones por ahora</value>
   </data>
   <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
-    <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez; Rise Player lo intentará de nuevo al iniciarse.</value>
+    <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez. Se volverá a leer la próxima vez que abras la aplicación.</value>
   </data>
   <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
     <value>{0} canciones de tu biblioteca de {1} están en tu biblioteca</value>
@@ -3429,50 +3303,20 @@ n del dispositivo</value>
   <data name="About_WhatsNew.Content" xml:space="preserve">
     <value>Novedades</value>
   </data>
-  <data name="About_Feedback.Content" xml:space="preserve">
+  <data name="About_Feedback.Header" xml:space="preserve">
     <value>Enviar comentarios</value>
   </data>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Copia las versiones de la aplicación y de Windows para un informe de errores</value>
+    <value>Copiar datos de la versión</value>
   </data>
   <data name="About_Studio.Header" xml:space="preserve">
-    <value>Creado por rayne.studio</value>
-  </data>
-  <data name="About_Studio.Description" xml:space="preserve">
-    <value>Descubre en qué más estamos trabajando</value>
+    <value>rayne.studio</value>
   </data>
   <data name="About_Source.Header" xml:space="preserve">
     <value>Código fuente</value>
   </data>
-  <data name="About_Source.Description" xml:space="preserve">
-    <value>Consulta el código, informa de un problema o sugiere una idea en GitHub</value>
-  </data>
-  <data name="About_BuiltWith.Text" xml:space="preserve">
+  <data name="About_BuiltWith.Header" xml:space="preserve">
     <value>Proyectos de código abierto</value>
-  </data>
-  <data name="About_Credit_Mpv.Text" xml:space="preserve">
-    <value>Reproduce tu música y tus vídeos</value>
-  </data>
-  <data name="About_Credit_Ffmpeg.Text" xml:space="preserve">
-    <value>Descodifica todos los formatos, en compilaciones de shinchiro</value>
-  </data>
-  <data name="About_Credit_Vlc.Text" xml:space="preserve">
-    <value>VLC y libvlc</value>
-  </data>
-  <data name="About_Credit_Lrclib.Text" xml:space="preserve">
-    <value>Biblioteca abierta de letras sincronizadas</value>
-  </data>
-  <data name="About_Credit_Unison.Text" xml:space="preserve">
-    <value>Letras sincronizadas por la comunidad</value>
-  </data>
-  <data name="About_Credit_WindowsAppSdk.Text" xml:space="preserve">
-    <value>El aspecto y los controles de Windows</value>
-  </data>
-  <data name="About_Credit_Toolkit.Text" xml:space="preserve">
-    <value>Tarjetas de ajustes, divisores y más controles</value>
-  </data>
-  <data name="About_Credit_TagLib.Text" xml:space="preserve">
-    <value>Lee y escribe los datos de las canciones</value>
   </data>
   <data name="Queue_NothingNext" xml:space="preserve">
     <value>Nada a continuación</value>
@@ -3727,6 +3571,246 @@ n del dispositivo</value>
     <value>Leyendo tu biblioteca de {0}… {1} de {2} canciones</value>
   </data>
   <data name="Home_DropToPlay" xml:space="preserve">
-    <value>Reproducir en Rise Player</value>
+    <value>Reproducir</value>
+  </data>
+  <data name="Controls_Name_Play" xml:space="preserve">
+    <value>Reproducir</value>
+  </data>
+  <data name="Controls_Name_SkipBack" xml:space="preserve">
+    <value>Retroceder</value>
+  </data>
+  <data name="Controls_Name_Previous" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="Controls_Name_Next" xml:space="preserve">
+    <value>Siguiente</value>
+  </data>
+  <data name="Controls_Name_SkipForward" xml:space="preserve">
+    <value>Avanzar</value>
+  </data>
+  <data name="Controls_Name_Chapters" xml:space="preserve">
+    <value>Capítulos</value>
+  </data>
+  <data name="Controls_Name_Time" xml:space="preserve">
+    <value>Tiempo</value>
+  </data>
+  <data name="Controls_Name_Volume" xml:space="preserve">
+    <value>Volumen</value>
+  </data>
+  <data name="Controls_Name_Tracks" xml:space="preserve">
+    <value>Subtítulos</value>
+  </data>
+  <data name="Controls_Name_Lyrics" xml:space="preserve">
+    <value>Letras</value>
+  </data>
+  <data name="Controls_Name_Queue" xml:space="preserve">
+    <value>Cola</value>
+  </data>
+  <data name="Controls_Name_Fit" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="Controls_Name_FullScreen" xml:space="preserve">
+    <value>Pantalla completa</value>
+  </data>
+  <data name="Controls_Name_Settings" xml:space="preserve">
+    <value>Configuración</value>
+  </data>
+  <data name="Controls_Name_Speed" xml:space="preserve">
+    <value>Velocidad</value>
+  </data>
+  <data name="Controls_Name_Share" xml:space="preserve">
+    <value>Compartir</value>
+  </data>
+  <data name="Controls_Name_Cast" xml:space="preserve">
+    <value>Transmitir</value>
+  </data>
+  <data name="Controls_Name_Open" xml:space="preserve">
+    <value>Abrir</value>
+  </data>
+  <data name="Controls_Name_OpenFileLocation" xml:space="preserve">
+    <value>Mostrar en el Explorador de archivos</value>
+  </data>
+  <data name="Controls_Name_Shuffle" xml:space="preserve">
+    <value>Aleatorio</value>
+  </data>
+  <data name="Controls_Name_Repeat" xml:space="preserve">
+    <value>Repetir</value>
+  </data>
+  <data name="Controls_Preview.Text" xml:space="preserve">
+    <value>Barra de reproducción</value>
+  </data>
+  <data name="Controls_PresetDefault.Content" xml:space="preserve">
+    <value>Predeterminado</value>
+  </data>
+  <data name="Controls_PresetCustom.Content" xml:space="preserve">
+    <value>Personalizado</value>
+  </data>
+  <data name="Controls_Preset.AutomationProperties.Name" xml:space="preserve">
+    <value>Diseño</value>
+  </data>
+  <data name="Controls_Sections.AutomationProperties.Name" xml:space="preserve">
+    <value>Partes de la barra de reproducción</value>
+  </data>
+  <data name="Controls_List.AutomationProperties.Name" xml:space="preserve">
+    <value>Controles</value>
+  </data>
+  <data name="Controls_More.AutomationProperties.Name" xml:space="preserve">
+    <value>Mover</value>
+  </data>
+  <data name="Controls_More.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Mover</value>
+  </data>
+  <data name="Controls_MoveTo" xml:space="preserve">
+    <value>Mover a {0}</value>
+  </data>
+  <data name="Controls_Moved" xml:space="preserve">
+    <value>{0} se movió a {1}</value>
+  </data>
+  <data name="Controls_Reordered" xml:space="preserve">
+    <value>{0} se movió</value>
+  </data>
+  <data name="Controls_Empty" xml:space="preserve">
+    <value>Aún no hay nada aquí. Arrastra un control a esta pestaña o usa su menú Mover.</value>
+  </data>
+  <data name="Controls_WhenMusic" xml:space="preserve">
+    <value>Solo para música</value>
+  </data>
+  <data name="Controls_WhenVideo" xml:space="preserve">
+    <value>Solo para vídeos</value>
+  </data>
+  <data name="Controls_WhenChapters" xml:space="preserve">
+    <value>Solo cuando hay capítulos</value>
+  </data>
+  <data name="Controls_WhenQueue" xml:space="preserve">
+    <value>Solo cuando hay varios archivos en la cola</value>
+  </data>
+  <data name="StreamingSignIn_Title" xml:space="preserve">
+    <value>Iniciar sesión en {0}</value>
+  </data>
+  <data name="StreamingSignIn_Connecting" xml:space="preserve">
+    <value>Conectando con {0}…</value>
+  </data>
+  <data name="StreamingSignIn_Checking" xml:space="preserve">
+    <value>Comprobando tu cuenta…</value>
+  </data>
+  <data name="StreamingSignIn_PlanRetry" xml:space="preserve">
+    <value>Aún no se pudo comprobar tu plan de Spotify. Se volverá a intentar en un momento.</value>
+  </data>
+  <data name="StreamingSignIn_Already" xml:space="preserve">
+    <value>Aún tienes la sesión iniciada en {0}</value>
+  </data>
+  <data name="StreamingSignIn_NeedsPremium" xml:space="preserve">
+    <value>Esta cuenta necesita Spotify Premium</value>
+  </data>
+  <data name="StreamingSignIn_NeedsPremiumText" xml:space="preserve">
+    <value>Las canciones de Spotify solo se reproducen con una cuenta Premium.</value>
+  </data>
+  <data name="StreamingSignIn_Failed" xml:space="preserve">
+    <value>No se pudo conectar con {0}</value>
+  </data>
+  <data name="StreamingSignIn_CheckConnection" xml:space="preserve">
+    <value>Comprueba tu conexión a Internet e inténtalo de nuevo.</value>
+  </data>
+  <data name="StreamingSignIn_Continue" xml:space="preserve">
+    <value>Continuar</value>
+  </data>
+  <data name="StreamingSignIn_Retry" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="StreamingSignIn_OtherAccount.Content" xml:space="preserve">
+    <value>Usar otra cuenta</value>
+  </data>
+  <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copiar datos de la versión</value>
+  </data>
+  <data name="About_Privacy.Header" xml:space="preserve">
+    <value>Política de privacidad</value>
+  </data>
+  <data name="About_Licence.Header" xml:space="preserve">
+    <value>Licencia</value>
+  </data>
+  <data name="Settings_SectionMusicStreaming.Text" xml:space="preserve">
+    <value>Servicios de música en streaming</value>
+  </data>
+  <data name="Welcome_Start.Content" xml:space="preserve">
+    <value>Empezar</value>
+  </data>
+  <data name="Welcome_Skip.Content" xml:space="preserve">
+    <value>Omitir configuración</value>
+  </data>
+  <data name="Welcome_Back.Content" xml:space="preserve">
+    <value>Atrás</value>
+  </data>
+  <data name="Welcome_Next.Text" xml:space="preserve">
+    <value>Siguiente</value>
+  </data>
+  <data name="Welcome_Done.Text" xml:space="preserve">
+    <value>Listo</value>
+  </data>
+  <data name="Welcome_Pages.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Páginas de configuración</value>
+  </data>
+  <data name="Welcome_Folders.Text" xml:space="preserve">
+    <value>Elige tus carpetas de música y vídeo</value>
+  </data>
+  <data name="Welcome_NoFolders.Text" xml:space="preserve">
+    <value>No hay carpetas</value>
+  </data>
+  <data name="Welcome_Scanning.Text" xml:space="preserve">
+    <value>Buscando…</value>
+  </data>
+  <data name="Welcome_RemoveFolder.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Quitar carpeta</value>
+  </data>
+  <data name="Welcome_RemoveFolder.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Quitar carpeta</value>
+  </data>
+  <data name="Welcome_Streaming.Text" xml:space="preserve">
+    <value>Inicia sesión en un servicio de streaming</value>
+  </data>
+  <data name="Welcome_ThemeList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tema</value>
+  </data>
+  <data name="Welcome_Playback.Text" xml:space="preserve">
+    <value>Reproducción</value>
+  </data>
+  <data name="Welcome_Online.Text" xml:space="preserve">
+    <value>Letras e información de artistas</value>
+  </data>
+  <data name="Welcome_ArtistInfo.Header" xml:space="preserve">
+    <value>Obtener imágenes e información de artistas desde Internet</value>
+  </data>
+  <data name="Welcome_ArtistInfo.Description" xml:space="preserve">
+    <value>Los nombres de artistas y álbumes se envían a servicios en línea</value>
+  </data>
+  <data name="Welcome_DefaultPlayer.Text" xml:space="preserve">
+    <value>Reproductor predeterminado</value>
+  </data>
+  <data name="Welcome_MusicFiles.Header" xml:space="preserve">
+    <value>La música se abre con</value>
+  </data>
+  <data name="Welcome_VideoFiles.Header" xml:space="preserve">
+    <value>Los vídeos se abren con</value>
+  </data>
+  <data name="Welcome_ThemeSystem.Text" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="Welcome_ThemeSystemItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="Welcome_ThemeLight.Text" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="Welcome_ThemeLightItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="Welcome_ThemeDark.Text" xml:space="preserve">
+    <value>Oscuro</value>
+  </data>
+  <data name="Welcome_ThemeDarkItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Oscuro</value>
+  </data>
+  <data name="Welcome_Personalise.Text" xml:space="preserve">
+    <value>Personalización</value>
   </data>
 </root>

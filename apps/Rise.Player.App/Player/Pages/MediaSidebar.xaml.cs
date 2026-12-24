@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player.Controls;
@@ -16,6 +17,7 @@ namespace Rise.App.Player;
 /// The panel that slides in over the right of the content hub and of now playing with the queue, lyrics, settings or
 /// video settings. Pinned, it takes a column of its own and the content moves aside for it. The queue and lyrics are
 /// open or closed for the whole app: moving between the two pages with one of them open shows it there.
+/// Unless it is pinned, a click anywhere else closes it.
 /// </summary>
 public sealed partial class MediaSidebar : UserControl
 {
@@ -44,6 +46,11 @@ public sealed partial class MediaSidebar : UserControl
     private double pinnedBackdropWidth;
     private (Color? Colour, double Opacity) tint;
     private Storyboard? tintFade;
+    // The window's content while this is on it, and the click outside the panel that has yet to be let go.
+    private UIElement? clickRoot;
+    private (uint Pointer, HubPlayerAction Page)? outsideClick;
+    private readonly PointerEventHandler onRootPressed;
+    private readonly PointerEventHandler onRootReleased;
 
     /// <param name="column">The column at the right of the page that a pinned sidebar takes its room from.</param>
     /// <param name="contentMoves">Told how much width the content has just lost, and answers with what should move.</param>
@@ -64,6 +71,53 @@ public sealed partial class MediaSidebar : UserControl
         PinnedBackdrop.Margin = WindowTint.Margin = new Thickness(0, -TitleBarHeight, -EdgeGap, -EdgeGap);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         SidebarGrabber.ShowOnHover(Edge, this, RememberWidth);
+        onRootPressed = OnRootPointerPressed;
+        onRootReleased = OnRootPointerReleased;
+        Loaded += (_, _) => WatchClicks(XamlRoot.Content);
+        // Moving between hosts can report the unload after the load.
+        Unloaded += (_, _) => { if (!IsLoaded) WatchClicks(null); };
+    }
+
+    // Buttons and lists mark their clicks as handled, so those are asked for too. Menus and dialogs are not part of the
+    // window's content, so using one that the sidebar opened does not close it.
+    private void WatchClicks(UIElement? root)
+    {
+        if (clickRoot == root) return;
+        if (clickRoot is not null)
+        {
+            clickRoot.RemoveHandler(PointerPressedEvent, onRootPressed);
+            clickRoot.RemoveHandler(PointerReleasedEvent, onRootReleased);
+        }
+        clickRoot = root;
+        outsideClick = null;
+        if (root is null) return;
+        root.AddHandler(PointerPressedEvent, onRootPressed, handledEventsToo: true);
+        root.AddHandler(PointerReleasedEvent, onRootReleased, handledEventsToo: true);
+    }
+
+    private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        outsideClick = isActive && !viewModel.IsSidebarPinned && shownPage is { } page && !Contains(e.OriginalSource as DependencyObject)
+            ? (e.Pointer.PointerId, page)
+            : null;
+    }
+
+    // Closes once the click has done its work. A button that closes the sidebar or changes its page has by then done so,
+    // and is left alone. Dragging a song to the queue never gets here, because a drag takes the pointer over.
+    private void OnRootPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (outsideClick is not { } click || click.Pointer != e.Pointer.PointerId) return;
+        outsideClick = null;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (isActive && !viewModel.IsSidebarPinned && shownPage == click.Page) Toggle(click.Page);
+        });
+    }
+
+    private bool Contains(DependencyObject? element)
+    {
+        while (element is not null && element != this) element = VisualTreeHelper.GetParent(element);
+        return element is not null;
     }
 
     /// <summary>Raised when settings open or close here, so the media bar's button can show it.</summary>

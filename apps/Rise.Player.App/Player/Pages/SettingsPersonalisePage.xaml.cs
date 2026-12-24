@@ -5,10 +5,8 @@ using Microsoft.UI.Xaml.Media;
 using CommunityToolkit.WinUI.Controls;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
@@ -19,13 +17,9 @@ public sealed partial class SettingsPersonalisePage : UserControl
 {
     private bool initializing;
 
-    private readonly Dictionary<TransportSection, ObservableCollection<TransportChip>> layoutItems = new();
-    private TransportControl? draggedLayoutControl;
-
     public SettingsPersonalisePage()
     {
         InitializeComponent();
-        InitializeNowPlayingSettings();
         WireColorPickerButtons();
         SizeChanged += (_, e) => ApplyResponsiveWidths(e.NewSize.Width);
     }
@@ -40,7 +34,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
         ResponsiveWidth.SetMinimum(VisualisationCombo, 180, width);
         ResponsiveWidth.SetMinimum(VisualiserColourSourceCombo, 180, width);
         ResponsiveWidth.SetMinimum(DismissControlsCombo, 180, width);
-        ResponsiveWidth.SetMinimum(PresetPicker, 180, width);
     }
 
     public PlayerViewModel ViewModel { get; set; } = null!;
@@ -96,17 +89,12 @@ public sealed partial class SettingsPersonalisePage : UserControl
             ComboBoxTagHelper.SelectByTag(VisualiserColourSourceCombo, Preferences.VisualiserColourSource, selectFirstWhenMissing: true);
             RebuildCustomColourSwatches();
             SyncSidebarToggles();
-            RefreshNowPlayingSettings();
-            ViewModel.TransportLayoutChanged -= OnTransportLayoutChanged;
-            ViewModel.TransportLayoutChanged += OnTransportLayoutChanged;
         }
         finally
         {
             initializing = false;
         }
     }
-
-    private void OnTransportLayoutChanged(object? sender, EventArgs e) => RefreshNowPlayingSettings();
 
     private bool syncingSidebar;
 
@@ -207,89 +195,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
         "videos" => SidebarAllVideosToggle,
         _ => null,
     };
-
-    // One drag-enabled grid per section. The grids only show the layout; every move goes through the view model.
-    private void InitializeNowPlayingSettings()
-    {
-        var grids = new Dictionary<TransportSection, GridView>
-        {
-            [TransportSection.Left] = LeftLayoutGrid,
-            [TransportSection.Center] = CentreLayoutGrid,
-            [TransportSection.Right] = RightLayoutGrid,
-            [TransportSection.Overflow] = OverflowLayoutGrid
-        };
-        foreach (var (section, grid) in grids)
-        {
-            var items = new ObservableCollection<TransportChip>();
-            layoutItems[section] = items;
-            grid.ItemsSource = items;
-            grid.SizeChanged += (_, _) => StretchChips(grid);
-            grid.DragItemsStarting += (_, args) =>
-            {
-                draggedLayoutControl = ((TransportChip)args.Items[0]).Control;
-                args.Data.RequestedOperation = DataPackageOperation.Move;
-            };
-            grid.DragItemsCompleted += (_, _) => draggedLayoutControl = null;
-            grid.DragOver += (_, args) => args.AcceptedOperation = DataPackageOperation.Move;
-            grid.Drop += (_, args) =>
-            {
-                if (draggedLayoutControl is not { } control) return;
-                ViewModel.MoveTransportItem(control, section, InsertIndex(grid, control, args.GetPosition(grid)));
-                args.Handled = true;
-            };
-        }
-        PresetPicker.ItemsSource = Enum.GetValues<TransportLayoutPreset>();
-    }
-
-    private const double MinChipWidth = 112;
-
-    // Spreads a row's chips across its full width, in as many columns as fit the minimum chip width.
-    private static void StretchChips(GridView grid)
-    {
-        if (grid.ItemsPanelRoot is not ItemsWrapGrid wrap || grid.ActualWidth <= 0) return;
-        var columns = Math.Max(1, Math.Floor(grid.ActualWidth / MinChipWidth));
-        wrap.ItemWidth = grid.ActualWidth / columns;
-    }
-
-    private void RefreshNowPlayingSettings()
-    {
-        foreach (var (section, items) in layoutItems)
-        {
-            items.Clear();
-            foreach (var control in ViewModel.TransportLayout.Items(section))
-                if (control != TransportControl.Time || !ViewModel.TimeOnSeekBar) items.Add(TransportChip.For(control));
-        }
-        PresetPicker.SelectedItem = ViewModel.TransportPreset;
-        TimeOnSeekBarCheck.IsOn = ViewModel.TimeOnSeekBar;
-        ShuffleRepeatInQueueCheck.IsOn = ViewModel.ShuffleRepeatInQueue;
-    }
-
-    // The position, among the other chips in reading order, that the pointer is in front of.
-    private static int InsertIndex(GridView grid, TransportControl dragged, Windows.Foundation.Point pointer)
-    {
-        var index = 0;
-        for (var i = 0; i < grid.Items.Count; i++)
-        {
-            if (((TransportChip)grid.Items[i]).Control == dragged) continue;
-            if (grid.ContainerFromIndex(i) is not FrameworkElement chip) continue;
-            var centre = chip.TransformToVisual(grid).TransformPoint(new Windows.Foundation.Point(chip.ActualWidth / 2, chip.ActualHeight / 2));
-            var sameRow = Math.Abs(pointer.Y - centre.Y) <= chip.ActualHeight / 2;
-            if (pointer.Y < centre.Y - chip.ActualHeight / 2 || (sameRow && pointer.X < centre.X)) return index;
-            index++;
-        }
-        return index;
-    }
-
-    private void OnPresetPickerChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (PresetPicker.SelectedItem is TransportLayoutPreset preset) ViewModel.SelectTransportPreset(preset);
-    }
-
-    private void OnTimeOnSeekBarClick(object sender, RoutedEventArgs e) =>
-        ViewModel.SetTimeOnSeekBar(TimeOnSeekBarCheck.IsOn);
-
-    private void OnShuffleRepeatInQueueClick(object sender, RoutedEventArgs e) =>
-        ViewModel.SetShuffleRepeatInQueue(ShuffleRepeatInQueueCheck.IsOn);
 
     // Shows the visualiser's controls only when the visualiser extension is installed.
     internal void ApplyComponentStates(bool visualiserInstalled)
@@ -403,13 +308,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
     }
 
     private void OnCustomiseControlsClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, ShowCustomiseControlsAsync);
-
-    private async Task ShowCustomiseControlsAsync()
-    {
-        CustomiseControlsDialog.XamlRoot = XamlRoot;
-        await CustomiseControlsDialog.ShowAsync();
-    }
+        _ = ErrorDialog.Guard(XamlRoot, async () => await new CustomiseControlsDialog(ViewModel) { XamlRoot = XamlRoot }.ShowAsync());
 
     private void OnVisualisationSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ViewModel.Run(ChangeVisualisationFromSelectionAsync);
