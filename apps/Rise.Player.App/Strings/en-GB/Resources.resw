@@ -1044,9 +1044,6 @@
   <data name="Hub_Sort_Descending" xml:space="preserve">
     <value>Descending</value>
   </data>
-  <data name="Hub_Sort_GroupItems" xml:space="preserve">
-    <value>Group items</value>
-  </data>
   <data name="Settings_HiddenItems.Header" xml:space="preserve">
     <value>Hidden items</value>
   </data>
@@ -2560,19 +2557,13 @@ Song by {1}</value>
   <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
     <value>Smart queue added {0} similar songs.</value>
   </data>
-  <data name="Settings_FusedLibrary.Header" xml:space="preserve">
-    <value>Fused library</value>
-  </data>
-  <data name="Settings_FusedLibrary.Description" xml:space="preserve">
-    <value>Show the songs, albums and artists saved in your Apple Music or Spotify library alongside your own, in your library pages and search</value>
-  </data>
-  <data name="Settings_FusedLibrary_Reading.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Reading" xml:space="preserve">
     <value>Reading your {0} library… {1} songs so far</value>
   </data>
-  <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Failed" xml:space="preserve">
     <value>Couldn't read your {0} library just now. Showing the copy saved last time. It will be read again next time you open the app.</value>
   </data>
-  <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Ready" xml:space="preserve">
     <value>{0} songs from your {1} library are in your library</value>
   </data>
   <data name="SourcePill_Online.Text" xml:space="preserve">
@@ -2592,9 +2583,6 @@ Song by {1}</value>
   </data>
   <data name="MediaRow_Play.ToolTipService.ToolTip" xml:space="preserve">
     <value>Play</value>
-  </data>
-  <data name="Hub_Show.Text" xml:space="preserve">
-    <value>Show:&#160;</value>
   </data>
   <data name="Hub_Source_All.Text" xml:space="preserve">
     <value>All</value>
@@ -2712,9 +2700,6 @@ Song by {1}</value>
   </data>
   <data name="Explore_Tab_Charts.Text" xml:space="preserve">
     <value>Charts</value>
-  </data>
-  <data name="Explore_Tab_Library.Text" xml:space="preserve">
-    <value>Your library</value>
   </data>
   <data name="Explore_Tab_Home.Text" xml:space="preserve">
     <value>Home</value>
@@ -3267,5 +3252,116 @@ Song by {1}</value>
   </data>
   <data name="Welcome_Personalise.Text" xml:space="preserve">
     <value>Personalise</value>
+  </data>
+  <data name="Hub_FilterBy.Text" xml:space="preserve">
+    <value>Filter by:&#160;</value>
+  </data>
+  <data name="Hub_GroupBy" xml:space="preserve">
+    <value>Group by</value>
+  </data>
+  <data name="Hub_GroupBy_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Hub_Source" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="Hub_Source_Both" xml:space="preserve">
+    <value>{0} and {1}</value>
+  </data>
+  <data name="Hub_Filter_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Hub_Filter_Any" xml:space="preserve">
+    <value>Any</value>
+  </data>
+  <data name="Hub_Filter_Count" xml:space="preserve">
+    <value>{0} filters</value>
+  </data>
+  <data name="Hub_Filter_Clear" xml:space="preserve">
+    <value>Clear filters</value>
+  </data>
+  <data name="Hub_Filter_Favourites" xml:space="preserve">
+    <value>Favourites</value>
+  </data>
+  <data name="Hub_Filter_Decade" xml:space="preserve">
+    <value>Decade</value>
+  </data>
+  <data name="Hub_Decade" xml:space="preserve">
+    <value>{0}s</value>
+  </data>
+  <data name="Hub_Filter_LastDays" xml:space="preserve">
+    <value>Last {0} days</value>
+  </data>
+  <data name="Hub_Filter_LastYear" xml:space="preserve">
+    <value>Last year</value>
+  </data>
+  <data name="Hub_Filter_FiveStars" xml:space="preserve">
+    <value>5 stars</value>
+  </data>
+  <data name="Hub_Filter_Stars" xml:space="preserve">
+    <value>{0} stars and up</value>
+  </data>
+  <data name="Hub_Length_Under" xml:space="preserve">
+    <value>Under {0} min</value>
+  </data>
+  <data name="Hub_Length_Over" xml:space="preserve">
+    <value>Over {0} min</value>
+  </data>
+  <data name="Hub_Length_Between" xml:space="preserve">
+    <value>{0} to {1} min</value>
+  </data>
+  <data name="Hub_NoMatches_Title" xml:space="preserve">
+    <value>No matches</value>
+  </data>
+  <data name="Hub_NoMatches_Message" xml:space="preserve">
+    <value>Nothing in your library fits these filters</value>
+  </data>
+  <data name="Favourites_Name" xml:space="preserve">
+    <value>Favourites</value>
+  </data>
+  <data name="Favourites_Added" xml:space="preserve">
+    <value>Added to favourites</value>
+  </data>
+  <data name="Favourites_Removed" xml:space="preserve">
+    <value>Removed from favourites</value>
+  </data>
+  <data name="Menu_AddToFavourites" xml:space="preserve">
+    <value>Add to favourites</value>
+  </data>
+  <data name="Menu_RemoveFromFavourites" xml:space="preserve">
+    <value>Remove from favourites</value>
+  </data>
+  <data name="Menu_Suggest_Less" xml:space="preserve">
+    <value>Suggest less</value>
+  </data>
+  <data name="Menu_Suggest_Never" xml:space="preserve">
+    <value>Never suggest</value>
+  </data>
+  <data name="Suggest_Said_Less" xml:space="preserve">
+    <value>Smart queue will suggest “{0}” less</value>
+  </data>
+  <data name="Suggest_Said_Never" xml:space="preserve">
+    <value>Smart queue will never suggest “{0}”</value>
+  </data>
+  <data name="Suggest_Said_Normally" xml:space="preserve">
+    <value>Smart queue will suggest “{0}” as usual</value>
+  </data>
+  <data name="Menu_CopyEmbedCode" xml:space="preserve">
+    <value>Copy embed code</value>
+  </data>
+  <data name="EmbedCode_Copied" xml:space="preserve">
+    <value>Embed code copied</value>
+  </data>
+  <data name="EmbedCode_NotFound" xml:space="preserve">
+    <value>Apple Music has no public page for this, so it can't be embedded</value>
+  </data>
+  <data name="Settings_HeldBack.Header" xml:space="preserve">
+    <value>Songs held back</value>
+  </data>
+  <data name="Settings_HeldBack_Count" xml:space="preserve">
+    <value>{0} suggested less, {1} never suggested</value>
+  </data>
+  <data name="Settings_HeldBack_Clear.Content" xml:space="preserve">
+    <value>Suggest all again</value>
   </data>
 </root>

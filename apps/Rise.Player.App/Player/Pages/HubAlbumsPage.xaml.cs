@@ -60,7 +60,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
         hub.EntriesRefreshed += OnEntriesRefreshed;
         ZoomedInList.ContainerContentChanging += OnAlbumContainerContentChanging;
         Unloaded += (_, _) => CancelLoads();
-        hub.AttachSourceFilter(SourceButton, SourceText);
+        hub.AttachFilter(FilterButton, FilterText, (Grid)Content);
         SortButton.Flyout = hub.BuildSortMenu(
             (Strings.Get("Hub_Sort_Title"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_MainArtist"), LibrarySortField.Artist),

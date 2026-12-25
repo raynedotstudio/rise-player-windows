@@ -37,7 +37,6 @@ public static class SettingKey
     public const string PlayerStreamQuality = "Player.Stream.Quality";
     public const string PlayerStreamBrowserCookies = "Player.Stream.BrowserCookies";
     public const string PlayerStreamSmartQueue = "Player.Stream.SmartQueue";
-    public const string PlayerStreamFusedLibrary = "Player.Stream.FusedLibrary";
     public const string AppTheme = "App.Theme";
     public const string PlayerAdaptiveAppTheme = "Player.AdaptiveAppTheme";
     public const string PlayerAccentColour = "Player.AccentColour";

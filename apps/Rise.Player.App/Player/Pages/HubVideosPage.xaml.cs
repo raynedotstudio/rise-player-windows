@@ -42,6 +42,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
             SortByText,
             emptyView: EmptyView,
             defaultGrouped: false);
+        hub.AttachFilter(FilterButton, FilterText, (Grid)Content);
         SortButton.Flyout = hub.BuildSortMenu(
             (Strings.Get("Hub_Sort_Name"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_DateCreated"), LibrarySortField.Created),

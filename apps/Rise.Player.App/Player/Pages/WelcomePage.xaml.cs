@@ -31,7 +31,6 @@ public sealed partial class WelcomePage : UserControl
         AutomationProperties.SetName(CustomAccentButton, customAccent);
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Finished += OnFinished;
-        StreamingSessionStore.SessionChanged += OnSessionChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -52,8 +51,6 @@ public sealed partial class WelcomePage : UserControl
     internal static Visibility OnStep(int current, int step) => (current == step).ToVisibility();
 
     internal static Visibility PastStart(int current) => (current > 0).ToVisibility();
-
-    internal static Visibility EitherVisible(bool first, bool second) => (first || second).ToVisibility();
 
     internal static Visibility StatusVisibility(bool isSignedIn, string? blockedBy) => (isSignedIn || blockedBy is not null).ToVisibility();
 
@@ -129,13 +126,8 @@ public sealed partial class WelcomePage : UserControl
         VideoAppText.Text = WindowsMediaPropertyStorage.DefaultAppName(".mp4");
     }
 
-    // Someone who signs in during setup most likely wants their library here, and the switch for it appears as it turns on.
-    private void OnSessionChanged(object? sender, StreamingProvider provider) =>
-        DispatcherQueue.TryEnqueue(() => Settings.FusedLibrary = StreamingSessionStore.SignedInProvider is not null);
-
     private void OnFinished(object? sender, EventArgs e)
     {
-        StreamingSessionStore.SessionChanged -= OnSessionChanged;
         Streaming.Unsubscribe();
         Finished?.Invoke(this, EventArgs.Empty);
     }

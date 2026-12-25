@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using static Rise.Library.Native.RiseInterop;
 
@@ -49,8 +50,32 @@ public enum HubSource
     Streaming,
 }
 
-/// <summary>Narrows a section to one artist's files, to a fixed set of files (both compared without regard to case) or to one source.</summary>
-public sealed record HubScope(string? Artist = null, IReadOnlyCollection<string>? Paths = null, HubSource? Source = null);
+/// <summary>
+/// Narrows a section to one artist's files, to a fixed set of files (both compared without regard to case), to one source
+/// or by a filter.
+/// </summary>
+public sealed record HubScope(string? Artist = null, IReadOnlyCollection<string>? Paths = null, HubSource? Source = null, HubFilter? Filter = null);
+
+/// <summary>
+/// What a page is filtered by. A song or video has to have all of it; an album or artist stays whole when any of its songs has.
+/// </summary>
+public sealed record HubFilter
+{
+    /// <summary>Only these files, such as the favourites.</summary>
+    public string[]? Among { get; init; }
+    public string? Genre { get; init; }
+    /// <summary>The first year of one, such as 1990.</summary>
+    public uint? Decade { get; init; }
+    public long? AddedSinceMs { get; init; }
+    public double? MinRating { get; init; }
+    public long? MinLengthMs { get; init; }
+    /// <summary>Shorter than this.</summary>
+    public long? MaxLengthMs { get; init; }
+}
+
+/// <summary>What a section can be filtered by: only what it has.</summary>
+/// <param name="Decades">The latest first.</param>
+public sealed record FilterChoices(string[] Genres, uint[] Decades, bool HasRatings);
 
 /// <summary>What Smart queue goes by to find songs like this one.</summary>
 public sealed record HubSong(string Title, string Artist, string Genre, uint Year);
@@ -89,7 +114,7 @@ public sealed class RiseHubCatalog : IDisposable
             Wire(kind),
             sort is { } field ? Wire(field) : null,
             descending,
-            scope is null ? null : new HubScopeDto(scope.Artist, scope.Paths?.ToArray(), scope.Source is { } source ? Wire(source) : null));
+            scope is null ? null : new HubScopeDto(scope.Artist, scope.Paths?.ToArray(), scope.Source is { } source ? Wire(source) : null, scope.Filter));
         Check(RiseNative.rise_hub_catalog_entries(_handle, Json(request, RiseJsonContext.Default.HubEntriesRequestDto), out var json));
         return TakeJson(json, RiseJsonContext.Default.HubEntryArray);
     }
@@ -126,10 +151,17 @@ public sealed class RiseHubCatalog : IDisposable
     /// Songs like <paramref name="song"/>, best first with some variety, or any songs when none is alike.
     /// <paramref name="exclude"/> holds the paths and song keys of those to leave out.
     /// </summary>
-    public HubEntry[] Similar(HubSong song, IEnumerable<string> exclude, int count, long seed) => Ask("similar",
+    /// <param name="taste">From <see cref="RiseSettings.Taste"/>.</param>
+    /// <param name="onlyFavourites">Gives nothing else, and no favourite that is not alike.</param>
+    public HubEntry[] Similar(HubSong song, IEnumerable<string> exclude, JsonElement taste, bool onlyFavourites, int count, long seed) => Ask("similar",
         new RiseArguments().Add("song", song, RiseJsonContext.Default.HubSong)
             .Add("exclude", exclude.ToArray(), RiseJsonContext.Default.StringArray)
+            .Add("taste", taste, RiseJsonContext.Default.JsonElement).Add("onlyFavourites", onlyFavourites)
             .Add("count", count).Add("seed", seed), RiseJsonContext.Default.HubEntryArray)!;
+
+    /// <summary>What there is to filter a section by.</summary>
+    public FilterChoices FilterChoices(LibraryHubKind kind) =>
+        Ask("filterChoices", new RiseArguments().Add("kind", Wire(kind)), RiseJsonContext.Default.FilterChoices)!;
 
     private static RiseArguments Songs(IEnumerable<string> paths) =>
         new RiseArguments().Add("songs", paths.ToArray(), RiseJsonContext.Default.StringArray);
@@ -188,7 +220,7 @@ public sealed class RiseHubCatalog : IDisposable
     private static T Parse<T>(string value) where T : struct, Enum => Enum.Parse<T>(value, ignoreCase: true);
 }
 
-internal sealed record HubScopeDto(string? Artist, string[]? Paths, string? Source);
+internal sealed record HubScopeDto(string? Artist, string[]? Paths, string? Source, HubFilter? Filter);
 
 internal sealed record HubEntriesRequestDto(
     string Kind,

@@ -58,6 +58,7 @@ public sealed partial class ShellWindow : Window
         StreamingSessionStore.EnforceSingleProvider();
         StreamingLibraryStore.StatusChanged += OnStreamingLibraryStatusChanged;
         StreamingLibraryStore.Start(new UiDispatcher(DispatcherQueue));
+        FavouritesStore.Start(new UiDispatcher(DispatcherQueue));
         updates = new UpdateViewModel(ViewModel);
         updates.AppUpdateAvailable += OnAppUpdateAvailable;
         updates.ExtensionUpdatesAvailable += OnExtensionUpdatesAvailable;

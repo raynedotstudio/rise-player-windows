@@ -17,6 +17,7 @@ pub mod session;
 pub mod smart;
 pub mod sound_font;
 pub mod sphere;
+pub mod taste;
 pub mod upcoming;
 pub mod wav;
 pub mod web;

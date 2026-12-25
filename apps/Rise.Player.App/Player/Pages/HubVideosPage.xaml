@@ -35,6 +35,15 @@
                     </TextBlock>
                 </StackPanel>
             </DropDownButton>
+            <DropDownButton x:Name="FilterButton" Background="Transparent" BorderBrush="Transparent">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE71C;" FontSize="16" />
+                    <TextBlock>
+                        <Run x:Uid="Hub_FilterBy" />
+                        <Run x:Name="FilterText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </TextBlock>
+                </StackPanel>
+            </DropDownButton>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
                 <DropDownButton x:Name="ViewButton" x:Uid="Hub_ViewButton" Background="Transparent" BorderBrush="Transparent">
                     <FontIcon Glyph="&#xE7B3;" FontSize="16" />

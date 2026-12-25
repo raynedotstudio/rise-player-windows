@@ -50,13 +50,6 @@
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
-            <controls:SettingsCard x:Uid="Settings_FusedLibrary" Description="{x:Bind StreamingServices.FusedLibraryDescription, Mode=OneWay}">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8F1;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
-            </controls:SettingsCard>
-
             <InfoBar
                 IsOpen="True"
                 IsClosable="False"

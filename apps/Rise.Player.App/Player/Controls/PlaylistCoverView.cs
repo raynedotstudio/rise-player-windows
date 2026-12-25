@@ -113,9 +113,13 @@ public sealed partial class PlaylistCoverView : UserControl
         {
             return Task.FromResult<IReadOnlyList<Uri>>(Array.Empty<Uri>());
         }
-        return CoverCollage.FindCoversAsync(paths.Select(path => new CoverSource(path)), MaxCovers,
+        return CoverCollage.FindCoversAsync(paths.Select(SourceOf), MaxCovers,
             PlayerSettingsStore.Instance.CacheAlbumArt, token);
     }
+
+    // A song from a service is no file; its picture is at the address the service gave.
+    private static CoverSource SourceOf(string path) =>
+        new(path, ArtworkUrl: MediaSource.PlaysInService(path) ? StreamingShell.Client.TrackDetails(path)?.ArtworkUrl : null);
 
     private void Render(IReadOnlyList<Uri> covers)
     {
@@ -133,14 +137,10 @@ public sealed partial class PlaylistCoverView : UserControl
         root.Children.Clear();
         root.RowDefinitions.Clear();
         root.ColumnDefinitions.Clear();
-        root.Children.Add(new FontIcon
-        {
-            Glyph = Icons.Playlist,
-            FontFamily = (FontFamily)Application.Current.Resources["MediaPlayerIcons"],
-            FontSize = PlaceholderSize,
-            Opacity = 0.6,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        });
+        var icon = MenuIcons.Create(Playlist is { } playlist && PlaylistStore.Instance.IsFavourites(playlist) ? Icons.Favourite : Icons.Playlist, PlaceholderSize);
+        icon.Opacity = 0.6;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        root.Children.Add(icon);
     }
 }

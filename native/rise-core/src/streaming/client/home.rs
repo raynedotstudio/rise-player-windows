@@ -27,30 +27,20 @@ pub enum Tab {
     New,
     Radio,
     Charts,
-    /// What the listener has saved on the service.
-    Library,
     /// Spotify's Home.
     Home,
     LikedSongs,
 }
 
 impl Tab {
-    /// The tabs of the service signed in to; none without one. While the libraries are fused, what
-    /// the listener has saved is already among their own music, so it has no tab.
-    pub fn of(signed_in: Option<Provider>, is_fused: bool) -> Vec<Self> {
-        let tabs: &[Self] = match signed_in {
-            Some(Provider::AppleMusic) => &[
-                Self::ListenNow,
-                Self::New,
-                Self::Radio,
-                Self::Charts,
-                Self::Library,
-            ],
-            Some(Provider::Spotify) => &[Self::Home, Self::Library, Self::LikedSongs],
+    /// The tabs of the service signed in to; none without one. What the listener has saved is among
+    /// their own music, so it has no tab.
+    pub fn of(signed_in: Option<Provider>) -> &'static [Self] {
+        match signed_in {
+            Some(Provider::AppleMusic) => &[Self::ListenNow, Self::New, Self::Radio, Self::Charts],
+            Some(Provider::Spotify) => &[Self::Home, Self::LikedSongs],
             None => &[],
-        };
-        let is_shown = |tab: &Self| !(is_fused && *tab == Self::Library);
-        tabs.iter().copied().filter(is_shown).collect()
+        }
     }
 }
 
@@ -174,9 +164,7 @@ impl Client {
             return self.public_feed(provider, Notice::SignIn).await;
         };
         let feed = match (provider, tab) {
-            (Provider::AppleMusic, Tab::Library) => self.apple_library(&session).await,
             (Provider::AppleMusic, _) => self.listen_now(&session).await,
-            (Provider::Spotify, Tab::Library) => self.spotify_library(&session).await,
             (Provider::Spotify, Tab::LikedSongs) => self.liked_songs(&session).await,
             (Provider::Spotify, _) => self.spotify_home(&session).await,
         };
@@ -458,54 +446,6 @@ impl Client {
         None
     }
 
-    async fn apple_library(&self, session: &Session) -> Result<Feed, Failure> {
-        let lists = self
-            .apple_lists(
-                session,
-                "me/library/playlists?limit=25",
-                [
-                    "me/library/albums?limit=25&sort=-dateAdded",
-                    "me/library/artists?limit=25",
-                    "me/library/songs?limit=25&sort=-dateAdded",
-                ],
-            )
-            .await?;
-        let shelves = [
-            (
-                "Library Playlists",
-                "Your playlists & mixes",
-                Grid,
-                Some(ItemKind::Playlist),
-                Large,
-            ),
-            (
-                "Library Albums",
-                "Added to your library",
-                Grid,
-                Some(ItemKind::Album),
-                Medium,
-            ),
-            (
-                "Library Artists",
-                "From your library",
-                Grid,
-                Some(ItemKind::Artist),
-                Small,
-            ),
-            (
-                "Library Songs",
-                "Your saved tracks",
-                TrackList,
-                Some(ItemKind::Track),
-                Small,
-            ),
-        ];
-        let mut sections = Vec::new();
-        let storefront = storefront_of(Some(session), None);
-        add_lists(&mut sections, &lists, shelves, &storefront)?;
-        Ok(personal(Provider::AppleMusic, apple_account(), sections))
-    }
-
     async fn spotify_home(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {
         // The profile says whether the sign-in still works; the other only adds to the page.
         let (none, home) = (
@@ -538,50 +478,6 @@ impl Client {
         }
         let account = profile.unwrap_or_else(spotify_account);
         Ok(personal(Provider::Spotify, account, sections))
-    }
-
-    async fn spotify_library(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {
-        let variables = json!({
-            "filters": [],
-            "order": null,
-            "textFilter": "",
-            "features": ["LIKED_SONGS", "YOUR_EPISODES"],
-            "limit": 50,
-            "offset": 0,
-            "flatten": false,
-            "expandedFolders": [],
-            "folderUri": null,
-            "includeFoldersWhenFlattening": true,
-        });
-        let mut all = Vec::new();
-        if let Some(json) = self.spotify(session, "libraryV3", &variables).await? {
-            let library = spotify::parse_library(&json)?;
-            add(
-                &mut all,
-                "Your Library Playlists",
-                "Saved playlists",
-                Grid,
-                &library.playlists,
-                Large,
-            );
-            add(
-                &mut all,
-                "Saved Albums",
-                "From Your Library",
-                Grid,
-                &library.albums,
-                Medium,
-            );
-            add(
-                &mut all,
-                "Artists You Follow",
-                "From Your Library",
-                Grid,
-                &library.artists,
-                Small,
-            );
-        }
-        Ok(personal(Provider::Spotify, spotify_account(), all))
     }
 
     async fn liked_songs(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {

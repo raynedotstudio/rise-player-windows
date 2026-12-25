@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Hub;
@@ -23,6 +24,7 @@ public sealed class PlaylistCard
     {
         Playlist = summary.Playlist;
         Name = summary.Name;
+        IsFavourites = PlaylistStore.Instance.IsFavourites(summary.Playlist);
         TrackCountText = summary.TrackCount == 1
             ? Strings.Get("Playlists_TrackCount_One.Text")
             : Strings.Format("Playlists_TrackCount_Many.Text", summary.TrackCount);
@@ -52,6 +54,8 @@ public sealed class PlaylistCard
 
     public string Name { get; }
 
+    internal bool IsFavourites { get; }
+
     public string TrackCountText { get; }
 
     public string RuntimeText { get; }
@@ -65,6 +69,13 @@ public sealed class PlaylistCard
     public override string ToString() => Name;
 }
 
+/// <summary>Playlists under one header.</summary>
+[WinRT.GeneratedBindableCustomProperty]
+public sealed partial class PlaylistGroup(string key, IEnumerable<PlaylistCard> cards) : List<PlaylistCard>(cards)
+{
+    public string Key { get; } = key;
+}
+
 public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
 {
     private readonly IContentHubHost viewModel;
@@ -74,6 +85,9 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     private bool awaitingStreamed = true;
     private CancellationTokenSource? streamedCts;
     private bool sortDescending;
+    private LibraryGrouping grouping = LibraryGrouping.None;
+    private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
+    private readonly ContentUnavailableView noMatches;
     private bool isEmpty = true;
     private RadioMenuFlyoutItem? ascendingSortItem;
     private RadioMenuFlyoutItem? descendingSortItem;
@@ -90,23 +104,35 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         AutomationProperties.SetName(EmptyNewPlaylistButton, Strings.Get("Playlists_New.Text"));
         AutomationProperties.SetName(ImportButton, Strings.Get("Playlists_Import.Text"));
         SortButton.Flyout = BuildSortMenu();
+        var filterMenu = new MenuFlyout();
+        filterMenu.Opening += (_, _) => FillFilterMenu(filterMenu.Items);
+        FilterButton.Flyout = filterMenu;
+        noMatches = LibraryFilterMenu.AddNoMatchesView((Grid)Content, 2, ClearFilter);
         SortByText.Text = Strings.Get("Hub_Sort_Ascending");
         viewModel.SavedPlaylistsChanged += () => DispatcherQueue.TryEnqueue(() => viewModel.Run(RefreshAsync));
         Loaded += (_, _) =>
         {
             StreamingLibraryStore.Changed += OnStreamingLibraryChanged;
+            LibrarySourceFilterStore.Changed += OnFilterChanged;
+            FavouritesStore.Changed += OnFavouritesChanged;
             viewModel.Run(RefreshAsync);
             viewModel.Run(RefreshStreamedAsync);
         };
         Unloaded += (_, _) =>
         {
             StreamingLibraryStore.Changed -= OnStreamingLibraryChanged;
+            LibrarySourceFilterStore.Changed -= OnFilterChanged;
+            FavouritesStore.Changed -= OnFavouritesChanged;
             streamedCts?.Cancel();
         };
     }
 
-    // Raised when the fused library is turned on or off, and when signing in or out changes what it holds.
+    // Raised when signing in or out changes what the streaming library holds.
     private void OnStreamingLibraryChanged(object? sender, EventArgs e) => viewModel.Run(RefreshStreamedAsync);
+
+    private void OnFilterChanged(object? sender, EventArgs e) => ShowCards();
+
+    private void OnFavouritesChanged(object? sender, EventArgs e) => viewModel.Run(RefreshAsync);
 
     // Raised when a playlist row is opened, so the window can show its details.
     public event EventHandler<SavedPlaylist>? PlaylistOpened;
@@ -119,7 +145,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         ShowCards();
     }
 
-    // While the libraries are fused, the playlists in the listener's Apple Music library are shown among their own.
+    // The playlists in the listener's Apple Music library are shown among their own.
     private async Task RefreshStreamedAsync()
     {
         streamedCts?.Cancel();
@@ -145,13 +171,26 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
 
     private void ShowCards()
     {
-        var all = savedCards.Concat(streamedCards);
+        FilterButton.Visibility = (streamedCards.Count > 0).ToVisibility();
+        FilterText.Text = Source == LibrarySourceFilter.All ? Strings.Get("Hub_Filter_None") : LibraryFilterMenu.SourceText(Source);
+        var all = (Source == LibrarySourceFilter.Streaming ? [] : savedCards).Concat(Source == LibrarySourceFilter.Local ? [] : streamedCards);
+        // The favourites are first whichever way the rest go.
+        var favouritesFirst = all.OrderByDescending(card => card.IsFavourites);
         var cards = (sortDescending
-            ? all.OrderByDescending(card => card.Name, StringComparer.CurrentCultureIgnoreCase)
-            : all.OrderBy(card => card.Name, StringComparer.CurrentCultureIgnoreCase)).ToArray();
-        PlaylistGrid.ItemsSource = cards;
+            ? favouritesFirst.ThenByDescending(card => card.Name, StringComparer.CurrentCultureIgnoreCase)
+            : favouritesFirst.ThenBy(card => card.Name, StringComparer.CurrentCultureIgnoreCase)).ToArray();
+        PlaylistGrid.ItemsSource = Grouping switch
+        {
+            LibraryGrouping.Title => Grouped(cards.GroupBy(card => LibraryGroups.FirstCharacter(card.Name))
+                .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase), sortDescending),
+            LibraryGrouping.Source => Grouped(cards.GroupBy(card => LibraryGroups.SourceKey(card.Source, partlyLocal: false))
+                .OrderBy(group => group.First().Source), isReversed: false),
+            _ => cards,
+        };
+        var isFilteredOut = cards.Length == 0 && savedCards.Count + streamedCards.Count > 0;
+        noMatches.IsOpen = isFilteredOut;
         if (cards.Length == 0 && awaitingStreamed) return;
-        var empty = cards.Length == 0;
+        var empty = cards.Length == 0 && !isFilteredOut;
         CommandBar.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         PlaylistGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         EmptyView.IsOpen = empty;
@@ -161,6 +200,29 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
             EmptyStateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    private static object Grouped(IEnumerable<IGrouping<string, PlaylistCard>> groups, bool isReversed) => new CollectionViewSource
+    {
+        IsSourceGrouped = true,
+        Source = (isReversed ? groups.Reverse() : groups).Select(group => new PlaylistGroup(group.Key, group)).ToList(),
+    }.View;
+
+    // The library pages' own source filter. It can only leave out playlists while a service has some.
+    private LibrarySourceFilter Source => streamedCards.Count == 0 ? LibrarySourceFilter.All : LibrarySourceFilterStore.Effective;
+
+    private LibraryGrouping Grouping => grouping == LibraryGrouping.Source && streamedCards.Count == 0 ? LibraryGrouping.None : grouping;
+
+    private void FillFilterMenu(IList<MenuFlyoutItemBase> items)
+    {
+        items.Clear();
+        if (LibraryFilterMenu.SourceSubMenu() is { } source) items.Add(source);
+        items.Add(new MenuFlyoutSeparator());
+        var clear = MenuIcons.Item(Strings.Get("Hub_Filter_Clear"), Icons.ClearFilter, ClearFilter);
+        clear.IsEnabled = Source != LibrarySourceFilter.All;
+        items.Add(clear);
+    }
+
+    private void ClearFilter() => LibrarySourceFilterStore.Set(LibrarySourceFilter.All);
 
     private void OnNewPlaylistClick(object sender, RoutedEventArgs e) =>
         viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel, []));
@@ -181,6 +243,16 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         descendingSortItem.Click += (_, _) => SetSortDescending(true);
         flyout.Items.Add(ascendingSortItem);
         flyout.Items.Add(descendingSortItem);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var groupBy = new MenuFlyoutSubItem { Text = Strings.Get("Hub_GroupBy") };
+        foreach (var (by, text) in new[] { (LibraryGrouping.None, "Hub_GroupBy_None"), (LibraryGrouping.Title, "Hub_Sort_Name"), (LibraryGrouping.Source, "Hub_Source") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = Strings.Get(text), GroupName = "PlaylistGroupBy", IsChecked = by == grouping };
+            item.Click += (_, _) => { grouping = by; ShowCards(); };
+            groupBy.Items.Add(item);
+            groupItems[by] = item;
+        }
+        flyout.Items.Add(groupBy);
         flyout.Opening += (_, _) => SyncSortMenu();
         return flyout;
     }
@@ -189,6 +261,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     {
         if (ascendingSortItem is not null) ascendingSortItem.IsChecked = !sortDescending;
         if (descendingSortItem is not null) descendingSortItem.IsChecked = sortDescending;
+        foreach (var (by, item) in groupItems) item.IsChecked = by == Grouping;
+        groupItems[LibraryGrouping.Source].Visibility = (streamedCards.Count > 0).ToVisibility();
     }
 
     private void SetSortDescending(bool value)
@@ -234,8 +308,11 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         flyout.Items.Add(Item(Strings.Get("Menu_EditDescription.Text"), Icons.Info, () => viewModel.Run(() => EditDescriptionAsync(playlist))));
         flyout.Items.Add(Item(Strings.Get("Menu_RenamePlaylist.Text"), Icons.Rename, () => viewModel.Run(() => RenameAsync(playlist))));
         flyout.Items.Add(Item(Strings.Get("Menu_ExportPlaylist.Text"), Icons.Export, () => viewModel.Run(() => ExportAsync(playlist))));
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(Item(Strings.Get("Menu_RemovePlaylist.Text"), Icons.Delete, () => viewModel.RemoveSavedPlaylist(playlist)));
+        if (!card.IsFavourites)
+        {
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            flyout.Items.Add(Item(Strings.Get("Menu_RemovePlaylist.Text"), Icons.Delete, () => viewModel.RemoveSavedPlaylist(playlist)));
+        }
         flyout.ShowAt(PlaylistGrid, new FlyoutShowOptions { Position = e.GetPosition(PlaylistGrid) });
     }
 

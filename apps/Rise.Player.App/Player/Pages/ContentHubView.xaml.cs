@@ -439,7 +439,7 @@ public sealed partial class ContentHubView : UserControl
                 {
                     Content = playlist.Name,
                     Tag = tag,
-                    Icon = new FontIcon { Glyph = Icons.Playlist, FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)Application.Current.Resources["MediaPlayerIcons"] },
+                    Icon = MenuIcons.Create(PlaylistStore.Instance.IsFavourites(playlist) ? Icons.Favourite : Icons.Playlist),
                 });
             }
         }

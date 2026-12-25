@@ -101,10 +101,10 @@ public sealed partial class ExploreViewModel : ObservableObject
         ShowTabs();
     }
 
-    // Adds and takes away only the tabs that differ, so fusing the libraries leaves the open tab open.
+    // Adds and takes away only the tabs that differ, so the open tab stays open.
     private void ShowTabs()
     {
-        var wanted = ExploreTabs.For(service, PlayerSettingsStore.Instance.FusedLibrary);
+        var wanted = ExploreTabs.For(service);
         for (var i = Tabs.Count - 1; i >= 0; i--)
             if (!wanted.Contains(Tabs[i].Tab)) Tabs.RemoveAt(i);
         for (var i = 0; i < wanted.Count; i++)
@@ -163,7 +163,6 @@ public sealed partial class ExploreViewModel : ObservableObject
         ExploreTab.New => "\uF0E2",
         ExploreTab.Radio => "\uEC05",
         ExploreTab.Charts => "\uE9D2",
-        ExploreTab.Library => "\uE8F1",
         ExploreTab.LikedSongs => "\uEB51",
         _ => "\uE80F"
     };

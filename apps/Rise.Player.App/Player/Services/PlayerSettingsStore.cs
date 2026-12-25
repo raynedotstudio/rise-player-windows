@@ -63,7 +63,6 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     // When on, similar songs join the end of the queue as its last song starts.
     public bool SmartQueue { get => Bool(SettingKey.PlayerStreamSmartQueue); set => Write(SettingKey.PlayerStreamSmartQueue, value); }
     // When on, the songs saved in the signed-in streaming service join the library's pages and search.
-    public bool FusedLibrary { get => Bool(SettingKey.PlayerStreamFusedLibrary); set => Write(SettingKey.PlayerStreamFusedLibrary, value); }
     // Master switch for link and online stream playback. Off blocks all streaming features.
     public bool StreamingEnabled { get => Bool(SettingKey.PlayerStreamEnabled); set => Write(SettingKey.PlayerStreamEnabled, value); }
     // When on, yt-dlp reads cookies from the installed Edge browser so signed-in streams work.

@@ -1014,9 +1014,6 @@
   <data name="Hub_Sort_Descending" xml:space="preserve">
     <value>Descendente</value>
   </data>
-  <data name="Hub_Sort_GroupItems" xml:space="preserve">
-    <value>Agrupar elementos</value>
-  </data>
   <data name="Settings_HiddenItems.Header" xml:space="preserve">
     <value>Elementos ocultos</value>
   </data>
@@ -2563,19 +2560,13 @@ n del dispositivo</value>
   <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
     <value>La cola inteligente ha añadido {0} canciones similares.</value>
   </data>
-  <data name="Settings_FusedLibrary.Header" xml:space="preserve">
-    <value>Biblioteca fusionada</value>
-  </data>
-  <data name="Settings_FusedLibrary.Description" xml:space="preserve">
-    <value>Muestra las canciones, álbumes y artistas guardados en tu biblioteca de Apple Music o Spotify junto a los tuyos, en las páginas de la biblioteca y en la búsqueda</value>
-  </data>
-  <data name="Settings_FusedLibrary_Reading.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Reading" xml:space="preserve">
     <value>Leyendo tu biblioteca de {0}… {1} canciones por ahora</value>
   </data>
-  <data name="Settings_FusedLibrary_Failed.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Failed" xml:space="preserve">
     <value>No se ha podido leer tu biblioteca de {0}. Se muestra la copia guardada la última vez. Se volverá a leer la próxima vez que abras la aplicación.</value>
   </data>
-  <data name="Settings_FusedLibrary_Ready.Text" xml:space="preserve">
+  <data name="Settings_StreamingLibrary_Ready" xml:space="preserve">
     <value>{0} canciones de tu biblioteca de {1} están en tu biblioteca</value>
   </data>
   <data name="SourcePill_Online.Text" xml:space="preserve">
@@ -2595,9 +2586,6 @@ n del dispositivo</value>
   </data>
   <data name="MediaRow_Play.ToolTipService.ToolTip" xml:space="preserve">
     <value>Reproducir</value>
-  </data>
-  <data name="Hub_Show.Text" xml:space="preserve">
-    <value>Mostrar:&#160;</value>
   </data>
   <data name="Hub_Source_All.Text" xml:space="preserve">
     <value>Todo</value>
@@ -2715,9 +2703,6 @@ n del dispositivo</value>
   </data>
   <data name="Explore_Tab_Charts.Text" xml:space="preserve">
     <value>Éxitos</value>
-  </data>
-  <data name="Explore_Tab_Library.Text" xml:space="preserve">
-    <value>Tu biblioteca</value>
   </data>
   <data name="Explore_Tab_Home.Text" xml:space="preserve">
     <value>Inicio</value>
@@ -3270,5 +3255,116 @@ n del dispositivo</value>
   </data>
   <data name="Welcome_Personalise.Text" xml:space="preserve">
     <value>Personalización</value>
+  </data>
+  <data name="Hub_FilterBy.Text" xml:space="preserve">
+    <value>Filtrar por:&#160;</value>
+  </data>
+  <data name="Hub_GroupBy" xml:space="preserve">
+    <value>Agrupar por</value>
+  </data>
+  <data name="Hub_GroupBy_None" xml:space="preserve">
+    <value>Ninguno</value>
+  </data>
+  <data name="Hub_Source" xml:space="preserve">
+    <value>Origen</value>
+  </data>
+  <data name="Hub_Source_Both" xml:space="preserve">
+    <value>{0} y {1}</value>
+  </data>
+  <data name="Hub_Filter_None" xml:space="preserve">
+    <value>Ninguno</value>
+  </data>
+  <data name="Hub_Filter_Any" xml:space="preserve">
+    <value>Cualquiera</value>
+  </data>
+  <data name="Hub_Filter_Count" xml:space="preserve">
+    <value>{0} filtros</value>
+  </data>
+  <data name="Hub_Filter_Clear" xml:space="preserve">
+    <value>Borrar filtros</value>
+  </data>
+  <data name="Hub_Filter_Favourites" xml:space="preserve">
+    <value>Favoritos</value>
+  </data>
+  <data name="Hub_Filter_Decade" xml:space="preserve">
+    <value>Década</value>
+  </data>
+  <data name="Hub_Decade" xml:space="preserve">
+    <value>Años {0}</value>
+  </data>
+  <data name="Hub_Filter_LastDays" xml:space="preserve">
+    <value>Últimos {0} días</value>
+  </data>
+  <data name="Hub_Filter_LastYear" xml:space="preserve">
+    <value>Último año</value>
+  </data>
+  <data name="Hub_Filter_FiveStars" xml:space="preserve">
+    <value>5 estrellas</value>
+  </data>
+  <data name="Hub_Filter_Stars" xml:space="preserve">
+    <value>{0} estrellas o más</value>
+  </data>
+  <data name="Hub_Length_Under" xml:space="preserve">
+    <value>Menos de {0} min</value>
+  </data>
+  <data name="Hub_Length_Over" xml:space="preserve">
+    <value>Más de {0} min</value>
+  </data>
+  <data name="Hub_Length_Between" xml:space="preserve">
+    <value>De {0} a {1} min</value>
+  </data>
+  <data name="Hub_NoMatches_Title" xml:space="preserve">
+    <value>Sin resultados</value>
+  </data>
+  <data name="Hub_NoMatches_Message" xml:space="preserve">
+    <value>Nada de tu biblioteca coincide con estos filtros</value>
+  </data>
+  <data name="Favourites_Name" xml:space="preserve">
+    <value>Favoritos</value>
+  </data>
+  <data name="Favourites_Added" xml:space="preserve">
+    <value>Añadido a favoritos</value>
+  </data>
+  <data name="Favourites_Removed" xml:space="preserve">
+    <value>Quitado de favoritos</value>
+  </data>
+  <data name="Menu_AddToFavourites" xml:space="preserve">
+    <value>Añadir a favoritos</value>
+  </data>
+  <data name="Menu_RemoveFromFavourites" xml:space="preserve">
+    <value>Quitar de favoritos</value>
+  </data>
+  <data name="Menu_Suggest_Less" xml:space="preserve">
+    <value>Sugerir menos</value>
+  </data>
+  <data name="Menu_Suggest_Never" xml:space="preserve">
+    <value>No sugerir nunca</value>
+  </data>
+  <data name="Suggest_Said_Less" xml:space="preserve">
+    <value>La cola inteligente sugerirá menos «{0}»</value>
+  </data>
+  <data name="Suggest_Said_Never" xml:space="preserve">
+    <value>La cola inteligente nunca sugerirá «{0}»</value>
+  </data>
+  <data name="Suggest_Said_Normally" xml:space="preserve">
+    <value>La cola inteligente sugerirá «{0}» como siempre</value>
+  </data>
+  <data name="Menu_CopyEmbedCode" xml:space="preserve">
+    <value>Copiar código de inserción</value>
+  </data>
+  <data name="EmbedCode_Copied" xml:space="preserve">
+    <value>Código de inserción copiado</value>
+  </data>
+  <data name="EmbedCode_NotFound" xml:space="preserve">
+    <value>Apple Music no tiene una página pública para esto, así que no se puede insertar</value>
+  </data>
+  <data name="Settings_HeldBack.Header" xml:space="preserve">
+    <value>Canciones retenidas</value>
+  </data>
+  <data name="Settings_HeldBack_Count" xml:space="preserve">
+    <value>{0} sugeridas menos, {1} nunca sugeridas</value>
+  </data>
+  <data name="Settings_HeldBack_Clear.Content" xml:space="preserve">
+    <value>Volver a sugerir todas</value>
   </data>
 </root>

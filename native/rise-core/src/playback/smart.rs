@@ -7,12 +7,17 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 
 use super::queue::XorShift64Star;
+use super::taste::Liking;
 use crate::text::match_key;
 
 const SAME_ARTIST: f64 = 4.0;
 const SHARED_GENRE: f64 = 3.0;
 const SAME_ERA: f64 = 1.0;
 const ERA_YEARS: u32 = 5;
+const FAVOURITE: f64 = 2.5;
+const FAVOURITE_ARTIST: f64 = 1.0;
+/// One time in this many, a song to suggest less is treated like any other.
+const LESS_ODDS: usize = 4;
 const MOST_PER_ARTIST: usize = 2;
 
 /// Enough about a song to judge how alike two songs are.
@@ -23,6 +28,13 @@ pub struct SongTraits {
     /// Tags can hold several genres ("Rock; Indie").
     pub genre: String,
     pub year: u32,
+    #[serde(skip)]
+    pub liking: Liking,
+}
+
+/// Whether a song to suggest less is held back this time.
+pub(crate) fn is_held_back(random: &mut XorShift64Star) -> bool {
+    random.below(LESS_ODDS) != 0
 }
 
 /// How two copies of a song from different sources are known to be the same.
@@ -66,8 +78,30 @@ impl Traits {
     }
 }
 
+/// Where a song stands among the candidates, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    Alike,
+    Other,
+    HeldBack,
+}
+
+struct Candidate {
+    index: usize,
+    artist: String,
+    standing: Standing,
+    score: f64,
+}
+
+/// Whether two songs have an artist, a genre or an era in common.
+pub fn is_alike(song: &SongTraits, seed: &SongTraits) -> bool {
+    Traits::of(song).likeness(&Traits::of(seed)) >= 1.0
+}
+
 /// The places in `library` of up to `count` songs like `seed`, best first with some variety. When
-/// nothing is alike, songs are picked at random so the music keeps playing.
+/// nothing is alike, songs are picked at random so the music keeps playing. Favourites come before
+/// others as much alike, songs to suggest less mostly after everything else, and those never to
+/// suggest not at all.
 pub fn pick(
     seed: &SongTraits,
     library: &[SongTraits],
@@ -77,28 +111,53 @@ pub fn pick(
     let seed = Traits::of(seed);
     let mut random = XorShift64Star::new(random_seed);
     let mut known = HashSet::from([seed.song.clone()]);
-    let mut candidates: Vec<(usize, String, f64)> = Vec::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
     for (index, song) in library.iter().enumerate() {
+        let liking = song.liking;
         let song = Traits::of(song);
+        if liking == Liking::Never {
+            continue;
+        }
         if known.insert(song.song.clone()) {
             // A little randomness breaks ties, so the same library does not always give the same picks.
             let chance = random.below(1 << 20) as f64 / f64::from(1 << 20);
-            candidates.push((index, song.song.1.clone(), song.likeness(&seed) + chance));
+            let likeness = song.likeness(&seed);
+            let standing = if liking == Liking::Less && is_held_back(&mut random) {
+                Standing::HeldBack
+            } else if likeness >= 1.0 {
+                Standing::Alike
+            } else {
+                Standing::Other
+            };
+            let bonus = match liking {
+                Liking::Favourite => FAVOURITE,
+                Liking::FavouriteArtist => FAVOURITE_ARTIST,
+                _ => 0.0,
+            };
+            candidates.push(Candidate {
+                index,
+                artist: song.song.1,
+                standing,
+                score: likeness + bonus + chance,
+            });
         }
     }
-    candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
+    candidates.sort_by(|a, b| {
+        let standing = a.standing.cmp(&b.standing);
+        standing.then(b.score.total_cmp(&a.score))
+    });
 
     // Alike songs first, keeping any one artist to a few; then, if still short, whatever is left.
     let mut picks: Vec<usize> = Vec::new();
     let mut per_artist: HashMap<&str, usize> = HashMap::new();
-    for (index, artist, score) in &candidates {
-        if picks.len() == count || *score < 1.0 {
+    for candidate in &candidates {
+        if picks.len() == count || candidate.standing != Standing::Alike {
             break;
         }
-        let taken = per_artist.entry(artist).or_default();
+        let taken = per_artist.entry(&candidate.artist).or_default();
         if *taken < MOST_PER_ARTIST {
             *taken += 1;
-            picks.push(*index);
+            picks.push(candidate.index);
         }
     }
     let chosen: HashSet<usize> = picks.iter().copied().collect();
@@ -106,7 +165,7 @@ pub fn pick(
     picks.extend(
         candidates
             .iter()
-            .map(|(index, ..)| *index)
+            .map(|candidate| candidate.index)
             .filter(|index| !chosen.contains(index))
             .take(missing),
     );
@@ -123,6 +182,7 @@ mod tests {
             artist: artist.into(),
             genre: genre.into(),
             year,
+            liking: Liking::Usual,
         }
     }
 
@@ -139,5 +199,35 @@ mod tests {
         assert_eq!(pick(&seed, &library, 5, 3), [3, 1, 0]);
         assert_eq!(pick(&seed, &library, 1, 3), [3]);
         assert!(pick(&seed, &library, 0, 3).is_empty());
+    }
+
+    #[test]
+    fn the_listeners_taste_decides_among_alike_songs() {
+        let seed = song("Seed", "One", "Rock", 2000);
+        let liked = |title: &str, liking| SongTraits {
+            liking,
+            ..song(title, title, "Rock", 2001)
+        };
+        let library = [
+            liked("Plain", Liking::Usual),
+            liked("Never", Liking::Never),
+            liked("Less", Liking::Less),
+            liked("Loved", Liking::Favourite),
+            SongTraits {
+                liking: Liking::Favourite,
+                ..song("Unlike", "Unlike", "Jazz", 1950)
+            },
+        ];
+        let mut less_at = [0; 4];
+        for random in 1..200 {
+            let picks = pick(&seed, &library, 5, random);
+            assert_eq!((picks.len(), picks[0]), (4, 3), "{picks:?}");
+            less_at[picks.iter().position(|at| *at == 2).expect("last")] += 1;
+        }
+        // Sometimes it has its chance, but mostly even songs that are not alike come first.
+        assert!(
+            less_at[3] > 100 && less_at[1] + less_at[2] > 10,
+            "{less_at:?}"
+        );
     }
 }

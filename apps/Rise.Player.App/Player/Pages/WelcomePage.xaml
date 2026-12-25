@@ -144,13 +144,6 @@
                         <ContentControl IsTabStop="False" Content="{x:Bind Streaming.AppleMusic}" ContentTemplate="{StaticResource ServiceTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
                         <ContentControl Grid.Column="1" IsTabStop="False" Content="{x:Bind Streaming.Spotify}" ContentTemplate="{StaticResource ServiceTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
                     </Grid>
-                    <!-- Means nothing until a service is signed in to. -->
-                    <controls:SettingsCard
-                        x:Uid="Settings_FusedLibrary"
-                        Margin="0,12,0,0"
-                        Visibility="{x:Bind local:WelcomePage.EitherVisible(Streaming.AppleMusic.IsSignedIn, Streaming.Spotify.IsSignedIn), Mode=OneWay}">
-                        <ToggleSwitch IsOn="{x:Bind Settings.FusedLibrary, Mode=TwoWay}" />
-                    </controls:SettingsCard>
                     <InfoBar
                         Margin="0,12,0,0"
                         IsOpen="True"

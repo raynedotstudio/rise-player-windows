@@ -57,19 +57,21 @@ internal static class ShareService
         });
     }
 
-    // Shows the error dialog only when the clipboard fallback also fails, since the content is then not shared at all.
-    private static async Task CopyTextAsync(string text)
+    // False after a failure, which is shown.
+    internal static async Task<bool> CopyTextAsync(string text)
     {
         try
         {
             var package = new DataPackage();
             package.SetText(text);
             Clipboard.SetContent(package);
+            return true;
         }
         catch (Exception ex)
         {
             AppLog.Append("share.log", $"Clipboard copy failed: {ex}");
             await ErrorDialog.ShowAsync(null, ex);
+            return false;
         }
     }
 }

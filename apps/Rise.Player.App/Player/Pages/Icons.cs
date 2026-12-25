@@ -47,6 +47,18 @@ public static class Icons
     public const string Lyrics = "\uF12E";
     public const string Cover = "\uE91B";
     public const string Filter = "\uE71C";
+    public const string Favourite = "\uEB51";
+    public const string FavouriteRemove = "\uEA92";
+    public const string SuggestLess = "\uE8E0";
+    public const string SuggestNever = "\uE733";
+    public const string Code = "\uE943";
+    public const string Genre = "\uE8EC";
+    public const string Calendar = "\uE787";
+    public const string Recent = "\uE823";
+    public const string Rating = "\uE734";
+    public const string Duration = "\uE916";
+    public const string Source = "\uE8F1";
+    public const string ClearFilter = "\uE894";
     public const string Back = "\uE72B";
 }
 

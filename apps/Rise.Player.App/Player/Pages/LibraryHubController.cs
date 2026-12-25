@@ -38,16 +38,15 @@ public sealed class LibraryHubController
     private bool isIndexing;
     private volatile bool isOutOfDate;
     private bool descending;
-    private bool grouped;
+    private LibraryGrouping grouping;
     private bool isEmpty = true;
     private Dictionary<LibrarySortField, string> sortLabels = new();
     private readonly Dictionary<LibrarySortField, RadioMenuFlyoutItem> sortItems = new();
     private RadioMenuFlyoutItem? ascendingItem;
     private RadioMenuFlyoutItem? descendingItem;
-    private ToggleMenuFlyoutItem? groupItem;
-    private DropDownButton? sourceButton;
-    private Run? sourceText;
-    private readonly Dictionary<LibrarySourceFilter, RadioMenuFlyoutItem> sourceItems = new();
+    private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
+    private LibraryFilterMenu? filter;
+    private ContentUnavailableView? noMatches;
     private IReadOnlyList<LibraryHubEntry> entries = Array.Empty<LibraryHubEntry>();
 
     public IReadOnlyList<LibraryHubEntry> Entries => entries;
@@ -74,7 +73,7 @@ public sealed class LibraryHubController
         this.viewModel = viewModel;
         this.kind = kind;
         sortField = defaultSort;
-        grouped = defaultGrouped;
+        grouping = defaultGrouped ? LibraryGroups.Of(defaultSort) : LibraryGrouping.None;
         this.zoom = zoom;
         this.zoomedIn = zoomedIn;
         this.zoomedOut = zoomedOut;
@@ -100,50 +99,14 @@ public sealed class LibraryHubController
         Refresh();
     }
 
-    /// <summary>
-    /// Lets <paramref name="button"/> choose whose songs the page shows: all, this device's, or the streaming
-    /// service's. The button shows only while the fused library adds songs.
-    /// </summary>
-    public void AttachSourceFilter(DropDownButton button, Run label)
+    /// <summary>Gives <paramref name="button"/> the menu that filters the page. What it shows when nothing is left joins <paramref name="page"/>.</summary>
+    public void AttachFilter(DropDownButton button, Run label, Grid page)
     {
-        sourceButton = button;
-        sourceText = label;
-        var flyout = new MenuFlyout();
-        var group = $"SourceFilter_{kind}";
-        foreach (var filter in Enum.GetValues<LibrarySourceFilter>())
-        {
-            var item = new RadioMenuFlyoutItem { GroupName = group };
-            item.Click += (_, _) => LibrarySourceFilterStore.Set(filter);
-            flyout.Items.Add(item);
-            sourceItems[filter] = item;
-        }
-        flyout.Opening += (_, _) => SyncSourceFilter();
-        button.Flyout = flyout;
-        SyncSourceFilter();
+        filter = new LibraryFilterMenu(kind, button, label, () => viewModel.HubCatalog, RefreshInPlace);
+        noMatches = LibraryFilterMenu.AddNoMatchesView(page, Grid.GetRow(zoom), filter.Clear);
+        // The kept source filter applies from the start.
+        if (filter.IsActive) Refresh();
     }
-
-    private void SyncSourceFilter()
-    {
-        if (sourceButton is null) return;
-        var provider = StreamingLibraryStore.ActiveProvider;
-        sourceButton.Visibility = provider is null ? Visibility.Collapsed : Visibility.Visible;
-        if (provider is not { } service) return;
-
-        foreach (var (filter, item) in sourceItems)
-        {
-            item.Text = SourceLabel(filter, service);
-            item.IsChecked = filter == LibrarySourceFilterStore.Current;
-            item.Icon = filter == LibrarySourceFilter.Streaming ? Controls.ServiceIcons.FromLogo(StreamingLogos.For(service)) : null;
-        }
-        if (sourceText is not null) sourceText.Text = SourceLabel(LibrarySourceFilterStore.Current, service);
-    }
-
-    private static string SourceLabel(LibrarySourceFilter filter, StreamingProvider service) => filter switch
-    {
-        LibrarySourceFilter.Local => Strings.Get("Hub_Source_Local.Text"),
-        LibrarySourceFilter.Streaming => StreamingProviderNames.Of(service),
-        _ => Strings.Get("Hub_Source_All.Text"),
-    };
 
     public MenuFlyout BuildSortMenu(params (string Label, LibrarySortField Field)[] fields)
     {
@@ -169,19 +132,43 @@ public sealed class LibraryHubController
         flyout.Items.Add(descendingItem);
 
         flyout.Items.Add(new MenuFlyoutSeparator());
-        groupItem = new ToggleMenuFlyoutItem { Text = Strings.Get("Hub_Sort_GroupItems"), IsChecked = grouped };
-        groupItem.Click += (_, _) => SetGrouped(groupItem.IsChecked);
-        flyout.Items.Add(groupItem);
+        flyout.Items.Add(BuildGroupMenu(fields));
         flyout.Opening += (_, _) => SyncSortMenu();
         return flyout;
     }
+
+    private MenuFlyoutSubItem BuildGroupMenu((string Label, LibrarySortField Field)[] fields)
+    {
+        groupItems.Clear();
+        var menu = new MenuFlyoutSubItem { Text = Strings.Get("Hub_GroupBy") };
+        Add(Strings.Get("Hub_GroupBy_None"), LibraryGrouping.None);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var (label, field) in fields) Add(label, LibraryGroups.Of(field));
+        if (fields.Any(field => field.Field == LibrarySortField.Year)) Add(Strings.Get("Hub_Filter_Decade"), LibraryGrouping.Decade);
+        if (kind != LibraryHubKind.Videos) Add(Strings.Get("Hub_Source"), LibraryGrouping.Source);
+        return menu;
+
+        void Add(string text, LibraryGrouping by)
+        {
+            var item = new RadioMenuFlyoutItem { Text = text, GroupName = $"GroupBy_{kind}", IsChecked = by == grouping };
+            item.Click += (_, _) => SetGrouping(by);
+            menu.Items.Add(item);
+            groupItems[by] = item;
+        }
+    }
+
+    // While all there is comes from this device, there is one source and nothing to group by it.
+    private LibraryGrouping Grouping =>
+        grouping == LibraryGrouping.Source && StreamingLibraryStore.ActiveProvider is null ? LibraryGrouping.None : grouping;
 
     private void SyncSortMenu()
     {
         foreach (var (field, item) in sortItems) item.IsChecked = field == sortField;
         if (ascendingItem is not null) ascendingItem.IsChecked = !descending;
         if (descendingItem is not null) descendingItem.IsChecked = descending;
-        if (groupItem is not null) groupItem.IsChecked = grouped;
+        foreach (var (by, item) in groupItems) item.IsChecked = by == Grouping;
+        if (groupItems.TryGetValue(LibraryGrouping.Source, out var bySource))
+            bySource.Visibility = (StreamingLibraryStore.ActiveProvider is not null).ToVisibility();
     }
 
     // Adds Small / Medium / Large radio options to a View menu and keeps them in sync with the current size.
@@ -473,15 +460,17 @@ public sealed class LibraryHubController
 
     private void SetSort(LibrarySortField field, bool isDescending)
     {
+        // Groups that are ranges of the sorted list stay so.
+        if (grouping == LibraryGroups.Of(sortField)) grouping = LibraryGroups.Of(field);
         sortField = field;
         descending = isDescending;
         SyncSortMenu();
         Refresh();
     }
 
-    private void SetGrouped(bool value)
+    private void SetGrouping(LibraryGrouping by)
     {
-        grouped = value;
+        grouping = by;
         SyncSortMenu();
         Refresh();
     }
@@ -493,19 +482,17 @@ public sealed class LibraryHubController
     {
         isOutOfDate = false;
         shownItems = viewModel.LibraryIndexer.Items;
-        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, LibrarySourceFilterStore.Scope);
+        entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, filter?.Scope);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
 
-        zoom.CanChangeViews = grouped;
-        if (grouped)
+        var by = Grouping;
+        zoom.CanChangeViews = by != LibraryGrouping.None;
+        if (by != LibraryGrouping.None)
         {
-            var groups = entries
-                .GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
-                .Select(g => new LibraryHubGroup(g.Key, g))
-                .ToList();
+            var groups = LibraryGroups.Build(entries, by, kind, followsSort: by == LibraryGroups.Of(sortField));
             var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
             zoomedIn.ItemsSource = source.View;
-            zoomedOut.ItemsSource = sortField == LibrarySortField.Title ? AlphabetGroups(groups) : groups;
+            zoomedOut.ItemsSource = by == LibraryGrouping.Title ? AlphabetGroups(groups) : groups;
         }
         else
         {
@@ -514,7 +501,7 @@ public sealed class LibraryHubController
         }
 
         if (sortByText is not null) sortByText.Text = SortLabelFor(sortField);
-        SyncSourceFilter();
+        filter?.Sync();
         UpdateLayout();
         EntriesRefreshed?.Invoke(this, EventArgs.Empty);
     }
@@ -546,31 +533,6 @@ public sealed class LibraryHubController
         LibrarySortField.Length => Strings.Get("Hub_Sort_Length"),
         _ => field.ToString(),
     };
-
-    // Groups follow the sort field so each header is a range of the sorted list.
-    private string GroupKey(LibraryHubEntry entry) => sortField switch
-    {
-        LibrarySortField.Title => FirstCharacter(entry.Title),
-        LibrarySortField.Album => OrUnknown(entry.Album),
-        LibrarySortField.Artist => OrUnknown(entry.Artist),
-        LibrarySortField.Genre => OrUnknown(entry.Genre),
-        LibrarySortField.TrackCount => entry.TrackCountText,
-        LibrarySortField.Year => entry.Year == 0 ? UnknownGroup : entry.YearText,
-        LibrarySortField.Created => DayKey(entry.Created),
-        LibrarySortField.Modified => DayKey(entry.Modified),
-        LibrarySortField.Length => entry.LengthText,
-        _ => entry.Title,
-    };
-
-    private static string FirstCharacter(string text) =>
-        text.Length > 0 && char.IsLetter(text[0]) ? char.ToUpperInvariant(text[0]).ToString() : "#";
-
-    private static string UnknownGroup => Strings.Get("Hub_Group_Unknown");
-
-    private static string OrUnknown(string text) => text.Length > 0 ? text : UnknownGroup;
-
-    private static string DayKey(DateTimeOffset date) =>
-        date == default ? UnknownGroup : date.ToLocalTime().ToString("yyyy-MM-dd");
 
     // Picking a group header while zoomed out: once zoomed in, scroll to the first item in that group.
     private void OnViewChangeCompleted(object? sender, SemanticZoomViewChangedEventArgs e)
@@ -616,9 +578,13 @@ public sealed class LibraryHubController
     // Empty libraries show the no-content view in place of the command bar, zoom view and title.
     private void UpdateLayout()
     {
-        bool empty = entries.Count == 0 && !isIndexing;
+        var nothing = entries.Count == 0 && !isIndexing;
+        // Filters that leave nothing can be changed again, so the page keeps its bar and title.
+        var isFilteredOut = nothing && filter is { IsActive: true } && LibraryHubEntries.Build(viewModel.HubCatalog, kind).Count > 0;
+        var empty = nothing && !isFilteredOut;
+        if (noMatches is not null) noMatches.IsOpen = isFilteredOut;
         commandBar.Visibility = !isIndexing && !empty ? Visibility.Visible : Visibility.Collapsed;
-        zoom.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        zoom.Visibility = nothing ? Visibility.Collapsed : Visibility.Visible;
         if (header is not null) header.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         if (emptyView is not null) emptyView.IsOpen = empty;
         if (isEmpty != empty)

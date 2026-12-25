@@ -84,6 +84,32 @@ impl Link {
         })
     }
 
+    /// The HTML that shows it on a web page, as Apple's own site gives it. `None` for an item of the
+    /// listener's library, which has no public page, and for an artist, whom the player cannot show.
+    pub fn embed_code(&self) -> Option<String> {
+        // One song needs only a bar, a video its picture, and anything else room for a list.
+        let (place, height) = match self.kind {
+            LinkKind::Song => ("song", 175),
+            LinkKind::MusicVideo => ("music-video", 371),
+            LinkKind::Album => ("album", 450),
+            LinkKind::Playlist => ("playlist", 450),
+            LinkKind::Station => ("station", 450),
+            LinkKind::Artist => return None,
+        };
+        if self.is_library() {
+            return None;
+        }
+        let (storefront, id) = (&self.storefront, encode_component(&self.id));
+        Some(format!(
+            "<iframe allow=\"autoplay *; encrypted-media *; fullscreen *; clipboard-write\" \
+             frameborder=\"0\" height=\"{height}\" \
+             style=\"width:100%;max-width:660px;overflow:hidden;border-radius:10px;\" \
+             sandbox=\"allow-forms allow-popups allow-same-origin allow-scripts \
+             allow-storage-access-by-user-activation allow-top-navigation-by-user-activation\" \
+             src=\"https://embed.music.apple.com/{storefront}/{place}/{id}\"></iframe>"
+        ))
+    }
+
     /// Whether it names an item in the listener's library rather than the catalogue.
     pub fn is_library(&self) -> bool {
         is_library_id(&self.id)
@@ -255,6 +281,19 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn embed_codes_are_for_what_everyone_can_open() {
+        let code = |url| Link::parse(url).expect("a link").embed_code();
+        let song = code("https://music.apple.com/GB/album/x/123?i=456").expect("code");
+        assert!(song.contains(r#"src="https://embed.music.apple.com/gb/song/456""#));
+        assert!(song.contains(r#"height="175""#) && !song.contains("  "));
+        let station = code("https://music.apple.com/us/station/x/ra.9").expect("code");
+        assert!(station.contains(r#"height="450""#) && station.contains("/us/station/ra.9"));
+        assert!(code("https://music.apple.com/us/playlist/x/pl.u-a").is_some());
+        assert_eq!(code("https://music.apple.com/library/playlist/p.a"), None);
+        assert_eq!(code("https://music.apple.com/us/artist/x/9"), None);
     }
 
     #[test]

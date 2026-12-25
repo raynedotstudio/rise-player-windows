@@ -484,7 +484,8 @@ void rise_hub_catalog_close(RiseHubCatalog *catalog);
 // Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 // trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
 // isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
-// source?}}`, where a source is `local|streaming`, with
+// source?, filter?}}`, where a source is `local|streaming` and a filter `{among?, genre?, decade?,
+// addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
 // kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 // modified|length`. Without a sort entries keep index order.
 //
@@ -1195,6 +1196,16 @@ RiseStatus rise_settings_recent_record(const RiseSettings *settings, const char 
 // # Safety
 // `settings` must be a live handle; `path` null or a valid string argument.
 RiseStatus rise_settings_recent_clear(const RiseSettings *settings, const char *path);
+
+// Answers for what the settings hold in a form of its own: calls the function named `method` with
+// the members of the JSON object `args`, and writes its result as JSON.
+//
+// # Safety
+// `settings` must be a live handle; `method` and `args` valid string arguments; `out` writable.
+RiseStatus rise_settings_call(const RiseSettings *settings,
+                              const char *method,
+                              const char *args,
+                              RiseBuffer *out);
 
 // Interprets a pasted URL. Writes JSON `null` when it is not a recognised link, otherwise
 // `{"service": "appleMusic", "lookupId": "..."}` or

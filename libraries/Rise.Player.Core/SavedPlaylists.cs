@@ -6,6 +6,9 @@ namespace Rise.App.Player;
 /// <summary>A reference to a playlist file, with the user's own cover and description for it.</summary>
 public sealed record SavedPlaylist(string Name, string FilePath, string? CoverPath = null, string? Description = null);
 
+/// <summary>A song to keep with the favourites. The details matter only for one without a file.</summary>
+public sealed record Favourite(string Path, string Title = "", string Artist = "", string Album = "", string? ArtworkUrl = null, long DurationMs = 0);
+
 /// <summary>What a new playlist is made of. The picture at <paramref name="CoverPath"/> is copied.</summary>
 public sealed record NewPlaylist(string Name, string? Description = null, string? CoverPath = null);
 
@@ -77,6 +80,30 @@ public sealed class SavedPlaylists(RiseSettings settings, string folder)
 
     /// <summary>Writes any tracks to a new playlist file.</summary>
     public void Write(string path, string[] entries) => Do("write", With("path", path).Add("entries", entries, Json.StringArray));
+
+    /// <summary>The favourites, which are made when they are not there, with <paramref name="name"/> for a name.</summary>
+    public SavedPlaylist Favourites(string name)
+    {
+        var before = All().Length;
+        var playlist = settings.Playlists(folder, "favourites", With("name", name), Json.SavedPlaylist)!;
+        if (All().Length != before) Changed?.Invoke();
+        return playlist;
+    }
+
+    public bool IsFavourites(SavedPlaylist playlist) =>
+        string.Equals(playlist.FilePath, Path.Combine(folder, "Favourites.m3u8"), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The paths of the favourites, with those whose files are out of reach for now.</summary>
+    public string[] FavouritePaths() => settings.Playlists(folder, "favouritePaths", null, Json.StringArray)!;
+
+    /// <summary>What the streamed favourites are called.</summary>
+    public Favourite[] FavouriteDetails() => settings.Playlists(folder, "favouriteDetails", null, Json.FavouriteArray)!;
+
+    /// <summary>Gives how many were not there yet.</summary>
+    public int AddFavourites(Favourite[] songs) =>
+        settings.Playlists(folder, "addFavourites", With("songs", songs, Json.FavouriteArray), Json.Int32);
+
+    public void RemoveFavourites(string[] paths) => Do("removeFavourites", With("paths", paths, Json.StringArray));
 
     private string? Do(string method, RiseArguments arguments) => settings.Playlists(folder, method, arguments, Json.String);
 

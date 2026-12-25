@@ -34,7 +34,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     public StreamingProviderAccountViewModel Spotify => Providers.First(account => account.Provider == StreamingProvider.Spotify);
 
-    /// <summary>Which service is signed in to, shown without opening the list of them.</summary>
+    /// <summary>Which service is signed in to and how its library is coming along, shown without opening the list of them.</summary>
     [ObservableProperty]
     public partial string AccountDescription { get; set; } = string.Empty;
 
@@ -44,10 +44,6 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     public Visibility ErrorVisibility =>
         string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>The fused library setting's description: what it does, or while it is on, how its library is coming along.</summary>
-    [ObservableProperty]
-    public partial string FusedLibraryDescription { get; set; } = string.Empty;
 
     public void Subscribe()
     {
@@ -70,23 +66,21 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     {
         foreach (var provider in Providers)
             provider.Refresh();
-        AccountDescription = Providers.FirstOrDefault(provider => provider.IsSignedIn) is { } active
-            ? Strings.Format("Settings_StreamingAccounts_SignedIn", active.Name)
-            : Strings.Get("Settings_StreamingAccounts_SignedOut");
-        FusedLibraryDescription = DescribeFusedLibrary(StreamingLibraryStore.Status);
+        Describe();
     }
 
     private void OnLibraryStatusChanged(object? sender, EventArgs e) =>
-        FusedLibraryDescription = DescribeFusedLibrary(StreamingLibraryStore.Status);
+        Describe();
 
-    private static string DescribeFusedLibrary(StreamingLibraryStatus status) => status switch
+    private void Describe() => AccountDescription = StreamingLibraryStore.Status switch
     {
-        { IsReading: true, Provider: not null } => status.ReadingText(),
+        { IsReading: true, Provider: not null } status => status.ReadingText(),
         { Provider: { } provider, ReadFailed: true } =>
-            Strings.Format("Settings_FusedLibrary_Failed.Text", StreamingProviderNames.Of(provider)),
-        { Provider: { } provider } =>
-            Strings.Format("Settings_FusedLibrary_Ready.Text", status.SongCount.ToString("N0"), StreamingProviderNames.Of(provider)),
-        _ => Strings.Get("Settings_FusedLibrary.Description"),
+            Strings.Format("Settings_StreamingLibrary_Failed", StreamingProviderNames.Of(provider)),
+        { Provider: { } provider } status =>
+            Strings.Format("Settings_StreamingLibrary_Ready", status.SongCount.ToString("N0"), StreamingProviderNames.Of(provider)),
+        _ when Providers.FirstOrDefault(provider => provider.IsSignedIn) is { } active => Strings.Format("Settings_StreamingAccounts_SignedIn", active.Name),
+        _ => Strings.Get("Settings_StreamingAccounts_SignedOut"),
     };
 
     private void SetError(string? message) => ErrorMessage = message;

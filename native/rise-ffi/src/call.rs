@@ -163,7 +163,7 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "spotify.planOf" => json_buffer(&spotify::account::plan_of(a.text("product")?)),
 
         // Any service.
-        "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?, a.get("isFused")?)),
+        "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?)),
         "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
         "deezer.searchPage" => json_buffer(&deezer::search_page(a.text("query")?)),
         "deezer.find" => json_buffer(&deezer::find(

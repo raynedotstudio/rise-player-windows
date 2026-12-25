@@ -52,9 +52,14 @@ public sealed partial class PlayerViewModel
 
     private async Task<IReadOnlyList<string>> SuggestSmartQueueAsync(SongTraits seed, HashSet<string> exclude, LibraryCatalog catalogSource)
     {
+        var song = new HubSong(seed.Title, seed.Artist, seed.Genre, seed.Year);
+        var taste = await Task.Run(() => SuggestionStore.Taste(catalogSource.Current));
         if (PlayerSettingsStore.Instance.StreamingEnabled && NetworkStatus.HasInternetAccess())
         {
-            var tracks = await StreamingShell.Client.RecommendAsync(seed, exclude, SmartQueueBatch);
+            // One favourite like the song joins what the service recommends.
+            var favourite = await Task.Run(() => catalogSource.Current?.Similar(song, exclude, taste, onlyFavourites: true, 1, Random.Shared.NextInt64()).Select(Traits).FirstOrDefault());
+            if (favourite is not null) exclude.UnionWith([favourite.Path, favourite.SongKey]);
+            var tracks = await StreamingShell.Client.RecommendAsync(seed, exclude, taste, favourite is null ? SmartQueueBatch : SmartQueueBatch - 1);
             var resolved = await Task.WhenAll(tracks.Select(async track => (Track: track, Path: await ResolvePlayableSafeAsync(track, CancellationToken.None))));
             var paths = new List<string>();
             foreach (var (track, path) in resolved)
@@ -64,13 +69,19 @@ public sealed partial class PlayerViewModel
                 smartQueueAdded.Add(new SongTraits(path, track.Title, track.Artist).SongKey);
                 paths.Add(path);
             }
-            if (paths.Count > 0) return paths;
+            if (paths.Count > 0)
+            {
+                if (favourite is null) return paths;
+                smartQueueAdded.Add(favourite.SongKey);
+                paths.Insert(Random.Shared.Next(paths.Count + 1), favourite.Path);
+                return paths;
+            }
+            if (favourite is not null) exclude.ExceptWith([favourite.Path, favourite.SongKey]);
         }
 
         // Offline, signed out, or nothing recommended: alike songs from the library.
-        var song = new HubSong(seed.Title, seed.Artist, seed.Genre, seed.Year);
         var picks = await Task.Run(() =>
-            catalogSource.Current?.Similar(song, exclude, SmartQueueBatch, Random.Shared.NextInt64()).Select(Traits).ToArray() ?? []);
+            catalogSource.Current?.Similar(song, exclude, taste, onlyFavourites: false, SmartQueueBatch, Random.Shared.NextInt64()).Select(Traits).ToArray() ?? []);
         foreach (var pick in picks) smartQueueAdded.Add(pick.SongKey);
         return picks.Select(pick => pick.Path).ToArray();
     }
@@ -85,11 +96,12 @@ public sealed partial class PlayerViewModel
         return exclude;
     }
 
-    // What is known about the song playing: its library tags (genre and year too) for a local file, otherwise the
+    // What is known about the song playing: its library tags (genre and year too) when it is in the library, otherwise the
     // details it was queued with.
     private SongTraits SeedTraits(string path, RiseHubCatalog? catalog)
     {
-        if (!MediaSource.IsOnline(path) && catalog?.RowsForPaths(new[] { path }).FirstOrDefault() is { } row)
+        // A row without a date is not in the library: it says no more than the file's name.
+        if (catalog?.RowsForPaths(new[] { path }).FirstOrDefault() is { } row && (row.ModifiedMs != 0 || !MediaSource.IsOnline(path)))
             return Traits(row) with { Path = path };
         if (streaming.Find(path) is { } remote)
             return new SongTraits(path, remote.Title, remote.Artist, remote.Album);

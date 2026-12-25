@@ -95,7 +95,8 @@ pub unsafe extern "C" fn rise_hub_catalog_close(catalog: *mut RiseHubCatalog) {
 /// Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 /// trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
 /// isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
-/// source?}}`, where a source is `local|streaming`, with
+/// source?, filter?}}`, where a source is `local|streaming` and a filter `{among?, genre?, decade?,
+/// addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
 /// kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 /// modified|length`. Without a sort entries keep index order.
 ///
@@ -206,9 +207,13 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "similar" => json_buffer(&catalog.similar(
             &a.get("song")?,
             &a.get::<Vec<_>>("exclude")?,
+            &a.get("taste")?,
+            a.get("onlyFavourites")?,
             a.get("count")?,
             a.get("seed")?,
         )),
+        // What there is to filter a section by: `genres`, `decades` and `hasRatings`.
+        "filterChoices" => json_buffer(&catalog.filter_choices(a.get("kind")?)),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
     }
 }

@@ -180,18 +180,27 @@ public sealed class StreamingClient : IDisposable
     public Task<string?> StorePageAsync(string path, CancellationToken cancellationToken = default) =>
         AskAsync("storePage", With("path", path), Json.String, cancellationToken);
 
+    /// <summary>
+    /// The HTML that shows an item of Apple Music on a web page, by its link or queue path; null when Apple has no public
+    /// page for it. Throws as the class says.
+    /// </summary>
+    /// <param name="ofAlbum">The item is a song that stands for its album.</param>
+    public Task<string?> EmbedCodeAsync(string item, bool ofAlbum, CancellationToken cancellationToken = default) =>
+        AskAsync("embedCode", With("item", item).Add("ofAlbum", ofAlbum, Json.Boolean), Json.String, cancellationToken);
+
     /// <summary>A Deezer page to share; null when Deezer does not have it, or does not answer soon.</summary>
     public Task<string?> DeezerPageAsync(DeezerItemKind kind, string title, string artist, CancellationToken cancellationToken = default) =>
         AskAsync("deezerPage", Named(title, artist).Add("kind", kind, Json.DeezerItemKind), Json.String, cancellationToken);
 
     /// <summary>
     /// Up to <paramref name="count"/> songs to play after <paramref name="seed"/>. <paramref name="exclude"/> holds the
-    /// paths and <see cref="SongTraits.SongKey"/>s of songs not to give. Spotify is asked only while its songs can play here.
+    /// paths and <see cref="SongTraits.SongKey"/>s of songs not to give; <paramref name="taste"/> is from
+    /// <see cref="RiseSettings.Taste"/>. Spotify is asked only while its songs can play here.
     /// </summary>
     public async Task<IReadOnlyList<MusicTrack>> RecommendAsync(
-        SongTraits seed, IEnumerable<string> exclude, int count, CancellationToken cancellationToken = default) =>
+        SongTraits seed, IEnumerable<string> exclude, JsonElement taste, int count, CancellationToken cancellationToken = default) =>
         await AskAsync("recommend", With("seed", new SeedDto(seed.Path, seed.Title, seed.Artist), Json.SeedDto)
-            .Add("exclude", exclude.ToArray(), Json.StringArray).Add("count", count),
+            .Add("exclude", exclude.ToArray(), Json.StringArray).Add("taste", taste, Json.JsonElement).Add("count", count),
             Json.MusicTrackArray, cancellationToken).ConfigureAwait(false) ?? [];
 
     /// <summary>What MusicBrainz knows of the audio CD with this disc id.</summary>

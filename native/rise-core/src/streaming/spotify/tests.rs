@@ -465,39 +465,6 @@ fn the_library_is_read_by_kind() {
     let json = r#"{
   "data": {
     "me": {
-      "libraryV3": {
-        "items": [
-          {
-            "item": {
-              "__typename": "PlaylistResponseWrapper",
-              "data": { "uri": "spotify:playlist:p1", "name": "My Playlist" }
-            }
-          },
-          {
-            "item": {
-              "__typename": "AlbumResponseWrapper",
-              "data": { "uri": "spotify:album:a1", "name": "My Album", "artists": { "items": [ { "profile": { "name": "Artist" } } ] } }
-            }
-          },
-          {
-            "item": {
-              "__typename": "ArtistResponseWrapper",
-              "data": { "uri": "spotify:artist:r1", "profile": { "name": "My Artist" } }
-            }
-          }
-        ]
-      }
-    }
-  }
-}"#;
-    let library = home::parse_library(json.as_bytes()).expect("readable");
-    assert_eq!(titles(&library.playlists), ["My Playlist"]);
-    assert_eq!(titles(&library.albums), ["My Album"]);
-    assert_eq!(titles(&library.artists), ["My Artist"]);
-
-    let json = r#"{
-  "data": {
-    "me": {
       "library": {
         "tracks": {
           "items": [

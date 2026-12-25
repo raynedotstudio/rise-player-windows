@@ -43,6 +43,11 @@ internal static class QueueMenus
         if (ITunesStore.CanShow(item.Path)) flyout.Items.Add(ITunesStore.MenuItem(item.Path, model));
         if (PlayerViewModel.CanShareMedia(item.Path))
             flyout.Items.Add(Item("Menu_Share.Text", Icons.Share, () => model.Run(() => model.ShareMediaAsync(item.Path, item.Title, item.Artist))));
+        if (EmbedCode.CanCopy(item.Path)) flyout.Items.Add(EmbedCode.MenuItem(item.Path, ofAlbum: false, model));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var before = flyout.Items.Count;
+        SongTasteMenu.AddTo(flyout.Items, entry, model);
+        if (flyout.Items.Count > before) flyout.Items.Add(new MenuFlyoutSeparator());
         // Only files on this PC have a location; streamed items leave the item out rather than greying it.
         if (MediaSource.Allows(item.Path, MediaActions.ShowInExplorer))
             flyout.Items.Add(Item("Menu_Open_File_Location.Text", Icons.OpenFolder, model.OpenQueueItemFileLocationCommand, item, System.IO.File.Exists(item.Path)));

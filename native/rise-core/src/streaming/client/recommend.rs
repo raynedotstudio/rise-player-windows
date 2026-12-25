@@ -11,12 +11,14 @@ use super::net::Request;
 use super::spotify::as_web_player;
 use super::{random_seed, Client, Failure};
 use crate::playback::queue::XorShift64Star;
+use crate::playback::smart::{is_held_back, song_key};
+use crate::playback::taste::{Liking, Taste};
 use crate::streaming::apple::api;
-use crate::streaming::apple::link::{is_numeric, song_id_of};
+use crate::streaming::apple::link::{is_numeric, queue_path, song_id_of};
 use crate::streaming::model::{Provider, Track};
 use crate::streaming::spotify::{id_of, search, TRACK_PREFIX};
 use crate::tasks::at_once;
-use crate::text::{is_blank, match_key};
+use crate::text::is_blank;
 
 const RADIO: &str = "https://spclient.wg.spotify.com/radio-apollo/v3";
 const SIMILAR_ARTISTS: usize = 4;
@@ -32,9 +34,34 @@ pub struct Seed {
     pub artist: String,
 }
 
-/// The same song from any source has the same key.
-fn song_key(track: &Track) -> String {
-    format!("{}|{}", match_key(&track.title), match_key(&track.artist))
+/// Leaves out the songs never to suggest, and moves favourites forward and most of those to suggest
+/// less to the end. The rest keep their order, which mixes the artists.
+fn by_taste(tracks: Vec<Track>, taste: &Taste, random: &mut XorShift64Star) -> Vec<Track> {
+    let mut placed: Vec<(u8, Track)> = tracks
+        .into_iter()
+        .filter_map(|track| {
+            let path = track
+                .apple_music_id
+                .as_deref()
+                .and_then(queue_path)
+                .or_else(|| {
+                    track
+                        .spotify_id
+                        .as_ref()
+                        .map(|id| format!("{TRACK_PREFIX}{id}"))
+                });
+            let path = path.unwrap_or_default();
+            let place = match taste.of(&path, &track.title, &track.artist) {
+                Liking::Never => return None,
+                Liking::Favourite => 0,
+                Liking::Less if is_held_back(random) => 2,
+                _ => 1,
+            };
+            Some((place, track))
+        })
+        .collect();
+    placed.sort_by_key(|(place, _)| *place);
+    placed.into_iter().map(|(_, track)| track).collect()
 }
 
 fn shuffle<T>(items: &mut [T], random: &mut XorShift64Star) {
@@ -46,11 +73,12 @@ fn shuffle<T>(items: &mut [T], random: &mut XorShift64Star) {
 impl Client {
     /// Up to `count` songs to play after `seed`. The service it comes from is asked first, then the
     /// other. `exclude` holds the paths, and the title and artist keys, of songs not to give.
-    /// Spotify is only asked while its songs can play here.
+    /// `taste` has what the listener said about songs. Spotify is only asked while its songs can play here.
     pub async fn recommend(
         self: &Arc<Self>,
         seed: &Seed,
         exclude: &HashSet<String>,
+        taste: &Taste,
         count: usize,
     ) -> Vec<Track> {
         let mut services = [Provider::Spotify, Provider::AppleMusic];
@@ -76,10 +104,11 @@ impl Client {
                 }
             };
             let mut known = HashSet::new();
-            let mut fresh: Vec<Track> = tracks
+            let mut random = XorShift64Star::new(random_seed());
+            let mut fresh: Vec<Track> = by_taste(tracks, taste, &mut random)
                 .into_iter()
                 .filter(|track| {
-                    let key = song_key(track);
+                    let key = song_key(&track.title, &track.artist);
                     !exclude.contains(&key) && known.insert(key)
                 })
                 .collect();

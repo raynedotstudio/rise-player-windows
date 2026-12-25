@@ -94,7 +94,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
             if (e.PropertyName == nameof(ArtistCatalogViewModel.LatestRelease)) LayOutHighlights();
         };
         // Asked for before the page is built and shown, so the answers are here, or nearly, by the time it is.
-        if (settings.FusedLibrary) Catalog.Prefetch();
+        if (PlayerSettingsStore.Instance.StreamingEnabled) Catalog.Prefetch();
         heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
         ArtistName.Text = artistName;
         ShowLibrary(libraryItems);
@@ -193,7 +193,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // list if the page was left while it was loading.
     private void ResumeCatalog()
     {
-        if (!settings.FusedLibrary) return;
+        if (!PlayerSettingsStore.Instance.StreamingEnabled) return;
         if (!Catalog.IsLoaded) viewModel.Run(LoadCatalogAsync);
         else if (ContentSwitch.SelectedIndex == 1) viewModel.Run(LoadAllSongsAsync);
     }

@@ -191,8 +191,26 @@ public sealed class StreamingClientTests
         Assert.IsTrue(catalog.HasArtist("sky artist"));
         Assert.IsFalse(catalog.HasArtist("Nobody"));
         var song = new HubSong("Cloud Song", "Sky Artist", "Pop", 2024);
-        Assert.AreEqual("Rain Song", catalog.Similar(song, (string[])["applemusic://song/i.1"], 5, 1).Single().Title);
-        Assert.AreEqual(0, catalog.Similar(song, (string[])["applemusic://song/i.1", "applemusic://song/i.2"], 5, 1).Length);
+        using var settings = Rise.Library.Native.RiseSettings.Open(Path.Combine(folder, "taste.json"), out _);
+        var rain = new NamedSong("applemusic://song/i.2", "Rain Song", "Sky Artist");
+        HubEntry[] Similar(bool onlyFavourites = false, params string[] exclude) =>
+            catalog.Similar(song, exclude, settings.Taste([rain]), onlyFavourites, 5, 1);
+        Assert.AreEqual("Rain Song", Similar(exclude: "applemusic://song/i.1").Single().Title);
+        Assert.AreEqual("Rain Song", Similar(onlyFavourites: true).Single().Title);
+        Assert.AreEqual(0, Similar(false, "applemusic://song/i.1", "applemusic://song/i.2").Length);
+
+        Assert.AreEqual(Suggest.Normally, settings.SaidOf([rain]));
+        settings.SetSuggest([rain], Suggest.Never);
+        Assert.AreEqual(Suggest.Never, settings.SaidOf([rain]));
+        Assert.AreEqual(new HeldBack(0, 1), settings.HeldBack());
+        Assert.AreEqual(0, Similar(exclude: "applemusic://song/i.1").Length);
+        settings.ClearSuggestions();
+        Assert.AreEqual(new HeldBack(0, 0), settings.HeldBack());
+
+        var choices = catalog.FilterChoices(LibraryHubKind.Songs);
+        var filter = new HubFilter { Among = [rain.Path], Decade = choices.Decades.FirstOrDefault() is var decade and not 0 ? decade : null };
+        Assert.AreEqual("Rain Song", catalog.Entries(LibraryHubKind.Songs, scope: new HubScope(Filter: filter)).Single().Title);
+        Assert.AreEqual(0, catalog.Entries(LibraryHubKind.Songs, scope: new HubScope(Filter: new HubFilter { Genre = "None such" })).Length);
     }
 
     [TestMethod]

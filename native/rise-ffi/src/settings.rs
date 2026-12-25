@@ -8,14 +8,16 @@ use std::ffi::c_char;
 use std::path::Path;
 use std::sync::Mutex;
 
+use rise_core::playback::taste::{NamedSong, Suggestions};
 use rise_core::playback::{RecentItem, ResumeStart};
 use rise_core::settings::{Opened, Store};
 use serde_json::Value;
 
 use crate::abi::{
-    guard, handle_arg, json_arg, json_buffer, lock, opt_str_arg, str_arg, write_out, FfiResult,
-    RiseBuffer, RiseStatus,
+    guard, handle_arg, json_arg, json_buffer, lock, opt_str_arg, str_arg, write_out, FfiError,
+    FfiResult, RiseBuffer, RiseStatus,
 };
+use crate::call::Args;
 
 /// An open settings file. Opaque to callers.
 #[derive(Debug)]
@@ -449,6 +451,46 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// Answers for what the settings hold in a form of its own: calls the function named `method` with
+/// the members of the JSON object `args`, and writes its result as JSON.
+///
+/// # Safety
+/// `settings` must be a live handle; `method` and `args` valid string arguments; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_settings_call(
+    settings: *const RiseSettings,
+    method: *const c_char,
+    args: *const c_char,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (settings, method, a) = unsafe {
+            (
+                handle_arg(settings, "settings")?,
+                str_arg(method, "method")?,
+                Args(json_arg(args, "args")?),
+            )
+        };
+        let suggestions = Suggestions::new(&settings.0);
+        let songs = || a.get::<Vec<NamedSong>>("songs");
+        let answer = match method {
+            // Which songs may be suggested: `normally`, `less` or `never`. Null when they differ.
+            "suggestions.saidOf" => json_buffer(&suggestions.said_of(&songs()?)),
+            "suggestions.set" => json_buffer(&suggestions.set(&songs()?, a.get("suggest")?)?),
+            "suggestions.count" => json_buffer(&suggestions.count()),
+            "suggestions.clear" => json_buffer(&suggestions.clear()?),
+            // For `similar` and `recommend`. The songs are the favourites.
+            "suggestions.taste" => json_buffer(&suggestions.taste(&songs()?)),
+            _ => Err(FfiError::invalid(format!(
+                "settings have no method `{method}`"
+            ))),
+        }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, answer, "out") }
+    })
 }
 
 #[cfg(test)]

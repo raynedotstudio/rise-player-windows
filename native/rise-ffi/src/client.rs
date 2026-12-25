@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rise_core::extensions::store::Store;
 use rise_core::lyrics::services::Service;
+use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
     Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Session,
@@ -668,6 +669,13 @@ impl Question<'_> {
                 let path = text("path")?;
                 self.try_run(async move { c.store_page(&path, c.known_song(&path)).await })
             }
+            // `ofAlbum` is for a song that stands for its album.
+            "embedCode" => {
+                let (item, of_album) = (text("item")?, a.get("ofAlbum")?);
+                self.try_run(
+                    async move { c.embed_code(&item, of_album, c.known_song(&item)).await },
+                )
+            }
             "deezerPage" => {
                 let (title, artist) = (text("title")?, text("artist")?);
                 let kind = a.get("kind")?;
@@ -675,8 +683,8 @@ impl Question<'_> {
             }
             "recommend" => {
                 let (seed, exclude) = (a.get("seed")?, a.get("exclude")?);
-                let count = a.get("count")?;
-                self.run(async move { c.recommend(&seed, &exclude, count).await })
+                let (taste, count) = (a.get::<Taste>("taste")?, a.get("count")?);
+                self.run(async move { c.recommend(&seed, &exclude, &taste, count).await })
             }
 
             "discRelease" => {

@@ -563,6 +563,36 @@ fn an_unreadable_spotify_track_still_has_its_title() {
     assert_eq!(found.problem, Some(Problem::NoTracks));
 }
 
+#[test]
+fn an_embed_code_needs_a_public_page() {
+    let stage = Stage::apple();
+    stage
+        .reply(
+            "me/library/songs/i.1",
+            200,
+            json!({ "data": [{ "id": "i.1", "type": "library-songs",
+                "attributes": { "name": "Song", "artistName": "Band" },
+                "relationships": { "catalog": { "data": [{ "id": "77", "type": "songs" }] } } }] }),
+        )
+        .reply(
+            "me/library/playlists/p.1",
+            200,
+            json!({ "data": [{ "id": "p.1" }] }),
+        );
+    let code = |item: &'static str| {
+        run!(stage, |client| client.embed_code(item, false, None)).expect("answered")
+    };
+    let song = code("applemusic://song/i.1").expect("the song's page");
+    assert!(song.contains("/song/77") && song.starts_with("<iframe"));
+    assert!(code("applemusic://station/ra.5")
+        .expect("a station")
+        .contains("ra.5"));
+    // This one was never shared.
+    assert_eq!(code("https://music.apple.com/library/playlist/p.1"), None);
+    assert_eq!(code("https://music.apple.com/gb/artist/band/5"), None);
+    assert_eq!(code("C:\\song.mp3"), None);
+}
+
 fn album(id: &str, name: &str) -> Value {
     json!({ "id": id, "type": "albums", "attributes": { "name": name, "artistName": "Band" } })
 }
@@ -696,15 +726,15 @@ fn a_shelf_that_is_refused_only_leaves_a_gap() {
     let stage = Stage::apple();
     stage
         .reply(
-            "library/playlists",
+            "me/recent/played?limit=10",
             200,
             json!({ "data": [{ "id": "p.1",
             "type": "library-playlists", "attributes": { "name": "Mine" } }] }),
         )
-        .reply("library/albums", 403, "");
+        .reply("me/history/heavy-rotation", 403, "");
     let feed = run!(stage, |client| async move {
         client
-            .home(Provider::AppleMusic, Tab::Library, "gb", &titles())
+            .home(Provider::AppleMusic, Tab::ListenNow, "gb", &titles())
             .await
     })
     .expect("feed");
@@ -836,7 +866,9 @@ fn similar_artists_songs_follow_a_song() {
     };
     let exclude: HashSet<String> = ["song200|band".to_owned()].into();
     let songs = run!(stage, |client| async move {
-        client.recommend(&seed, &exclude, 4).await
+        let taste = r#"{ "never": ["song201|band"], "favourites": ["song304|band"] }"#;
+        let taste = serde_json::from_str(taste).expect("taste");
+        client.recommend(&seed, &exclude, &taste, 4).await
     });
     assert_eq!(songs.len(), 4);
     let ids: Vec<u32> = songs
@@ -849,7 +881,7 @@ fn similar_artists_songs_follow_a_song() {
                 .expect("id")
         })
         .collect();
-    assert!(ids.iter().all(|id| *id > 200), "{ids:?}");
+    assert!(ids.iter().all(|id| *id > 201), "{ids:?}");
     assert!(ids.iter().any(|id| *id < 300) && ids.iter().any(|id| *id >= 300));
 }
 

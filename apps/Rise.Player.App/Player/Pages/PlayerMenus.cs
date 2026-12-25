@@ -200,8 +200,10 @@ internal sealed class PlayerMenus : IDisposable
         // Share, Cast
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
             () => model.CanShareCurrent, TransportControl.Share, ShareCurrentMedia, context);
+        ComposeEmbedCode(items);
         AddBarOverflow(items, Strings.Get("Menu_Cast.Text"), Icons.Cast, null,
             () => model.HasMedia, TransportControl.Cast, () => CastFlyoutHelper.ShowCastFlyout(Options.Target ?? Context.Target, model), context);
+        ComposeTaste(items, context ? Context : Options);
 
         AddSeparator(items);
 
@@ -238,6 +240,36 @@ internal sealed class PlayerMenus : IDisposable
             }
             item.Visibility = (hasPage && navigate() is not null && (hubOpen?.Invoke() ?? false)).ToVisibility();
         });
+    }
+
+    private void ComposeEmbedCode(IList<MenuFlyoutItemBase> items)
+    {
+        var item = MenuIcons.Item(Strings.Get("Menu_CopyEmbedCode"), Icons.Code, () => { if (model.Properties?.Path is { } path) EmbedCode.Copy(path, ofAlbum: false, model); });
+        items.Add(item);
+        string? decidedPath = null;
+        item.Visibility = Visibility.Collapsed;
+        updates.Add(() =>
+        {
+            if (model.Properties?.Path is var path && path == decidedPath) return;
+            decidedPath = path;
+            item.Visibility = EmbedCode.CanCopy(path).ToVisibility();
+        });
+    }
+
+    // What the items offer depends on what was said of the song before, so they are made each time the menu opens.
+    private void ComposeTaste(IList<MenuFlyoutItemBase> items, MenuFlyout menu)
+    {
+        AddSeparator(items);
+        var place = items[^1];
+        var shown = new List<MenuFlyoutItemBase>();
+        menu.Opening += (_, _) =>
+        {
+            foreach (var old in shown) items.Remove(old);
+            shown.Clear();
+            if (model.NowPlayingEntry() is { } playing) SongTasteMenu.AddTo(shown, playing, model);
+            var at = items.IndexOf(place) + 1;
+            foreach (var item in shown) items.Insert(at++, item);
+        };
     }
 
     private void ComposeITunesStore(IList<MenuFlyoutItemBase> items)

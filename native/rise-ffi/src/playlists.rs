@@ -76,6 +76,13 @@ fn call(
             let text: Option<String> = a.get("description")?;
             return json_buffer(&playlists.set_description(&playlist()?, text.as_deref())?);
         }
+        // The favourites, which are made when they are not there, with `name` for a name.
+        "favourites" => return json_buffer(&playlists.favourites(a.text("name")?)?),
+        "favouritePaths" => return json_buffer(&playlists.favourite_paths()?),
+        "favouriteDetails" => return json_buffer(&playlists.favourite_details()),
+        // Gives how many were not there yet.
+        "addFavourites" => return json_buffer(&playlists.add_favourites(a.get("songs")?)?),
+        "removeFavourites" => playlists.remove_favourites(&a.get::<Vec<_>>("paths")?)?,
         "rename" => playlists.rename(&playlist()?.file_path, a.text("name")?)?,
         "remove" => playlists.remove(&playlist()?.file_path)?,
         "append" => service::append(&playlist()?, a.get("entries")?)?,

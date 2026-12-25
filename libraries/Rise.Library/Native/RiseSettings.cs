@@ -32,6 +32,20 @@ public enum SettingsOpened
     Recovered = 2,
 }
 
+/// <summary>How often Smart queue suggests a song.</summary>
+public enum Suggest
+{
+    Normally,
+    Less,
+    Never,
+}
+
+/// <summary>A song as Smart queue knows it: by its name, so that it is the same one from any source.</summary>
+public sealed record NamedSong(string Path, string Title, string Artist);
+
+/// <summary>How many songs are suggested less, and how many never.</summary>
+public sealed record HeldBack(int Less, int Never);
+
 /// <summary>What a view that changes a setting has to know of it.</summary>
 /// <param name="Choices">All it can be; empty when that is not a list.</param>
 public sealed record SettingRule(JsonElement Default, int? Min, int? Max, int? Step, JsonElement[] Choices)
@@ -197,6 +211,36 @@ public sealed class RiseSettings : IDisposable
         finally
         {
             if (isHeld) index!.DangerousRelease();
+        }
+    }
+
+    /// <summary>
+    /// How often these songs are suggested, or null when that is not the same for all of them.
+    /// </summary>
+    public Suggest? SaidOf(IEnumerable<NamedSong> songs) => Ask("suggestions.saidOf", Songs(songs), RiseJsonContext.Default.NullableSuggest);
+
+    public void SetSuggest(IEnumerable<NamedSong> songs, Suggest suggest) =>
+        Ask("suggestions.set", Songs(songs).Add("suggest", suggest, RiseJsonContext.Default.Suggest), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>How many songs are held back.</summary>
+    public HeldBack HeldBack() => Ask("suggestions.count", new RiseArguments(), RiseJsonContext.Default.HeldBack)!;
+
+    /// <summary>Lets every song be suggested again.</summary>
+    public void ClearSuggestions() => Ask("suggestions.clear", new RiseArguments(), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>What to suggest more, less and never, as <see cref="RiseHubCatalog.Similar"/> takes it.</summary>
+    public JsonElement Taste(IEnumerable<NamedSong> favourites) =>
+        Ask("suggestions.taste", Songs(favourites), RiseJsonContext.Default.JsonElement);
+
+    private static RiseArguments Songs(IEnumerable<NamedSong> songs) =>
+        new RiseArguments().Add("songs", songs.ToArray(), RiseJsonContext.Default.NamedSongArray);
+
+    private unsafe T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> type)
+    {
+        fixed (byte* args = arguments.Finish())
+        {
+            Check(RiseNative.rise_settings_call(_handle, method, args, out var answer));
+            return TakeJson(answer, type);
         }
     }
 

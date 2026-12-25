@@ -11,8 +11,6 @@ public enum ExploreTab
     New,
     Radio,
     Charts,
-    /// <summary>What the listener has saved on the service.</summary>
-    Library,
     /// <summary>Spotify's Home.</summary>
     Home,
     LikedSongs
@@ -21,10 +19,10 @@ public enum ExploreTab
 public static class ExploreTabs
 {
     /// <summary>
-    /// The tabs for the service signed in to; none without one. While the libraries are fused, what the listener has
-    /// saved is already among their own music, so there is no tab for it.
+    /// The tabs for the service signed in to; none without one. What the listener has saved is among their own music, so
+    /// there is no tab for it.
     /// </summary>
-    public static IReadOnlyList<ExploreTab> For(StreamingProvider? signedIn, bool isFused) =>
+    public static IReadOnlyList<ExploreTab> For(StreamingProvider? signedIn) =>
         Ask("streaming.exploreTabs",
-            With("signedIn", signedIn, Json.NullableStreamingProvider).Add("isFused", isFused, Json.Boolean), Json.ExploreTabArray)!;
+            With("signedIn", signedIn, Json.NullableStreamingProvider), Json.ExploreTabArray)!;
 }

@@ -55,6 +55,24 @@ public sealed class SavedPlaylistsTests
     }
 
     [TestMethod]
+    public void TheFavourites_AreMadeOnceAndKnowStreamedSongs()
+    {
+        var made = playlists.Favourites("Favourites");
+        Assert.AreEqual(made, playlists.Favourites("Other"));
+        Assert.AreEqual(1, changes);
+        Assert.IsTrue(playlists.IsFavourites(made));
+        Assert.ThrowsExactly<RiseCoreException>(() => playlists.Remove(made));
+
+        var streamed = new Favourite("applemusic://song/1", "One", "Band", "Album", "https://a.example/1.jpg", 1000);
+        Assert.AreEqual(2, playlists.AddFavourites([streamed, new Favourite(Song("a.mp3"))]));
+        Assert.AreEqual(0, playlists.AddFavourites([streamed]));
+        Assert.AreEqual(streamed, playlists.FavouriteDetails().Single());
+        CollectionAssert.AreEqual(new[] { streamed.Path, Song("a.mp3") }, playlists.FavouritePaths());
+        playlists.RemoveFavourites([streamed.Path]);
+        CollectionAssert.AreEqual(new[] { Song("a.mp3") }, playlists.Entries(made));
+    }
+
+    [TestMethod]
     [DataRow("Björk – \"Jóga\" \\ <b>&amp;</b>")]
     [DataRow("東京 🎵 İstanbul")]
     [DataRow("line\nbreak\ttab")]

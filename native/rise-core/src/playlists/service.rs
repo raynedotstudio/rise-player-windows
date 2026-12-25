@@ -1,6 +1,6 @@
 //! The listener's playlists: the list of them in the settings, and what is done with their files.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::saved::{self, SavedPlaylist};
-use super::{read, write, Playlist, PlaylistFormat};
+use super::{decode, read, write, write_atomic, Playlist, PlaylistFormat};
 use crate::error::{CoreError, CoreResult};
 use crate::library::service::Library;
+use crate::media::source;
 use crate::settings::Store;
 use crate::tasks::lock;
 use crate::text::same_ignoring_case;
@@ -54,6 +55,23 @@ pub struct Summary {
     pub duration_ms: i64,
     /// Why the file could not be read.
     pub problem: Option<String>,
+}
+
+/// The favourites keep their file's name whatever the listener calls them.
+const FAVOURITES: &str = "Favourites.m3u8";
+/// What the streamed songs among the favourites are called. A playlist's file holds only paths.
+const FAVOURITE_DETAILS: &str = ".favourites.json";
+
+/// A song to keep with the favourites. The details matter only for one without a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Favourite {
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub artwork_url: Option<String>,
+    pub duration_ms: i64,
 }
 
 /// Reads a playlist's file, with reasons a listener can be shown.
@@ -162,6 +180,104 @@ impl<'a> Playlists<'a> {
         Ok(Some(playlist))
     }
 
+    fn favourites_file(&self) -> PathBuf {
+        self.folder.join(FAVOURITES)
+    }
+
+    fn is_favourites(&self, path: &str) -> bool {
+        same_ignoring_case(&self.favourites_file().to_string_lossy(), path)
+    }
+
+    /// The favourites, which every listener has. They are made, first in the list, when they are not
+    /// there; `name` is what to call them then.
+    pub fn favourites(&self, name: &str) -> CoreResult<SavedPlaylist> {
+        let file = self.favourites_file();
+        let path = file.to_string_lossy().into_owned();
+        {
+            let _changing = lock(&CHANGING);
+            if !file.exists() {
+                std::fs::create_dir_all(&self.folder)
+                    .map_err(|e| CoreError::io(&self.folder, e))?;
+                save(&path, &[], None)?;
+            }
+        }
+        let is_it = |playlist: &SavedPlaylist| same_ignoring_case(&playlist.file_path, &path);
+        if let Some(known) = self.all().into_iter().find(is_it) {
+            return Ok(known);
+        }
+        let playlist = SavedPlaylist {
+            name: name.to_owned(),
+            file_path: path,
+            cover_path: None,
+            description: None,
+        };
+        self.change(|list| list.insert(0, playlist.clone()))?;
+        Ok(playlist)
+    }
+
+    /// The paths of the favourites, with those whose files are out of reach for now: a drive that is
+    /// not plugged in does not cost a song its place.
+    pub fn favourite_paths(&self) -> CoreResult<Vec<String>> {
+        let file = self.favourites_file();
+        match std::fs::read(&file) {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                Ok(decode(PlaylistFormat::M3u8, &text)?.entries)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(CoreError::io(&file, error)),
+        }
+    }
+
+    /// What the streamed favourites are called.
+    pub fn favourite_details(&self) -> Vec<Favourite> {
+        let json = std::fs::read(self.folder.join(FAVOURITE_DETAILS)).unwrap_or_default();
+        serde_json::from_slice(&json).unwrap_or_default()
+    }
+
+    /// Adds songs to the favourites, but for those that are there, and gives how many were added.
+    pub fn add_favourites(&self, songs: Vec<Favourite>) -> CoreResult<usize> {
+        let _changing = lock(&CHANGING);
+        let mut paths = self.favourite_paths()?;
+        let mut known: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+        let new: Vec<Favourite> = songs
+            .into_iter()
+            .filter(|song| !song.path.trim().is_empty() && known.insert(song.path.to_lowercase()))
+            .collect();
+        let added = new.len();
+        paths.extend(new.iter().map(|song| song.path.clone()));
+        self.save_favourites(&paths, new)?;
+        Ok(added)
+    }
+
+    pub fn remove_favourites(&self, paths: &[String]) -> CoreResult<()> {
+        let _changing = lock(&CHANGING);
+        let gone: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+        let mut kept = self.favourite_paths()?;
+        kept.retain(|path| !gone.contains(&path.to_lowercase()));
+        self.save_favourites(&kept, Vec::new())
+    }
+
+    fn save_favourites(&self, paths: &[String], new: Vec<Favourite>) -> CoreResult<()> {
+        std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
+        save(&self.favourites_file().to_string_lossy(), paths, None)?;
+        let is_online = |path: &str| source::kinds_of(path) & source::is::ONLINE != 0;
+        let mut details: BTreeMap<String, Favourite> = self
+            .favourite_details()
+            .into_iter()
+            .chain(new)
+            .filter(|song| is_online(&song.path))
+            .map(|song| (song.path.to_lowercase(), song))
+            .collect();
+        let kept: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+        details.retain(|path, _| kept.contains(path));
+        let json = serde_json::to_vec(&details.into_values().collect::<Vec<_>>());
+        write_atomic(
+            &self.folder.join(FAVOURITE_DETAILS),
+            &json.unwrap_or_default(),
+        )
+    }
+
     /// Only the name in the list: the file keeps its own.
     pub fn rename(&self, path: &str, name: &str) -> CoreResult<()> {
         self.change(|list| {
@@ -174,6 +290,10 @@ impl<'a> Playlists<'a> {
 
     /// Takes a playlist out of the list. Its file stays; the copy of its cover goes.
     pub fn remove(&self, path: &str) -> CoreResult<()> {
+        if self.is_favourites(path) {
+            let why = "The favourites can be emptied, but not removed.";
+            return Err(CoreError::Refused(why.into()));
+        }
         let removed = self.change(|list| saved::remove(list, path))?;
         if let Some(cover) = removed.and_then(|playlist| playlist.cover_path) {
             self.drop_cover(&cover);
@@ -242,9 +362,12 @@ impl<'a> Playlists<'a> {
             return Ok(Vec::new());
         }
         let items = library.map_or_else(|| Ok(Vec::new()), Library::all_items)?;
-        let durations: HashMap<String, i64> = items
-            .iter()
-            .map(|item| (item.path.to_lowercase(), item.duration_ms))
+        // Streamed favourites are in no library, so their own running times count.
+        let streamed = self.favourite_details();
+        let streamed = streamed.iter().map(|song| (&song.path, song.duration_ms));
+        let durations: HashMap<String, i64> = streamed
+            .chain(items.iter().map(|item| (&item.path, item.duration_ms)))
+            .map(|(path, length)| (path.to_lowercase(), length))
             .collect();
         let summary = |playlist: SavedPlaylist| {
             let (entries, problem) = match open(&playlist.file_path) {
@@ -480,6 +603,57 @@ mod tests {
         assert_eq!(
             (summaries[0].track_count, summaries[0].duration_ms),
             (2, 1000)
+        );
+    }
+
+    #[test]
+    fn favourites_are_always_there_and_remember_streamed_songs() {
+        let stage = Stage::new("favourites");
+        let playlists = stage.playlists();
+        playlists.create(new("Mine"), &[]).expect("made");
+        let made = playlists.favourites("Favourites").expect("made");
+        assert_eq!(playlists.all()[0], made);
+        playlists.rename(&made.file_path, "Loved").expect("renamed");
+        let again = playlists.favourites("Favourites").expect("there");
+        assert_eq!((&*again.name, playlists.all().len()), ("Loved", 2));
+        assert!(playlists.remove(&made.file_path).is_err());
+
+        let song = |path: &str, title: &str| Favourite {
+            path: path.into(),
+            title: title.into(),
+            ..Favourite::default()
+        };
+        let file = stage.file("a.mp3");
+        let away = "Z:\\away.mp3".to_owned();
+        let songs = vec![
+            song("applemusic://song/1", "One"),
+            song(&file, "File"),
+            song(&away, "Away"),
+            song(&file.to_uppercase(), "File"),
+        ];
+        assert_eq!(playlists.add_favourites(songs).expect("added"), 3);
+        let streamed = Favourite {
+            duration_ms: 5_000,
+            ..song("applemusic://song/2", "Two")
+        };
+        playlists.add_favourites(vec![streamed]).expect("added");
+        let found = entries(&again).expect("read");
+        assert_eq!((found.len(), &*found[0]), (3, "applemusic://song/1"));
+        assert!(playlists.favourite_paths().expect("read").contains(&away));
+        let named = || {
+            let details = playlists.favourite_details().into_iter();
+            details.map(|song| song.title).collect::<Vec<_>>()
+        };
+        assert_eq!(named(), ["One", "Two"]);
+        let summaries = playlists.summaries(None).expect("summaries");
+        assert_eq!(summaries[0].duration_ms, 5_000);
+
+        let gone = [file, "APPLEMUSIC://song/1".to_owned()];
+        playlists.remove_favourites(&gone).expect("removed");
+        let left = playlists.favourite_paths().expect("read");
+        assert_eq!(
+            (left, named()),
+            (vec![away, "applemusic://song/2".into()], vec!["Two".into()])
         );
     }
 }

@@ -25,6 +25,7 @@ public sealed partial class CollectionDetailsPage
     private const int MaxFeaturedArtists = 24;
 
     private SavedPlaylist? savedPlaylist;
+    private readonly bool isFavourites;
     // The covers behind the hero, and the grid they are laid out in, kept so a resize only resizes the cells.
     private IReadOnlyList<Uri> heroCovers = [];
     private int heroGridColumns;
@@ -47,6 +48,10 @@ public sealed partial class CollectionDetailsPage
         OptionsButton.Flyout = BuildSavedOptionsMenu();
         OptionsButton.Visibility = Visibility.Visible;
         ItemList.RightTapped += OnSavedItemRightTapped;
+        isFavourites = PlaylistStore.Instance.IsFavourites(playlist);
+        if (!isFavourites) return;
+        Loaded += (_, _) => FavouritesStore.Changed += OnFavouritesChanged;
+        Unloaded += (_, _) => FavouritesStore.Changed -= OnFavouritesChanged;
     }
 
     internal CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, StreamingHomeItem playlist)
@@ -61,13 +66,16 @@ public sealed partial class CollectionDetailsPage
         StatsText.Text = Strings.Get("PlaylistDetails_Loading.Text");
         SourceLogo.Source = LibraryHubEntries.SourceOfProvider(playlist.Provider);
         SourceLogo.InLibrary = false;
-        AddToButton.Visibility = Visibility.Collapsed;
-        ShareButton.Visibility = Visibility.Collapsed;
-        ShareLinkButton.Visibility = playlist.ExternalUrl is { } link &&
+        AddToButton.Visibility = (playPaths.Count > 0).ToVisibility();
+        AddToButton.Flyout = BuildStreamingAddToMenu(playlist);
+        ShareButton.Flyout = BuildStreamingShareMenu(playlist);
+        ShareButton.Visibility = playlist.ExternalUrl is { } link &&
             (AppleMusicLinkParser.IsAppleMusicUrl(link) || SpotifyLinkParser.IsSpotifyUrl(link)) ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.Flyout = BuildStreamingPlayMenu(playlist);
         ItemList.RightTapped += OnStreamingItemRightTapped;
     }
+
+    private void OnFavouritesChanged(object? sender, EventArgs e) => Reload();
 
     // A saved playlist only; every edit and share of a playlist file goes through this.
     private SavedPlaylist Saved => savedPlaylist ?? throw new InvalidOperationException("Only a saved playlist can be edited.");
@@ -93,6 +101,23 @@ public sealed partial class CollectionDetailsPage
     private async Task<LibraryHubEntry[]> PlaylistRowsAsync(IReadOnlyList<string> paths)
     {
         var rows = LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray();
+        // Streamed favourites need not be in the library.
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].Modified != default || !MediaSource.IsOnline(paths[i]) || StreamingShell.Client.TrackDetails(paths[i]) is not { } known) continue;
+            rows[i] = new LibraryHubEntry
+            {
+                Title = known.Title,
+                Artist = known.Artist,
+                Album = known.Album,
+                ArtworkUrl = known.ArtworkUrl,
+                Duration = known.Duration,
+                TrackCount = 1,
+                Paths = rows[i].Paths,
+                Source = rows[i].Source,
+                InLibrary = false,
+            };
+        }
         var others = Enumerable.Range(0, rows.Length)
             .Where(i => rows[i] is { Modified.Ticks: 0, Source: LibraryItemSource.Local } row && !MediaSource.IsStream(row.Paths[0]) && !MediaSource.IsDisc(row.Paths[0]))
             .ToArray();
@@ -346,10 +371,28 @@ public sealed partial class CollectionDetailsPage
         return flyout;
     }
 
-    private void OnShareLinkClick(object sender, RoutedEventArgs e)
+    private MenuFlyout BuildStreamingAddToMenu(StreamingHomeItem playlist)
     {
-        if (streamingPlaylist is { ExternalUrl: { Length: > 0 } url } playlist)
-            viewModel.Run(() => viewModel.ShareTextAsync(url, playlist.Title));
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, new LibraryHubEntry { Title = playlist.Title, Paths = playPaths }, playPaths);
+        return flyout;
+    }
+
+    private MenuFlyout BuildStreamingShareMenu(StreamingHomeItem playlist)
+    {
+        var flyout = new MenuFlyout();
+        if (playlist.ExternalUrl is not { Length: > 0 } url) return flyout;
+        flyout.Items.Add(MenuItem(Strings.Get("Menu_ShareLink.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareTextAsync(url, playlist.Title))));
+        if (EmbedCode.CanCopy(url)) flyout.Items.Add(EmbedCode.MenuItem(url, ofAlbum: false, viewModel));
+        return flyout;
+    }
+
+    // The queue, the favourites and, for files, the playlists. Made as it opens, since the songs may be favourites by now.
+    private void FillAddToMenu(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, IReadOnlyList<string> paths)
+    {
+        items.Clear();
+        SongTasteMenu.AddFavouriteTo(items, entry, viewModel);
+        LibraryContextMenu.AddToItems(items, entry.Title, paths, viewModel);
     }
 
     private MenuFlyout BuildSavedPlayMenu()
@@ -458,10 +501,12 @@ public sealed partial class CollectionDetailsPage
         if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { } entry) return;
         var index = Array.IndexOf(tracks, entry);
         if (index < 0) return;
+        var up = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, -1)));
+        var down = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, 1)));
+        var remove = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_RemoveFromPlaylist.Text"), Icons.Delete, enabled: true, () => EditSaved(() => viewModel.RemovePlaylistEntryAsync(Saved, index)));
+        // Every song of the favourites has Remove from favourites already.
         LibraryContextMenu.Show(e, ItemList, LibraryHubKind.Songs, viewModel, RaiseShowAlbum, RaiseShowArtist, removeFromRecent: null,
-            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, -1))),
-            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, 1))),
-            LibraryContextMenu.PlaylistItem(Strings.Get("Menu_RemoveFromPlaylist.Text"), Icons.Delete, enabled: true, () => EditSaved(() => viewModel.RemovePlaylistEntryAsync(Saved, index))));
+            isFavourites ? [up, down] : [up, down, remove]);
     }
 
     private void RaiseShowAlbum(LibraryHubEntry song) => ShowAlbumRequested?.Invoke(this, song);
@@ -472,6 +517,7 @@ public sealed partial class CollectionDetailsPage
     private void EditSaved(Func<Task> edit) => viewModel.Run(async () =>
     {
         await edit();
-        Reload();
+        // The favourites say so themselves.
+        if (!isFavourites) Reload();
     });
 }

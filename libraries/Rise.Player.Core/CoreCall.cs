@@ -155,6 +155,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(SavedPlaylist))]
 [JsonSerializable(typeof(SavedPlaylist[]))]
 [JsonSerializable(typeof(NewPlaylist))]
+[JsonSerializable(typeof(Favourite[]))]
 [JsonSerializable(typeof(CreatedPlaylist))]
 [JsonSerializable(typeof(PlaylistSummary[]))]
 [JsonSerializable(typeof(SearchCategory))]

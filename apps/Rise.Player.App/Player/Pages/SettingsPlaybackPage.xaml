@@ -47,6 +47,12 @@
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch IsOn="{x:Bind Settings.SmartQueue, Mode=TwoWay}" />
             </controls:SettingsCard>
+            <controls:SettingsCard x:Name="HeldBackCard" x:Uid="Settings_HeldBack" Visibility="Collapsed">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8E0;" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button x:Uid="Settings_HeldBack_Clear" Click="OnClearHeldBackClick" />
+            </controls:SettingsCard>
         </StackPanel>
 
         <!-- Sound -->

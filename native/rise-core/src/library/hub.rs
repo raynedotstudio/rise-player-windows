@@ -15,8 +15,10 @@ use super::artists::ArtistNames;
 use super::search::{normalize_for_search, score_search_entry};
 use super::IndexedItem;
 use crate::playback::smart::{self, SongTraits};
+use crate::playback::taste::{Liking, Taste};
 use crate::streaming::albums::is_album;
 use crate::streaming::model::LibrarySong;
+use crate::text::same_ignoring_case;
 
 /// The sections of the library, in the order search lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -130,6 +132,73 @@ pub struct HubScope {
     pub paths: Option<Vec<String>>,
     #[serde(default)]
     pub source: Option<HubSource>,
+    #[serde(default)]
+    pub filter: Option<HubFilter>,
+}
+
+/// What a page is filtered by. A song or video has to have all of it. An album or artist stays whole
+/// when any of its songs has, but it is an album's own rating that counts.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HubFilter {
+    /// Only these files (compared without regard to case), such as the favourites.
+    pub among: Option<Vec<String>>,
+    pub genre: Option<String>,
+    /// The first year of one, such as 1990.
+    pub decade: Option<u32>,
+    pub added_since_ms: Option<i64>,
+    pub min_rating: Option<f64>,
+    pub min_length_ms: Option<i64>,
+    /// Shorter than this.
+    pub max_length_ms: Option<i64>,
+}
+
+impl HubFilter {
+    fn allows(&self, item: &IndexedItem, among: Option<&HashSet<String>>, by_file: bool) -> bool {
+        among.map_or(true, |set| set.contains(&fold_case(&item.path)))
+            && self.genre.as_ref().map_or(true, |genre| {
+                genres_of(item).any(|own| same_ignoring_case(own, genre))
+            })
+            && self
+                .decade
+                .map_or(true, |decade| decade_of(item.year) == Some(decade))
+            && self
+                .added_since_ms
+                .map_or(true, |since| item.created_ms >= since)
+            && self
+                .min_length_ms
+                .map_or(true, |least| item.duration_ms >= least)
+            && self
+                .max_length_ms
+                .map_or(true, |most| (1..most).contains(&item.duration_ms))
+            && (!by_file || self.has_rating(item.rating))
+    }
+
+    fn has_rating(&self, rating: Option<f64>) -> bool {
+        self.min_rating
+            .map_or(true, |least| rating.is_some_and(|rating| rating >= least))
+    }
+}
+
+/// What a section can be filtered by: only what it has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterChoices {
+    /// In alphabetical order.
+    pub genres: Vec<String>,
+    /// The latest first.
+    pub decades: Vec<u32>,
+    pub has_ratings: bool,
+}
+
+/// A file can name several genres. Apple Music has some with a slash or a comma in their name.
+fn genres_of(item: &IndexedItem) -> impl Iterator<Item = &str> {
+    let genres = item.genre.as_deref().unwrap_or("").split(';');
+    genres.map(str::trim).filter(|genre| !genre.is_empty())
+}
+
+fn decade_of(year: u32) -> Option<u32> {
+    (year >= 1000).then_some(year / 10 * 10)
 }
 
 /// A search over the catalog's sections.
@@ -246,7 +315,52 @@ impl HubCatalog {
                     .map_or(true, |set| set.contains(&fold_case(&item.path)))
             })
             .collect();
-        build(kind, &refs, &self.names, &self.covers)
+        let Some(filter) = &scope.filter else {
+            return build(kind, &refs, &self.names, &self.covers);
+        };
+        let among: Option<HashSet<String>> = filter
+            .among
+            .as_ref()
+            .map(|paths| paths.iter().map(|path| fold_case(path)).collect());
+        let is_file = matches!(kind, HubKind::Songs | HubKind::Videos);
+        let wanted: Vec<&IndexedItem> = refs
+            .iter()
+            .copied()
+            .filter(|item| filter.allows(item, among.as_ref(), is_file))
+            .collect();
+        let mut entries = build(kind, &wanted, &self.names, &self.covers);
+        if !is_file {
+            let titles: HashSet<String> = entries.iter().map(|e| fold_case(&e.title)).collect();
+            entries = build(kind, &refs, &self.names, &self.covers);
+            entries.retain(|entry| {
+                titles.contains(&fold_case(&entry.title)) && filter.has_rating(entry.rating)
+            });
+        }
+        entries
+    }
+
+    /// What there is to filter a section by.
+    pub fn filter_choices(&self, kind: HubKind) -> FilterChoices {
+        let mut genres: HashMap<String, &str> = HashMap::new();
+        let mut decades = HashSet::new();
+        let mut has_ratings = false;
+        let is_video = kind == HubKind::Videos;
+        for item in self.visible_items().filter(|i| i.is_video == is_video) {
+            for genre in genres_of(item) {
+                genres.entry(fold_case(genre)).or_insert(genre);
+            }
+            decades.extend(decade_of(item.year));
+            has_ratings |= item.rating.is_some_and(|rating| rating > 0.0);
+        }
+        let mut genres: Vec<(String, &str)> = genres.into_iter().collect();
+        genres.sort_unstable();
+        let mut decades: Vec<u32> = decades.into_iter().collect();
+        decades.sort_unstable_by(|a, b| b.cmp(a));
+        FilterChoices {
+            genres: genres.into_iter().map(|(_, g)| g.to_owned()).collect(),
+            decades,
+            has_ratings,
+        }
     }
 
     /// One row per path, in the order given, for playlists. Paths missing from the index (or
@@ -308,32 +422,44 @@ impl HubCatalog {
     }
 
     /// Songs like `song`, for Smart queue (see [`smart::pick`]). `exclude` holds the paths and the
-    /// [`smart::song_key`]s of songs to leave out.
+    /// [`smart::song_key`]s of songs to leave out. With `only_favourites` nothing else is given, and
+    /// none that is not alike.
     pub fn similar(
         &self,
         song: &SongTraits,
         exclude: &[String],
+        taste: &Taste,
+        only_favourites: bool,
         count: usize,
         random_seed: u64,
     ) -> Vec<&HubEntry> {
         let exclude: HashSet<String> = exclude.iter().map(|key| fold_case(key)).collect();
+        let seed = song;
         let (songs, traits): (Vec<&HubEntry>, Vec<SongTraits>) = self
             .entries(HubKind::Songs)
             .iter()
             .filter(|song| !song.is_video)
             .filter(|song| song.paths.iter().all(|p| !exclude.contains(&fold_case(p))))
-            .filter(|song| !exclude.contains(&smart::song_key(&song.title, &song.artist)))
+            .filter(|song| {
+                let key = smart::song_key(&song.title, &song.artist);
+                !exclude.contains(&fold_case(&key))
+            })
             .map(|song| {
                 let traits = SongTraits {
                     title: song.title.clone(),
                     artist: song.artist.clone(),
                     genre: song.genre.clone(),
                     year: song.year,
+                    liking: taste.of(&song.paths[0], &song.title, &song.artist),
                 };
                 (song, traits)
             })
+            .filter(|(_, traits)| {
+                let is_wanted = || traits.liking == Liking::Favourite;
+                !only_favourites || (is_wanted() && smart::is_alike(traits, seed))
+            })
             .unzip();
-        let picks = smart::pick(song, &traits, count, random_seed);
+        let picks = smart::pick(seed, &traits, count, random_seed);
         picks.into_iter().map(|index| songs[index]).collect()
     }
 
@@ -654,7 +780,7 @@ fn fold_char(c: char) -> char {
     }
 }
 
-pub(super) fn fold_case(text: &str) -> String {
+pub(crate) fn fold_case(text: &str) -> String {
     text.chars().map(fold_char).collect()
 }
 
@@ -897,5 +1023,99 @@ mod tests {
         });
         assert_eq!(found.len(), 1);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn filters_keep_albums_whole_and_offer_only_what_there_is() {
+        let mut items = library();
+        items[0].genre = Some("Rock; Indie".into());
+        items[0].created_ms = 100;
+        items[1].genre = Some("rock".into());
+        items[2].genre = Some("R&B/Soul".into());
+        items[2].duration_ms = 0;
+        let catalog = HubCatalog::new(items, &[]);
+        let titles = |kind, filter: HubFilter| {
+            let scope = HubScope {
+                filter: Some(filter),
+                ..HubScope::default()
+            };
+            let entries = catalog.scoped(kind, &scope);
+            let titles = entries.into_iter().map(|e| (e.title, e.track_count));
+            titles.collect::<Vec<_>>()
+        };
+        let indie = || HubFilter {
+            genre: Some("INDIE".into()),
+            ..HubFilter::default()
+        };
+        assert_eq!(titles(HubKind::Songs, indie()), [("Alpha".to_owned(), 1)]);
+        assert_eq!(
+            titles(HubKind::Albums, indie()),
+            [("Album One".to_owned(), 2)]
+        );
+        let both = HubFilter {
+            decade: Some(2010),
+            ..indie()
+        };
+        assert!(titles(HubKind::Albums, both).is_empty());
+        let rated = |least| HubFilter {
+            min_rating: Some(least),
+            ..HubFilter::default()
+        };
+        assert_eq!(
+            titles(HubKind::Artists, rated(4.0)),
+            [("Ana".to_owned(), 2)]
+        );
+        assert!(titles(HubKind::Artists, rated(4.5)).is_empty());
+        let recent = HubFilter {
+            added_since_ms: Some(50),
+            among: Some(vec!["c:\\M\\A.MP3".into(), "C:\\m\\c.mp3".into()]),
+            ..HubFilter::default()
+        };
+        assert_eq!(titles(HubKind::Songs, recent), [("Alpha".to_owned(), 1)]);
+        // A length that is not known is not a short one.
+        let short = HubFilter {
+            max_length_ms: Some(60_001),
+            ..HubFilter::default()
+        };
+        assert_eq!(titles(HubKind::Songs, short).len(), 3);
+
+        let choices = catalog.filter_choices(HubKind::Albums);
+        assert_eq!(choices.genres, ["Indie", "R&B/Soul", "Rock"]);
+        assert_eq!(
+            (choices.decades, choices.has_ratings),
+            (vec![2010, 2000], true)
+        );
+        assert_eq!(catalog.filter_choices(HubKind::Videos).decades, [2000]);
+    }
+
+    #[test]
+    fn suggestions_go_by_taste_and_know_a_song_from_any_source() {
+        let mut items = library();
+        items.pop();
+        let catalog = HubCatalog::new(items, &[]);
+        let seed = SongTraits {
+            title: "Seed".into(),
+            artist: "Ana".into(),
+            genre: String::new(),
+            year: 0,
+            liking: Liking::Usual,
+        };
+        let titles = |exclude: &[&str], taste: &str, only_favourites| {
+            let exclude: Vec<String> = exclude.iter().map(|e| (*e).to_owned()).collect();
+            let taste: Taste = serde_json::from_str(taste).expect("taste");
+            let picks = catalog.similar(&seed, &exclude, &taste, only_favourites, 9, 1);
+            picks
+                .into_iter()
+                .map(|e| e.title.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&[], "{}", false).len(), 4);
+        assert_eq!(titles(&["alpha|ana"], "{}", false).len(), 3);
+        let never = titles(&[], r#"{ "never": ["alpha|ana"] }"#, false);
+        assert!(never.len() == 3 && !never.contains(&"Alpha".to_owned()));
+        // Delta is a favourite too, but nothing like the song.
+        let loved = r#"{ "favourites": ["bravo|ana", "delta|"] }"#;
+        assert_eq!(titles(&[], loved, true), ["Bravo"]);
+        assert_eq!(titles(&[], loved, false)[0], "Bravo");
     }
 }

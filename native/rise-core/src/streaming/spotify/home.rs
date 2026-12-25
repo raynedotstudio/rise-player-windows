@@ -154,24 +154,6 @@ pub fn parse_sections(json: &[u8]) -> CoreResult<Vec<Section>> {
     Ok(sections)
 }
 
-/// The playlists, albums and artists the listener has saved.
-pub fn parse_library(json: &[u8]) -> CoreResult<Library> {
-    let root = parse(json)?;
-    let mut library = Library::default();
-    for item in Node::of(&root)
-        .path(&["data", "me", "libraryV3"])
-        .list("items")
-        .filter_map(|entry| read_wrapped(entry.object("item")))
-    {
-        match item.kind {
-            ItemKind::Playlist => library.playlists.push(item),
-            ItemKind::Album => library.albums.push(item),
-            _ => library.artists.push(item),
-        }
-    }
-    Ok(library)
-}
-
 /// Liked Songs as items, each once.
 pub fn parse_library_tracks(json: &[u8]) -> CoreResult<Vec<Item>> {
     let root = parse(json)?;

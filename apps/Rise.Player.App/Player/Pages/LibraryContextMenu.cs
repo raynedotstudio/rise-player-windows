@@ -101,11 +101,15 @@ public static class LibraryContextMenu
                 flyout.Items.Add(Item(Strings.Get("Menu_Share.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareFilesAsync(entry.Paths.Take(1).ToList(), entry.Title))));
             else if (Allows(MediaActions.ShareLink) && MediaSource.PublicLinkFor(entry.Paths[0]) is { } link)
                 flyout.Items.Add(Item(Strings.Get("Menu_ShareLink.Text"), Icons.Share, () => viewModel.Run(() => viewModel.ShareTextAsync(link, entry.Title))));
+            if (EmbedCode.CanCopy(entry.Paths[0])) flyout.Items.Add(EmbedCode.MenuItem(entry.Paths[0], ofAlbum: false, viewModel));
         }
         else if ((actions & (MediaActions.ShareInfo | MediaActions.ShareLink | MediaActions.ShareFile)) != 0)
         {
             flyout.Items.Add(ShareSubMenu(entry, kind, viewModel, actions));
         }
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        // An artist or station of a service can be played, but is not a list of songs.
+        if (Allows(MediaActions.Queue)) SongTasteMenu.AddTo(flyout.Items, entry, viewModel);
         flyout.Items.Add(new MenuFlyoutSeparator());
 
         if (isSong && showAlbum is not null && HasPage(entry.Album))
@@ -163,6 +167,8 @@ public static class LibraryContextMenu
         items.Add(new MenuFlyoutSeparator());
         foreach (var playlist in viewModel.SavedPlaylists)
         {
+            // These have an item of their own.
+            if (PlaylistStore.Instance.IsFavourites(playlist)) continue;
             items.Add(Item(playlist.Name, Icons.Playlist, () => viewModel.Run(() => viewModel.AddPathsToPlaylistAsync(playlist, paths))));
         }
         MenuFlyoutItem create = null!;
@@ -211,6 +217,14 @@ public static class LibraryContextMenu
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), StreamingLogos.YouTubeMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareDeezerLink.Text"), StreamingLogos.Deezer, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Deezer, viewModel))));
         items.Add(links);
+        // An album of the library is found by any of its songs on Apple Music.
+        if (kind != LibraryHubKind.Artists && entry.Paths.FirstOrDefault(EmbedCode.CanCopy) is { } embedded)
+        {
+            var embed = EmbedCode.MenuItem(embedded, ofAlbum: kind == LibraryHubKind.Albums, viewModel);
+            embed.Icon = null;
+            embed.IsEnabled = online;
+            items.Add(embed);
+        }
     }
 
     private static async Task ShareMusicLinkAsync(LibraryHubEntry entry, LibraryHubKind kind, MusicLinkService service, IContentHubHost viewModel)

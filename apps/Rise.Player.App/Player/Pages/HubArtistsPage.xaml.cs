@@ -65,7 +65,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
             ActualThemeChanged -= OnActualThemeChanged;
             CancelLoads();
         };
-        hub.AttachSourceFilter(SourceButton, SourceText);
+        hub.AttachFilter(FilterButton, FilterText, (Grid)Content);
         SortButton.Flyout = hub.BuildSortMenu(
             (Strings.Get("Hub_Sort_Name"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_NumberOfTracks"), LibrarySortField.TrackCount));

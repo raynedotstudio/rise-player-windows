@@ -3,7 +3,7 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
-/// <summary>Which songs the library pages show while the fused library is on.</summary>
+/// <summary>Which songs the library pages show while a streaming library is among them.</summary>
 public enum LibrarySourceFilter
 {
     All,
@@ -14,8 +14,8 @@ public enum LibrarySourceFilter
 }
 
 /// <summary>
-/// The library pages' source filter, shared by every page and kept between sessions. It applies only while the
-/// fused library has songs; otherwise every page shows everything.
+/// The library pages' source filter, shared by every page and kept between sessions. It applies only while a
+/// streaming library has songs; otherwise every page shows everything.
 /// </summary>
 internal static class LibrarySourceFilterStore
 {

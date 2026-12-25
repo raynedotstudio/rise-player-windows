@@ -188,7 +188,6 @@ static SPECS: &[(&str, Spec)] = &[
     ("Player.Stream.Quality", Spec::Text("auto")),
     ("Player.Stream.BrowserCookies", Spec::Bool(false)),
     ("Player.Stream.SmartQueue", Spec::Bool(false)),
-    ("Player.Stream.FusedLibrary", Spec::Bool(false)),
     // Appearance
     (
         "App.Theme",

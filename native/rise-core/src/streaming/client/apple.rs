@@ -727,6 +727,49 @@ impl Client {
         Ok(itunes::store_link(&json, &id, &storefront)?)
     }
 
+    /// The HTML that shows an item of Apple Music on a web page. `item` is its link or queue path, or
+    /// for `of_album` that of any song on the album. `None` when Apple has no public page for it, as
+    /// for a playlist that is not shared.
+    pub async fn embed_code(
+        self: &Arc<Self>,
+        item: &str,
+        of_album: bool,
+        known: Option<KnownSong>,
+    ) -> Answer<String> {
+        let session = self.usable(Provider::AppleMusic);
+        let of_kind = |kind: LinkKind, id: &str| Link {
+            kind,
+            id: id.to_owned(),
+            storefront: storefront_of(session.as_ref(), None),
+        };
+        let song = link::song_id_of(item).map(|id| of_kind(LinkKind::Song, id));
+        let station = link::station_id_of(item).map(|id| of_kind(LinkKind::Station, id));
+        let Some(mut link) = song.or(station).or_else(|| Link::parse(item)) else {
+            return Ok(None);
+        };
+        if of_album && link.kind == LinkKind::Song {
+            let origin = self.origin(item, known.clone()).await;
+            let Some(album) = origin.and_then(|origin| Link::parse(&origin.album?.url)) else {
+                return Ok(None);
+            };
+            link = album;
+        }
+        if link.is_library() {
+            let Some(session) = &session else {
+                return Ok(None);
+            };
+            let id = match link.kind {
+                LinkKind::Song => self.catalog_song_id(&link.id, known).await?,
+                LinkKind::Album => self.catalog_id(session, "albums", &link.id).await?,
+                LinkKind::Playlist => self.catalog_id(session, "playlists", &link.id).await?,
+                _ => None,
+            };
+            let Some(id) = id else { return Ok(None) };
+            link = of_kind(link.kind, &id);
+        }
+        Ok(link.embed_code())
+    }
+
     /// The page of a song, album or artist on Deezer, to share. `None` when Deezer does not have it
     /// or does not answer soon: a link to its search will do instead.
     pub async fn deezer_page(

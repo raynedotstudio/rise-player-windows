@@ -58,14 +58,10 @@ public sealed partial class CollectionDetailsPage
         {
             ShowCoverImage(knownCover);
         }
-        if (isRemoteAlbum) AddToButton.Visibility = Visibility.Collapsed;
         // An album opened from the service has only its link to say where it plays from.
         SourceLogo.Source = isRemoteAlbum ? LibraryHubEntries.SourceOfPath(album.Paths[0]) : album.Source;
         SourceLogo.PartlyLocal = album.PartlyLocal;
         SourceLogo.InLibrary = !isRemoteAlbum && album.InLibrary;
-        // Saved playlists hold files, so an album wholly in a streaming library has nothing to add.
-        if (album.Source != LibraryItemSource.Local && !album.PartlyLocal)
-            AddToButton.Visibility = Visibility.Collapsed;
         if (isDisc)
         {
             AddToButton.Visibility = Visibility.Collapsed;
@@ -343,7 +339,7 @@ public sealed partial class CollectionDetailsPage
     private MenuFlyout BuildAlbumAddToMenu(LibraryHubEntry album)
     {
         var flyout = new MenuFlyout();
-        LibraryContextMenu.AddToItems(flyout.Items, album.Title, album.Paths, viewModel);
+        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, album, album.Paths);
         return flyout;
     }
 

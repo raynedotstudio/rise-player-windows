@@ -2770,6 +2770,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private Task WithPlaylistsAsync(Action<SavedPlaylists> work, string failedKey) =>
         GuardAsync(() => Task.Run(() => work(PlaylistStore.Instance)), ex => Error = Strings.Format(failedKey, ex.Message));
 
+    private Task EditEntriesAsync(SavedPlaylist playlist, Action<SavedPlaylists> work, string failedKey) => WithPlaylistsAsync(playlists =>
+    {
+        work(playlists);
+        if (playlists.IsFavourites(playlist)) FavouritesStore.Reload();
+    }, failedKey);
+
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> PlaylistSaveChoices = new Dictionary<string, IReadOnlyList<string>>
     {
         ["M3U8 Playlist"] = new[] { ".m3u8" },
@@ -2791,7 +2797,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public Task AddPathsToPlaylistAsync(SavedPlaylist playlist, IEnumerable<string> paths)
     {
         var additions = paths.ToArray();
-        return WithPlaylistsAsync(playlists => playlists.Append(playlist, additions), "Vm_Playlist_Export_Failed.Text");
+        return EditEntriesAsync(playlist, playlists => playlists.Append(playlist, additions), "Vm_Playlist_Export_Failed.Text");
     }
 
     // An unreadable or empty playlist is not saved.
@@ -2826,10 +2832,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     // Moves one entry by offset (-1 up, +1 down). Out-of-range moves are ignored.
     public Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset) =>
-        WithPlaylistsAsync(playlists => playlists.MoveEntry(playlist, index, offset), "Vm_Playlist_Edit_Failed.Text");
+        EditEntriesAsync(playlist, playlists => playlists.MoveEntry(playlist, index, offset), "Vm_Playlist_Edit_Failed.Text");
 
     public Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index) =>
-        WithPlaylistsAsync(playlists => playlists.RemoveEntry(playlist, index), "Vm_Playlist_Edit_Failed.Text");
+        EditEntriesAsync(playlist, playlists => playlists.RemoveEntry(playlist, index), "Vm_Playlist_Edit_Failed.Text");
 
     public async Task OpenRecentAsync(RecentlyPlayedItem item)
     {

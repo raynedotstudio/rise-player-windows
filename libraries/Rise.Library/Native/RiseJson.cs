@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Rise.Library.Native;
@@ -51,7 +52,10 @@ public sealed record QueueUpcoming(string? Next, string? Previous, string? Later
 
 internal sealed record StreamingLinkDto(string Service, string? LookupId, string? Kind, string? Id);
 
+internal sealed class SuggestConverter() : JsonStringEnumConverter<Suggest>(JsonNamingPolicy.CamelCase);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    Converters = [typeof(SuggestConverter)],
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FormatTablesDto))]
 [JsonSerializable(typeof(MediaTagsDto))]
@@ -76,4 +80,10 @@ internal sealed record StreamingLinkDto(string Service, string? LookupId, string
 [JsonSerializable(typeof(HubEntriesRequestDto))]
 [JsonSerializable(typeof(HubSearchRequestDto))]
 [JsonSerializable(typeof(HubSearchSectionDto[]))]
+[JsonSerializable(typeof(FilterChoices))]
+[JsonSerializable(typeof(HeldBack))]
+[JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(NamedSong[]))]
+[JsonSerializable(typeof(Suggest))]
+[JsonSerializable(typeof(Suggest?))]
 internal sealed partial class RiseJsonContext : JsonSerializerContext;

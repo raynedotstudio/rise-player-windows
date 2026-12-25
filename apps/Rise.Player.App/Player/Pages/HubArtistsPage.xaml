@@ -40,13 +40,12 @@
                     </TextBlock>
                 </StackPanel>
             </DropDownButton>
-            <!-- Shown while the fused library adds a streaming service's songs: whose songs the page shows. -->
-            <DropDownButton x:Name="SourceButton" Background="Transparent" BorderBrush="Transparent" Visibility="Collapsed">
+            <DropDownButton x:Name="FilterButton" Background="Transparent" BorderBrush="Transparent">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE71C;" FontSize="16" />
                     <TextBlock>
-                        <Run x:Uid="Hub_Show" />
-                        <Run x:Name="SourceText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <Run x:Uid="Hub_FilterBy" />
+                        <Run x:Name="FilterText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </TextBlock>
                 </StackPanel>
             </DropDownButton>

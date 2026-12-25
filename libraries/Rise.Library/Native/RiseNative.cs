@@ -148,6 +148,9 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_playlists_call(
         SettingsHandle settings, nint library, string folder, string method, byte* args, out RiseBuffer answer);
 
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_settings_call(SettingsHandle settings, string method, byte* args, out RiseBuffer answer);
+
     // Playback
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_repeat_mode_next(byte current, [MarshalAs(UnmanagedType.U1)] bool queueHasMultiple, out byte next);
