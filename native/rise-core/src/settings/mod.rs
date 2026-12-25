@@ -2,6 +2,7 @@
 //! platform reads the same values and a damaged or out-of-range value never breaks a shell.
 
 pub mod search;
+pub mod shortcuts;
 pub mod sidebar;
 pub mod spec;
 mod store;

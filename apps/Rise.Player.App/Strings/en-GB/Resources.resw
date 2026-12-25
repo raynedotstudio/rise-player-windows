@@ -3364,4 +3364,208 @@ Song by {1}</value>
   <data name="Settings_HeldBack_Clear.Content" xml:space="preserve">
     <value>Suggest all again</value>
   </data>
+  <data name="Settings_Shortcuts.Header" xml:space="preserve">
+    <value>Keyboard shortcuts</value>
+  </data>
+  <data name="Settings_Shortcuts.Description" xml:space="preserve">
+    <value>Choose the keys that control playback</value>
+  </data>
+  <data name="Settings_ShortcutsButton.Content" xml:space="preserve">
+    <value>Customise shortcuts</value>
+  </data>
+  <data name="Shortcuts_Hint.Text" xml:space="preserve">
+    <value>Choose a key to change it, or + to add another.</value>
+  </data>
+  <data name="Shortcuts_Keyboard" xml:space="preserve">
+    <value>Keyboard</value>
+  </data>
+  <data name="Shortcuts_Preset.AutomationProperties.Name" xml:space="preserve">
+    <value>Shortcuts</value>
+  </data>
+  <data name="Shortcuts_Groups.AutomationProperties.Name" xml:space="preserve">
+    <value>Groups of actions</value>
+  </data>
+  <data name="Shortcuts_List.AutomationProperties.Name" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="Shortcuts_More.AutomationProperties.Name" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="Shortcuts_More.ToolTipService.ToolTip" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="Shortcuts_Group_playback" xml:space="preserve">
+    <value>Playback</value>
+  </data>
+  <data name="Shortcuts_Group_sound" xml:space="preserve">
+    <value>Sound</value>
+  </data>
+  <data name="Shortcuts_Group_video" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="Shortcuts_Group_view" xml:space="preserve">
+    <value>View and files</value>
+  </data>
+  <data name="Shortcuts_Waiting" xml:space="preserve">
+    <value>Press a key</value>
+  </data>
+  <data name="Shortcuts_Change" xml:space="preserve">
+    <value>Change {0}</value>
+  </data>
+  <data name="Shortcuts_Add" xml:space="preserve">
+    <value>Add a key</value>
+  </data>
+  <data name="Shortcuts_Remove" xml:space="preserve">
+    <value>Remove {0}</value>
+  </data>
+  <data name="Shortcuts_Removed" xml:space="preserve">
+    <value>{0} removed from {1}</value>
+  </data>
+  <data name="Shortcuts_Reset" xml:space="preserve">
+    <value>Use the default keys</value>
+  </data>
+  <data name="Shortcuts_WasReset" xml:space="preserve">
+    <value>{0} has its default keys again</value>
+  </data>
+  <data name="Shortcuts_PressToAdd" xml:space="preserve">
+    <value>Press a key for {0}</value>
+  </data>
+  <data name="Shortcuts_PressToChange" xml:space="preserve">
+    <value>Press a key to replace {0} for {1}</value>
+  </data>
+  <data name="Shortcuts_NotThatKey" xml:space="preserve">
+    <value>That key can't be a shortcut. Try another.</value>
+  </data>
+  <data name="Shortcuts_Unusable" xml:space="preserve">
+    <value>{0} can't be a shortcut. Try another.</value>
+  </data>
+  <data name="Shortcuts_UsedByExtension" xml:space="preserve">
+    <value>{0} is used by the extension item {1}. Try another.</value>
+  </data>
+  <data name="Shortcuts_Taken" xml:space="preserve">
+    <value>{0} is already used for {1}</value>
+  </data>
+  <data name="Shortcuts_Replace" xml:space="preserve">
+    <value>Use it here</value>
+  </data>
+  <data name="Shortcuts_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Shortcuts_Given" xml:space="preserve">
+    <value>{0} is now on {1}</value>
+  </data>
+  <data name="Shortcuts_When360" xml:space="preserve">
+    <value>Only for 360° videos</value>
+  </data>
+  <data name="Shortcuts_Name_playPause" xml:space="preserve">
+    <value>Play or pause</value>
+  </data>
+  <data name="Shortcuts_Name_previous" xml:space="preserve">
+    <value>Previous</value>
+  </data>
+  <data name="Shortcuts_Name_next" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="Shortcuts_Name_skipBack" xml:space="preserve">
+    <value>Skip back</value>
+  </data>
+  <data name="Shortcuts_Name_skipForward" xml:space="preserve">
+    <value>Skip forward</value>
+  </data>
+  <data name="Shortcuts_Name_previousChapter" xml:space="preserve">
+    <value>Previous chapter</value>
+  </data>
+  <data name="Shortcuts_Name_nextChapter" xml:space="preserve">
+    <value>Next chapter</value>
+  </data>
+  <data name="Shortcuts_Name_shuffle" xml:space="preserve">
+    <value>Shuffle</value>
+  </data>
+  <data name="Shortcuts_Name_repeat" xml:space="preserve">
+    <value>Repeat</value>
+  </data>
+  <data name="Shortcuts_Name_slower" xml:space="preserve">
+    <value>Slower</value>
+  </data>
+  <data name="Shortcuts_Name_faster" xml:space="preserve">
+    <value>Faster</value>
+  </data>
+  <data name="Shortcuts_Name_volumeUp" xml:space="preserve">
+    <value>Volume up</value>
+  </data>
+  <data name="Shortcuts_Name_volumeDown" xml:space="preserve">
+    <value>Volume down</value>
+  </data>
+  <data name="Shortcuts_Name_mute" xml:space="preserve">
+    <value>Mute</value>
+  </data>
+  <data name="Shortcuts_Name_equaliser" xml:space="preserve">
+    <value>Equaliser</value>
+  </data>
+  <data name="Shortcuts_Name_snapshot" xml:space="preserve">
+    <value>Take snapshot</value>
+  </data>
+  <data name="Shortcuts_Name_zoom" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="Shortcuts_Name_rotate" xml:space="preserve">
+    <value>Rotate clockwise</value>
+  </data>
+  <data name="Shortcuts_Name_resetView" xml:space="preserve">
+    <value>Reset 360° view</value>
+  </data>
+  <data name="Shortcuts_Name_fullScreen" xml:space="preserve">
+    <value>Full screen</value>
+  </data>
+  <data name="Shortcuts_Name_queue" xml:space="preserve">
+    <value>Queue</value>
+  </data>
+  <data name="Shortcuts_Name_lyrics" xml:space="preserve">
+    <value>Lyrics</value>
+  </data>
+  <data name="Shortcuts_Name_cast" xml:space="preserve">
+    <value>Cast</value>
+  </data>
+  <data name="Shortcuts_Name_openFiles" xml:space="preserve">
+    <value>Open files</value>
+  </data>
+  <data name="Shortcuts_Name_openFolder" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="Key_Ctrl" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="Key_Alt" xml:space="preserve">
+    <value>Alt</value>
+  </data>
+  <data name="Key_Shift" xml:space="preserve">
+    <value>Shift</value>
+  </data>
+  <data name="Key_Space" xml:space="preserve">
+    <value>Space</value>
+  </data>
+  <data name="Key_Home" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="Key_End" xml:space="preserve">
+    <value>End</value>
+  </data>
+  <data name="Key_PageUp" xml:space="preserve">
+    <value>Page Up</value>
+  </data>
+  <data name="Key_PageDown" xml:space="preserve">
+    <value>Page Down</value>
+  </data>
+  <data name="Key_Insert" xml:space="preserve">
+    <value>Insert</value>
+  </data>
+  <data name="Key_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Key_Backspace" xml:space="preserve">
+    <value>Backspace</value>
+  </data>
+  <data name="Key_NumPad" xml:space="preserve">
+    <value>Num {0}</value>
+  </data>
 </root>

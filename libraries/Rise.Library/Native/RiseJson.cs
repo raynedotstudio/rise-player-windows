@@ -82,6 +82,8 @@ internal sealed class SuggestConverter() : JsonStringEnumConverter<Suggest>(Json
 [JsonSerializable(typeof(HubSearchSectionDto[]))]
 [JsonSerializable(typeof(FilterChoices))]
 [JsonSerializable(typeof(HeldBack))]
+[JsonSerializable(typeof(Shortcut[]))]
+[JsonSerializable(typeof(KeyUse))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(NamedSong[]))]
 [JsonSerializable(typeof(Suggest))]

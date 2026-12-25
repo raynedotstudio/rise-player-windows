@@ -198,6 +198,12 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     // Empty until the user arranges the controls.
     public string TransportLayout { get => Text(SettingKey.PlayerTransportLayout); set => Write(SettingKey.PlayerTransportLayout, value); }
 
+    /// <summary>"Custom" while the user's own keys are in use; "Default" otherwise.</summary>
+    public string ShortcutPreset { get => Text(SettingKey.PlayerShortcutPreset); set => Write(SettingKey.PlayerShortcutPreset, value); }
+
+    // Written by the shared core. Empty until the user changes a key.
+    public string Shortcuts { get => Text(SettingKey.PlayerShortcuts); set => Write(SettingKey.PlayerShortcuts, value); }
+
     public (AudioVisualisation Visualisation, bool VisualiserMode) Visualisation
     {
         get => (Choice<AudioVisualisation>(SettingKey.PlayerVisualisation), Bool(SettingKey.PlayerVisualiserMode));

@@ -53,6 +53,12 @@
                 </controls:SettingsCard.HeaderIcon>
                 <Button x:Uid="Settings_HeldBack_Clear" Click="OnClearHeldBackClick" />
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Shortcuts">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE765;" />
+                </controls:SettingsCard.HeaderIcon>
+                <Button x:Uid="Settings_ShortcutsButton" Click="OnShortcutsClick" />
+            </controls:SettingsCard>
         </StackPanel>
 
         <!-- Sound -->

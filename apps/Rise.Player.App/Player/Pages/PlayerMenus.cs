@@ -116,7 +116,7 @@ internal sealed class PlayerMenus : IDisposable
         var openSub = Submenu(items, Strings.Get("Menu_Open.Text"), Icons.Open, () => model.CanOpenSource,
             () => !OnBar(TransportControl.Open, context));
         overflowGroup.Add(openSub);
-        Add(openSub.Items, Strings.Get("Menu_Open_Files.Text"), Icons.OpenFiles, model.OpenFilesCommand, enabled: () => model.CanOpenSource, shortcut: "Ctrl+O");
+        Add(openSub.Items, Strings.Get("Menu_Open_Files.Text"), Icons.OpenFiles, model.OpenFilesCommand, enabled: () => model.CanOpenSource, shortcut: "openFiles");
         Add(openSub.Items, Strings.Get("Menu_Open_Folder.Text"), Icons.OpenFolder, model.OpenFolderCommand, enabled: () => model.CanOpenSource);
         Add(openSub.Items, Strings.Get("Menu_Open_Url.Text"), Icons.OpenUrl, model.RequestStreamCommand, enabled: () => model.CanOpenSource);
         Add(openSub.Items, Strings.Get("Menu_Open_Audio_Cd.Text"), Icons.AudioCd, model.OpenAudioCdCommand,
@@ -148,7 +148,7 @@ internal sealed class PlayerMenus : IDisposable
         overflowGroup.Add(aspectOverflow);
         var fullScreen = AddBarOverflow(items, Strings.Get("Vm_Fullscreen.Text"), "\uE740", model.ToggleFullScreenCommand,
             () => model.CanFullScreen, TransportControl.FullScreen, context: context);
-        fullScreen.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.None });
+        updates.Add(() => fullScreen.KeyboardAcceleratorTextOverride = ShortcutStore.TextOf("fullScreen"));
         AddBarOverflow(items, Strings.Get("Menu_Settings.Text"), "\uE713", null,
             () => true, TransportControl.Settings, showSettingsPanel, context);
         AddBarOverflow(items, Strings.Get("Menu_Subtitles.Text"), "\uED1E", null,
@@ -156,7 +156,7 @@ internal sealed class PlayerMenus : IDisposable
         AddToggle(items, Strings.Get("Menu_Lyrics.Text"), "\uF12E", model.ToggleSidebarCommand, () => model.ShowLyrics,
             () => model.CanShowSidebar, () => ExtensionRegistry.HasSidebar, control: TransportControl.Lyrics, context: context);
         AddToggle(items, Strings.Get("Menu_Queue.Text"), "\uE90B", model.ToggleQueueCommand, () => model.ShowQueue,
-            () => model.HasMultipleFiles, () => true, control: TransportControl.Queue, shortcut: "Ctrl+Q", context: context);
+            () => model.HasMultipleFiles, () => true, control: TransportControl.Queue, shortcut: "queue", context: context);
         AddSeparator(items);
 
         var speedMenu = Submenu(items, Strings.Get("Menu_Playback_Speed.Text"), "\uEC57", () => model.CanUseAdvanced,
@@ -176,15 +176,11 @@ internal sealed class PlayerMenus : IDisposable
     // Shared by the Speed submenu and the Speed bar flyout, so both stay in step.
     private void AddSpeedItems(IList<MenuFlyoutItemBase> items)
     {
-        foreach (var (label, value) in new[]
+        foreach (var speed in PlayerViewModel.SpeedSteps)
         {
-            ("0.25x", 0.25), ("0.5x", 0.5), ("0.75x", 0.75), (Strings.Get("Menu_Speed_Normal.Text"), 1.0),
-            ("1.25x", 1.25), ("1.5x", 1.5), ("2x", 2.0)
-        })
-        {
-            var target = value;
-            Radio(items, label, null, model.SelectSpeedCommand, value.ToString("0.##", CultureInfo.InvariantCulture),
-                () => Math.Abs(model.PlaybackSpeed - target) < 0.01);
+            var text = speed.ToString("0.##", CultureInfo.InvariantCulture);
+            Radio(items, speed == 1 ? Strings.Get("Menu_Speed_Normal.Text") : $"{text}x", null, model.SelectSpeedCommand, text,
+                () => Math.Abs(model.PlaybackSpeed - speed) < 0.01);
         }
         items.Add(new MenuFlyoutSeparator());
         AddToggle(items, Strings.Get("Menu_Preserve_Pitch.Text"), null, model.TogglePreservePitchCommand,
@@ -384,7 +380,7 @@ internal sealed class PlayerMenus : IDisposable
             eqSep.Visibility = presetVisibility;
         });
         Add(soundProfile.Items, Strings.Get("Menu_Equaliser.Text"), "\uE9E9", model.OpenEqualiserCommand,
-            enabled: () => model.IsEqualiserInstalled, visible: () => model.IsEqualiserInstalled, shortcut: "Ctrl+Shift+E");
+            enabled: () => model.IsEqualiserInstalled, visible: () => model.IsEqualiserInstalled, shortcut: "equaliser");
         Add(soundProfile.Items, Strings.Get("Menu_Install_Equaliser.Text"), "\uE896", model.InstallEqualiserCommand,
             enabled: () => true, visible: () => !model.IsEqualiserInstalled);
 
@@ -393,7 +389,7 @@ internal sealed class PlayerMenus : IDisposable
         Add(snapshotSub.Items, Strings.Get("Menu_Copy_Clipboard.Text"), "\uE8C8", model.CopySnapshotCommand,
             enabled: () => model.CanSetVideoFit && model.CanUseAdvanced);
         Add(snapshotSub.Items, Strings.Get("Menu_Save_As.Text"), "\uE74E", model.SaveSnapshotAsCommand,
-            enabled: () => model.CanSetVideoFit && model.CanUseAdvanced, shortcut: "Shift+S");
+            enabled: () => model.CanSetVideoFit && model.CanUseAdvanced, shortcut: "snapshot");
 
         // MPV tools items, moved directly into Show more options. Hidden unless advanced mode is available.
         moreSub.Items.Add(new MenuFlyoutSeparator());
@@ -529,6 +525,7 @@ internal sealed class PlayerMenus : IDisposable
     // Shared icon factory routes media-font glyphs (play, playlist, CD, album) to the right font.
     private static FontIcon Icon(string glyph) => MenuIcons.Create(glyph);
 
+    // A shortcut is given by the id of its action, as the user chooses the key.
     private void Add(IList<MenuFlyoutItemBase> items, string text, string glyph, ICommand? command = null,
         object? parameter = null, Func<bool>? enabled = null, Action<MenuFlyoutItem>? update = null,
         Func<bool>? visible = null, bool allowDisabled = false, string? shortcut = null, Func<string?>? shortcutText = null)
@@ -539,7 +536,7 @@ internal sealed class PlayerMenus : IDisposable
         {
             var isEnabled = enabled?.Invoke() ?? true;
             var isVisible = visible?.Invoke() ?? true;
-            var keys = shortcutText?.Invoke() ?? shortcut;
+            var keys = shortcutText?.Invoke() ?? (shortcut is null ? null : ShortcutStore.TextOf(shortcut));
             if (keys != null) item.KeyboardAcceleratorTextOverride = keys;
             item.IsEnabled = isEnabled;
             item.Visibility = (isVisible && (allowDisabled || isEnabled)).ToVisibility();
@@ -570,7 +567,7 @@ internal sealed class PlayerMenus : IDisposable
         if (control != null) overflowGroup.Add(toggle);
         updates.Add(() =>
         {
-            if (shortcut != null) toggle.KeyboardAcceleratorTextOverride = shortcut;
+            if (shortcut != null) toggle.KeyboardAcceleratorTextOverride = ShortcutStore.TextOf(shortcut);
             var isEnabled = enabled();
             toggle.IsChecked = isChecked();
             toggle.IsEnabled = isEnabled;

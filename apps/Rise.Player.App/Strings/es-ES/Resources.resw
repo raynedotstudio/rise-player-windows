@@ -3367,4 +3367,208 @@ n del dispositivo</value>
   <data name="Settings_HeldBack_Clear.Content" xml:space="preserve">
     <value>Volver a sugerir todas</value>
   </data>
+  <data name="Settings_Shortcuts.Header" xml:space="preserve">
+    <value>Atajos de teclado</value>
+  </data>
+  <data name="Settings_Shortcuts.Description" xml:space="preserve">
+    <value>Elige las teclas que controlan la reproducción</value>
+  </data>
+  <data name="Settings_ShortcutsButton.Content" xml:space="preserve">
+    <value>Personalizar atajos</value>
+  </data>
+  <data name="Shortcuts_Hint.Text" xml:space="preserve">
+    <value>Elige una tecla para cambiarla, o + para añadir otra.</value>
+  </data>
+  <data name="Shortcuts_Keyboard" xml:space="preserve">
+    <value>Teclado</value>
+  </data>
+  <data name="Shortcuts_Preset.AutomationProperties.Name" xml:space="preserve">
+    <value>Atajos</value>
+  </data>
+  <data name="Shortcuts_Groups.AutomationProperties.Name" xml:space="preserve">
+    <value>Grupos de acciones</value>
+  </data>
+  <data name="Shortcuts_List.AutomationProperties.Name" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="Shortcuts_More.AutomationProperties.Name" xml:space="preserve">
+    <value>Más opciones</value>
+  </data>
+  <data name="Shortcuts_More.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Más opciones</value>
+  </data>
+  <data name="Shortcuts_Group_playback" xml:space="preserve">
+    <value>Reproducción</value>
+  </data>
+  <data name="Shortcuts_Group_sound" xml:space="preserve">
+    <value>Sonido</value>
+  </data>
+  <data name="Shortcuts_Group_video" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="Shortcuts_Group_view" xml:space="preserve">
+    <value>Vista y archivos</value>
+  </data>
+  <data name="Shortcuts_Waiting" xml:space="preserve">
+    <value>Pulsa una tecla</value>
+  </data>
+  <data name="Shortcuts_Change" xml:space="preserve">
+    <value>Cambiar {0}</value>
+  </data>
+  <data name="Shortcuts_Add" xml:space="preserve">
+    <value>Añadir una tecla</value>
+  </data>
+  <data name="Shortcuts_Remove" xml:space="preserve">
+    <value>Quitar {0}</value>
+  </data>
+  <data name="Shortcuts_Removed" xml:space="preserve">
+    <value>{0} quitada de {1}</value>
+  </data>
+  <data name="Shortcuts_Reset" xml:space="preserve">
+    <value>Usar las teclas predeterminadas</value>
+  </data>
+  <data name="Shortcuts_WasReset" xml:space="preserve">
+    <value>{0} vuelve a tener sus teclas predeterminadas</value>
+  </data>
+  <data name="Shortcuts_PressToAdd" xml:space="preserve">
+    <value>Pulsa una tecla para {0}</value>
+  </data>
+  <data name="Shortcuts_PressToChange" xml:space="preserve">
+    <value>Pulsa una tecla para sustituir {0} en {1}</value>
+  </data>
+  <data name="Shortcuts_NotThatKey" xml:space="preserve">
+    <value>Esa tecla no puede ser un atajo. Prueba con otra.</value>
+  </data>
+  <data name="Shortcuts_Unusable" xml:space="preserve">
+    <value>{0} no puede ser un atajo. Prueba con otro.</value>
+  </data>
+  <data name="Shortcuts_UsedByExtension" xml:space="preserve">
+    <value>{0} lo usa el elemento de extensión {1}. Prueba con otro.</value>
+  </data>
+  <data name="Shortcuts_Taken" xml:space="preserve">
+    <value>{0} ya se usa para {1}</value>
+  </data>
+  <data name="Shortcuts_Replace" xml:space="preserve">
+    <value>Usar aquí</value>
+  </data>
+  <data name="Shortcuts_Cancel" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Shortcuts_Given" xml:space="preserve">
+    <value>{0} ahora está en {1}</value>
+  </data>
+  <data name="Shortcuts_When360" xml:space="preserve">
+    <value>Solo para vídeos de 360°</value>
+  </data>
+  <data name="Shortcuts_Name_playPause" xml:space="preserve">
+    <value>Reproducir o pausar</value>
+  </data>
+  <data name="Shortcuts_Name_previous" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="Shortcuts_Name_next" xml:space="preserve">
+    <value>Siguiente</value>
+  </data>
+  <data name="Shortcuts_Name_skipBack" xml:space="preserve">
+    <value>Retroceder</value>
+  </data>
+  <data name="Shortcuts_Name_skipForward" xml:space="preserve">
+    <value>Avanzar</value>
+  </data>
+  <data name="Shortcuts_Name_previousChapter" xml:space="preserve">
+    <value>Capítulo anterior</value>
+  </data>
+  <data name="Shortcuts_Name_nextChapter" xml:space="preserve">
+    <value>Capítulo siguiente</value>
+  </data>
+  <data name="Shortcuts_Name_shuffle" xml:space="preserve">
+    <value>Aleatorio</value>
+  </data>
+  <data name="Shortcuts_Name_repeat" xml:space="preserve">
+    <value>Repetir</value>
+  </data>
+  <data name="Shortcuts_Name_slower" xml:space="preserve">
+    <value>Más lento</value>
+  </data>
+  <data name="Shortcuts_Name_faster" xml:space="preserve">
+    <value>Más rápido</value>
+  </data>
+  <data name="Shortcuts_Name_volumeUp" xml:space="preserve">
+    <value>Subir volumen</value>
+  </data>
+  <data name="Shortcuts_Name_volumeDown" xml:space="preserve">
+    <value>Bajar volumen</value>
+  </data>
+  <data name="Shortcuts_Name_mute" xml:space="preserve">
+    <value>Silenciar</value>
+  </data>
+  <data name="Shortcuts_Name_equaliser" xml:space="preserve">
+    <value>Ecualizador</value>
+  </data>
+  <data name="Shortcuts_Name_snapshot" xml:space="preserve">
+    <value>Hacer captura</value>
+  </data>
+  <data name="Shortcuts_Name_zoom" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="Shortcuts_Name_rotate" xml:space="preserve">
+    <value>Girar a la derecha</value>
+  </data>
+  <data name="Shortcuts_Name_resetView" xml:space="preserve">
+    <value>Restablecer vista de 360°</value>
+  </data>
+  <data name="Shortcuts_Name_fullScreen" xml:space="preserve">
+    <value>Pantalla completa</value>
+  </data>
+  <data name="Shortcuts_Name_queue" xml:space="preserve">
+    <value>Cola</value>
+  </data>
+  <data name="Shortcuts_Name_lyrics" xml:space="preserve">
+    <value>Letra</value>
+  </data>
+  <data name="Shortcuts_Name_cast" xml:space="preserve">
+    <value>Transmitir</value>
+  </data>
+  <data name="Shortcuts_Name_openFiles" xml:space="preserve">
+    <value>Abrir archivos</value>
+  </data>
+  <data name="Shortcuts_Name_openFolder" xml:space="preserve">
+    <value>Abrir carpeta</value>
+  </data>
+  <data name="Key_Ctrl" xml:space="preserve">
+    <value>Ctrl</value>
+  </data>
+  <data name="Key_Alt" xml:space="preserve">
+    <value>Alt</value>
+  </data>
+  <data name="Key_Shift" xml:space="preserve">
+    <value>Mayús</value>
+  </data>
+  <data name="Key_Space" xml:space="preserve">
+    <value>Espacio</value>
+  </data>
+  <data name="Key_Home" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="Key_End" xml:space="preserve">
+    <value>Fin</value>
+  </data>
+  <data name="Key_PageUp" xml:space="preserve">
+    <value>Re Pág</value>
+  </data>
+  <data name="Key_PageDown" xml:space="preserve">
+    <value>Av Pág</value>
+  </data>
+  <data name="Key_Insert" xml:space="preserve">
+    <value>Insertar</value>
+  </data>
+  <data name="Key_Delete" xml:space="preserve">
+    <value>Supr</value>
+  </data>
+  <data name="Key_Backspace" xml:space="preserve">
+    <value>Retroceso</value>
+  </data>
+  <data name="Key_NumPad" xml:space="preserve">
+    <value>Num {0}</value>
+  </data>
 </root>

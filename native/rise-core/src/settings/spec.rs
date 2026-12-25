@@ -76,6 +76,10 @@ pub const RESUME_POSITIONS: &str = "Player.Resume.Positions";
 /// The controls the user arranged. They are used while the preset is `Custom`.
 pub(super) const TRANSPORT_LAYOUT: &str = "Player.TransportLayout";
 pub(super) const TRANSPORT_PRESET: &str = "Player.TransportPreset";
+/// The keys the listener chose, as [`shortcuts`](super::shortcuts) writes them. They are used while
+/// the preset is `Custom`.
+pub(super) const SHORTCUTS: &str = "Player.Shortcuts";
+pub(super) const SHORTCUT_PRESET: &str = "Player.ShortcutPreset";
 /// The sections and items of the sidebar, as [`sidebar`](super::sidebar) writes them.
 pub const SIDEBAR_LAYOUT: &str = "Player.SidebarLayout";
 /// The most resume positions kept; the oldest are dropped first.
@@ -161,6 +165,14 @@ static SPECS: &[(&str, Spec)] = &[
     (TRANSPORT_LAYOUT, Spec::Layout),
     (
         TRANSPORT_PRESET,
+        Spec::TextChoice {
+            default: "Default",
+            choices: &["Default", "Custom"],
+        },
+    ),
+    (SHORTCUTS, Spec::Layout),
+    (
+        SHORTCUT_PRESET,
         Spec::TextChoice {
             default: "Default",
             choices: &["Default", "Custom"],

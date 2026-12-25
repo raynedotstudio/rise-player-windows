@@ -23,6 +23,24 @@ public sealed class RiseSettingsTests
     private string FilePath => Path.Combine(_root, "settings.json");
 
     [TestMethod]
+    public void Shortcuts_MoveFromOneActionToAnother()
+    {
+        using var settings = RiseSettings.Open(FilePath, out _);
+        Shortcut Find(string id) => Array.Find(settings.Shortcuts(), shortcut => shortcut.Id == id)!;
+        Assert.AreEqual(new KeyUse(true, "mute"), settings.ShortcutUse("M"));
+        Assert.IsFalse(settings.ShortcutUse("Escape").IsUsable);
+
+        settings.GiveShortcut("next", "M", insteadOf: null);
+        CollectionAssert.AreEqual(new[] { "Shift+N", "M" }, Find("next").Keys);
+        Assert.IsTrue(Find("mute") is { Keys.Length: 0, IsChanged: true, Group: "sound" });
+        settings.TakeShortcut("next", "Shift+N");
+        settings.ResetShortcut("mute");
+        Assert.AreEqual(0, Find("next").Keys.Length);
+        CollectionAssert.AreEqual(new[] { "M" }, Find("mute").Keys);
+        Assert.ThrowsExactly<RiseCoreException>(() => settings.GiveShortcut("next", "Escape", insteadOf: null));
+    }
+
+    [TestMethod]
     public void ReadsDefaultsAndPersistsClampedValues()
     {
         using (var settings = RiseSettings.Open(FilePath, out var opened))

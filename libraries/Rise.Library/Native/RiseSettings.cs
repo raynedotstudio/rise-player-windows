@@ -46,6 +46,14 @@ public sealed record NamedSong(string Path, string Title, string Artist);
 /// <summary>How many songs are suggested less, and how many never.</summary>
 public sealed record HeldBack(int Less, int Never);
 
+/// <summary>Something that can be done with a key, and the keys that do it, such as "Ctrl+Shift+E".</summary>
+/// <param name="Group">What it is shown with: "playback", "sound", "video" or "view".</param>
+/// <param name="IsChanged">The keys are not the usual ones.</param>
+public sealed record Shortcut(string Id, string Group, string[] Keys, bool IsChanged);
+
+/// <summary>Whether a key can be a shortcut, and the id of the action that has it now.</summary>
+public sealed record KeyUse(bool IsUsable, string? Owner);
+
 /// <summary>What a view that changes a setting has to know of it.</summary>
 /// <param name="Choices">All it can be; empty when that is not a list.</param>
 public sealed record SettingRule(JsonElement Default, int? Min, int? Max, int? Step, JsonElement[] Choices)
@@ -231,6 +239,26 @@ public sealed class RiseSettings : IDisposable
     /// <summary>What to suggest more, less and never, as <see cref="RiseHubCatalog.Similar"/> takes it.</summary>
     public JsonElement Taste(IEnumerable<NamedSong> favourites) =>
         Ask("suggestions.taste", Songs(favourites), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>Everything that can have a key, in the order it is shown.</summary>
+    public Shortcut[] Shortcuts() => Ask("shortcuts.all", new RiseArguments(), RiseJsonContext.Default.ShortcutArray)!;
+
+    public KeyUse ShortcutUse(string keys) =>
+        Ask("shortcuts.useOf", new RiseArguments().Add("key", keys), RiseJsonContext.Default.KeyUse)!;
+
+    /// <summary>
+    /// Gives an action a key, in the place of <paramref name="insteadOf"/> when that is given. The action that had the
+    /// key loses it.
+    /// </summary>
+    public void GiveShortcut(string id, string keys, string? insteadOf) =>
+        Ask("shortcuts.give", new RiseArguments().Add("id", id).Add("key", keys).Add("insteadOf", insteadOf), RiseJsonContext.Default.JsonElement);
+
+    public void TakeShortcut(string id, string keys) =>
+        Ask("shortcuts.take", new RiseArguments().Add("id", id).Add("key", keys), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>Gives an action its usual keys, also those that another has now.</summary>
+    public void ResetShortcut(string id) =>
+        Ask("shortcuts.reset", new RiseArguments().Add("id", id), RiseJsonContext.Default.JsonElement);
 
     private static RiseArguments Songs(IEnumerable<NamedSong> songs) =>
         new RiseArguments().Add("songs", songs.ToArray(), RiseJsonContext.Default.NamedSongArray);

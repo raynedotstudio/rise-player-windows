@@ -571,117 +571,59 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
     }
 
-    internal void HandleSpaceKey(KeyRoutedEventArgs args)
-    {
-        if (!ViewModel.HasMedia) return;
-        keyboardControls = true;
-        RecordInteraction();
-        UpdateControls();
-        TogglePlayPauseWithOverlay();
-        args.Handled = true;
-    }
-
+    /// <summary>Does what the user gave a pressed key to do. The window passes on every key that nothing else took.</summary>
     internal void HandleKeyDown(KeyRoutedEventArgs args)
     {
-        if (FocusedElement() is TextBox) return;
-        if (HandleCtrlShortcut(args)) return;
+        var focused = FocusedElement();
+        // A function key types nothing, so it still works in a text box.
+        if (focused is TextBox or PasswordBox or RichEditBox && args.Key is < VirtualKey.F1 or > VirtualKey.F24) return;
+        var shortcut = ShortcutStore.Pressed(args.Key);
         if (ViewModel.HasMedia)
         {
-            keyboardControls = true;
-            RecordInteraction();
-            UpdateControls();
+            if (!ShortcutKeys.IsDown(VirtualKey.Menu) &&
+                ExtensionMenuRegistry.FindShortcut(args.Key, ShortcutKeys.IsDown(VirtualKey.Control), ShortcutKeys.IsDown(VirtualKey.Shift)) is { } extension)
+            {
+                _ = extension.Host.Request(extension.Item.Command);
+                args.Handled = true;
+                return;
+            }
+            // The controls come up for what shows on them.
+            if (shortcut is null or { Group: "playback" or "sound" })
+            {
+                keyboardControls = true;
+                RecordInteraction();
+                UpdateControls();
+            }
+            if (args.Key == VirtualKey.Tab && focused is not Control)
+            {
+                Transport.FocusPlayPause();
+                args.Handled = true;
+                return;
+            }
         }
-        if (args.Key == VirtualKey.Tab && ViewModel.HasMedia && FocusedElement() is not Control)
-        {
-            Transport.FocusPlayPause();
-            args.Handled = true;
-            return;
-        }
-        if (!ViewModel.HasMedia) return;
-        var focused = FocusedElement();
-        switch (args.Key)
-        {
-            case VirtualKey.Space:
-                TogglePlayPauseWithOverlay();
-                args.Handled = true;
-                break;
-            case VirtualKey.K:
-                ViewModel.TogglePauseCommand.Execute(null);
-                args.Handled = true;
-                break;
-            case VirtualKey.P:
-                TogglePlayPauseWithOverlay();
-                args.Handled = true;
-                break;
-            case VirtualKey.Left when focused is not Slider:
-                ViewModel.SeekByArrow(forward: false);
-                ShowTransportOverlay(SeekBackOverlay);
-                args.Handled = true;
-                break;
-            case VirtualKey.Right when focused is not Slider:
-                ViewModel.SeekByArrow(forward: true);
-                ShowTransportOverlay(SeekForwardOverlay);
-                args.Handled = true;
-                break;
-            case VirtualKey.J:
-                ViewModel.SeekBackCommand.Execute(null);
-                args.Handled = true;
-                break;
-            case VirtualKey.L:
-                ViewModel.SeekForwardCommand.Execute(null);
-                args.Handled = true;
-                break;
-            case VirtualKey.Up when focused is not Slider:
-                ViewModel.Volume = Math.Clamp(ViewModel.Volume + 5, 0, 100);
-                args.Handled = true;
-                break;
-            case VirtualKey.Down when focused is not Slider:
-                ViewModel.Volume = Math.Clamp(ViewModel.Volume - 5, 0, 100);
-                args.Handled = true;
-                break;
-            case VirtualKey.M:
-                ViewModel.ToggleMuteCommand.Execute(null);
-                args.Handled = true;
-                break;
-            case VirtualKey.Q:
-                ViewModel.ToggleQueueCommand.Execute(null);
-                args.Handled = true;
-                break;
-            case VirtualKey.S when ViewModel.Properties?.IsVideo == true:
-                ViewModel.SaveSnapshotAsCommand.Execute(null);
-                args.Handled = true;
-                break;
-        }
+        if (shortcut is null || focused is Slider && MovesSlider(args.Key)) return;
+        args.Handled = RunShortcut(shortcut.Id);
     }
 
-    private bool HandleCtrlShortcut(KeyRoutedEventArgs args)
+    private static bool MovesSlider(VirtualKey key) => key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down
+        or VirtualKey.Home or VirtualKey.End or VirtualKey.PageUp or VirtualKey.PageDown;
+
+    private bool RunShortcut(string id)
     {
-        var ctrl = IsKeyDown(VirtualKey.Control);
-        var shift = IsKeyDown(VirtualKey.Shift);
-        if (ctrl && !shift && args.Key == VirtualKey.K && ViewModel.HasMedia)
+        switch (id)
         {
-            CastFlyoutHelper.ShowCastFlyout(Transport.CastAnchor, ViewModel);
-            args.Handled = true;
-            return true;
+            case "playPause" when ViewModel.HasMedia:
+                TogglePlayPauseWithOverlay();
+                return true;
+            case "cast" when ViewModel.HasMedia:
+                CastFlyoutHelper.ShowCastFlyout(Transport.CastAnchor, ViewModel);
+                return true;
         }
-        if (ExtensionMenuRegistry.FindShortcut(args.Key, ctrl, shift) is { } shortcut)
-        {
-            _ = shortcut.Host.Request(shortcut.Item.Command);
-            args.Handled = true;
-            return true;
-        }
-        if (!ViewModel.TryHandleShortcut(args.Key, ctrl, shift)) return false;
-        if (args.Key == VirtualKey.P && !shift && ViewModel.HasMedia)
-        {
-            PlayPauseOverlayGlyph.Glyph = ViewModel.PlayPauseGlyph;
-            ShowTransportOverlay(PlayPauseOverlay);
-        }
-        args.Handled = true;
+        if (!ViewModel.RunShortcut(id)) return false;
+        if (id == "skipBack") ShowTransportOverlay(SeekBackOverlay);
+        else if (id == "skipForward") ShowTransportOverlay(SeekForwardOverlay);
         return true;
     }
-
-    private static bool IsKeyDown(VirtualKey key) =>
-        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     private void OnOpenFilesFlyoutOpening(object? sender, object args) => _ = ViewModel.RefreshDiscAvailabilityAsync();
 

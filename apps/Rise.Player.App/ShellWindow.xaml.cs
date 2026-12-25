@@ -1179,12 +1179,13 @@ public sealed partial class ShellWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        // Space goes to the shortcut it has rather than to the button that has the focus.
         if (args.Key == Windows.System.VirtualKey.Space && nowPlayingOpen && ViewModel.HasMedia)
         {
             var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(WindowLayout.XamlRoot);
             if (focused is not TextBox and not RichEditBox and not PasswordBox and not AutoSuggestBox)
             {
-                playerPage.HandleSpaceKey(args);
+                playerPage.HandleKeyDown(args);
             }
         }
     }
@@ -1206,14 +1207,8 @@ public sealed partial class ShellWindow : Window
                 return;
             }
         }
-        if (args.Key == Windows.System.VirtualKey.F11 && ViewModel.HasMedia)
-        {
-            SetFullScreen(!ViewModel.IsFullScreen);
-            args.Handled = true;
-            return;
-        }
         if (Rise.App.Player.Extensions.FeedbackShortcut.TryHandle(args)) return;
-        if (ViewModel.HasMedia) playerPage.HandleKeyDown(args);
+        playerPage.HandleKeyDown(args);
     }
 
     private void OnBackPointerEntered(object sender, PointerRoutedEventArgs args) => AnimatedIcon.SetState(ActiveBackIcon, "PointerOver");

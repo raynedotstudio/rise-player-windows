@@ -28,6 +28,9 @@ public sealed partial class SettingsPlaybackPage : UserControl
         HeldBackCard.Description = Strings.Format("Settings_HeldBack_Count", less, never);
     }
 
+    private void OnShortcutsClick(object sender, RoutedEventArgs e) =>
+        _ = ErrorDialog.Guard(XamlRoot, async () => await new ShortcutsDialog { XamlRoot = XamlRoot }.ShowAsync());
+
     private void OnClearHeldBackClick(object sender, RoutedEventArgs e) => ViewModel.Run(() =>
     {
         SuggestionStore.Clear();

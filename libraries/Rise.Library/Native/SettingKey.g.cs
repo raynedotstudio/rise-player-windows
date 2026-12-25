@@ -29,6 +29,8 @@ public static class SettingKey
     public const string PlayerVisualisation = "Player.Visualisation";
     public const string PlayerTransportLayout = "Player.TransportLayout";
     public const string PlayerTransportPreset = "Player.TransportPreset";
+    public const string PlayerShortcuts = "Player.Shortcuts";
+    public const string PlayerShortcutPreset = "Player.ShortcutPreset";
     public const string CdRipFormat = "Cd.Rip.Format";
     public const string CdRipBitrate = "Cd.Rip.Bitrate";
     public const string PlayerResumeAuto = "Player.Resume.Auto";

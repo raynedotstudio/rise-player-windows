@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 use rise_core::playback::taste::{NamedSong, Suggestions};
 use rise_core::playback::{RecentItem, ResumeStart};
+use rise_core::settings::shortcuts::Shortcuts;
 use rise_core::settings::{Opened, Store};
 use serde_json::Value;
 
@@ -475,6 +476,8 @@ pub unsafe extern "C" fn rise_settings_call(
             )
         };
         let suggestions = Suggestions::new(&settings.0);
+        let shortcuts = Shortcuts::new(&settings.0);
+        let text = |name: &str| a.get::<String>(name);
         let songs = || a.get::<Vec<NamedSong>>("songs");
         let answer = match method {
             // Which songs may be suggested: `normally`, `less` or `never`. Null when they differ.
@@ -484,6 +487,17 @@ pub unsafe extern "C" fn rise_settings_call(
             "suggestions.clear" => json_buffer(&suggestions.clear()?),
             // For `similar` and `recommend`. The songs are the favourites.
             "suggestions.taste" => json_buffer(&suggestions.taste(&songs()?)),
+            // Every action with its keys: `[{id, group, keys, isChanged}]`.
+            "shortcuts.all" => json_buffer(&shortcuts.all()),
+            // Whether a key can be given to an action, and which has it now: `{isUsable, owner}`.
+            "shortcuts.useOf" => json_buffer(&shortcuts.use_of(&text("key")?)),
+            "shortcuts.give" => {
+                let instead_of = a.get::<Option<String>>("insteadOf")?;
+                let (id, key) = (text("id")?, text("key")?);
+                json_buffer(&shortcuts.give(&id, &key, instead_of.as_deref())?)
+            }
+            "shortcuts.take" => json_buffer(&shortcuts.take(&text("id")?, &text("key")?)?),
+            "shortcuts.reset" => json_buffer(&shortcuts.reset(&text("id")?)?),
             _ => Err(FfiError::invalid(format!(
                 "settings have no method `{method}`"
             ))),
