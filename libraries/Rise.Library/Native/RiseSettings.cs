@@ -167,6 +167,10 @@ public sealed class RiseSettings : IDisposable
     public void RecentRecord(RecentItem item) =>
         Check(RiseNative.rise_settings_recent_record(_handle, Json(item, RiseJsonContext.Default.RecentItem)));
 
+    /// <summary>Gives a file that was played lately its new details, where it is in the list.</summary>
+    public void RecentUpdate(RecentItem item) =>
+        Check(RiseNative.rise_settings_recent_update(_handle, Json(item, RiseJsonContext.Default.RecentItem)));
+
     /// <summary>Forgets that one file was played, or everything that was when <paramref name="path"/> is null.</summary>
     public void RecentClear(string? path = null) => Check(RiseNative.rise_settings_recent_clear(_handle, path));
 

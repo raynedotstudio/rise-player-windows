@@ -83,6 +83,15 @@ internal sealed partial class ArtistCatalogViewModel(
         return true;
     }
 
+    /// <summary>Joins what the service has with the library's albums again, after those changed.</summary>
+    public void ShowAgain(IReadOnlyList<LibraryHubEntry> owned, Action<IReadOnlyList<LibraryHubEntry>> showAlbums)
+    {
+        if (catalog is null) return;
+        // The strips would otherwise keep their cards.
+        Strips.Clear();
+        Show(catalog, owned, showAlbums);
+    }
+
     private Task<StreamingArtistPage?> FindAsync() => StreamingCatalog.GetArtistAsync(artistName, serviceArtist, CancellationToken.None);
 
     private void Show(StreamingArtistCatalog found, IReadOnlyList<LibraryHubEntry> owned, Action<IReadOnlyList<LibraryHubEntry>> showAlbums)

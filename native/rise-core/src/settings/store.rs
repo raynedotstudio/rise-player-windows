@@ -268,6 +268,15 @@ impl Store {
         self.store_recent(&list)
     }
 
+    /// Takes on the new details of something that was played, after its file was edited.
+    pub fn recent_update(&mut self, item: RecentItem) -> CoreResult<()> {
+        let mut list = self.recent_entries();
+        if !list.update(item) {
+            return Ok(());
+        }
+        self.store_recent(&list)
+    }
+
     /// Forgets that `path` was played, or everything that was when it is `None`.
     pub fn recent_clear(&mut self, path: Option<&str>) -> CoreResult<()> {
         let mut list = self.recent_entries();

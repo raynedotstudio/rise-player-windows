@@ -86,6 +86,12 @@ public sealed class LibraryIndexer : IDisposable
         return Task.Run(() => EnsureDb().Scan(folderList, _extensions), cancellationToken);
     }
 
+    /// <summary>
+    /// Reads a file again that has just been edited, so pages show it without waiting for the folders to be scanned.
+    /// Does nothing for a file that is not in the library.
+    /// </summary>
+    public Task RefreshFileAsync(string path) => Task.Run(() => EnsureDb().Refresh([path]));
+
     private void OnScan(RiseLibraryEvent happened, string? problem)
     {
         switch (happened)

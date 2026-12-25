@@ -174,6 +174,12 @@ impl RecentList {
         self.0.truncate(RECENT_MAX_ITEMS);
     }
 
+    /// Takes on the new details of something already in the list, which stays where it is.
+    pub fn update(&mut self, item: RecentItem) -> bool {
+        let known = self.0.iter_mut().find(|e| same_path(&e.path, &item.path));
+        known.map(|entry| *entry = item).is_some()
+    }
+
     /// Removes the entry for `path`. Paths compare without regard to case, as Windows does.
     pub fn remove(&mut self, path: &str) -> bool {
         let before = self.0.len();
@@ -388,6 +394,17 @@ mod tests {
             album: "C\\D".into(),
             is_video: false,
         }
+    }
+
+    #[test]
+    fn an_edited_entry_keeps_its_place() {
+        let mut list = RecentList::default();
+        list.record(item("a.mp3", "A"));
+        list.record(item("b.mp3", "B"));
+        assert!(list.update(item("A.mp3", "New")));
+        assert!(!list.update(item("c.mp3", "C")));
+        let titles: Vec<_> = list.items().iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["B", "New"]);
     }
 
     #[test]

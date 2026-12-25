@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
@@ -44,10 +45,7 @@ public sealed partial class CollectionDetailsPage
         loadContent = LoadAlbumAsync;
 
         SubtitleText.Text = album.Artist;
-        ShowTracks(albumTracks
-            .OrderBy(t => t.TrackNumber)
-            .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ToArray());
+        ShowTracks(InAlbumOrder(albumTracks));
         if (isRemoteAlbum && tracks.Length == 0) StatsText.Text = Strings.Get("PlaylistDetails_Loading.Text");
         if (album.Card.Cover is not null)
         {
@@ -77,11 +75,51 @@ public sealed partial class CollectionDetailsPage
             RipSettingsButton.Visibility = Visibility.Visible;
         }
 
+        BuildAlbumMenus(album);
+        ArtistButton.Click += OnArtistClick;
+        ItemList.RightTapped += OnAlbumSongRightTapped;
+    }
+
+    private static LibraryHubEntry[] InAlbumOrder(IEnumerable<LibraryHubEntry> songs) => songs
+        .OrderBy(t => t.TrackNumber)
+        .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+        .ToArray();
+
+    private void BuildAlbumMenus(LibraryHubEntry album)
+    {
         PlayButton.Flyout = BuildAlbumPlayMenu(album);
         AddToButton.Flyout = BuildAlbumAddToMenu(album);
         ShareButton.Flyout = BuildAlbumShareMenu(album);
-        ArtistButton.Click += OnArtistClick;
-        ItemList.RightTapped += OnAlbumSongRightTapped;
+    }
+
+    // The songs, and the album's own name, artist and cover, all come from the files. The page follows the album that
+    // most of its songs are in now, so editing one song does not take it elsewhere and renaming the album does.
+    private async Task ShowAlbumChangesAsync()
+    {
+        var shown = ShownAlbum;
+        var catalog = viewModel.HubCatalog;
+        var part = LibraryHubEntries.Build(catalog, LibraryHubKind.Albums, scope: new HubScope(Paths: shown.Paths.ToArray()))
+            .OrderByDescending(a => a.TrackCount)
+            .ThenByDescending(a => string.Equals(a.Title, shown.Title, StringComparison.CurrentCultureIgnoreCase))
+            .FirstOrDefault();
+        // The last of its songs has gone from the library.
+        if (part is null || catalog?.FindAlbum(part.Paths, part.Title, part.Artist) is not { } found) return;
+        var album = LibraryHubEntries.FromCore(found);
+        Album = album;
+        playPaths = album.Paths;
+        TitleText.Text = album.Title;
+        SubtitleText.Text = album.Artist;
+        BuildAlbumMenus(album);
+        ShowTracks(InAlbumOrder(BuildLibraryTracks(catalog, album)));
+
+        var cover = await AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
+        if (!IsLoaded || !ReferenceEquals(Album, album) || cover is null || (AlbumArtImage.Source as BitmapImage)?.UriSource == cover) return;
+        AlbumArtFrame.Visibility = Visibility.Visible;
+        ShowCoverImage(cover);
+        ShowHeroImage(cover);
+        // Motion art stays on top of the new cover.
+        if (AlbumArtVideo.Visibility == Visibility.Visible) AlbumArtImage.Visibility = Visibility.Collapsed;
+        if (HeroVideo.Visibility == Visibility.Visible) HeroImage.Visibility = Visibility.Collapsed;
     }
 
     private static LibraryHubEntry[] BuildLibraryTracks(RiseHubCatalog? catalog, LibraryHubEntry album) =>
@@ -189,11 +227,11 @@ public sealed partial class CollectionDetailsPage
             if (IsLoaded && sourceColor is null && colour is { } background) SetPageBackground(background);
         }
         if (IsLoaded && media?.Video is { } video)
-            StartAnimatedArt(video, AlbumArtVideo, AlbumArtImage);
+            StartCoverVideo(video, AlbumArtImage);
 
         var heroVideo = await canvasTask ?? media?.Video;
         if (IsLoaded && heroVideo is not null)
-            StartAnimatedArt(heroVideo, HeroVideo, HeroImage, fadeTarget: HeroMedia, overlay: HeroVideoFade);
+            StartHeroVideo(heroVideo);
     }
 
     // A missing canvas never holds up the rest of the hero.

@@ -185,6 +185,30 @@ pub unsafe extern "C" fn rise_library_scan(
     })
 }
 
+/// Reads the files of `paths_json`, an array of paths, again after the app has edited them, without
+/// scanning their folders. Files that are not in the index are passed over. The listener is told
+/// `Changed` when something is different, and nothing otherwise. Blocks until done.
+///
+/// # Safety
+/// `library` must be a live handle; `paths_json` a valid string argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_library_refresh(
+    library: *const RiseLibrary,
+    paths_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (library, paths) = unsafe {
+            (
+                handle_arg(library, "library")?,
+                json_arg::<Vec<String>>(paths_json, "paths_json")?,
+            )
+        };
+        library.0.refresh(&paths)?;
+        Ok(())
+    })
+}
+
 /// Writes a JSON `ItemPage` (`items`, `total`) of items ordered by file name. `limit == 0`
 /// means all. `search` is optional: when non-blank, only items whose name, title, album or
 /// artist contains it (case-insensitive, literal) are returned.

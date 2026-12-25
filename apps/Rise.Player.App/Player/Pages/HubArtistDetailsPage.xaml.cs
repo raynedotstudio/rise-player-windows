@@ -34,17 +34,20 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private readonly string artistName;
-    private readonly IReadOnlyList<string> artistPaths;
-    private readonly IReadOnlyList<LibraryHubEntry> albums;
-    private readonly IReadOnlyList<LibraryHubEntry> songs;
-    private List<LibraryHubEntry> displayedSongs;
-    private readonly List<IndexedMediaItem> libraryMusic;
+    private IReadOnlyList<string> artistPaths = [];
+    private IReadOnlyList<LibraryHubEntry> albums = [];
+    private IReadOnlyList<LibraryHubEntry> songs = [];
+    private List<LibraryHubEntry> displayedSongs = [];
+    // Null until the page is ready, and the items it was last filled from after that.
+    private List<IndexedMediaItem>? libraryMusic;
+    private IReadOnlyList<IndexedMediaItem>? shownItems;
     private Windows.UI.Color? sourceColor;
     private CancellationTokenSource? loadCts;
     private CancellationTokenSource? songsCts;
     private bool catalogRequested;
     private readonly Task<ArtistHeroMedia?> heroMedia;
     private bool allSongsShown;
+    private readonly PageMotionArt motion;
 
     // Raised when a related artist is clicked, so the hub can open that artist's page.
     public event EventHandler<string>? ArtistOpened;
@@ -74,13 +77,14 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // What the streaming service has for the artist. Stays empty while the libraries are not fused.
     internal ArtistCatalogViewModel Catalog { get; }
 
-    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IEnumerable<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null)
+    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IReadOnlyList<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null)
     {
         // Set before the page's bindings are.
         Catalog = new ArtistCatalogViewModel(viewModel, artistName, serviceArtist,
             openAlbum: album => AlbumOpened?.Invoke(this, album),
             openPlaylist: playlist => PlaylistOpened?.Invoke(this, playlist));
         InitializeComponent();
+        motion = new PageMotionArt(Hero);
         this.viewModel = viewModel;
         this.settings = settings;
         this.artistName = artistName;
@@ -92,6 +96,38 @@ public sealed partial class HubArtistDetailsPage : UserControl
         // Asked for before the page is built and shown, so the answers are here, or nearly, by the time it is.
         if (settings.FusedLibrary) Catalog.Prefetch();
         heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
+        ArtistName.Text = artistName;
+        ShowLibrary(libraryItems);
+        ContentSwitch.SelectionChanged += OnContentSwitchChanged;
+        SectionReveal.Attach(Sections);
+        Loaded += OnLoaded;
+        Loaded += (_, _) => ResumeCatalog();
+        Loaded += (_, _) =>
+        {
+            viewModel.LibraryIndexer.IndexChanged -= OnIndexChanged;
+            viewModel.LibraryIndexer.IndexChanged += OnIndexChanged;
+            OnIndexChanged(this, EventArgs.Empty);
+        };
+        Unloaded += OnUnloaded;
+        Hero.SizeChanged += (_, e) => HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
+    }
+
+    // Songs were edited, added or removed, perhaps while another page was open.
+    private void OnIndexChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (!IsLoaded || ReferenceEquals(viewModel.LibraryIndexer.Items, shownItems)) return;
+        ShowLibrary(viewModel.LibraryIndexer.Items);
+        viewModel.Run(LoadAlbumCoversAsync);
+        // The service's albums and songs join the library's again.
+        allSongsShown = false;
+        Catalog.ShowAgain(albums, ShowDiscography);
+        if (ContentSwitch.SelectedIndex == 1) viewModel.Run(LoadAllSongsAsync);
+    });
+
+    // Fills the page with what the library has by the artist.
+    private void ShowLibrary(IReadOnlyList<IndexedMediaItem> libraryItems)
+    {
+        shownItems = libraryItems;
         libraryMusic = libraryItems.Where(i => !LibraryHubRules.IsVideo(i)).ToList();
 
         // The catalogue knows which songs credit this artist, including those they share with others.
@@ -111,7 +147,6 @@ public sealed partial class HubArtistDetailsPage : UserControl
         foreach (var album in albums)
             LibraryHubController.AttachCommands(album, a => PlayPaths(a.Paths), a => AlbumOpened?.Invoke(this, a));
 
-        ArtistName.Text = artistName;
         AlbumsList.ItemsSource = albums;
         // Songs are grouped by album, in track-number order within each album.
         var albumGroups = songs
@@ -129,24 +164,12 @@ public sealed partial class HubArtistDetailsPage : UserControl
         DiscographySection.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         StatsText.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         CommandBar.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
-        ContentSwitch.SelectionChanged += OnContentSwitchChanged;
-        SectionReveal.Attach(Sections);
-        Loaded += OnLoaded;
-        Loaded += (_, _) => ResumeCatalog();
-        Unloaded += OnUnloaded;
-        Hero.SizeChanged += (_, e) => HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
     }
 
-    // Stops streaming when the page is left so the video does not keep decoding in the background.
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         loadCts?.Cancel();
         songsCts?.Cancel();
-        var player = HeroVideo.MediaPlayer;
-        if (player is null) return;
-        player.Pause();
-        HeroVideo.SetMediaPlayer(null);
-        player.Dispose();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -272,7 +295,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         var libraryArtists = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Artists);
         if (mainGenre is not null)
         {
-            var sameGenre = libraryMusic
+            var sameGenre = libraryMusic!
                 .Where(i => string.Equals(i.Genre, mainGenre, StringComparison.OrdinalIgnoreCase))
                 .Select(i => i.Path)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -320,7 +343,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void ApplyRelatedFilter()
     {
         var libraryArtists = new HashSet<string>(
-            libraryMusic.Where(i => !string.IsNullOrWhiteSpace(i.Artist)).Select(i => i.Artist!),
+            libraryMusic!.Where(i => !string.IsNullOrWhiteSpace(i.Artist)).Select(i => i.Artist!),
             StringComparer.OrdinalIgnoreCase);
         var wantInLibrary = !settings.SimilarArtists || RelatedSwitch.SelectedIndex == 0;
         var shown = relatedArtists
@@ -418,34 +441,14 @@ public sealed partial class HubArtistDetailsPage : UserControl
         if (media?.Video is { } video) StartHeroVideo(video);
     }
 
-    // Streams the header video straight from Apple Music (never cached). Muted and looping, with the photo
-    // kept underneath until the first frame is ready so there is no blank hero while it buffers.
-    private void StartHeroVideo(Uri video)
+    // Plays the header video, with the photo kept until the first frame is ready so there is no blank hero meanwhile.
+    private void StartHeroVideo(Uri video) => motion.Play(video, HeroVideo, isShown =>
     {
-        var player = new Windows.Media.Playback.MediaPlayer
-        {
-            IsLoopingEnabled = true,
-            IsMuted = true,
-            AutoPlay = false,
-        };
-        player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
-        {
-            HeroImage.Visibility = Visibility.Collapsed;
-            HeroVideo.Visibility = Visibility.Visible;
-            HeroVideoFade.Visibility = Visibility.Visible;
-            FadeInHero();
-        });
-        player.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (HeroVideo.MediaPlayer == player) HeroVideo.SetMediaPlayer(null);
-            HeroVideo.Visibility = Visibility.Collapsed;
-            HeroVideoFade.Visibility = Visibility.Collapsed;
-        });
-
-        HeroVideo.SetMediaPlayer(player);
-        player.Source = Windows.Media.Core.MediaSource.CreateFromUri(video);
-        player.Play();
-    }
+        HeroVideo.Visibility = isShown.ToVisibility();
+        HeroVideoFade.Visibility = isShown.ToVisibility();
+        HeroImage.Visibility = (!isShown).ToVisibility();
+        if (isShown) FadeInHero();
+    });
 
     // Without an Apple text colour, text follows the app theme so it stays readable in light and dark mode.
     private void ApplyDefaultTextColor()
@@ -519,12 +522,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnPageScrollChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
         HeroImageOffset.Y = -PageScroll.VerticalOffset * (1 - ParallaxFactor);
-
-        var player = HeroVideo.MediaPlayer;
-        if (player is null) return;
-        var heroVisible = PageScroll.VerticalOffset < Hero.ActualHeight;
-        if (heroVisible && player.PlaybackSession.PlaybackState != Windows.Media.Playback.MediaPlaybackState.Playing) player.Play();
-        else if (!heroVisible && player.PlaybackSession.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing) player.Pause();
+        motion.SetInView(PageScroll.VerticalOffset < Hero.ActualHeight);
     }
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)

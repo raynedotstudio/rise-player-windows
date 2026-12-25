@@ -78,13 +78,53 @@ public sealed partial class CollectionDetailsPage
         var paths = await viewModel.LoadPlaylistEntriesAsync(playlist);
         if (ct.IsCancellationRequested) return;
         playPaths = paths;
-        ShowTracks(LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray());
+        var rows = await PlaylistRowsAsync(paths);
+        if (ct.IsCancellationRequested) return;
+        ShowTracks(rows);
         ShowDescription(playlist.Description);
         ShowPlaylistCover(playlist);
         ShowFeaturedArtists(ct);
         // The user's own cover is never replaced by animated art borrowed from an album.
         var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
         await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
+    }
+
+    // The library has the details of its own songs. Those of any other file are read from the file.
+    private async Task<LibraryHubEntry[]> PlaylistRowsAsync(IReadOnlyList<string> paths)
+    {
+        var rows = LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray();
+        var others = Enumerable.Range(0, rows.Length)
+            .Where(i => rows[i] is { Modified.Ticks: 0, Source: LibraryItemSource.Local } row && !MediaSource.IsStream(row.Paths[0]) && !MediaSource.IsDisc(row.Paths[0]))
+            .ToArray();
+        if (others.Length == 0) return rows;
+        var read = await Task.Run(() => Array.ConvertAll(others, i => MediaTagReader.Read(paths[i])));
+        for (var i = 0; i < others.Length; i++)
+        {
+            var row = rows[others[i]];
+            var tags = read[i];
+            rows[others[i]] = new LibraryHubEntry
+            {
+                Title = tags.Title,
+                Artist = tags.Artist,
+                Album = tags.Album,
+                Duration = tags.Duration,
+                FileName = row.FileName,
+                TrackCount = row.TrackCount,
+                Paths = row.Paths,
+            };
+        }
+        return rows;
+    }
+
+    private async Task ShowPlaylistChangesAsync()
+    {
+        var paths = playPaths;
+        var rows = await PlaylistRowsAsync(paths);
+        // The playlist itself was changed meanwhile, which shows its songs again too.
+        if (!IsLoaded || !ReferenceEquals(paths, playPaths) || loadCts is not { IsCancellationRequested: false } load) return;
+        ShowTracks(rows);
+        PlaylistCover.Refresh();
+        ShowFeaturedArtists(load.Token);
     }
 
     // The songs, the playlist's details (full description, larger artwork) and its animated art load together, and each
@@ -231,7 +271,7 @@ public sealed partial class CollectionDetailsPage
         ShowHeroCollage(covers);
 
         var media = await animatedArt;
-        if (!ct.IsCancellationRequested && IsLoaded && media?.Video is { } video) StartAnimatedArt(video, AlbumArtVideo, still);
+        if (!ct.IsCancellationRequested && IsLoaded && media?.Video is { } video) StartCoverVideo(video, still);
     }
 
     // One cover fills the hero alone; more make a grid of square covers, up to 9 across, repeating covers to fill the
@@ -380,8 +420,7 @@ public sealed partial class CollectionDetailsPage
         var updated = await viewModel.SetPlaylistCoverAsync(Saved, sourcePath);
         if (updated is null) return;
         savedPlaylist = updated;
-        ReleaseAnimatedArt(AlbumArtVideo);
-        AlbumArtVideo.Visibility = Visibility.Collapsed;
+        motion.Stop(AlbumArtVideo);
         Reload();
     }
 

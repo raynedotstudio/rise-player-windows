@@ -95,6 +95,17 @@ impl Library {
         self.inner.scan(folders, extensions)
     }
 
+    /// Reads files again that the app has just edited, so that its pages need not wait for the folders
+    /// to be scanned. Only tells of `Scanned`, and only when something is different.
+    pub fn refresh(&self, paths: &[String]) -> CoreResult<ScanSummary> {
+        let mut index = lock(&self.inner.writer);
+        let summary = index.refresh(paths)?;
+        if summary.changed() {
+            self.inner.tell(LibraryEvent::Scanned { changed: true });
+        }
+        Ok(summary)
+    }
+
     /// Scans the folders again whenever something in them changes, instead of the folders watched
     /// before. One that is not there is passed over.
     pub fn watch(&self, folders: &[String], extensions: Vec<String>) -> CoreResult<()> {
@@ -268,6 +279,37 @@ mod tests {
             .scan(&place.folders(), &[".mp3".into()])
             .expect("scan");
         assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_edited_file_is_read_again_at_once() {
+        let place = Place::new("refresh");
+        place.add_song("a.mp3");
+        let (sender, events) = channel();
+        let library = place.library(sender);
+        let path = place.music.join("a.mp3").to_string_lossy().into_owned();
+        // Not in the index yet, which only a scan adds to.
+        library
+            .refresh(std::slice::from_ref(&path))
+            .expect("refresh");
+        assert!(events.try_recv().is_err());
+        library
+            .scan(&place.folders(), &[".mp3".into()])
+            .expect("scan");
+        while events.try_recv().is_ok() {}
+
+        let mut song = b"ID3\x03\0\0\0\0\0\x10TIT2\0\0\0\x06\0\0\0After".to_vec();
+        song.extend(std::fs::read(&path).expect("song"));
+        std::fs::write(&path, song).expect("edit");
+        let summary = library.refresh(&[path.clone(), "missing.mp3".into()]);
+        assert_eq!(summary.expect("refresh").updated, 1);
+        assert_eq!(next(&events), LibraryEvent::Scanned { changed: true });
+        assert!(events.try_recv().is_err());
+        let items = library.all_items().expect("items");
+        assert_eq!(items[0].title.as_deref(), Some("After"));
+        // The scan the edit sets off finds nothing left to do.
+        let scanned = library.scan(&place.folders(), &[".mp3".into()]);
+        assert!(!scanned.expect("scan").changed());
     }
 
     #[test]

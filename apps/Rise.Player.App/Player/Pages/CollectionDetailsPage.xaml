@@ -49,7 +49,7 @@
                     </Rectangle>
                 </local:OpacityMaskView.OpacityMask>
             </local:OpacityMaskView>
-            <MediaPlayerElement x:Name="HeroVideo" Opacity="0.3" Stretch="UniformToFill" AreTransportControlsEnabled="False" Visibility="Collapsed" />
+            <Border x:Name="HeroVideo" Opacity="0.3" Visibility="Collapsed" />
             <Rectangle x:Name="HeroVideoFade" Visibility="Collapsed" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" IsHitTestVisible="False">
                 <Rectangle.Fill>
                     <LinearGradientBrush x:Name="HeroVideoFadeBrush" StartPoint="0,0" EndPoint="0,1">
@@ -84,7 +84,7 @@
                                 <FontIcon x:Name="AlbumArtPlaceholder" Glyph="&#xE8D6;" FontSize="72" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 <playerctl:PlaylistCoverView x:Name="PlaylistCover" PlaceholderSize="72" Visibility="Collapsed" />
                                 <Image x:Name="AlbumArtImage" Stretch="UniformToFill" />
-                                <MediaPlayerElement x:Name="AlbumArtVideo" AreTransportControlsEnabled="False" Stretch="UniformToFill" Visibility="Collapsed" />
+                                <Border x:Name="AlbumArtVideo" Visibility="Collapsed" />
                                 <!-- The service an album or playlist plays from, when it is not all on this device. -->
                                 <playerctl:SourcePill x:Name="SourceLogo" Margin="10" IconSize="24" />
                             </Grid>

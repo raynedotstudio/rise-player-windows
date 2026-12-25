@@ -1747,7 +1747,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public async Task<JsonElement?> WriteWithPlaybackPausedAsync(string path, Func<Task<JsonElement?>> write)
     {
         var isPlayingFile = Properties != null && string.Equals(Properties.Path, path, StringComparison.OrdinalIgnoreCase);
-        if (!isPlayingFile) return await RunWriteAsync(write);
+        if (!isPlayingFile)
+        {
+            var written = await RunWriteAsync(write);
+            _ = ShowEditAsync(path);
+            return written;
+        }
 
         var state = playback.GetState();
         try
@@ -1758,7 +1763,41 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         finally
         {
             await ReopenAfterWriteAsync(path, state);
+            _ = ShowEditAsync(path);
         }
+    }
+
+    public event Action<string>? MediaFileEdited;
+
+    // Everything that keeps a file's details reads them again. The library would only notice the edit after a while, and
+    // not at all in a folder that cannot be watched, such as some network drives.
+    private async Task ShowEditAsync(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        MediaTagReader.Forget(path);
+        AlbumCardArtwork.ClearMemory();
+        try
+        {
+            await LibraryIndexer.RefreshFileAsync(path);
+        }
+        catch (Exception ex) when (ex is Rise.Library.Native.RiseCoreException or ObjectDisposedException)
+        {
+            AppLog.Append("library.log", $"Could not read an edited file again: {ex.Message}");
+        }
+        var tags = await Task.Run(() => MediaTagReader.Read(path));
+        dispatcher.Enqueue(() =>
+        {
+            if (disposed) return;
+            var queued = QueueItems.Where(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)).ToArray();
+            foreach (var item in queued) item.UpdateMetadata(tags.Title, tags.Artist, tags.Album, tags.Artwork);
+            if (queued.Length > 0) RefreshQueueAfterTags();
+            if (RecentlyPlayed.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)) is { } recent)
+            {
+                RecentlyPlayedStore.Update(recent with { Title = tags.Title, Artist = tags.Artist, Album = tags.Album });
+                RefreshRecentlyPlayed();
+            }
+            MediaFileEdited?.Invoke(path);
+        });
     }
 
     private static async Task<JsonElement?> RunWriteAsync(Func<Task<JsonElement?>> write)

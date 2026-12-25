@@ -38,6 +38,9 @@ internal static class RecentlyPlayedStore
     internal static void Record(MediaProperties properties) => Change(settings => settings.RecentRecord(new RecentItem(
         properties.Path ?? "", properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo)));
 
+    internal static void Update(RecentlyPlayedItem item) => Change(settings => settings.RecentUpdate(new RecentItem(
+        item.Path, item.Title, item.Artist, item.Album, item.IsVideo)));
+
     internal static void Remove(RecentlyPlayedItem item) => Change(settings => settings.RecentClear(item.Path));
 
     internal static void Clear() => Change(settings => settings.RecentClear());

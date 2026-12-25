@@ -86,6 +86,13 @@ public sealed unsafe class RiseLibraryIndex : IDisposable
     }
 
     /// <summary>
+    /// Reads files again that the app has just edited, without scanning their folders. The listener is told
+    /// <see cref="RiseLibraryEvent.Changed"/> when something is different. Blocking; call it off the UI thread.
+    /// </summary>
+    public void Refresh(IEnumerable<string> paths) =>
+        Check(RiseNative.rise_library_refresh(_handle, Json(paths.ToArray(), RiseJsonContext.Default.StringArray)));
+
+    /// <summary>
     /// A page of items ordered by file name. <paramref name="limit"/> 0 means all; a non-blank
     /// <paramref name="search"/> keeps items whose name, title, album or artist contains it.
     /// </summary>

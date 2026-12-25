@@ -21,6 +21,9 @@ internal static class MediaTagReader
 
     internal static bool TryGetCached(string path, out MediaTags tags) => Cache.TryGetValue(path, out tags);
 
+    /// <summary>Has the next read come from the file, which was edited.</summary>
+    internal static void Forget(string path) => Cache.TryRemove(path, out _);
+
     internal static MediaTags Read(string path)
     {
         if (Cache.TryGetValue(path, out var cached)) return cached;

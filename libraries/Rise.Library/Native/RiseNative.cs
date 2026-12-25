@@ -135,6 +135,9 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_library_scan(LibraryIndexHandle library, string requestJson, out RiseBuffer summaryJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_library_refresh(LibraryIndexHandle library, string pathsJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_library_query(
         LibraryIndexHandle library, nuint offset, nuint limit, string? search, out RiseBuffer pageJson);
 
@@ -323,6 +326,9 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_settings_recent_record(SettingsHandle settings, string itemJson);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_settings_recent_update(SettingsHandle settings, string itemJson);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_settings_recent_clear(SettingsHandle settings, string? path);

@@ -311,6 +311,24 @@ pub unsafe extern "C" fn rise_settings_recent(
     })
 }
 
+/// Gives something that was played lately the details of `item_json` (as for
+/// `rise_settings_recent_record`), without moving it. Ignored for anything not in the list.
+///
+/// # Safety
+/// `settings` must be a live handle; `item_json` a valid string argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_settings_recent_update(
+    settings: *const RiseSettings,
+    item_json: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let item = unsafe { json_arg::<RecentItem>(item_json, "item_json") }?;
+        // SAFETY: caller contract.
+        unsafe { with_store(settings, |s| Ok(s.recent_update(item)?)) }
+    })
+}
+
 /// Puts `item_json` (`{path, title, artist?, album?, isVideo?}`) first among what was played
 /// lately. A blank title becomes the file's name. Streams and discs are ignored, and so is
 /// everything while the listener does not want it kept.

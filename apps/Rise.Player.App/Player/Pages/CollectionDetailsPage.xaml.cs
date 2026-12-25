@@ -46,12 +46,14 @@ public sealed partial class CollectionDetailsPage : UserControl
     private IReadOnlyList<string> playPaths = [];
     private Windows.UI.Color? sourceColor;
     private CancellationTokenSource? loadCts;
+    private readonly PageMotionArt motion;
 
     private CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string title, bool isPlaylist)
     {
         // Made before the page's XAML is, which binds to it.
         MusicVideos = new MusicVideosViewModel(viewModel);
         InitializeComponent();
+        motion = new PageMotionArt(Hero);
         SectionReveal.Attach(Sections);
         this.viewModel = viewModel;
         this.settings = settings;
@@ -70,6 +72,7 @@ public sealed partial class CollectionDetailsPage : UserControl
             HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
             LayoutHeroCollage();
         };
+        FollowLibrary();
         PlayButton.Click += OnPlayClick;
         ShuffleButton.Click += OnShuffleClick;
         ItemList.ItemClick += OnSongClick;
@@ -145,6 +148,53 @@ public sealed partial class CollectionDetailsPage : UserControl
         {
             await loadContent(token);
             if (!token.IsCancellationRequested) loadFinished = true;
+        });
+    }
+
+    // The library's items the songs were last read from.
+    private IReadOnlyList<IndexedMediaItem>? shownItems;
+    private bool isOutOfDate;
+
+    // Shows edits to the songs while the page is open, and catches up with those made while it was not.
+    private void FollowLibrary()
+    {
+        shownItems = viewModel.LibraryIndexer.Items;
+        Loaded += (_, _) =>
+        {
+            viewModel.LibraryIndexer.IndexChanged -= OnIndexChanged;
+            viewModel.MediaFileEdited -= OnMediaFileEdited;
+            viewModel.LibraryIndexer.IndexChanged += OnIndexChanged;
+            viewModel.MediaFileEdited += OnMediaFileEdited;
+            OnIndexChanged(this, EventArgs.Empty);
+        };
+        Unloaded += (_, _) =>
+        {
+            viewModel.LibraryIndexer.IndexChanged -= OnIndexChanged;
+            viewModel.MediaFileEdited -= OnMediaFileEdited;
+        };
+    }
+
+    private void OnIndexChanged(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(viewModel.LibraryIndexer.Items, shownItems)) ShowChangesSoon();
+    }
+
+    // A playlist can hold songs from outside the library.
+    private void OnMediaFileEdited(string path)
+    {
+        if (tracks.Any(track => track.Paths.Contains(path, StringComparer.OrdinalIgnoreCase))) ShowChangesSoon();
+    }
+
+    private void ShowChangesSoon()
+    {
+        isOutOfDate = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!isOutOfDate || !IsLoaded) return;
+            isOutOfDate = false;
+            shownItems = viewModel.LibraryIndexer.Items;
+            if (savedPlaylist is not null) viewModel.Run(ShowPlaylistChangesAsync);
+            else if (Album is not null && !isDisc && !isRemoteAlbum) viewModel.Run(ShowAlbumChangesAsync);
         });
     }
 
@@ -317,67 +367,29 @@ public sealed partial class CollectionDetailsPage : UserControl
         storyboard.Begin();
     }
 
-    // Streams Apple Music animated art into a player element. The still picture stays underneath until the first frame is ready.
-    private void StartAnimatedArt(Uri video, MediaPlayerElement player, UIElement still, FrameworkElement? fadeTarget = null, FrameworkElement? overlay = null)
+    // Plays motion art on the cover. The still picture stays underneath until the first frame is ready.
+    private void StartCoverVideo(Uri video, UIElement still) => motion.Play(video, AlbumArtVideo, isShown =>
     {
-        ReleaseAnimatedArt(player);
-        var mediaPlayer = new Windows.Media.Playback.MediaPlayer
-        {
-            IsLoopingEnabled = true,
-            IsMuted = true,
-            AutoPlay = false,
-        };
-        mediaPlayer.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
-        {
-            still.Visibility = Visibility.Collapsed;
-            player.Visibility = Visibility.Visible;
-            if (overlay is not null) overlay.Visibility = Visibility.Visible;
-            if (fadeTarget is not null) FadeInElement(fadeTarget);
-        });
-        mediaPlayer.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() =>
-        {
-            still.Visibility = Visibility.Visible;
-            player.Visibility = Visibility.Collapsed;
-            if (overlay is not null) overlay.Visibility = Visibility.Collapsed;
-        });
+        AlbumArtVideo.Visibility = isShown.ToVisibility();
+        still.Visibility = (!isShown).ToVisibility();
+    });
 
-        player.SetMediaPlayer(mediaPlayer);
-        mediaPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(video);
-        mediaPlayer.Play();
-    }
-
-    // Stops streaming when the page is left so the video does not keep decoding in the background.
-    private void OnUnloaded(object sender, RoutedEventArgs e)
+    // Plays motion art behind the hero, from the same decoder as the cover when it is the same video.
+    private void StartHeroVideo(Uri video) => motion.Play(video, HeroVideo, isShown =>
     {
-        loadCts?.Cancel();
-        ReleaseAnimatedArt(HeroVideo);
-        HeroVideoFade.Visibility = Visibility.Collapsed;
-        ReleaseAnimatedArt(AlbumArtVideo);
-    }
+        HeroVideo.Visibility = isShown.ToVisibility();
+        HeroVideoFade.Visibility = isShown.ToVisibility();
+        HeroImage.Visibility = (!isShown).ToVisibility();
+        if (isShown) FadeInElement(HeroMedia);
+    });
 
-    private static void ReleaseAnimatedArt(MediaPlayerElement element)
-    {
-        var player = element.MediaPlayer;
-        if (player is null) return;
-        player.Pause();
-        element.SetMediaPlayer(null);
-        player.Dispose();
-    }
+    private void OnUnloaded(object sender, RoutedEventArgs e) => loadCts?.Cancel();
 
     // Pauses the header video while the hero is off screen, so decoding does not compete with scrolling.
     private void OnPageScrollChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
         HeroImageOffset.Y = -PageScroll.VerticalOffset * (1 - ParallaxFactor);
-        SetPlayback(HeroVideo, PageScroll.VerticalOffset < Hero.ActualHeight);
-    }
-
-    private static void SetPlayback(MediaPlayerElement element, bool playing)
-    {
-        var player = element.MediaPlayer;
-        if (player is null) return;
-        var isPlaying = player.PlaybackSession.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing;
-        if (playing && !isPlaying) player.Play();
-        else if (!playing && isPlaying) player.Pause();
+        motion.SetInView(PageScroll.VerticalOffset < Hero.ActualHeight);
     }
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)

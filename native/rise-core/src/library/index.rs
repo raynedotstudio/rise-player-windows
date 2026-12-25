@@ -210,31 +210,12 @@ impl LibraryIndex {
 
         let outcomes: Vec<Outcome> = found
             .par_iter()
-            .filter_map(|file| {
+            .filter(|file| {
                 let stamp = file.stamp();
-                if known_items.get(&file.key) == Some(&stamp)
-                    || known_unreadable.get(&file.key) == Some(&stamp)
-                {
-                    return None;
-                }
-                let existed = known_items.contains_key(&file.key);
-                // lofty parses untrusted bytes; a panic in one file must not take down the scan.
-                let tags =
-                    panic::catch_unwind(AssertUnwindSafe(|| read_media_tags(&file.path, false)))
-                        .ok()
-                        .flatten();
-                Some(match tags {
-                    Some(tags) => Outcome::Indexed {
-                        item: file.to_item(tags),
-                        existed,
-                    },
-                    None => Outcome::Unreadable {
-                        key: file.key.clone(),
-                        stamp,
-                        existed,
-                    },
-                })
+                known_items.get(&file.key) != Some(&stamp)
+                    && known_unreadable.get(&file.key) != Some(&stamp)
             })
+            .map(|file| file.read(known_items.contains_key(&file.key)))
             .collect();
 
         let present: HashSet<&str> = found.iter().map(|f| f.key.as_str()).collect();
@@ -247,6 +228,34 @@ impl LibraryIndex {
             .filter(|k| !present.contains(k.as_str()))
             .collect();
 
+        self.store(&outcomes, &removed_items, &removed_unreadable)
+    }
+
+    /// Reads the tags of files again that have just been edited, without walking the folders. Files
+    /// that are not in the index are passed over.
+    pub fn refresh(&mut self, paths: &[String]) -> CoreResult<ScanSummary> {
+        let known = self.load_stamps(
+            "SELECT path_key, size_bytes, modified_ms FROM media_items
+             UNION SELECT path_key, size_bytes, modified_ms FROM unreadable_files",
+        )?;
+        let outcomes: Vec<Outcome> = paths
+            .iter()
+            .map(PathBuf::from)
+            .filter(|path| known.contains_key(&path_key(&path.to_string_lossy())))
+            .filter_map(|path| {
+                let meta = path.metadata().ok()?;
+                Some(FoundFile::new(path, &meta).read(true))
+            })
+            .collect();
+        self.store(&outcomes, &[], &[])
+    }
+
+    fn store(
+        &mut self,
+        outcomes: &[Outcome],
+        removed_items: &[&String],
+        removed_unreadable: &[&String],
+    ) -> CoreResult<ScanSummary> {
         let mut summary = ScanSummary {
             removed: removed_items.len(),
             ..ScanSummary::default()
@@ -268,7 +277,7 @@ impl LibraryIndex {
             let mut delete_unreadable =
                 tx.prepare("DELETE FROM unreadable_files WHERE path_key = ?1")?;
 
-            for outcome in &outcomes {
+            for outcome in outcomes {
                 match outcome {
                     Outcome::Indexed { item, existed } => {
                         let key = path_key(&item.path);
@@ -359,6 +368,36 @@ struct FoundFile {
 }
 
 impl FoundFile {
+    fn new(path: PathBuf, meta: &std::fs::Metadata) -> Self {
+        let modified_ms = meta.modified().map(unix_ms).unwrap_or(0);
+        Self {
+            key: path_key(&path.to_string_lossy()),
+            path,
+            size_bytes: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+            modified_ms,
+            created_ms: meta.created().map(unix_ms).unwrap_or(modified_ms),
+        }
+    }
+
+    /// `existed` says whether the index already has the file.
+    fn read(&self, existed: bool) -> Outcome {
+        // lofty parses untrusted bytes; a panic in one file must not take down the scan.
+        let tags = panic::catch_unwind(AssertUnwindSafe(|| read_media_tags(&self.path, false)))
+            .ok()
+            .flatten();
+        match tags {
+            Some(tags) => Outcome::Indexed {
+                item: self.to_item(tags),
+                existed,
+            },
+            None => Outcome::Unreadable {
+                key: self.key.clone(),
+                stamp: self.stamp(),
+                existed,
+            },
+        }
+    }
+
     fn stamp(&self) -> Stamp {
         (self.size_bytes, self.modified_ms)
     }
@@ -409,18 +448,11 @@ fn discover(folders: &[String], allowed: &HashSet<String>) -> Vec<FoundFile> {
                 continue;
             }
             let key = path_key(&entry.path().to_string_lossy());
-            if !seen.insert(key.clone()) {
+            if !seen.insert(key) {
                 continue;
             }
             let Ok(meta) = entry.metadata() else { continue };
-            let modified_ms = meta.modified().map(unix_ms).unwrap_or(0);
-            found.push(FoundFile {
-                path: entry.into_path(),
-                key,
-                size_bytes: i64::try_from(meta.len()).unwrap_or(i64::MAX),
-                modified_ms,
-                created_ms: meta.created().map(unix_ms).unwrap_or(modified_ms),
-            });
+            found.push(FoundFile::new(entry.into_path(), &meta));
         }
     }
     found

@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.Library;
@@ -86,9 +87,9 @@ public sealed class LibraryHubController
         // Hub pages are cached by the sidebar, so they stay subscribed. A hidden one catches up when it is next shown.
         zoomedIn.Loaded += (_, _) =>
         {
-            if (isOutOfDate) Refresh();
+            if (isOutOfDate) RefreshInPlace();
         };
-        viewModel.LibraryIndexer.IndexChanged += OnIndexChanged;
+        viewModel.LibraryIndexer.IndexChanged += OnLibraryIndexed;
         viewModel.LibraryIndexer.IndexingStarted += OnIndexingStarted;
         viewModel.LibraryIndexer.IndexingFinished += OnIndexingFinished;
         LibraryHiddenStore.Changed += OnIndexChanged;
@@ -485,9 +486,13 @@ public sealed class LibraryHubController
         Refresh();
     }
 
+    // The library's items the page was last filled from.
+    private IReadOnlyList<IndexedMediaItem>? shownItems;
+
     private void Refresh()
     {
         isOutOfDate = false;
+        shownItems = viewModel.LibraryIndexer.Items;
         entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, LibrarySourceFilterStore.Scope);
         foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
 
@@ -581,9 +586,17 @@ public sealed class LibraryHubController
         isOutOfDate = true;
         zoomedIn.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (isOutOfDate && zoomedIn.IsLoaded) Refresh();
+            if (isOutOfDate && zoomedIn.IsLoaded) RefreshInPlace();
         });
     }
+
+    // Also raised by a scan that found nothing new, which gives the page nothing to show.
+    private void OnLibraryIndexed(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(viewModel.LibraryIndexer.Items, shownItems)) OnIndexChanged(sender, e);
+    }
+
+    private void RefreshInPlace() => RestingList.KeepPlace(zoomedIn, Refresh);
 
     private void OnIndexingStarted(object? sender, EventArgs e) =>
         zoomedIn.DispatcherQueue.TryEnqueue(() => ShowIndexingState(true));

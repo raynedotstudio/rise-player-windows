@@ -50,7 +50,7 @@
                     </Rectangle>
                 </local:OpacityMaskView.OpacityMask>
             </local:OpacityMaskView>
-            <MediaPlayerElement x:Name="HeroVideo" Opacity="0.3" Stretch="UniformToFill" AreTransportControlsEnabled="False" Visibility="Collapsed" />
+            <Border x:Name="HeroVideo" Opacity="0.3" Visibility="Collapsed" />
             <Rectangle x:Name="HeroVideoFade" Visibility="Collapsed" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" IsHitTestVisible="False">
                 <Rectangle.Fill>
                     <LinearGradientBrush x:Name="HeroVideoFadeBrush" StartPoint="0,0" EndPoint="0,1">

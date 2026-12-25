@@ -8,7 +8,7 @@ namespace Rise.App.Player.Services;
 /// <summary>
 /// Hands memory that nothing is using back to Windows. Most of what opening pages and starting songs brings in is not
 /// touched again, but Windows leaves it with the app until memory runs short. What is still needed comes back by itself
-/// as it is used, which takes a moment, so this mostly waits until the listener has left the app alone for a while.
+/// as it is used, which takes a moment, so while little is in use this waits until the listener has left the app alone.
 /// </summary>
 internal static class IdleMemory
 {
@@ -19,14 +19,22 @@ internal static class IdleMemory
     private const uint ShortIdleMs = 1_000;
     // With this much, it does not wait at all. A video plays on without missing a frame, as it only uses about a third
     // of what opening it took.
-    private const long TooMuch = 90L * 1024 * 1024;
-    private const long ShortestGapMs = 5_000;
-    private const long LongestGapMs = 60_000;
-    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(1);
+    private const long TooMuch = 80L * 1024 * 1024;
+    // This much is mostly what the last page or song left behind, so even a release just before does not put it off.
+    private const long FarTooMuch = 86L * 1024 * 1024;
+    private const long SoonGapMs = 1_000;
+    // Unless it is back at once each time. Then it is needed, as for a 4K video, and is left alone for a while.
+    private const int MostSoonInARow = 6;
+    private const long NeededGapMs = 15_000;
+    private const long ShortestGapMs = 2_000;
+    // Lyrics over motion art bring in another 30 MB in ten seconds that they do not go on using.
+    private const long LongestGapMs = 6_000;
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(0.5);
     private static readonly Timer Timer = new(_ => Check());
     private static int isChecking;
     private static long lastRelease = -LongestGapMs;
     private static long gapMs = ShortestGapMs;
+    private static int soonInARow;
 
     /// <summary>Lists the web player's processes, without the one that decrypts and plays its songs.</summary>
     internal static Func<IReadOnlyList<int>>? BrowserProcesses { get; set; }
@@ -43,10 +51,17 @@ internal static class IdleMemory
         try
         {
             var since = Environment.TickCount64 - lastRelease;
-            if (since < ShortestGapMs) return;
+            if (since < SoonGapMs) return;
             var idle = SinceLastInputMs();
-            if (IsPlayingVideo || idle < ShortIdleMs) ReleaseInUse(since);
-            else ReleaseIdle(idle);
+            var isInUse = IsPlayingVideo || idle < ShortIdleMs;
+            var isNeeded = soonInARow >= MostSoonInARow;
+            if (isInUse && isNeeded && since < NeededGapMs) return;
+            var isSoon = isInUse && since < gapMs;
+            if (!isInUse && since < ShortestGapMs) return;
+            if (!Release(isSoon ? FarTooMuch : isInUse ? TooMuch : idle < IdleMs ? Plenty : WorthReleasing)) return;
+            soonInARow = isSoon && !isNeeded ? soonInARow + 1 : 0;
+            // Waits a little longer each time the memory soon turns out to be needed after all.
+            if (isInUse) gapMs = since < gapMs * 2 ? Math.Min(gapMs * 2, LongestGapMs) : ShortestGapMs;
         }
         finally
         {
@@ -54,45 +69,33 @@ internal static class IdleMemory
         }
     }
 
-    /// <summary>Waits longer each time the memory soon turns out to be needed after all, rather than take it again and again.</summary>
-    private static void ReleaseInUse(long since)
+    // Task Manager counts the web player's processes as the app's, and so does this.
+    private static bool Release(long worthReleasing)
     {
-        if (since < gapMs) return;
-        var self = GetCurrentProcess();
-        if (PrivateWorkingSet(self) < TooMuch) return;
-        gapMs = since < gapMs * 2 ? Math.Min(gapMs * 2, LongestGapMs) : ShortestGapMs;
-        K32EmptyWorkingSet(self);
-        lastRelease = Environment.TickCount64;
-    }
-
-    private static void ReleaseIdle(uint idle)
-    {
+        var handles = new List<IntPtr>();
         try
         {
-            var processes = new List<int>(BrowserProcesses?.Invoke() ?? []) { Environment.ProcessId };
-            var handles = new List<IntPtr>(processes.Count);
-            try
+            long total = 0;
+            foreach (var id in new List<int>(BrowserProcesses?.Invoke() ?? []) { Environment.ProcessId })
             {
-                long total = 0;
-                foreach (var id in processes)
-                {
-                    var handle = OpenProcess(ProcessSetQuota | ProcessQueryInformation, false, id);
-                    if (handle == IntPtr.Zero) continue;
-                    handles.Add(handle);
-                    total += PrivateWorkingSet(handle);
-                }
-                if (total < (idle < IdleMs ? Plenty : WorthReleasing)) return;
-                foreach (var handle in handles) K32EmptyWorkingSet(handle);
-                lastRelease = Environment.TickCount64;
+                var handle = OpenProcess(ProcessSetQuota | ProcessQueryInformation, false, id);
+                if (handle == IntPtr.Zero) continue;
+                handles.Add(handle);
+                total += PrivateWorkingSet(handle);
             }
-            finally
-            {
-                foreach (var handle in handles) CloseHandle(handle);
-            }
+            if (total < worthReleasing) return false;
+            foreach (var handle in handles) K32EmptyWorkingSet(handle);
+            lastRelease = Environment.TickCount64;
+            return true;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException)
         {
             // The browser was closing; the next check sees what is left.
+            return false;
+        }
+        finally
+        {
+            foreach (var handle in handles) CloseHandle(handle);
         }
     }
 
@@ -132,9 +135,6 @@ internal static class IdleMemory
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLastInputInfo(ref LastInput input);
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int processId);

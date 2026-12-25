@@ -16,6 +16,12 @@ public interface IContentHubHost : INotifyPropertyChanged
 {
     LibraryIndexer LibraryIndexer { get; }
 
+    /// <summary>
+    /// Raised on the UI thread with the path of a file whose details were edited in the app, whether or not it is in the
+    /// library. The library already has the new details.
+    /// </summary>
+    event Action<string>? MediaFileEdited;
+
     // The browsable library (sections and search), or null when the index cannot be read.
     Rise.Library.Native.RiseHubCatalog? HubCatalog { get; }
     string Error { get; set; }

@@ -632,6 +632,14 @@ RiseStatus rise_library_watch(const RiseLibrary *library, const char *request_js
 // `library` must be a live handle; `request_json` a valid string argument; `out` writable.
 RiseStatus rise_library_scan(const RiseLibrary *library, const char *request_json, RiseBuffer *out);
 
+// Reads the files of `paths_json`, an array of paths, again after the app has edited them, without
+// scanning their folders. Files that are not in the index are passed over. The listener is told
+// `Changed` when something is different, and nothing otherwise. Blocks until done.
+//
+// # Safety
+// `library` must be a live handle; `paths_json` a valid string argument.
+RiseStatus rise_library_refresh(const RiseLibrary *library, const char *paths_json);
+
 // Writes a JSON `ItemPage` (`items`, `total`) of items ordered by file name. `limit == 0`
 // means all. `search` is optional: when non-blank, only items whose name, title, album or
 // artist contains it (case-insensitive, literal) are returned.
@@ -1166,6 +1174,13 @@ RiseStatus rise_settings_resume_clear(const RiseSettings *settings, const char *
 // # Safety
 // `settings` must be a live handle; `out` writable.
 RiseStatus rise_settings_recent(const RiseSettings *settings, RiseBuffer *out);
+
+// Gives something that was played lately the details of `item_json` (as for
+// `rise_settings_recent_record`), without moving it. Ignored for anything not in the list.
+//
+// # Safety
+// `settings` must be a live handle; `item_json` a valid string argument.
+RiseStatus rise_settings_recent_update(const RiseSettings *settings, const char *item_json);
 
 // Puts `item_json` (`{path, title, artist?, album?, isVideo?}`) first among what was played
 // lately. A blank title becomes the file's name. Streams and discs are ignored, and so is

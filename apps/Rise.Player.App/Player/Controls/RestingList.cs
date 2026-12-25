@@ -58,6 +58,9 @@ public sealed class RestingList
 
     public static void SetIsEnabled(ListViewBase list, bool value) => list.SetValue(IsEnabledProperty, value);
 
+    /// <summary>What is covered has changed. A static event, so only listen while on a page.</summary>
+    internal static event Action? CoveredChanged;
+
     /// <summary>Told when something covers everything in <paramref name="root"/>, and null when nothing does.</summary>
     internal static void SetCovered(DependencyObject? root)
     {
@@ -65,13 +68,36 @@ public sealed class RestingList
         coveredRoot = root;
         foreach (var shown in new List<RestingList>(Shown))
         {
-            if (shown.IsCovered()) shown.Hide();
+            if (IsCovered(shown.list)) shown.Hide();
             else shown.Wake();
         }
+        CoveredChanged?.Invoke();
+    }
+
+    /// <summary>Whether <paramref name="element"/> is behind something that covers its page.</summary>
+    internal static bool IsCovered(DependencyObject element)
+    {
+        if (coveredRoot is null) return false;
+        for (DependencyObject? at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+            if (ReferenceEquals(at, coveredRoot)) return true;
+        return false;
     }
 
     /// <summary>Puts the list's items back now, for something that needs one before the list has been shown.</summary>
     internal static void Wake(ListViewBase list) => (list.GetValue(StateProperty) as RestingList)?.Wake();
+
+    /// <summary>Gives a list new items and leaves it scrolled to where it was.</summary>
+    internal static void KeepPlace(ListViewBase list, Action change)
+    {
+        var resting = list.GetValue(StateProperty) as RestingList;
+        var isResting = resting?.source is not null;
+        var scroll = VisualTreeHelpers.FindDescendant<ScrollViewer>(list);
+        var (first, x, y) = isResting
+            ? (resting!.firstIndex, resting.horizontalOffset, resting.verticalOffset)
+            : (FirstVisible(list), scroll?.HorizontalOffset ?? 0, scroll?.VerticalOffset ?? 0);
+        change();
+        GoTo(list, first, x, y);
+    }
 
     private static void OnIsEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -81,7 +107,7 @@ public sealed class RestingList
     private void OnLoaded()
     {
         Shown.Add(this);
-        if (IsCovered()) Hide();
+        if (IsCovered(list)) Hide();
         else Wake();
     }
 
@@ -91,14 +117,6 @@ public sealed class RestingList
         if (list.IsLoaded) return;
         Shown.Remove(this);
         Hide();
-    }
-
-    private bool IsCovered()
-    {
-        if (coveredRoot is null) return false;
-        for (DependencyObject? at = list; at is not null; at = VisualTreeHelper.GetParent(at))
-            if (ReferenceEquals(at, coveredRoot)) return true;
-        return false;
     }
 
     private void Hide()
@@ -122,12 +140,7 @@ public sealed class RestingList
     private void Rest()
     {
         if (!isHidden || source is not null || list.ItemsSource is not { } items) return;
-        firstIndex = list.ItemsPanelRoot switch
-        {
-            ItemsStackPanel stack => stack.FirstVisibleIndex,
-            ItemsWrapGrid grid => grid.FirstVisibleIndex,
-            _ => -1,
-        };
+        firstIndex = FirstVisible(list);
         var scroll = VisualTreeHelpers.FindDescendant<ScrollViewer>(list);
         horizontalOffset = scroll?.HorizontalOffset ?? 0;
         verticalOffset = scroll?.VerticalOffset ?? 0;
@@ -146,6 +159,18 @@ public sealed class RestingList
         source = null;
         SetSource(items);
         list.ClearValue(FrameworkElement.MinHeightProperty);
+        GoTo(list, firstIndex, horizontalOffset, verticalOffset);
+    }
+
+    private static int FirstVisible(ListViewBase list) => list.ItemsPanelRoot switch
+    {
+        ItemsStackPanel stack => stack.FirstVisibleIndex,
+        ItemsWrapGrid grid => grid.FirstVisibleIndex,
+        _ => -1,
+    };
+
+    private static void GoTo(ListViewBase list, int firstIndex, double horizontalOffset, double verticalOffset)
+    {
         if (horizontalOffset <= 0 && verticalOffset <= 0) return;
         // Going to the item first makes the right ones at once; the offset then puts it exactly where it was.
         if (firstIndex >= 0 && firstIndex < list.Items.Count) list.ScrollIntoView(list.Items[firstIndex], ScrollIntoViewAlignment.Leading);

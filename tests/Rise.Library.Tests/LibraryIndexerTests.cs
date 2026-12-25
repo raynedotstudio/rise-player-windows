@@ -76,6 +76,28 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
+    public async Task RefreshFileAsync_ShowsAnEditAndRaisesIndexChangedOnce()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        var song = Path.Combine(mediaFolder, "song.mp3");
+        WriteMp3(song);
+        var indexer = CreateIndexer();
+        await indexer.RefreshAsync([mediaFolder]);
+        var before = indexer.Items;
+        var changes = 0;
+        indexer.IndexChanged += (_, _) => changes++;
+
+        File.WriteAllBytes(song, [.. "ID3\x03\0\0\0\0\0\x10TIT2\0\0\0\x06\0\0\0After"u8, .. File.ReadAllBytes(song)]);
+        await indexer.RefreshFileAsync(song);
+        Assert.AreEqual("After", indexer.Items.Single().Title);
+        Assert.AreNotSame(before, indexer.Items);
+        Assert.AreEqual(1, changes);
+
+        await indexer.RefreshFileAsync(Path.Combine(_root, "elsewhere.mp3"));
+        Assert.AreEqual(1, changes);
+    }
+
+    [TestMethod]
     public async Task StartWatching_RescansAfterAFileIsAdded()
     {
         var mediaFolder = Path.Combine(_root, "media");

@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Rise.App.Player.Controls;
 
 namespace Rise.App.Player;
 
 /// <summary>
 /// Tells when an element starts or stops being on screen: in the live tree, with every element above it visible, in a
-/// window that is not minimised. An element on a collapsed page stays loaded, so Loaded and Unloaded alone would leave
+/// window that is not minimised, on a page that now playing does not cover. An element on a collapsed page stays loaded, so Loaded and Unloaded alone would leave
 /// video decoding behind other pages.
 /// </summary>
 internal sealed class OnScreenWatcher : IDisposable
@@ -17,6 +18,7 @@ internal sealed class OnScreenWatcher : IDisposable
     private readonly List<(DependencyObject Element, long Token)> watched = new();
     private XamlRoot? root;
 
+    /// <summary>Create this before the element loads: the first change it can tell of is that it has.</summary>
     public OnScreenWatcher(FrameworkElement element, Action changed)
     {
         this.element = element;
@@ -34,6 +36,7 @@ internal sealed class OnScreenWatcher : IDisposable
             watched.Add((current, current.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => Update())));
         root = element.XamlRoot;
         if (root is not null) root.Changed += OnRootChanged;
+        RestingList.CoveredChanged += Update;
         Update();
     }
 
@@ -50,7 +53,7 @@ internal sealed class OnScreenWatcher : IDisposable
     private void Update()
     {
         var onScreen = element.IsLoaded && root is { IsHostVisible: true } && watched.TrueForAll(
-            item => item.Element is not UIElement { Visibility: not Visibility.Visible });
+            item => item.Element is not UIElement { Visibility: not Visibility.Visible }) && !RestingList.IsCovered(element);
         if (onScreen == IsOnScreen) return;
         IsOnScreen = onScreen;
         changed();
@@ -62,6 +65,7 @@ internal sealed class OnScreenWatcher : IDisposable
             item.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
         watched.Clear();
         if (root is not null) root.Changed -= OnRootChanged;
+        RestingList.CoveredChanged -= Update;
         root = null;
     }
 
