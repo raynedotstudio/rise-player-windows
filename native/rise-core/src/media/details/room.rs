@@ -1,6 +1,7 @@
 //! Changing a part of a large file without writing all of it again. New parts go where old ones
 //! were or where there was space, and otherwise to the end, so that pictures and sound stay in place.
 
+use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::ops::Range;
 
@@ -32,6 +33,51 @@ pub(super) fn bytes_at(file: &mut (impl Read + Seek), at: Range<u64>) -> Result<
     } else {
         Err(ErrorKind::UnexpectedEof.into())
     }
+}
+
+/// Moves the rest of a file on, from its end so that nothing is overwritten before it was read.
+pub(super) fn shift(file: &mut File, from: u64, by: u64) -> Result<()> {
+    const PIECE: u64 = 4 << 20;
+    let mut end = length_of(file)?;
+    // Fails here rather than halfway when the disk is full.
+    file.set_len(end + by)?;
+    let mut piece = Vec::new();
+    while end > from {
+        let start = end.saturating_sub(PIECE).max(from);
+        piece.clear();
+        file.seek(SeekFrom::Start(start))?;
+        file.take(end - start).read_to_end(&mut piece)?;
+        file.seek(SeekFrom::Start(start + by))?;
+        file.write_all(&piece)?;
+        end = start;
+    }
+    Ok(())
+}
+
+/// Puts something in the place of a part of any other length, and moves the rest of the file.
+pub(super) fn replace(file: &mut File, old: Range<u64>, new: &[u8]) -> Result<()> {
+    const PIECE: u64 = 4 << 20;
+    let end = old.start + new.len() as u64;
+    if end > old.end {
+        shift(file, old.end, end - old.end)?;
+    }
+    file.seek(SeekFrom::Start(old.start))?;
+    file.write_all(new)?;
+    if end < old.end {
+        let length = length_of(file)?;
+        let mut piece = Vec::new();
+        let mut from = old.end;
+        while from < length {
+            piece.clear();
+            file.seek(SeekFrom::Start(from))?;
+            file.take(PIECE).read_to_end(&mut piece)?;
+            file.seek(SeekFrom::Start(from - (old.end - end)))?;
+            file.write_all(&piece)?;
+            from += piece.len().max(1) as u64;
+        }
+        file.set_len(length - (old.end - end))?;
+    }
+    file.flush()
 }
 
 /// Where new parts can go.
@@ -111,7 +157,7 @@ impl Patches {
         self.parts.push((at, data));
     }
 
-    pub fn write(self, file: &mut std::fs::File) -> Result<()> {
+    pub fn write(self, file: &mut File) -> Result<()> {
         for (at, data) in self.parts {
             file.seek(SeekFrom::Start(at))?;
             file.write_all(&data)?;
@@ -138,5 +184,18 @@ mod tests {
         assert_eq!(room.end, Some(105));
         assert!(room.left().eq(std::iter::once(22..30)));
         assert!(Room::new(vec![0..9, 20..21], 2, None).take(8).is_err());
+    }
+
+    #[test]
+    fn the_rest_of_a_file_moves_whole() {
+        let folder = super::super::tests::Folder::new("shift");
+        let data: Vec<u8> = (0..10_000_000_u32).map(|n| (n % 251) as u8).collect();
+        for new in [vec![7; 5000], vec![7; 50], Vec::new()] {
+            let path = folder.file("a", &data);
+            let mut file = super::super::open(&path, true).expect("opens");
+            replace(&mut file, 100..200, &new).expect("moved");
+            let moved = std::fs::read(&path).expect("file");
+            assert!(moved == [&data[..100], &new, &data[200..]].concat());
+        }
     }
 }

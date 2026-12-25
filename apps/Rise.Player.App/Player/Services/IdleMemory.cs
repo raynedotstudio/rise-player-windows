@@ -8,7 +8,7 @@ namespace Rise.App.Player.Services;
 /// <summary>
 /// Hands memory that nothing is using back to Windows. Most of what opening pages and starting songs brings in is not
 /// touched again, but Windows leaves it with the app until memory runs short. What is still needed comes back by itself
-/// as it is used, which takes a moment, so this waits until the listener has left the app alone for a while.
+/// as it is used, which takes a moment, so this mostly waits until the listener has left the app alone for a while.
 /// </summary>
 internal static class IdleMemory
 {
@@ -17,21 +17,56 @@ internal static class IdleMemory
     // With this much in use, a short pause in clicking and scrolling is enough.
     private const long Plenty = 75L * 1024 * 1024;
     private const uint ShortIdleMs = 1_000;
-    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(5);
+    // With this much, it does not wait at all. A video plays on without missing a frame, as it only uses about a third
+    // of what opening it took.
+    private const long TooMuch = 90L * 1024 * 1024;
+    private const long ShortestGapMs = 5_000;
+    private const long LongestGapMs = 60_000;
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(1);
     private static readonly Timer Timer = new(_ => Check());
+    private static int isChecking;
+    private static long lastRelease = -LongestGapMs;
+    private static long gapMs = ShortestGapMs;
 
     /// <summary>Lists the web player's processes, without the one that decrypts and plays its songs.</summary>
     internal static Func<IReadOnlyList<int>>? BrowserProcesses { get; set; }
 
-    /// <summary>Set while a video plays: its decoder uses all of its memory all the time.</summary>
+    /// <summary>Set while a video plays, when no input does not mean that nothing is going on.</summary>
     internal static volatile bool IsPlayingVideo;
 
     internal static void Start() => Timer.Change(CheckEvery, CheckEvery);
 
     private static void Check()
     {
-        var idle = SinceLastInputMs();
-        if (IsPlayingVideo || idle < ShortIdleMs) return;
+        // A slow check is not joined by the next one.
+        if (Interlocked.Exchange(ref isChecking, 1) != 0) return;
+        try
+        {
+            var since = Environment.TickCount64 - lastRelease;
+            if (since < ShortestGapMs) return;
+            var idle = SinceLastInputMs();
+            if (IsPlayingVideo || idle < ShortIdleMs) ReleaseInUse(since);
+            else ReleaseIdle(idle);
+        }
+        finally
+        {
+            Volatile.Write(ref isChecking, 0);
+        }
+    }
+
+    /// <summary>Waits longer each time the memory soon turns out to be needed after all, rather than take it again and again.</summary>
+    private static void ReleaseInUse(long since)
+    {
+        if (since < gapMs) return;
+        var self = GetCurrentProcess();
+        if (PrivateWorkingSet(self) < TooMuch) return;
+        gapMs = since < gapMs * 2 ? Math.Min(gapMs * 2, LongestGapMs) : ShortestGapMs;
+        K32EmptyWorkingSet(self);
+        lastRelease = Environment.TickCount64;
+    }
+
+    private static void ReleaseIdle(uint idle)
+    {
         try
         {
             var processes = new List<int>(BrowserProcesses?.Invoke() ?? []) { Environment.ProcessId };
@@ -44,11 +79,11 @@ internal static class IdleMemory
                     var handle = OpenProcess(ProcessSetQuota | ProcessQueryInformation, false, id);
                     if (handle == IntPtr.Zero) continue;
                     handles.Add(handle);
-                    var counters = new MemoryCounters { Size = (uint)Marshal.SizeOf<MemoryCounters>() };
-                    if (K32GetProcessMemoryInfo(handle, ref counters, counters.Size)) total += (long)counters.PrivateWorkingSet;
+                    total += PrivateWorkingSet(handle);
                 }
                 if (total < (idle < IdleMs ? Plenty : WorthReleasing)) return;
                 foreach (var handle in handles) K32EmptyWorkingSet(handle);
+                lastRelease = Environment.TickCount64;
             }
             finally
             {
@@ -59,6 +94,12 @@ internal static class IdleMemory
         {
             // The browser was closing; the next check sees what is left.
         }
+    }
+
+    private static long PrivateWorkingSet(IntPtr process)
+    {
+        var counters = new MemoryCounters { Size = (uint)Marshal.SizeOf<MemoryCounters>() };
+        return K32GetProcessMemoryInfo(process, ref counters, counters.Size) ? (long)counters.PrivateWorkingSet : 0;
     }
 
     private static uint SinceLastInputMs()
@@ -91,6 +132,9 @@ internal static class IdleMemory
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLastInputInfo(ref LastInput input);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetCurrentProcess();
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int processId);

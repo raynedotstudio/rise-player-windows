@@ -10,8 +10,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::details::{self, Details, Edit};
 use super::formats::is_video_file;
 use crate::error::{CoreError, CoreResult};
+use crate::text::encode_base64;
 
 /// Metadata read from a media file. Artwork is skipped by serde: it crosses the FFI boundary as
 /// raw bytes, never inside JSON.
@@ -67,6 +69,53 @@ pub fn is_supported_tag_extension(ext: &str) -> bool {
     )
 }
 
+/// Whether a file is a video of a kind that `lofty` does not know, or takes for a sound.
+fn is_only_known_here(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ["ogv", "mpg", "mpeg"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
+}
+
+impl From<Details> for MediaTags {
+    fn from(details: Details) -> Self {
+        let text = |text: String| non_empty(Some(&text));
+        Self {
+            title: text(details.title),
+            album: text(details.album),
+            artist: text(details.artist),
+            genre: text(details.genres),
+            year: details.year,
+            track_number: details.track,
+            duration_ms: details.duration_ms,
+            rating: details.rating,
+            artwork: None,
+            is_video: true,
+        }
+    }
+}
+
+impl TagEdit {
+    /// The same edit for the properties window's writer, where an empty text removes a field.
+    fn to_details(&self, artwork: Option<&[u8]>) -> Edit {
+        let text = |text: &Option<String>| non_empty(text.as_deref());
+        let number = |number: u32| (number > 0).then(|| number.to_string());
+        Edit {
+            title: text(&self.title),
+            artist: text(&self.artist),
+            album: text(&self.album),
+            album_artist: text(&self.album_artist),
+            genres: text(&self.genre),
+            track: number(self.track_number),
+            track_count: number(self.track_count),
+            year: number(self.year),
+            artwork: artwork.filter(|b| !b.is_empty()).map(encode_base64),
+            ..Edit::default()
+        }
+    }
+}
+
 fn non_empty(value: Option<&str>) -> Option<String> {
     value
         .map(str::trim)
@@ -77,6 +126,9 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 /// Reads metadata tags, duration, and optionally embedded front cover artwork from a media file.
 /// Returns `None` if the file cannot be opened or its container/tags are corrupt/unreadable.
 pub fn read_media_tags(path: &Path, include_artwork: bool) -> Option<MediaTags> {
+    if is_only_known_here(path) {
+        return details::read(path).ok().map(MediaTags::from);
+    }
     let is_video = is_video_file(&path.to_string_lossy());
 
     let parse_opts = ParseOptions::new().read_cover_art(include_artwork);
@@ -146,6 +198,9 @@ pub fn write_media_tags(path: &Path, edit: &TagEdit, artwork: Option<&[u8]>) -> 
         |e: &dyn std::fmt::Display| CoreError::Metadata(format!("{}: {e}", path.display()));
     if !path.is_file() {
         return Err(CoreError::NotFound(path.to_path_buf()));
+    }
+    if is_only_known_here(path) {
+        return details::write(path, &edit.to_details(artwork));
     }
     let mut tagged_file = Probe::open(path)
         .map_err(|e| metadata_error(&e))?
@@ -259,5 +314,24 @@ mod tests {
         let missing = write_media_tags(&dir.join("missing.mp3"), &edit, None);
         assert!(matches!(missing, Err(CoreError::NotFound(_))));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_film_of_another_kind_is_written_and_read() {
+        let folder = std::env::temp_dir().join(format!("rise_core_film_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("dir");
+        let film = folder.join("Film.MPG");
+        std::fs::write(&film, [&[0, 0, 1, 0xBA][..], &[0x55; 200]].concat()).expect("film");
+        let edit = TagEdit {
+            title: Some("Film".into()),
+            year: 1999,
+            ..TagEdit::default()
+        };
+        write_media_tags(&film, &edit, Some(PNG)).expect("write");
+        write_media_tags(&film, &TagEdit::default(), None).expect("nothing to write");
+        let tags = read_media_tags(&film, true).expect("readable");
+        assert_eq!((tags.title.as_deref(), tags.year), (Some("Film"), 1999));
+        assert!(tags.is_video);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

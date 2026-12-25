@@ -13,8 +13,10 @@ mod chunks;
 mod id3;
 mod matroska;
 mod movie;
+mod program;
 mod room;
 mod small;
+mod theora;
 mod xiph;
 
 use std::fs::{File, OpenOptions};
@@ -261,6 +263,14 @@ impl Tagged {
             }
             if let Some(information) = information {
                 tags.push(Box::new(information));
+            }
+            (tags, properties)
+        } else if let Some((tag, properties)) = theora::read(file)? {
+            (vec![Box::new(tag)], properties)
+        } else if let Some((tag, old, properties)) = program::read(file)? {
+            let mut tags: Vec<Box<dyn Fields>> = vec![Box::new(tag)];
+            if let Some(old) = old {
+                tags.push(Box::new(old));
             }
             (tags, properties)
         } else {

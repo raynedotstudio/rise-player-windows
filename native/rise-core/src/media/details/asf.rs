@@ -1,13 +1,13 @@
 //! ASF: WMA and WMV files. All of their tags are in the header at the start.
 
 use std::fs::File;
-use std::io::{Read, Result, Seek, SeekFrom, Write};
+use std::io::{Result, Seek, Write};
 
 use lofty::config::WriteOptions;
 use lofty::error::FileEncodingError;
 use lofty::picture::{MimeType, Picture, PictureType};
 
-use super::room::{bytes_at, damaged, length_of};
+use super::room::{bytes_at, damaged, shift};
 use super::{leading_number, pair_of, pair_text, Fields, Number, Properties, Text, BETWEEN};
 
 type Id = [u8; 16];
@@ -399,25 +399,6 @@ impl Asf {
     }
 }
 
-/// Moves the rest of a file on, from its end so that nothing is overwritten before it was read.
-fn shift(file: &mut File, from: u64, by: u64) -> Result<()> {
-    const PIECE: u64 = 4 << 20;
-    let mut end = length_of(file)?;
-    // Fails here rather than halfway when the disk is full.
-    file.set_len(end + by)?;
-    let mut piece = Vec::new();
-    while end > from {
-        let start = end.saturating_sub(PIECE).max(from);
-        piece.clear();
-        file.seek(SeekFrom::Start(start))?;
-        file.take(end - start).read_to_end(&mut piece)?;
-        file.seek(SeekFrom::Start(start + by))?;
-        file.write_all(&piece)?;
-        end = start;
-    }
-    Ok(())
-}
-
 /// Between a star and the numbers that Windows Media Player keeps for them.
 const STARS: [u32; 5] = [1, 25, 50, 75, 99];
 
@@ -681,17 +662,6 @@ mod tests {
         )
         .expect("written");
         assert_eq!(std::fs::metadata(&path).expect("file").len(), length as u64);
-    }
-
-    #[test]
-    fn the_rest_of_a_file_moves_whole() {
-        let folder = Folder::new("shift");
-        let data: Vec<u8> = (0..10_000_000_u32).map(|n| (n % 251) as u8).collect();
-        let path = folder.file("a", &data);
-        let mut file = super::super::open(&path, true).expect("opens");
-        shift(&mut file, 100, 5000).expect("moved");
-        let moved = std::fs::read(&path).expect("file");
-        assert!(moved[..100] == data[..100] && moved[5100..] == data[100..]);
     }
 
     #[test]

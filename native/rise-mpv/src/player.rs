@@ -50,6 +50,11 @@ const OPTIONS: &[(&str, &str)] = &[
     // read as they play.
     ("demuxer-max-bytes", "32MiB"),
     ("demuxer-max-back-bytes", "8MiB"),
+    // What is drawn on the way to the screen takes half as much memory with 10 bits a colour as
+    // with 16, and looks the same. Light has to stay as it is stored for that: dark parts would
+    // show bands otherwise.
+    ("fbo-format", "rgb10_a2"),
+    ("linear-downscaling", "no"),
 ];
 
 // Not in every build of libmpv.
