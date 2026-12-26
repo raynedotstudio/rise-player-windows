@@ -64,7 +64,7 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Downloads
 
-[Download Beta 3 for Windows (x64, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
+[Download Beta 3 for Windows (x64, x86, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
 
 You'll need Windows 10 1903 or later. If you're new here, install the certificate first to **Local Machine > Trusted People**, then install the app. There are full steps in [getting started](/docs/getting-started.md) if Windows complains about it.
 
@@ -95,14 +95,13 @@ Rise Player is designed and developed by [Joseph Beattie (@josephbeattie)](https
 It also uses these projects:
 
 - [mpv and libmpv](https://github.com/mpv-player/mpv) are the base of Rise Player, and the reason we can support so many file types. We use [builds by shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake).
-- [GeneralUser GS](http://www.schristiancollins.com) by S. Christian Collins has the instruments for MIDI files.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) is used for links and music videos.
 - [Unison](https://github.com/better-lyrics/unison), [lrcmux](https://lrcmux.dev) and [LRCLIB](https://github.com/tranxuanthang/lrclib) provide lyrics.
 - [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org) provide CD info, artwork and song credits.
 - [libimobiledevice](https://libimobiledevice.org) is used for Apple devices.
-- The [Windows Community Toolkit](https://github.com/CommunityToolkit/Windows) is used throughout the app.
+- [TagLib#](https://github.com/mono/taglib-sharp) and the [Windows Community Toolkit](https://github.com/CommunityToolkit/Windows) are used throughout the app.
 
-Our icon was designed by Blaze at GJ Jet Photos.
+Our icon was designed by [itsDevBlaze](https://github.com/itsDevBlaze).
 
 ## Licensing
 
