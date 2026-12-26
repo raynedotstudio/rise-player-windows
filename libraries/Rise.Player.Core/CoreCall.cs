@@ -79,6 +79,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<SearchCategory>),
         typeof(NamedConverter<ServicePlayerProblem>),
         typeof(NamedConverter<SidebarEdit>),
+        typeof(NamedConverter<SphereLayout>),
         typeof(NamedConverter<SpotifyPlan>),
         typeof(NamedConverter<OpenRefusal>),
         typeof(NamedConverter<RequestPriority>),
@@ -167,6 +168,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(PlayerSettingsDto))]
 [JsonSerializable(typeof(ServicePlayerOpened))]
 [JsonSerializable(typeof(SidebarEdit))]
+[JsonSerializable(typeof(SphereLayout))]
+[JsonSerializable(typeof(SphereLayout?))]
 [JsonSerializable(typeof(SphericalView))]
 [JsonSerializable(typeof(StationSong))]
 [JsonSerializable(typeof(SpotifyPlan))]

@@ -675,25 +675,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool IsMusic => HasMedia && Properties?.IsVideo != true;
     public string TrackArtistAlbum => Properties == null ? "" : string.Join(" • ", new[] { Properties.Artist, Properties.Album }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
-    // 360° view: only files whose metadata marks them as spherical enter this mode.
-    public bool IsSphericalVideo => Properties?.IsSpherical == true;
-    [ObservableProperty] internal partial SphericalView SphericalViewState { get; set; } = SphericalView.Default;
-
-    public void LookAround(double across, double down, double width, double height) =>
-        UpdateSphericalView(view => view.Dragged(across, down, width, height));
-
-    public void ZoomSphericalView(double fovDegrees) =>
-        UpdateSphericalView(view => view.Widened(fovDegrees));
-
-    public void ResetSphericalView() => UpdateSphericalView(_ => SphericalView.Default);
-
-    private void UpdateSphericalView(Func<SphericalView, SphericalView> change)
-    {
-        if (!IsSphericalVideo) return;
-        SphericalViewState = change(SphericalViewState);
-        if (playback is MpvPlaybackService mpv) mpv.SetSphericalView(IsSphericalVideo, SphericalViewState);
-    }
-
     // Pushes the background and palette options to the visualiser renderer, if one is loaded.
     private void ApplyVisualiserState()
     {
@@ -2537,7 +2518,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     // True when the video's aspect matches the area, so no letterbox or pillarbox bars show.
     public bool VideoFitsArea(double areaWidth, double areaHeight) =>
-        PlaybackTiming.VideoFitsArea(VideoAspect, areaWidth, areaHeight);
+        IsSphericalVideo || PlaybackTiming.VideoFitsArea(VideoAspect, areaWidth, areaHeight);
 
     /// <summary>The liveliest colour in the playing song's artwork. Null for a video, or a song without a colour to go by.</summary>
     [ObservableProperty]
@@ -2571,9 +2552,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Chapters = Array.Empty<ChapterItem>();
         CurrentChapter = null;
         AvailableFeatures = PlaybackRequirement.None;
-        SphericalViewState = SphericalView.Default;
-        OnPropertyChanged(nameof(IsSphericalVideo));
-        if (playback is MpvPlaybackService mpv) mpv.SetSphericalView(IsSphericalVideo, SphericalViewState);
+        SelectSphereLayout(value?.SphereLayout);
         VisualiserPalette.Apply(value?.AlbumArt);
         OnPropertyChanged(nameof(AlbumArtVisibility));
         OnPropertyChanged(nameof(NowPlayingService));

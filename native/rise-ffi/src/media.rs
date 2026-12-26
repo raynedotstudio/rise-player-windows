@@ -3,7 +3,7 @@
 use std::ffi::c_char;
 use std::path::Path;
 
-use rise_core::media::{self, formats, source, spherical, tags};
+use rise_core::media::{self, formats, source, tags};
 use serde::Serialize;
 
 use crate::abi::{
@@ -179,48 +179,6 @@ pub unsafe extern "C" fn rise_media_write_tags(
         };
         let artwork = (!artwork.is_empty()).then_some(artwork);
         Ok(tags::write_media_tags(Path::new(path), &edit, artwork)?)
-    })
-}
-
-/// Whether a file carries 360° video metadata (spherical v1/v2 or Matroska projection).
-///
-/// # Safety
-/// `path` must be a valid string argument; `out` must be valid for writes.
-#[no_mangle]
-pub unsafe extern "C" fn rise_media_is_spherical_file(
-    path: *const c_char,
-    out: *mut bool,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let path = unsafe { str_arg(path, "path") }?;
-        // SAFETY: caller contract.
-        unsafe { write_out(out, spherical::is_spherical_file(Path::new(path)), "out") }
-    })
-}
-
-/// As `rise_media_is_spherical_file`, for an in-memory container (for sources not on disk).
-/// `extension` is the container's extension with the leading dot, e.g. `".mp4"`.
-///
-/// # Safety
-/// `data` must be valid for `len` bytes; `extension` a valid string; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_media_is_spherical_bytes(
-    data: *const u8,
-    len: usize,
-    extension: *const c_char,
-    out: *mut bool,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let (data, extension) = unsafe {
-            (
-                bytes_arg(data, len, "data")?,
-                str_arg(extension, "extension")?,
-            )
-        };
-        // SAFETY: caller contract.
-        unsafe { write_out(out, spherical::is_spherical_bytes(data, extension), "out") }
     })
 }
 

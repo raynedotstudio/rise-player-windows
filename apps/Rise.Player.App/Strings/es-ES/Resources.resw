@@ -1929,6 +1929,33 @@ n del dispositivo</value>
   <data name="Menu_Settings.Text" xml:space="preserve">
     <value>Configuración</value>
   </data>
+  <data name="Menu_Sphere.Text" xml:space="preserve">
+    <value>Vista de 360°</value>
+  </data>
+  <data name="Menu_Sphere_Off.Text" xml:space="preserve">
+    <value>Desactivada</value>
+  </data>
+  <data name="Menu_Sphere_Full.Text" xml:space="preserve">
+    <value>360°</value>
+  </data>
+  <data name="Menu_Sphere_FullTopBottom.Text" xml:space="preserve">
+    <value>360° 3D, arriba y abajo</value>
+  </data>
+  <data name="Menu_Sphere_FullSideBySide.Text" xml:space="preserve">
+    <value>360° 3D, lado a lado</value>
+  </data>
+  <data name="Menu_Sphere_Half.Text" xml:space="preserve">
+    <value>180°</value>
+  </data>
+  <data name="Menu_Sphere_HalfSideBySide.Text" xml:space="preserve">
+    <value>180° 3D, lado a lado</value>
+  </data>
+  <data name="Menu_Sphere_FisheyeSideBySide.Text" xml:space="preserve">
+    <value>180° 3D, ojo de pez</value>
+  </data>
+  <data name="Menu_Sphere_Cubemap.Text" xml:space="preserve">
+    <value>360° en cubo (YouTube)</value>
+  </data>
   <data name="Menu_DiscMenu.Text" xml:space="preserve">
     <value>Menú del disco</value>
   </data>
@@ -3528,6 +3555,24 @@ n del dispositivo</value>
   </data>
   <data name="Shortcuts_Name_rotate" xml:space="preserve">
     <value>Girar a la derecha</value>
+  </data>
+  <data name="Shortcuts_Name_lookLeft" xml:space="preserve">
+    <value>Mirar a la izquierda</value>
+  </data>
+  <data name="Shortcuts_Name_lookRight" xml:space="preserve">
+    <value>Mirar a la derecha</value>
+  </data>
+  <data name="Shortcuts_Name_lookUp" xml:space="preserve">
+    <value>Mirar arriba</value>
+  </data>
+  <data name="Shortcuts_Name_lookDown" xml:space="preserve">
+    <value>Mirar abajo</value>
+  </data>
+  <data name="Shortcuts_Name_lookCloser" xml:space="preserve">
+    <value>Acercar la vista de 360°</value>
+  </data>
+  <data name="Shortcuts_Name_lookWider" xml:space="preserve">
+    <value>Alejar la vista de 360°</value>
   </data>
   <data name="Shortcuts_Name_resetView" xml:space="preserve">
     <value>Restablecer vista de 360°</value>

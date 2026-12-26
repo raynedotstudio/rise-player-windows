@@ -31,13 +31,6 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_media_write_tags(string path, string editJson, byte* artwork, nuint artworkLength);
 
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_media_is_spherical_file(string path, [MarshalAs(UnmanagedType.U1)] out bool spherical);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_media_is_spherical_bytes(
-        byte* data, nuint length, string extension, [MarshalAs(UnmanagedType.U1)] out bool spherical);
-
     [LibraryImport(Lib)]
     internal static partial double rise_media_display_aspect(double width, double height, double rotationDegrees, double reportedAspect);
 

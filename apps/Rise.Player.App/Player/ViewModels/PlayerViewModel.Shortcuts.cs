@@ -11,6 +11,9 @@ public sealed partial class PlayerViewModel
     /// <summary>The speeds the menu offers, which the slower and faster shortcuts step through.</summary>
     internal static readonly double[] SpeedSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
+    // How far one press looks to the side, in degrees. Holding the key keeps going.
+    private const double LookStep = 10;
+
     private static int VolumeStep => PlayerSettingsStore.Instance.Number(SettingKey.PlayerVolumeStep);
 
     /// <summary>Does what a shortcut is for. False when that cannot be done now.</summary>
@@ -39,7 +42,13 @@ public sealed partial class PlayerViewModel
             case "rotate" when Properties?.IsVideo == true:
                 RunAdvancedActionCommand.Execute(AdvancedPlaybackActions.All.First(action => action.Label == "Action_Rotate_Clockwise"));
                 return true;
-            case "resetView" when IsSphericalVideo: ResetSphericalView(); return true;
+            case "lookLeft" when IsSphericalVideo: TurnView(-LookStep, 0); return true;
+            case "lookRight" when IsSphericalVideo: TurnView(LookStep, 0); return true;
+            case "lookUp" when IsSphericalVideo: TurnView(0, LookStep); return true;
+            case "lookDown" when IsSphericalVideo: TurnView(0, -LookStep); return true;
+            case "lookCloser" when IsSphericalVideo: WidenView(-LookStep); return true;
+            case "lookWider" when IsSphericalVideo: WidenView(LookStep); return true;
+            case "resetView" when IsSphericalVideo: ResetView(); return true;
             // Also while something is loading, unlike the button.
             case "fullScreen" when HasMedia: FullScreenRequested?.Invoke(this, EventArgs.Empty); return true;
             case "queue" when HasMedia: ToggleQueueCommand.Execute(null); return true;

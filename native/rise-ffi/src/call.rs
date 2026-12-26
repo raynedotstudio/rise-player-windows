@@ -13,7 +13,7 @@ use std::path::Path;
 use rise_core::colour::{self, Colour};
 use rise_core::imaging::BgraImage;
 use rise_core::lyrics::{self, Sheet};
-use rise_core::media::{details, formats, source};
+use rise_core::media::{details, formats, source, spherical};
 use rise_core::playback::{
     chapters, edits, equaliser, filters, opening, options, plugins, sphere, upcoming,
 };
@@ -233,11 +233,20 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             json_buffer(&equaliser::choose(path, a.text("profile")?).0)
         }
         // Looking around a 360° video.
+        "sphere.layoutOf" => json_buffer(&spherical::layout_of(Path::new(a.text("path")?))),
+        "sphere.front" => json_buffer(&sphere::View::front(a.get("layout")?)),
+        "sphere.turn" => json_buffer(
+            &a.get::<sphere::View>("view")?
+                .turned(a.get("right")?, a.get("up")?),
+        ),
+        "sphere.glide" => json_buffer(
+            &a.get::<sphere::View>("view")?
+                .glided(a.get("target")?, a.get("seconds")?),
+        ),
         "sphere.drag" => json_buffer(&a.get::<sphere::View>("view")?.dragged(
             a.get("across")?,
             a.get("down")?,
             a.get("width")?,
-            a.get("height")?,
         )),
         "sphere.widen" => json_buffer(&a.get::<sphere::View>("view")?.widened(a.get("degrees")?)),
         "sphere.shaderOptions" => json_buffer(&a.get::<sphere::View>("view")?.shader_options()),

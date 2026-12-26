@@ -1,4 +1,4 @@
-// mpv360 by Kacper Michajłow, MIT License. Bundled unmodified; see the project NOTICE.
+// mpv360 by Kacper Michajłow, MIT License. dual_equirectangular was added here; the rest is unmodified.
 //!PARAM fov
 //!TYPE float
 //!MINIMUM 0
@@ -33,6 +33,7 @@ dual_vert_equirectangular
 cylindrical
 equiangular_cubemap
 dual_equiangular_cubemap
+dual_equirectangular
 
 //!PARAM eye
 //!TYPE ENUM int
@@ -149,7 +150,8 @@ bool is_stereo() {
     return input_projection == dual_fisheye ||
            input_projection == dual_half_equirectangular ||
            input_projection == dual_vert_equirectangular ||
-           input_projection == dual_equiangular_cubemap;
+           input_projection == dual_equiangular_cubemap ||
+           input_projection == dual_equirectangular;
 }
 
 vec2 sample_dual_fisheye(vec3 dir, int source_eye) {
@@ -213,6 +215,16 @@ vec2 sample_equirectangular(vec3 dir) {
     float lon = atan(dir.x, dir.z);
     float lat = asin(dir.y);
     return vec2((lon + M_PI) / (2.0 * M_PI), (lat + M_PI * 0.5) / M_PI);
+}
+
+vec2 sample_dual_equirectangular(vec3 dir, int source_eye) {
+    vec2 coord = sample_equirectangular(dir);
+    // Half a pixel short of the other eye's picture, which would show as a line behind the viewer.
+    float edge = 0.5 / HOOKED_size.x;
+    coord.x = clamp(coord.x * 0.5, edge, 0.5 - edge);
+    if (source_eye == right)
+        coord.x += 0.5;
+    return coord;
 }
 
 vec2 sample_cylindrical(vec3 dir) {
@@ -344,6 +356,9 @@ vec4 render(vec2 uv, int source_eye) {
         break;
     case half_equirectangular:
         coord = sample_half_equirectangular(dir);
+        break;
+    case dual_equirectangular:
+        coord = sample_dual_equirectangular(dir, source_eye);
         break;
     case equirectangular:
         coord = sample_equirectangular(dir);

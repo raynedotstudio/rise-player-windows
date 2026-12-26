@@ -44,6 +44,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private IntPtr gpuNoTimingWait;
     private MpvNative.RenderParam[]? gpuRenderParameters;
     private bool sphericalShaderActive;
+    private VideoFitMode fitMode;
+    // The view has turned since the last frame was drawn.
+    private volatile bool viewTurned;
     // Set by mpv when there is a frame to draw, so that nothing has to keep asking.
     private readonly AutoResetEvent frameReady = new(false);
     private GCHandle frameReadyHandle;
@@ -302,7 +305,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             if (!rendersOnGpu || device != gpuDevice || renderContext == IntPtr.Zero || gpuRenderParameters == null) return false;
             // The core waits for update() to be called, so it is always called, even when a redraw is forced.
             var updated = (MpvNative.mpv_render_context_update(renderContext) & 1) != 0;
-            if (!updated && !force) return false;
+            var turned = viewTurned;
+            viewTurned = false;
+            if (!updated && !force && !turned) return false;
             Marshal.WriteIntPtr(gpuFramebuffer, texture);
             var error = MpvNative.mpv_render_context_render(renderContext, gpuRenderParameters);
             if (error < 0)
@@ -316,24 +321,37 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     {
         lock (gate)
         {
+            fitMode = mode;
             if (!rendersOnGpu || disposed || player == null) return;
             player.Set("panscan", mode == VideoFitMode.Fill ? "1" : "0");
-            player.Set("keepaspect", mode == VideoFitMode.Stretch ? "no" : "yes");
+            // The shader for 360° videos draws the view for the space there is, so it gets all of it.
+            player.Set("keepaspect", mode == VideoFitMode.Stretch || sphericalShaderActive ? "no" : "yes");
         }
     }
 
     private static string SphericalShaderPath => Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", "mpv360.glsl");
 
-    internal void SetSphericalView(bool enabled, SphericalView view)
+    /// <summary>Whether a video can be looked around in, which takes a graphics card.</summary>
+    internal bool CanLookAround => rendersOnGpu;
+
+    /// <summary>Shows a 360° video as seen from its middle. Null shows the picture as it is.</summary>
+    internal void SetSphericalView(SphericalView? view)
     {
         lock (gate)
         {
             if (disposed || player == null) return;
-            var wanted = enabled && rendersOnGpu;
-            if (wanted != sphericalShaderActive)
-                player.Command("change-list", "glsl-shaders", wanted ? "append" : "remove", SphericalShaderPath);
+            var wanted = view is not null && rendersOnGpu;
+            if (wanted)
+            {
+                player.Command("change-list", "glsl-shader-opts", "add", view!.ToMpvShaderOptions());
+                // mpv itself draws only as often as the video has frames, which is too few to turn smoothly.
+                viewTurned = true;
+                frameReady.Set();
+            }
+            if (wanted == sphericalShaderActive) return;
+            player.Command("change-list", "glsl-shaders", wanted ? "append" : "remove", SphericalShaderPath);
             sphericalShaderActive = wanted;
-            if (wanted) player.Command("change-list", "glsl-shader-opts", "add", view.ToMpvShaderOptions());
+            ApplyVideoFit(fitMode);
         }
     }
 
@@ -463,6 +481,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             else artworkTask = Task.Run(() => EmbeddedArtwork.Read(request.Path));
         }
 
+        var sphere = isVideo && file is not null ? SphericalView.LayoutOf(file.FullName) : null;
         RisePlayer engine;
         lock (gate)
         {
@@ -472,6 +491,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             // A stream has to be opened to know whether it has a picture.
             if (isVideo || kind == RiseMediaKind.Stream || visualisation != AudioVisualisation.AlbumArt) EnsureRenderer(engine);
             else ReleaseRenderer();
+            // Before the first frame, so it never shows flat.
+            SetSphericalView(sphere is { } layout ? SphericalView.Front(layout) : null);
         }
 
         RiseLoaded loaded;
@@ -515,7 +536,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             IsVideo = isVideo,
             IsStream = stream,
-            IsSpherical = isVideo && file != null && SphericalVideoDetector.IsSpherical(file.FullName),
+            SphereLayout = isVideo ? sphere : null,
             AlbumArt = isVideo ? null : artwork.Data,
             ArtworkError = artwork.Error
         };

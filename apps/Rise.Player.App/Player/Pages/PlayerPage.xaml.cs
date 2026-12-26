@@ -138,11 +138,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         VideoView.AddHandler(UIElement.TappedEvent, new TappedEventHandler(OnVideoTapped), true);
         VideoView.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(OnVideoDoubleTapped), true);
         VideoView.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnVideoPointerMoved), true);
-        VideoArea.PointerPressed += OnSphericalPointerPressed;
-        VideoArea.PointerMoved += OnSphericalPointerMoved;
-        VideoArea.PointerReleased += OnSphericalPointerReleased;
-        VideoArea.PointerCaptureLost += OnSphericalPointerReleased;
-        VideoArea.PointerWheelChanged += OnSphericalPointerWheel;
+        WatchViewGestures();
         WindowLayout.PointerWheelChanged += OnPlayerPointerWheel;
         foreach (var flyout in menus.Flyouts) TrackFlyout(flyout);
         TrackFlyout(OpenFilesFlyout);
@@ -750,7 +746,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             args.Handled = true;
             return;
         }
-        if (PlayerSettingsStore.Instance.Choice(SettingKey.PlayerVideoClick) == "Nothing") return;
+        // Letting go of a 360° video is not a click.
+        if (hasLookedAround || PlayerSettingsStore.Instance.Choice(SettingKey.PlayerVideoClick) == "Nothing") return;
         TogglePlayPauseWithOverlay();
         args.Handled = true;
     }
@@ -837,38 +834,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         while (element is not null && element != part) element = VisualTreeHelper.GetParent(element);
         return element is not null;
-    }
-
-    // Dragging looks around a 360° video; the scroll wheel zooms. Both are ignored for ordinary video.
-    private Windows.Foundation.Point? sphericalDragOrigin;
-
-    private void OnSphericalPointerPressed(object sender, PointerRoutedEventArgs args)
-    {
-        if (!ViewModel.IsSphericalVideo) return;
-        sphericalDragOrigin = args.GetCurrentPoint(VideoArea).Position;
-        VideoArea.CapturePointer(args.Pointer);
-    }
-
-    private void OnSphericalPointerMoved(object sender, PointerRoutedEventArgs args)
-    {
-        if (sphericalDragOrigin is not { } origin) return;
-        var position = args.GetCurrentPoint(VideoArea).Position;
-        ViewModel.LookAround(position.X - origin.X, position.Y - origin.Y, VideoArea.ActualWidth, VideoArea.ActualHeight);
-        sphericalDragOrigin = position;
-    }
-
-    private void OnSphericalPointerReleased(object sender, PointerRoutedEventArgs args)
-    {
-        sphericalDragOrigin = null;
-        VideoArea.ReleasePointerCaptures();
-    }
-
-    private void OnSphericalPointerWheel(object sender, PointerRoutedEventArgs args)
-    {
-        if (!ViewModel.IsSphericalVideo) return;
-        var notches = args.GetCurrentPoint(VideoArea).Properties.MouseWheelDelta / 120.0;
-        ViewModel.ZoomSphericalView(-notches * 5);
-        args.Handled = true;
     }
 
     private void TogglePlayPauseWithOverlay()

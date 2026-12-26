@@ -104,6 +104,12 @@ public sealed partial class ShortcutRow : ObservableObject
             "snapshot" => ("\uE722", false),
             "zoom" => ("\uE799", false),
             "rotate" => ("\uE7AD", false),
+            "lookLeft" => ("\uE76B", false),
+            "lookRight" => ("\uE76C", false),
+            "lookUp" => ("\uE70E", false),
+            "lookDown" => ("\uE70D", false),
+            "lookCloser" => ("\uE8A3", false),
+            "lookWider" => ("\uE71F", false),
             "resetView" => ("\uE72C", false),
             "fullScreen" => ("\uE740", false),
             "queue" => ("\uE90B", false),
@@ -117,7 +123,7 @@ public sealed partial class ShortcutRow : ObservableObject
         {
             "previousChapter" or "nextChapter" => Strings.Get("Controls_WhenChapters"),
             "lyrics" => Strings.Get("Controls_WhenMusic"),
-            "resetView" => Strings.Get("Shortcuts_When360"),
+            "lookLeft" or "lookRight" or "lookUp" or "lookDown" or "lookCloser" or "lookWider" or "resetView" => Strings.Get("Shortcuts_When360"),
             _ => "",
         };
         var font = isMedia ? (FontFamily)Application.Current.Resources["MediaPlayerIcons"] : new FontFamily("Segoe Fluent Icons");

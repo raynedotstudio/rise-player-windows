@@ -98,18 +98,6 @@ public static unsafe class RiseMedia
             Check(RiseNative.rise_media_write_tags(path, json, cover, (nuint)artwork.Length));
     }
 
-    /// <summary>Whether the file carries 360° video metadata. False for unreadable files.</summary>
-    public static bool IsSphericalFile(string path) =>
-        RiseNative.rise_media_is_spherical_file(path, out var spherical) == RiseStatus.Ok && spherical;
-
-    /// <summary>As <see cref="IsSphericalFile"/>, for a container already in memory.</summary>
-    public static bool IsSphericalBytes(ReadOnlySpan<byte> data, string extension)
-    {
-        fixed (byte* bytes = data)
-            return RiseNative.rise_media_is_spherical_bytes(bytes, (nuint)data.Length, extension, out var spherical) == RiseStatus.Ok
-                && spherical;
-    }
-
     /// <summary>
     /// The width:height to show a video at: its decoded size, swapped for 90°/270° rotations, or
     /// <paramref name="reportedAspect"/> while the size is unknown.

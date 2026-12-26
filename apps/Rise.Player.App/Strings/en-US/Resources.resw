@@ -2015,6 +2015,33 @@ Song by {1}</value>
   <data name="Menu_Settings.Text" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="Menu_Sphere.Text" xml:space="preserve">
+    <value>360° view</value>
+  </data>
+  <data name="Menu_Sphere_Off.Text" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Menu_Sphere_Full.Text" xml:space="preserve">
+    <value>360°</value>
+  </data>
+  <data name="Menu_Sphere_FullTopBottom.Text" xml:space="preserve">
+    <value>360° 3D, top and bottom</value>
+  </data>
+  <data name="Menu_Sphere_FullSideBySide.Text" xml:space="preserve">
+    <value>360° 3D, side by side</value>
+  </data>
+  <data name="Menu_Sphere_Half.Text" xml:space="preserve">
+    <value>180°</value>
+  </data>
+  <data name="Menu_Sphere_HalfSideBySide.Text" xml:space="preserve">
+    <value>180° 3D, side by side</value>
+  </data>
+  <data name="Menu_Sphere_FisheyeSideBySide.Text" xml:space="preserve">
+    <value>180° 3D, fisheye</value>
+  </data>
+  <data name="Menu_Sphere_Cubemap.Text" xml:space="preserve">
+    <value>360° cubemap (YouTube)</value>
+  </data>
   <data name="Menu_DiscMenu.Text" xml:space="preserve">
     <value>Disc menu</value>
   </data>
@@ -3515,6 +3542,24 @@ Song by {1}</value>
   </data>
   <data name="Shortcuts_Name_rotate" xml:space="preserve">
     <value>Rotate clockwise</value>
+  </data>
+  <data name="Shortcuts_Name_lookLeft" xml:space="preserve">
+    <value>Look left</value>
+  </data>
+  <data name="Shortcuts_Name_lookRight" xml:space="preserve">
+    <value>Look right</value>
+  </data>
+  <data name="Shortcuts_Name_lookUp" xml:space="preserve">
+    <value>Look up</value>
+  </data>
+  <data name="Shortcuts_Name_lookDown" xml:space="preserve">
+    <value>Look down</value>
+  </data>
+  <data name="Shortcuts_Name_lookCloser" xml:space="preserve">
+    <value>Zoom in 360° view</value>
+  </data>
+  <data name="Shortcuts_Name_lookWider" xml:space="preserve">
+    <value>Zoom out 360° view</value>
   </data>
   <data name="Shortcuts_Name_resetView" xml:space="preserve">
     <value>Reset 360° view</value>

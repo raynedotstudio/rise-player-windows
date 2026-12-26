@@ -165,14 +165,20 @@ internal sealed class PlayerMenus : IDisposable
             () => !OnBar(TransportControl.Speed, context));
         overflowGroup.Add(speedMenu);
         AddSpeedItems(speedMenu.Items);
+        ComposeSphere(items);
+    }
 
-        // Right-click only: the aspect submenu is always shown there, since that menu treats every control as overflow.
-        if (context)
-        {
-            var aspectRatio = Submenu(items, Strings.Get("Menu_Aspect_Ratio.Text"), "\uE799", () => model.CanSetVideoFit);
-            updates.Add(() => ((FontIcon)aspectRatio.Icon).Glyph = model.VideoFitGlyph);
-            AddAspectItems(aspectRatio.Items);
-        }
+    // For a 360° video that does not say it is one, or says it wrong.
+    private void ComposeSphere(IList<MenuFlyoutItemBase> items)
+    {
+        var menu = Submenu(items, Strings.Get("Menu_Sphere.Text"), "\uE774", () => model.CanLookAround, () => model.CanLookAround);
+        void Choice(string name, SphereLayout? layout) => Radio(menu.Items, Strings.Get($"Menu_Sphere_{name}.Text"), null,
+            new RelayCommand(() => model.SelectSphereLayout(layout)), "", () => model.SphereLayout == layout);
+        Choice("Off", null);
+        foreach (var layout in Enum.GetValues<SphereLayout>()) Choice(layout.ToString(), layout);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Add(menu.Items, Strings.Get("Shortcuts_Name_resetView"), "\uE72C", new RelayCommand(model.ResetView),
+            enabled: () => model.IsSphericalVideo, shortcut: "resetView");
     }
 
     private void ComposeDisc(IList<MenuFlyoutItemBase> items)

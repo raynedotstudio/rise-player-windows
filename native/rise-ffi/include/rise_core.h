@@ -696,22 +696,6 @@ RiseStatus rise_media_write_tags(const char *path,
                                  const uint8_t *artwork,
                                  size_t artwork_len);
 
-// Whether a file carries 360° video metadata (spherical v1/v2 or Matroska projection).
-//
-// # Safety
-// `path` must be a valid string argument; `out` must be valid for writes.
-RiseStatus rise_media_is_spherical_file(const char *path, bool *out);
-
-// As `rise_media_is_spherical_file`, for an in-memory container (for sources not on disk).
-// `extension` is the container's extension with the leading dot, e.g. `".mp4"`.
-//
-// # Safety
-// `data` must be valid for `len` bytes; `extension` a valid string; `out` writable.
-RiseStatus rise_media_is_spherical_bytes(const uint8_t *data,
-                                         size_t len,
-                                         const char *extension,
-                                         bool *out);
-
 // The width:height a video should be shown at: its decoded size with width and height swapped
 // for 90°/270° rotations, or `reported_aspect` when the size is not known yet.
 double rise_media_display_aspect(double width,
