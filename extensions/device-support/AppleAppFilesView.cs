@@ -233,7 +233,7 @@ internal sealed class AppleAppFilesView : UserControl
             CloseButtonText = ResourceStrings.Get("AppleDevice_Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowInAppThemeAsync() == ContentDialogResult.Primary)
             await viewModel.DeleteAsync(items);
     }
 

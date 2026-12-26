@@ -34,8 +34,8 @@ internal static class QueueMenus
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
 
-        flyout.Items.Add(LibraryContextMenu.AddToSubMenu(item.Title, new[] { item.Path }, model));
         var entry = new LibraryHubEntry { Title = item.Title, Artist = item.Artist, Album = item.Album, Paths = new[] { item.Path } };
+        flyout.Items.Add(LibraryContextMenu.AddToSubMenu(entry, model));
         if (navigation.ShowAlbum is { } showAlbum && MediaSource.HasDetailsPage(item.Path, item.Album))
             flyout.Items.Add(Item("Menu_ShowAlbum.Text", Icons.Album, () => showAlbum(entry)));
         if (navigation.ShowArtist is { } showArtist && MediaSource.HasDetailsPage(item.Path, item.Artist))
@@ -71,7 +71,7 @@ internal static class QueueMenus
         void Add(string key, string glyph, Action action) => flyout.Items.Add(Item(key, glyph, () => { done(); action(); }));
         Add("Menu_PlayNext.Text", Icons.PlayNext, () => model.PlayQueueItemsNext(items));
         Add("Queue_PlayLast", ToEndGlyph, () => model.PlayQueueItemsLast(items));
-        flyout.Items.Add(LibraryContextMenu.AddToSubMenu(Strings.Get("Queue_Title.Text"), items.Select(item => item.Path).ToArray(), model));
+        flyout.Items.Add(LibraryContextMenu.AddToSubMenu(new LibraryHubEntry { Title = Strings.Get("Queue_Title.Text"), Paths = items.Select(item => item.Path).ToArray() }, model));
         flyout.Items.Add(new MenuFlyoutSeparator());
         Add("Queue_RemoveItem.Text", Icons.Delete, () => model.Run(() => model.RemoveQueueItemsAsync(items)));
         return flyout;

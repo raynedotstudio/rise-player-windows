@@ -347,7 +347,7 @@ public sealed partial class SettingsView : UserControl
         var index = new SettingsSearchIndex();
         foreach (var segment in segments)
         {
-            foreach (var part in PartsOf(segment.Page)) index.AddPage(segment.Page, segment.Label, part);
+            foreach (var part in PartsOf(segment.Page)) index.AddPage(segment.Page, segment.Label, segment.Glyph, part);
         }
         return index;
     }
@@ -362,7 +362,7 @@ public sealed partial class SettingsView : UserControl
         }
         var found = (searchIndex ??= BuildSearchIndex()).Find(sender.Text);
         sender.ItemsSource = found.Count > 0 ? found
-            : new[] { new SettingsSearchResult(Strings.Get("Settings_SearchNothing.Text"), "", SettingsPage.General, null, Array.Empty<SettingsExpander>()) };
+            : new[] { new SettingsSearchResult(Strings.Get("Settings_SearchNothing.Text"), "", SettingsPage.General, null, Array.Empty<SettingsExpander>(), "\uE721", (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"]) };
     }
 
     // Enter without choosing takes the best match.
@@ -441,7 +441,7 @@ public sealed partial class SettingsView : UserControl
             Background = (Brush)Application.Current.Resources["AcrylicBackgroundFillColorDefaultBrush"],
             XamlRoot = XamlRoot
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        if (await confirm.ShowInAppThemeAsync() != ContentDialogResult.Primary)
             return;
 
         ViewModel.Run(ResetAsync);

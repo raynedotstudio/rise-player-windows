@@ -16,8 +16,8 @@ namespace Rise.App.Player.ViewModels;
 internal static class StreamingCardFactory
 {
     private const MediaActions PlayAndShare = MediaActions.Play | MediaActions.ShareInfo | MediaActions.ShareLink;
-    // A video is played, queued and shared by its link; it has no album or artist page of its own to show.
-    private const MediaActions VideoActions = MediaActions.Play | MediaActions.Queue | MediaActions.ShareLink;
+    // A video is played, queued, kept in playlists and shared by its link; it has no album or artist page of its own to show.
+    private const MediaActions VideoActions = MediaActions.Play | MediaActions.Queue | MediaActions.AddToPlaylist | MediaActions.ShareLink;
 
     // The service item behind each card, which says what kind of thing the card is.
     private static readonly ConditionalWeakTable<LibraryHubEntry, StreamingHomeItem> CardItems = new();

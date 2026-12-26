@@ -343,7 +343,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
     }
 
     private void OnCustomiseControlsClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, async () => await new CustomiseControlsDialog(ViewModel) { XamlRoot = XamlRoot }.ShowAsync());
+        _ = ErrorDialog.Guard(XamlRoot, async () => await new CustomiseControlsDialog(ViewModel) { XamlRoot = XamlRoot }.ShowInAppThemeAsync());
 
     private void OnVisualisationSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ViewModel.Run(ChangeVisualisationFromSelectionAsync);

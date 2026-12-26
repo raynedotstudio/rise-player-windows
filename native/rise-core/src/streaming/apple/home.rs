@@ -1,11 +1,24 @@
 //! The signed-in home page: profile, storefront, recommendations and charts.
 
-use super::resource::{read_item, scale_square};
+use super::resource::{cover, read_item, scale_square};
 use super::COVER_SIZE;
 use crate::error::CoreResult;
-use crate::streaming::model::{CardSize, Item, ItemKind, Provider, Section, SectionLayout};
+use crate::streaming::model::{
+    AccountProfile, CardSize, Item, ItemKind, Provider, Section, SectionLayout,
+};
 use crate::streaming::node::{parse, Node};
 use crate::text::{contains_ignoring_case, owned, year_of};
+
+/// The profile a listener made in Apple Music.
+pub fn parse_profile(json: &[u8]) -> Option<AccountProfile> {
+    let root = parse(json).ok()?;
+    let profile = Node::of(&root).list("data").next()?.object("attributes");
+    Some(AccountProfile {
+        name: profile.filled("name")?.to_owned(),
+        handle: owned(profile.text("handle")),
+        avatar_url: cover(profile),
+    })
+}
 
 pub fn parse_recommendations(json: &[u8], storefront: &str) -> CoreResult<Vec<Section>> {
     let root = parse(json)?;

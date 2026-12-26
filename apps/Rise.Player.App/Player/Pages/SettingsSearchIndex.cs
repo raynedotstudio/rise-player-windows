@@ -11,7 +11,8 @@ namespace Rise.App.Player;
 /// <summary>A setting found by the search.</summary>
 /// <param name="Element">Its card on the page; null for the row that says nothing was found.</param>
 /// <param name="Expanders">The expanders it is inside, outermost first.</param>
-internal sealed record SettingsSearchResult(string Title, string Path, SettingsPage Page, FrameworkElement? Element, IReadOnlyList<SettingsExpander> Expanders)
+/// <param name="Glyph">Its icon, or that of what it is in.</param>
+internal sealed record SettingsSearchResult(string Title, string Path, SettingsPage Page, FrameworkElement? Element, IReadOnlyList<SettingsExpander> Expanders, string Glyph, FontFamily Font)
 {
     public Visibility PathVisibility => (Path.Length > 0).ToVisibility();
 
@@ -29,10 +30,13 @@ internal sealed class SettingsSearchIndex
     private readonly List<SettingsSearchEntry> entries = new();
     private readonly Style? headingStyle = Application.Current.Resources["SettingsSectionHeaderStyle"] as Style;
     private string heading = "";
+    private string pageGlyph = "";
+    private readonly FontFamily symbols = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"];
 
-    internal void AddPage(SettingsPage page, string name, UserControl content)
+    internal void AddPage(SettingsPage page, string name, string glyph, UserControl content)
     {
         heading = "";
+        pageGlyph = glyph;
         Visit(content.Content, page, name, []);
     }
 
@@ -78,9 +82,20 @@ internal sealed class SettingsSearchIndex
         var path = new List<string> { pageName };
         if (heading.Length > 0 && heading != pageName) path.Add(heading);
         path.AddRange(expanders.Select(expander => TextOf(expander.Header)).Where(text => text.Length > 0 && text != heading));
-        settings.Add(new SettingsSearchResult(title, string.Join(" › ", path), page, element, expanders));
+        // A setting without an icon of its own takes that of the group it is folded in, or of its page.
+        var (glyph, font) = expanders.Reverse().Prepend(element).Select(IconOf).FirstOrDefault(icon => icon is { Glyph.Length: > 0 }) is { } icon
+            ? (icon.Glyph, icon.FontFamily)
+            : (pageGlyph, symbols);
+        settings.Add(new SettingsSearchResult(title, string.Join(" › ", path), page, element, expanders, glyph, font));
         entries.Add(new SettingsSearchEntry(title, $"{TextOf(description)} {string.Join(' ', Choices(content))}", string.Join(' ', path)));
     }
+
+    private static FontIcon? IconOf(FrameworkElement element) => element switch
+    {
+        SettingsExpander expander => expander.HeaderIcon as FontIcon,
+        SettingsCard card => card.HeaderIcon as FontIcon,
+        _ => null
+    };
 
     private static string TextOf(object? value) => value switch
     {

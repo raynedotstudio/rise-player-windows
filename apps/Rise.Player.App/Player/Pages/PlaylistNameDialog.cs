@@ -26,7 +26,7 @@ internal static class PlaylistNameDialog
         dialog.IsPrimaryButtonEnabled = false;
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 0;
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await dialog.ShowInAppThemeAsync() != ContentDialogResult.Primary) return null;
         return box.Text.Trim();
     }
 }

@@ -243,19 +243,20 @@ public sealed partial class PlayerViewModel
         ShowQueueEdit();
     }
 
-    /// <summary>Saves the queue, in the order it plays, as a playlist. Playlists hold files, so streamed songs stay out.</summary>
+    /// <summary>Saves the queue, in the order it plays, as a playlist, but for songs of a disc.</summary>
     public async Task SaveQueueAsPlaylistAsync(NewPlaylist playlist)
     {
-        var paths = SavableQueuePaths();
-        if (paths.Count == 0 || await CreatePlaylistAsync(playlist, paths) is null) return;
-        var left = queue.Count - paths.Count;
+        var songs = SavableQueueItems().Select(item => streaming.Find(item.Path) is { } details
+            ? EntrySongs.From(item.Path, details)
+            : new PlaylistSong(item.Path, item.Title, item.Artist, item.Album)).ToArray();
+        if (songs.Length == 0 || await CreatePlaylistAsync(playlist, songs) is null) return;
+        var left = queue.Count - songs.Length;
         ShowStatusNotice(left == 0 ? Strings.Format("Queue_Saved", playlist.Name) : Strings.Format("Queue_SavedSome", playlist.Name, left));
     }
 
-    public bool CanSaveQueue => SavableQueuePaths().Count > 0;
+    public bool CanSaveQueue => SavableQueueItems().Any();
 
-    private List<string> SavableQueuePaths() =>
-        QueueOrder().Select(i => queue.Files[i]).Where(path => MediaSource.Allows(path, MediaActions.AddToPlaylist)).ToList();
+    private IEnumerable<QueueItem> SavableQueueItems() => QueueOrder().Select(i => QueueItems[i]).Where(item => EntrySongs.CanKeep([item.Path]));
 
     // Joins songs to the queue without disturbing the order of those already in it, shuffled or not.
     private void AddToQueue(IReadOnlyList<string> paths, bool playNext)

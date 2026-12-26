@@ -30,16 +30,6 @@ fn first_image(element: Node<'_>) -> Option<String> {
         .find_map(|image| owned(image.text("url")))
 }
 
-fn profile(name: &str, subtitle: String, avatar_url: Option<String>) -> AccountProfile {
-    AccountProfile {
-        provider: Provider::Spotify,
-        is_signed_in: true,
-        display_name: name.to_owned(),
-        subtitle: Some(subtitle),
-        avatar_url,
-    }
-}
-
 /// The songs of a Web API list, each once. A play history wraps each in an object of its own.
 pub fn parse_tracks(json: &[u8], in_play_history: bool) -> CoreResult<Vec<Item>> {
     let root = parse(json)?;
@@ -92,17 +82,14 @@ pub fn parse_tracks(json: &[u8], in_play_history: bool) -> CoreResult<Vec<Item>>
 pub fn parse_player_profile(json: &[u8]) -> CoreResult<Option<AccountProfile>> {
     let root = parse(json)?;
     let account = Node::of(&root).path(&["data", "me", "profile"]);
-    let username = account.text("username");
+    let username = account.filled("username");
     Ok(account
         .filled("name")
-        .or_else(|| account.filled("username"))
-        .map(|name| {
-            let subtitle = if is_blank(username) {
-                "Spotify".to_owned()
-            } else {
-                format!("Spotify • {username}")
-            };
-            profile(name, subtitle, entity::read_image(account.object("avatar")))
+        .or(username)
+        .map(|name| AccountProfile {
+            name: name.to_owned(),
+            handle: username.map(str::to_owned),
+            avatar_url: entity::read_image(account.object("avatar")),
         }))
 }
 

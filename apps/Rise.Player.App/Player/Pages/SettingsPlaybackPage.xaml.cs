@@ -29,7 +29,7 @@ public sealed partial class SettingsPlaybackPage : UserControl
     }
 
     private void OnShortcutsClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, async () => await new ShortcutsDialog { XamlRoot = XamlRoot }.ShowAsync());
+        _ = ErrorDialog.Guard(XamlRoot, async () => await new ShortcutsDialog { XamlRoot = XamlRoot }.ShowInAppThemeAsync());
 
     private void OnClearHeldBackClick(object sender, RoutedEventArgs e) => ViewModel.Run(() =>
     {

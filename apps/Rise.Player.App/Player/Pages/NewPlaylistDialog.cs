@@ -17,11 +17,12 @@ internal static class NewPlaylistDialog
     private const double CoverSize = 148;
     private const int MaxDescription = 600;
 
-    /// <summary>Asks, then creates the playlist with <paramref name="paths"/> in it. Does nothing when cancelled.</summary>
-    internal static async Task CreateAsync(XamlRoot xamlRoot, IContentHubHost host, IReadOnlyList<string> paths, string? initialName = null)
+    /// <summary>Asks, then creates the playlist with the songs of <paramref name="entry"/> in it, and its name to begin with. Does nothing when cancelled.</summary>
+    internal static async Task CreateAsync(XamlRoot xamlRoot, IContentHubHost host, LibraryHubEntry? entry = null)
     {
-        if (await ShowAsync(xamlRoot, host, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"), initialName) is { } playlist)
-            await host.CreatePlaylistAsync(playlist, paths);
+        if (await ShowAsync(xamlRoot, host, Strings.Get("Playlists_NewTitle.Text"), Strings.Get("Playlists_NewCreate.Text"), entry?.Title) is not { } playlist) return;
+        IReadOnlyList<PlaylistSong>? songs = entry is null ? [] : await EntrySongs.OfAsync(entry, host, all: true);
+        if (songs is not null) await host.CreatePlaylistAsync(playlist, songs);
     }
 
     internal static async Task<NewPlaylist?> ShowAsync(XamlRoot xamlRoot, IContentHubHost host, string title, string primaryText, string? initialName = null)
@@ -103,7 +104,7 @@ internal static class NewPlaylistDialog
             name.SelectAll();
         };
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await dialog.ShowInAppThemeAsync() != ContentDialogResult.Primary) return null;
         var text = description.Text.Trim();
         return new NewPlaylist(name.Text.Trim(), text.Length == 0 ? null : text, coverPath);
     }

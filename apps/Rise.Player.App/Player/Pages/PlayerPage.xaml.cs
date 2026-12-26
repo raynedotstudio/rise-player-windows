@@ -708,7 +708,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         };
         timer.Start();
 
-        try { await dialog.ShowAsync(); }
+        try { await dialog.ShowInAppThemeAsync(); }
         finally { timer.Stop(); }
 
         if (!string.IsNullOrEmpty(detectedDrive))

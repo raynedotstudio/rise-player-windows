@@ -63,8 +63,7 @@ fn call(
         "entries" => return json_buffer(&service::entries(&playlist()?)?),
         "create" => {
             let new: NewPlaylist = a.get("new")?;
-            let tracks: Vec<String> = a.get("entries")?;
-            return json_buffer(&playlists.create(new, &tracks)?);
+            return json_buffer(&playlists.create(new, a.get("songs")?)?);
         }
         // Null for a file without tracks.
         "import" => return json_buffer(&playlists.import(a.text("path")?)?),
@@ -79,13 +78,14 @@ fn call(
         // The favourites, which are made when they are not there, with `name` for a name.
         "favourites" => return json_buffer(&playlists.favourites(a.text("name")?)?),
         "favouritePaths" => return json_buffer(&playlists.favourite_paths()?),
-        "favouriteDetails" => return json_buffer(&playlists.favourite_details()),
+        // What the streamed songs in the playlists are called.
+        "songDetails" => return json_buffer(&playlists.song_details()),
         // Gives how many were not there yet.
         "addFavourites" => return json_buffer(&playlists.add_favourites(a.get("songs")?)?),
         "removeFavourites" => playlists.remove_favourites(&a.get::<Vec<_>>("paths")?)?,
         "rename" => playlists.rename(&playlist()?.file_path, a.text("name")?)?,
         "remove" => playlists.remove(&playlist()?.file_path)?,
-        "append" => service::append(&playlist()?, a.get("entries")?)?,
+        "append" => playlists.append(&playlist()?, a.get("songs")?)?,
         "moveEntry" => service::move_entry(&playlist()?, a.get("index")?, a.get("offset")?)?,
         "removeEntry" => service::remove_entry(&playlist()?, a.get("index")?)?,
         "export" => {

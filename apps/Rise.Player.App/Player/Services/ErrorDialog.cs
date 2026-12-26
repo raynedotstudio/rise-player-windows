@@ -24,7 +24,7 @@ internal static class ErrorDialog
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root
         };
-        await dialog.ShowAsync();
+        await dialog.ShowInAppThemeAsync();
     }
 
     // Runs a fire-and-forget page action, surfacing any failure instead of throwing into the UI.

@@ -117,9 +117,9 @@ public sealed partial class PlaylistCoverView : UserControl
             PlayerSettingsStore.Instance.CacheAlbumArt, token);
     }
 
-    // A song from a service is no file; its picture is at the address the service gave.
+    // A streamed song is no file; its picture is at the address its service gave.
     private static CoverSource SourceOf(string path) =>
-        new(path, ArtworkUrl: MediaSource.PlaysInService(path) ? StreamingShell.Client.TrackDetails(path)?.ArtworkUrl : null);
+        new(path, ArtworkUrl: MediaSource.IsOnline(path) ? StreamingShell.Client.TrackDetails(path)?.ArtworkUrl : null);
 
     private void Render(IReadOnlyList<Uri> covers)
     {

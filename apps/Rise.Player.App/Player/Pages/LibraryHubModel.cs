@@ -54,7 +54,7 @@ public sealed class LibraryHubEntry
     public string TrackNumberText => TrackNumber == 0 ? string.Empty : TrackNumber.ToString();
     public string TrackCountText => TrackCount == 1 ? "1 track" : $"{TrackCount} tracks";
     public string ModifiedText => FormatDate(Modified);
-    public string LengthText => Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss") : Duration.ToString(@"m\:ss");
+    public string LengthText => Duration <= TimeSpan.Zero ? "" : Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss") : Duration.ToString(@"m\:ss");
     public double RatingValue => Rating ?? 0;
 
     // Album card state. The album page sets these from its View menu and cover loader.

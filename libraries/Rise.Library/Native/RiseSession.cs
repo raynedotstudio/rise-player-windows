@@ -25,4 +25,4 @@ public enum ResumeStartKind
 public readonly record struct ResumeStart(ResumeStartKind Kind, long PositionMs);
 
 /// <summary>One entry in the recently played list.</summary>
-public sealed record RecentItem(string Path, string Title, string Artist, string Album, bool IsVideo);
+public sealed record RecentItem(string Path, string Title, string Artist, string Album, bool IsVideo, string? ArtworkUrl = null);

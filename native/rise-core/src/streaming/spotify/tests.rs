@@ -330,9 +330,8 @@ fn a_profile_has_its_name_and_largest_picture() {
     let profile = home::parse_player_profile(json.as_bytes())
         .expect("readable")
         .expect("a profile");
-    assert!(profile.is_signed_in && profile.provider == Provider::Spotify);
-    assert_eq!(profile.display_name, "Alex");
-    assert_eq!(profile.subtitle.as_deref(), Some("Spotify • alex99"));
+    assert_eq!(profile.name, "Alex");
+    assert_eq!(profile.handle.as_deref(), Some("alex99"));
     assert_eq!(
         profile.avatar_url.as_deref(),
         Some("https://i.scdn.co/image/large.jpg")

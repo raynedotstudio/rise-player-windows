@@ -25,6 +25,7 @@ public static class SettingKey
     public const string PlayerTracksPreferredSubtitles = "Player.Tracks.PreferredSubtitles";
     public const string PlayerHasSeenWelcome = "Player.HasSeenWelcome";
     public const string PlayerSmartVolume = "Player.SmartVolume";
+    public const string PlayerShortcutsKeyboard = "Player.ShortcutsKeyboard";
     public const string PlayerQueueTabs = "Player.QueueTabs";
     public const string PlayerVisualisation = "Player.Visualisation";
     public const string PlayerTransportLayout = "Player.TransportLayout";

@@ -59,13 +59,14 @@ pub struct Summary {
 
 /// The favourites keep their file's name whatever the listener calls them.
 const FAVOURITES: &str = "Favourites.m3u8";
-/// What the streamed songs among the favourites are called. A playlist's file holds only paths.
-const FAVOURITE_DETAILS: &str = ".favourites.json";
+/// What the streamed songs in the playlists are called, as a playlist's file holds only paths. The
+/// favourites were the first to have it, which its name is from.
+const SONG_DETAILS: &str = ".favourites.json";
 
-/// A song to keep with the favourites. The details matter only for one without a file.
+/// A song to keep in a playlist. The details matter only for one without a file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Favourite {
+pub struct PlaylistSong {
     pub path: String,
     pub title: String,
     pub artist: String,
@@ -130,13 +131,14 @@ impl<'a> Playlists<'a> {
     }
 
     /// Makes a playlist with a file of its own.
-    pub fn create(&self, new: NewPlaylist, entries: &[String]) -> CoreResult<Created> {
+    pub fn create(&self, new: NewPlaylist, songs: Vec<PlaylistSong>) -> CoreResult<Created> {
         let playlist = {
+            let entries: Vec<String> = songs.iter().map(|song| song.path.clone()).collect();
             let _changing = lock(&CHANGING);
             std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
             let path = saved::free_path(&self.folder, &new.name);
             let path = path.to_string_lossy().into_owned();
-            save(&path, entries, None)?;
+            save(&path, &entries, None)?;
             SavedPlaylist {
                 name: new.name,
                 file_path: path,
@@ -145,6 +147,7 @@ impl<'a> Playlists<'a> {
             }
         };
         self.change(|list| saved::add(list, playlist.clone()))?;
+        self.note_songs(songs)?;
         // Last, and on its own: a picture that cannot be copied does not cost the listener the
         // playlist.
         let covered = match filled(new.cover_path.as_deref()) {
@@ -229,18 +232,73 @@ impl<'a> Playlists<'a> {
         }
     }
 
-    /// What the streamed favourites are called.
-    pub fn favourite_details(&self) -> Vec<Favourite> {
-        let json = std::fs::read(self.folder.join(FAVOURITE_DETAILS)).unwrap_or_default();
+    /// Adds songs at the end of a playlist, but for those it has.
+    pub fn append(&self, playlist: &SavedPlaylist, songs: Vec<PlaylistSong>) -> CoreResult<()> {
+        append(
+            playlist,
+            songs.iter().map(|song| song.path.clone()).collect(),
+        )?;
+        self.note_songs(songs)
+    }
+
+    /// Keeps what streamed songs are called, for as long as a playlist has them.
+    fn note_songs(&self, new: Vec<PlaylistSong>) -> CoreResult<()> {
+        let is_online =
+            |song: &PlaylistSong| source::kinds_of(&song.path) & source::is::ONLINE != 0;
+        let mut new = new.into_iter().filter(is_online).peekable();
+        if new.peek().is_none() {
+            return Ok(());
+        }
+        let _changing = lock(&CHANGING);
+        self.save_details(new.collect())
+    }
+
+    /// The caller holds [`CHANGING`].
+    fn save_details(&self, new: Vec<PlaylistSong>) -> CoreResult<()> {
+        let mut details: BTreeMap<String, PlaylistSong> = self
+            .song_details()
+            .into_iter()
+            .chain(new)
+            .map(|song| (song.path.to_lowercase(), song))
+            .collect();
+        // While a playlist cannot be read, its songs are not known to be gone.
+        if let Some(listed) = self.listed() {
+            details.retain(|path, _| listed.contains(path));
+        }
+        let json = serde_json::to_vec(&details.into_values().collect::<Vec<_>>());
+        std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
+        write_atomic(&self.folder.join(SONG_DETAILS), &json.unwrap_or_default())
+    }
+
+    /// The path of everything in the playlists, in lower case; `None` when one cannot be read.
+    fn listed(&self) -> Option<HashSet<String>> {
+        let mut listed: HashSet<String> = HashSet::new();
+        let mut note = |paths: Vec<String>| listed.extend(paths.iter().map(|p| p.to_lowercase()));
+        note(self.favourite_paths().ok()?);
+        for playlist in self.all() {
+            let format = PlaylistFormat::from_path(&playlist.file_path)?;
+            let bytes = std::fs::read(&playlist.file_path).ok()?;
+            note(
+                decode(format, &String::from_utf8_lossy(&bytes))
+                    .ok()?
+                    .entries,
+            );
+        }
+        Some(listed)
+    }
+
+    /// What the streamed songs in the playlists are called.
+    pub fn song_details(&self) -> Vec<PlaylistSong> {
+        let json = std::fs::read(self.folder.join(SONG_DETAILS)).unwrap_or_default();
         serde_json::from_slice(&json).unwrap_or_default()
     }
 
     /// Adds songs to the favourites, but for those that are there, and gives how many were added.
-    pub fn add_favourites(&self, songs: Vec<Favourite>) -> CoreResult<usize> {
+    pub fn add_favourites(&self, songs: Vec<PlaylistSong>) -> CoreResult<usize> {
         let _changing = lock(&CHANGING);
         let mut paths = self.favourite_paths()?;
         let mut known: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
-        let new: Vec<Favourite> = songs
+        let new: Vec<PlaylistSong> = songs
             .into_iter()
             .filter(|song| !song.path.trim().is_empty() && known.insert(song.path.to_lowercase()))
             .collect();
@@ -258,24 +316,12 @@ impl<'a> Playlists<'a> {
         self.save_favourites(&kept, Vec::new())
     }
 
-    fn save_favourites(&self, paths: &[String], new: Vec<Favourite>) -> CoreResult<()> {
+    fn save_favourites(&self, paths: &[String], new: Vec<PlaylistSong>) -> CoreResult<()> {
         std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
         save(&self.favourites_file().to_string_lossy(), paths, None)?;
-        let is_online = |path: &str| source::kinds_of(path) & source::is::ONLINE != 0;
-        let mut details: BTreeMap<String, Favourite> = self
-            .favourite_details()
-            .into_iter()
-            .chain(new)
-            .filter(|song| is_online(&song.path))
-            .map(|song| (song.path.to_lowercase(), song))
-            .collect();
-        let kept: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
-        details.retain(|path, _| kept.contains(path));
-        let json = serde_json::to_vec(&details.into_values().collect::<Vec<_>>());
-        write_atomic(
-            &self.folder.join(FAVOURITE_DETAILS),
-            &json.unwrap_or_default(),
-        )
+        let is_online =
+            |song: &PlaylistSong| source::kinds_of(&song.path) & source::is::ONLINE != 0;
+        self.save_details(new.into_iter().filter(is_online).collect())
     }
 
     /// Only the name in the list: the file keeps its own.
@@ -362,8 +408,8 @@ impl<'a> Playlists<'a> {
             return Ok(Vec::new());
         }
         let items = library.map_or_else(|| Ok(Vec::new()), Library::all_items)?;
-        // Streamed favourites are in no library, so their own running times count.
-        let streamed = self.favourite_details();
+        // Streamed songs need not be in the library, so their own running times count.
+        let streamed = self.song_details();
         let streamed = streamed.iter().map(|song| (&song.path, song.duration_ms));
         let durations: HashMap<String, i64> = streamed
             .chain(items.iter().map(|item| (&item.path, item.duration_ms)))
@@ -400,7 +446,7 @@ fn edit(playlist: &SavedPlaylist, edit: impl FnOnce(&mut Vec<String>)) -> CoreRe
 }
 
 /// Adds tracks at the end, but for those it has.
-pub fn append(playlist: &SavedPlaylist, tracks: Vec<String>) -> CoreResult<()> {
+fn append(playlist: &SavedPlaylist, tracks: Vec<String>) -> CoreResult<()> {
     edit(playlist, |entries| {
         let had = entries.len();
         for track in tracks {
@@ -482,6 +528,51 @@ mod tests {
         }
     }
 
+    fn songs(paths: &[String]) -> Vec<PlaylistSong> {
+        let song = |path: &String| PlaylistSong {
+            path: path.clone(),
+            ..PlaylistSong::default()
+        };
+        paths.iter().map(song).collect()
+    }
+
+    #[test]
+    fn streamed_songs_keep_their_names_while_a_playlist_has_them() {
+        let stage = Stage::new("streamed");
+        let playlists = stage.playlists();
+        let song = |path: &str, title: &str| PlaylistSong {
+            path: path.into(),
+            title: title.into(),
+            duration_ms: 2_000,
+            ..PlaylistSong::default()
+        };
+        let (one, two) = ("applemusic://song/1", "https://youtu.be/2");
+        let mine = playlists
+            .create(new("Mine"), vec![song(one, "One")])
+            .expect("made")
+            .playlist;
+        let file = stage.file("a.mp3");
+        playlists
+            .append(&mine, vec![song(two, "Two"), song(&file, "File")])
+            .expect("added");
+        assert_eq!(entries(&mine).expect("read"), [one, two, &*file]);
+        let named = || {
+            let details = playlists.song_details().into_iter();
+            details.map(|song| song.title).collect::<Vec<_>>()
+        };
+        assert_eq!(named(), ["One", "Two"]);
+        assert_eq!(
+            playlists.summaries(None).expect("read")[0].duration_ms,
+            4_000
+        );
+
+        remove_entry(&mine, 0).expect("removed");
+        playlists
+            .add_favourites(vec![song("applemusic://song/3", "Three")])
+            .expect("added");
+        assert_eq!(named(), ["Three", "Two"]);
+    }
+
     #[test]
     fn a_playlist_is_made_edited_and_taken_out() {
         let stage = Stage::new("edit");
@@ -492,14 +583,16 @@ mod tests {
         );
         let playlists = stage.playlists();
         let tracks = [a.clone(), b.clone()];
-        let made = playlists.create(new("Mine"), &tracks).expect("made");
+        let made = playlists.create(new("Mine"), songs(&tracks)).expect("made");
         let mine = made.playlist;
         assert_eq!(
             (made.cover_problem, playlists.all()),
             (None, vec![mine.clone()])
         );
 
-        append(&mine, vec![b.to_uppercase(), c.clone()]).expect("added");
+        playlists
+            .append(&mine, songs(&[b.to_uppercase(), c.clone()]))
+            .expect("added");
         assert_eq!(entries(&mine).expect("read"), [&*a, &*b, &*c]);
         move_entry(&mine, 0, 1).expect("moved");
         move_entry(&mine, 0, -1).expect("nowhere to go");
@@ -511,7 +604,7 @@ mod tests {
 
         playlists.rename(&mine.file_path, "Yours").expect("renamed");
         assert_eq!(playlists.all()[0].name, "Yours");
-        let second = playlists.create(new("Mine"), &tracks).expect("made");
+        let second = playlists.create(new("Mine"), songs(&tracks)).expect("made");
         assert_ne!(second.playlist.file_path, mine.file_path);
         playlists.remove(&mine.file_path).expect("removed");
         assert_eq!(playlists.all(), [second.playlist]);
@@ -528,7 +621,7 @@ mod tests {
             description: Some("  ".into()),
             ..new("Covered")
         };
-        let made = playlists.create(wanted, &[]).expect("made").playlist;
+        let made = playlists.create(wanted, Vec::new()).expect("made").playlist;
         assert_eq!(made.description, None);
         let first = made.cover_path.clone().expect("a cover");
         let updated = playlists.set_cover(&made, Some(&jpg)).expect("changed");
@@ -598,7 +691,7 @@ mod tests {
         let playlists = stage.playlists();
         let song = song.to_string_lossy().into_owned();
         let tracks = [song, "https://radio.example/live".to_owned()];
-        playlists.create(new("Mine"), &tracks).expect("made");
+        playlists.create(new("Mine"), songs(&tracks)).expect("made");
         let summaries = playlists.summaries(Some(&library)).expect("summaries");
         assert_eq!(
             (summaries[0].track_count, summaries[0].duration_ms),
@@ -610,7 +703,7 @@ mod tests {
     fn favourites_are_always_there_and_remember_streamed_songs() {
         let stage = Stage::new("favourites");
         let playlists = stage.playlists();
-        playlists.create(new("Mine"), &[]).expect("made");
+        playlists.create(new("Mine"), Vec::new()).expect("made");
         let made = playlists.favourites("Favourites").expect("made");
         assert_eq!(playlists.all()[0], made);
         playlists.rename(&made.file_path, "Loved").expect("renamed");
@@ -618,10 +711,10 @@ mod tests {
         assert_eq!((&*again.name, playlists.all().len()), ("Loved", 2));
         assert!(playlists.remove(&made.file_path).is_err());
 
-        let song = |path: &str, title: &str| Favourite {
+        let song = |path: &str, title: &str| PlaylistSong {
             path: path.into(),
             title: title.into(),
-            ..Favourite::default()
+            ..PlaylistSong::default()
         };
         let file = stage.file("a.mp3");
         let away = "Z:\\away.mp3".to_owned();
@@ -632,7 +725,7 @@ mod tests {
             song(&file.to_uppercase(), "File"),
         ];
         assert_eq!(playlists.add_favourites(songs).expect("added"), 3);
-        let streamed = Favourite {
+        let streamed = PlaylistSong {
             duration_ms: 5_000,
             ..song("applemusic://song/2", "Two")
         };
@@ -641,7 +734,7 @@ mod tests {
         assert_eq!((found.len(), &*found[0]), (3, "applemusic://song/1"));
         assert!(playlists.favourite_paths().expect("read").contains(&away));
         let named = || {
-            let details = playlists.favourite_details().into_iter();
+            let details = playlists.song_details().into_iter();
             details.map(|song| song.title).collect::<Vec<_>>()
         };
         assert_eq!(named(), ["One", "Two"]);

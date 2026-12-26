@@ -15,7 +15,7 @@ internal enum MediaActions
     Play = 1 << 0,
     /// <summary>Play next and Add to queue.</summary>
     Queue = 1 << 1,
-    /// <summary>Saved playlists list file paths only, so they hold local files.</summary>
+    /// <summary>A disc is not always in its drive, so playlists hold files and what is online.</summary>
     AddToPlaylist = 1 << 2,
     ShareInfo = 1 << 3,
     ShareLink = 1 << 4,

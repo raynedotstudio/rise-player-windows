@@ -93,8 +93,24 @@ public sealed partial class ShortcutsDialog : ContentDialog
     {
         Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 272, MaxLayoutWidth);
         Layout.Height = Math.Clamp(XamlRoot.Size.Height - 96, 320, MaxLayoutHeight);
-        Preview.Visibility = (Layout.Height >= PreviewMinHeight).ToVisibility();
+        var hasRoom = Layout.Height >= PreviewMinHeight;
+        var isOn = PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerShortcutsKeyboard);
+        KeyboardToggle.Visibility = hasRoom.ToVisibility();
+        KeyboardToggle.IsChecked = isOn;
+        SetName(KeyboardToggle, Strings.Get(isOn ? "Shortcuts_HideKeyboard" : "Shortcuts_ShowKeyboard"));
+        Preview.Visibility = (hasRoom && isOn).ToVisibility();
+        KeyboardCard.RowSpacing = hasRoom && isOn ? 12 : 0;
+        ShowKeyboardTitle();
     }
+
+    private void OnKeyboardToggleClick(object sender, RoutedEventArgs e)
+    {
+        PlayerSettingsStore.Instance.Put(SettingKey.PlayerShortcutsKeyboard, KeyboardToggle.IsChecked == true);
+        FitToWindow();
+    }
+
+    private void ShowKeyboardTitle() => KeyText.Text = selected is { } id ? rows[id].Label
+        : Preview.Visibility == Visibility.Visible ? Strings.Get("Shortcuts_Keyboard") : "";
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
@@ -273,7 +289,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
             cap.Line.Visibility = (does is not null).ToVisibility();
             SetName(cap.Button, keys is null ? cap.Label : does is null ? ShortcutKeys.TextOf(keys) : $"{ShortcutKeys.TextOf(keys)}: {does}");
         }
-        KeyText.Text = selected is null ? Strings.Get("Shortcuts_Keyboard") : rows[selected].Label;
+        ShowKeyboardTitle();
     }
 
     private static void SetName(FrameworkElement element, string name)

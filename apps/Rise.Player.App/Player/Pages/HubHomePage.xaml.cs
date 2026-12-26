@@ -116,6 +116,8 @@ public sealed partial class HubHomePage : UserControl
             Artist = item.Artist,
             Album = item.Album,
             Paths = new[] { item.Path },
+            ArtworkUrl = item.ArtworkUrl,
+            Source = LibraryHubEntries.SourceOfPath(item.Path),
         };
         entry.PlayCommand = new RelayCommand(() => viewModel.Run(() => viewModel.OpenRecentAsync(item)));
         entry.OpenCommand = new RelayCommand(() => viewModel.Run(() => viewModel.OpenRecentAsync(item)));
@@ -131,7 +133,7 @@ public sealed partial class HubHomePage : UserControl
         entry.Card.DetailsVisibility = Visibility.Visible;
     }
 
-    // Covers load as each card is realised. Video items use a frame from the file, audio items use album art.
+    // Covers load as each card is realised. Video files use a frame, audio files their album art, and streamed items the picture their service gave.
     private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
@@ -140,8 +142,8 @@ public sealed partial class HubHomePage : UserControl
 
     private async Task LoadCoverAsync(LibraryHubEntry entry)
     {
-        var uri = videoCards.Contains(entry)
-            ? await VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails)
+        var uri = MediaSource.IsOnline(entry.Paths[0]) ? Uri.TryCreate(entry.ArtworkUrl, UriKind.Absolute, out var picture) ? picture : null
+            : videoCards.Contains(entry) ? await VideoThumbnailArtwork.LoadAsync(entry, settings.CacheVideoThumbnails)
             : await AlbumCardArtwork.LoadAsync(entry, settings.CacheAlbumArt);
         if (uri is null) return;
 

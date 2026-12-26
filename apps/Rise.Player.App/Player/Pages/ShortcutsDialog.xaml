@@ -51,19 +51,23 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock x:Name="TitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Uid="Shortcuts_Hint" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
-            <Button x:Name="CloseButton" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
+            <ToggleButton x:Name="KeyboardToggle" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource SidebarToolToggleButtonStyle}" Click="OnKeyboardToggleClick">
+                <FontIcon Glyph="&#xE765;" FontSize="16" />
+            </ToggleButton>
+            <Button x:Name="CloseButton" Grid.Column="2" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
                 <FontIcon Glyph="&#xE8BB;" FontSize="13" />
             </Button>
         </Grid>
 
         <!-- The keyboard, with what each key does. Ctrl, Alt and Shift stay down until they are chosen again. -->
         <Border Grid.Row="1" Margin="0,0,0,12" Padding="12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <Grid RowSpacing="12">
+            <Grid x:Name="KeyboardCard" RowSpacing="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -122,7 +126,12 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="player:ShortcutKeyItem">
-                                    <Button Content="{x:Bind Text}" Tag="{x:Bind}" MinWidth="32" MinHeight="28" Padding="8,3" FontSize="12" AutomationProperties.Name="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" Click="OnKeyClick" />
+                                    <Button Style="{x:Bind Style}" Tag="{x:Bind}" MinWidth="32" MinHeight="28" Padding="8,3" FontSize="12" AutomationProperties.Name="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" Click="OnKeyClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xECC8;" FontSize="12" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasIcon)}" />
+                                            <TextBlock Text="{x:Bind Text}" />
+                                        </StackPanel>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

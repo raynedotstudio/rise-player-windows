@@ -27,7 +27,7 @@ internal sealed class StreamingAuthService : IStreamingAuthService
         if (xamlRoot is null) return null;
 
         var dialog = new StreamingLoginDialog(provider) { XamlRoot = xamlRoot };
-        await dialog.ShowAsync();
+        await dialog.ShowInAppThemeAsync();
         if (dialog.ResultSession is not { } session) return null;
 
         StreamingSessionStore.Save(session);

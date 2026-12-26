@@ -6,8 +6,8 @@ namespace Rise.App.Player;
 /// <summary>A reference to a playlist file, with the user's own cover and description for it.</summary>
 public sealed record SavedPlaylist(string Name, string FilePath, string? CoverPath = null, string? Description = null);
 
-/// <summary>A song to keep with the favourites. The details matter only for one without a file.</summary>
-public sealed record Favourite(string Path, string Title = "", string Artist = "", string Album = "", string? ArtworkUrl = null, long DurationMs = 0);
+/// <summary>A song to put in a playlist. The details matter only for one without a file.</summary>
+public sealed record PlaylistSong(string Path, string Title = "", string Artist = "", string Album = "", string? ArtworkUrl = null, long DurationMs = 0);
 
 /// <summary>What a new playlist is made of. The picture at <paramref name="CoverPath"/> is copied.</summary>
 public sealed record NewPlaylist(string Name, string? Description = null, string? CoverPath = null);
@@ -46,8 +46,8 @@ public sealed class SavedPlaylists(RiseSettings settings, string folder)
     public string[] Entries(SavedPlaylist playlist) => settings.Playlists(folder, "entries", Of(playlist), Json.StringArray)!;
 
     /// <summary>Makes a playlist with a new file.</summary>
-    public CreatedPlaylist Create(NewPlaylist playlist, string[] entries) => Told(settings.Playlists(folder, "create",
-        With("new", playlist, Json.NewPlaylist).Add("entries", entries, Json.StringArray), Json.CreatedPlaylist)!);
+    public CreatedPlaylist Create(NewPlaylist playlist, PlaylistSong[] songs) => Told(settings.Playlists(folder, "create",
+        With("new", playlist, Json.NewPlaylist).Add("songs", songs, Json.PlaylistSongArray), Json.CreatedPlaylist)!);
 
     /// <summary>Adds a playlist file, which stays where it is; null when it has no tracks.</summary>
     public SavedPlaylist? Import(string path) =>
@@ -68,7 +68,7 @@ public sealed class SavedPlaylists(RiseSettings settings, string folder)
         Told(settings.Playlists(folder, "setDescription", Of(playlist).Add("description", description), Json.SavedPlaylist)!);
 
     /// <summary>Adds tracks at the end, but for those it has.</summary>
-    public void Append(SavedPlaylist playlist, string[] entries) => Do("append", Of(playlist).Add("entries", entries, Json.StringArray));
+    public void Append(SavedPlaylist playlist, PlaylistSong[] songs) => Do("append", Of(playlist).Add("songs", songs, Json.PlaylistSongArray));
 
     /// <summary>Swaps a track with the one <paramref name="offset"/> places on, if there is one.</summary>
     public void MoveEntry(SavedPlaylist playlist, int index, int offset) => Do("moveEntry", Of(playlist).Add("index", index).Add("offset", offset));
@@ -96,12 +96,12 @@ public sealed class SavedPlaylists(RiseSettings settings, string folder)
     /// <summary>The paths of the favourites, with those whose files are out of reach for now.</summary>
     public string[] FavouritePaths() => settings.Playlists(folder, "favouritePaths", null, Json.StringArray)!;
 
-    /// <summary>What the streamed favourites are called.</summary>
-    public Favourite[] FavouriteDetails() => settings.Playlists(folder, "favouriteDetails", null, Json.FavouriteArray)!;
+    /// <summary>What the streamed songs in the playlists are called.</summary>
+    public PlaylistSong[] SongDetails() => settings.Playlists(folder, "songDetails", null, Json.PlaylistSongArray)!;
 
     /// <summary>Gives how many were not there yet.</summary>
-    public int AddFavourites(Favourite[] songs) =>
-        settings.Playlists(folder, "addFavourites", With("songs", songs, Json.FavouriteArray), Json.Int32);
+    public int AddFavourites(PlaylistSong[] songs) =>
+        settings.Playlists(folder, "addFavourites", With("songs", songs, Json.PlaylistSongArray), Json.Int32);
 
     public void RemoveFavourites(string[] paths) => Do("removeFavourites", With("paths", paths, Json.StringArray));
 

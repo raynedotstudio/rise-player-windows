@@ -854,6 +854,10 @@ impl Question<'_> {
                 let (country, titles) = (text("country")?, a.get::<HomeTitles>("titles")?);
                 self.try_run(async move { c.home(provider, tab, &country, &titles).await })
             }
+            "account" => {
+                let provider = a.get("provider")?;
+                self.run(async move { c.account(provider).await })
+            }
             "libraryPlaylists" => self.run(async move { c.library_playlists().await }),
             "spotifyPlan" => {
                 let session: Session = a.get("session")?;

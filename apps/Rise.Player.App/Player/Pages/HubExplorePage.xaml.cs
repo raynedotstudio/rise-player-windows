@@ -44,6 +44,8 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         Unloaded += (_, _) => { if (!IsLoaded) KeepViews(1); };
     }
 
+    private void OnAccountActionClick(object sender, RoutedEventArgs e) => AccountFlyout.Hide();
+
     private void ShowFeed()
     {
         foreach (var other in feedViews)

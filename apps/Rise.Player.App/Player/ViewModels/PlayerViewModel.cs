@@ -2204,7 +2204,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (disposed || !HasMedia || queue.Index < 0 || queue.Index >= queue.Count || queue.Current != path) return;
             Properties = props;
             BroadcastCurrentMediaToExtensions();
-            RecentlyPlayedStore.Record(props);
+            RecordPlayed(props, streaming.Find(path));
             RefreshRecentlyPlayed();
         });
     }
@@ -2742,19 +2742,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     };
 
     // Creates a playlist file in the library's playlist folder and saves a reference to it.
-    public async Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IEnumerable<string> paths)
+    public async Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IReadOnlyList<PlaylistSong> songs)
     {
-        var entries = paths.ToArray();
-        var created = await WithPlaylistsAsync<CreatedPlaylist?>(playlists => playlists.Create(playlist, entries), null, "Vm_Playlist_Export_Failed.Text");
+        FavouritesStore.Name(songs);
+        var created = await WithPlaylistsAsync<CreatedPlaylist?>(playlists => playlists.Create(playlist, songs.ToArray()), null, "Vm_Playlist_Export_Failed.Text");
         if (created?.CoverProblem is { } problem) Error = Strings.Format("Vm_Playlist_Edit_Failed.Text", problem);
         return created?.Playlist;
     }
 
-    // Appends tracks to an existing playlist file, skipping tracks it already contains.
-    public Task AddPathsToPlaylistAsync(SavedPlaylist playlist, IEnumerable<string> paths)
+    // Appends tracks to an existing playlist file, skipping tracks it already contains. False after a failure, which is shown.
+    public Task<bool> AddToPlaylistAsync(SavedPlaylist playlist, IReadOnlyList<PlaylistSong> songs)
     {
-        var additions = paths.ToArray();
-        return EditEntriesAsync(playlist, playlists => playlists.Append(playlist, additions), "Vm_Playlist_Export_Failed.Text");
+        FavouritesStore.Name(songs);
+        return WithPlaylistsAsync(playlists =>
+        {
+            playlists.Append(playlist, songs.ToArray());
+            if (playlists.IsFavourites(playlist)) FavouritesStore.Reload();
+            return true;
+        }, false, "Vm_Playlist_Export_Failed.Text");
     }
 
     // An unreadable or empty playlist is not saved.
@@ -2796,6 +2801,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public async Task OpenRecentAsync(RecentlyPlayedItem item)
     {
+        if (MediaSource.IsOnline(item.Path))
+        {
+            // What it is called, unless that is still only its address.
+            if (item.ArtworkUrl is not null && streaming.Find(item.Path) is null)
+                streaming.Register(item.Path, new RemoteTrackInfo(item.Title, item.Artist, item.Album, item.ArtworkUrl));
+            await OpenAsync(new[] { item.Path }, scanFolder: false);
+            return;
+        }
         if (!System.IO.File.Exists(item.Path))
         {
             Error = Strings.Format("Vm_Recent_Missing.Text", item.Title);

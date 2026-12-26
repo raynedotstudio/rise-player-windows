@@ -73,7 +73,7 @@ public sealed partial class SettingsExtensionsPage : UserControl
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await confirm.ShowInAppThemeAsync() != ContentDialogResult.Primary) return;
 
         try
         {

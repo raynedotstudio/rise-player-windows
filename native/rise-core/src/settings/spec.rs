@@ -143,6 +143,8 @@ static SPECS: &[(&str, Spec)] = &[
     ("Player.Tracks.PreferredSubtitles", Spec::LanguageList),
     ("Player.HasSeenWelcome", Spec::Bool(false)),
     ("Player.SmartVolume", Spec::Bool(false)),
+    // Whether the dialog of keyboard shortcuts has the picture of a keyboard.
+    ("Player.ShortcutsKeyboard", Spec::Bool(true)),
     (
         "Player.QueueTabs",
         Spec::Order(&["UpNext", "History", "Album"]),

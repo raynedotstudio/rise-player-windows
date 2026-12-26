@@ -42,20 +42,23 @@ public sealed partial class QueueView : UserControl
 
     private readonly QueueListAnimator animator;
     private readonly DispatcherTimer undoTimer = new() { Interval = UndoTime };
+    // While one song gives way to the next, the album has no other songs for a moment, which is no reason to take its tab.
+    private readonly DispatcherTimer albumTabTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Func<QueueNavigation> navigation;
+    private readonly Dictionary<QueueTab, QueueTabItem> tabs;
 
     internal QueueView(PlayerViewModel viewModel, Func<QueueNavigation> navigation)
     {
         ViewModel = viewModel;
         this.navigation = navigation;
-        foreach (var tab in PlayerSettingsStore.Instance.QueueTabs)
-            TabItems.Add(new QueueTabItem(tab, Strings.Get($"Queue_Tab{tab}.Text")));
+        tabs = PlayerSettingsStore.Instance.QueueTabs.ToDictionary(tab => tab, tab => new QueueTabItem(tab, Strings.Get($"Queue_Tab{tab}.Text")));
         InitializeComponent();
         ShowTabCounts();
-        ShowTab();
+        ShowTabs();
         SidebarPanelLook.Apply(Root, QueueTools);
         animator = new QueueListAnimator(QueueList, WaveformBars, DispatcherQueue);
         undoTimer.Tick += (_, _) => HideUndo();
+        albumTabTimer.Tick += (_, _) => ShowTabs();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.QueueChanged += (_, _) => OnQueueChanged();
         ViewModel.QueueShuffleChanging += (_, _) => { if (IsShown) animator.SlideIn(); };
@@ -64,6 +67,7 @@ public sealed partial class QueueView : UserControl
 
     public PlayerViewModel ViewModel { get; }
 
+    /// <summary>The tabs in the user's order. The album's is only there while other songs of it are in the queue.</summary>
     public ObservableCollection<QueueTabItem> TabItems { get; } = new();
 
     private bool IsShown => ActualHeight > 0 && Visibility == Visibility.Visible && Parent is not FrameworkElement { Visibility: Visibility.Collapsed };
@@ -81,12 +85,7 @@ public sealed partial class QueueView : UserControl
         StopSelecting();
         CloseSearch();
         // The tabs may have been put in another order in the other sidebar.
-        var order = PlayerSettingsStore.Instance.QueueTabs;
-        for (var i = 0; i < order.Count; i++)
-        {
-            var from = TabItems.ToList().FindIndex(item => item.Tab == order[i]);
-            if (from >= 0 && from != i && i < TabItems.Count) TabItems.Move(from, i);
-        }
+        ShowTabs();
         ViewModel.QueueTab = TabItems[0].Tab;
         ShowTab();
         if (ViewModel.ShownQueueItems.Count > 0) QueueList.ScrollIntoView(ViewModel.ShownQueueItems[0]);
@@ -95,6 +94,11 @@ public sealed partial class QueueView : UserControl
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PlayerViewModel.UpNextCount) or nameof(PlayerViewModel.PlayedCount) or nameof(PlayerViewModel.AlbumCount)) ShowTabCounts();
+        if (e.PropertyName == nameof(PlayerViewModel.AlbumCount))
+        {
+            if (ViewModel.AlbumCount > 0) ShowTabs();
+            else albumTabTimer.Start();
+        }
         if (e.PropertyName != nameof(PlayerViewModel.QueueUndoText)) return;
         undoTimer.Stop();
         var canUndo = ViewModel.QueueUndoText.Length > 0;
@@ -143,11 +147,33 @@ public sealed partial class QueueView : UserControl
         if (ViewModel.ShownQueueItems.Count > 0) QueueList.ScrollIntoView(ViewModel.ShownQueueItems[0]);
     }
 
-    private void ShowTab() => Tabs.SelectedItem = TabItems.First(item => item.Tab == ViewModel.QueueTab);
+    private void ShowTab() => Tabs.SelectedItem = TabItems.FirstOrDefault(item => item.Tab == ViewModel.QueueTab);
+
+    private void ShowTabs()
+    {
+        albumTabTimer.Stop();
+        var shown = PlayerSettingsStore.Instance.QueueTabs.Where(tab => tab != QueueTab.Album || ViewModel.AlbumCount > 0).Select(tab => tabs[tab]).ToArray();
+        if (!shown.SequenceEqual(TabItems))
+        {
+            foreach (var gone in TabItems.Except(shown).ToArray()) TabItems.Remove(gone);
+            for (var i = 0; i < shown.Length; i++)
+            {
+                var from = TabItems.IndexOf(shown[i]);
+                if (from < 0) TabItems.Insert(i, shown[i]);
+                else if (from != i) TabItems.Move(from, i);
+            }
+        }
+        if (shown.All(item => item.Tab != ViewModel.QueueTab))
+        {
+            StopSelecting();
+            ViewModel.QueueTab = shown[0].Tab;
+        }
+        ShowTab();
+    }
 
     private void ShowTabCounts()
     {
-        foreach (var item in TabItems)
+        foreach (var item in tabs.Values)
             item.Count = item.Tab switch
             {
                 QueueTab.History => ViewModel.PlayedCount,
@@ -196,7 +222,12 @@ public sealed partial class QueueView : UserControl
 
     private void KeepTabOrder()
     {
-        PlayerSettingsStore.Instance.QueueTabs = TabItems.Select(item => item.Tab).ToArray();
+        var order = TabItems.Select(item => item.Tab).ToList();
+        // A tab that is not shown keeps its place.
+        var before = PlayerSettingsStore.Instance.QueueTabs;
+        for (var i = 0; i < before.Count; i++)
+            if (!order.Contains(before[i])) order.Insert(Math.Min(i, order.Count), before[i]);
+        PlayerSettingsStore.Instance.QueueTabs = order;
         ShowTab();
     }
 

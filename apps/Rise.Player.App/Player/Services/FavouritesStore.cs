@@ -37,18 +37,18 @@ internal static class FavouritesStore
         });
     }
 
-    internal static bool ContainsAll(IReadOnlyCollection<Favourite> songs) =>
+    internal static bool ContainsAll(IReadOnlyCollection<PlaylistSong> songs) =>
         songs.Count > 0 && songs.All(song => paths.Contains(song.Path));
 
     /// <summary>Gives how many were not there yet. Can throw <see cref="RiseCoreException"/>, whose message can be shown.</summary>
-    internal static Task<int> AddAsync(IEnumerable<Favourite> songs) => Task.Run(() =>
+    internal static Task<int> AddAsync(IEnumerable<PlaylistSong> songs) => Task.Run(() =>
     {
         var added = PlaylistStore.Instance.AddFavourites(songs.ToArray());
         Reload();
         return added;
     });
 
-    internal static Task RemoveAsync(IEnumerable<Favourite> songs) => Task.Run(() =>
+    internal static Task RemoveAsync(IEnumerable<PlaylistSong> songs) => Task.Run(() =>
     {
         PlaylistStore.Instance.RemoveFavourites(songs.Select(song => song.Path).ToArray());
         Reload();
@@ -57,17 +57,25 @@ internal static class FavouritesStore
     /// <summary>Reads the playlist again after its file was changed another way. Not for the UI thread.</summary>
     internal static void Reload()
     {
-        // Songs that are not in the library are known only by what was noted when they were added.
-        foreach (var song in PlaylistStore.Instance.FavouriteDetails())
+        Name(PlaylistStore.Instance.SongDetails());
+        paths = new HashSet<string>(PlaylistStore.Instance.FavouritePaths(), StringComparer.OrdinalIgnoreCase);
+        dispatcher?.Enqueue(() => Changed?.Invoke(null, EventArgs.Empty));
+    }
+
+    /// <summary>
+    /// Says what the streamed songs of any playlist are called. Those that are not in the library are known only by what
+    /// was noted when they were added.
+    /// </summary>
+    internal static void Name(IEnumerable<PlaylistSong> songs)
+    {
+        foreach (var song in songs)
         {
-            if (StreamingShell.Client.TrackDetails(song.Path) is not null) continue;
+            if (song.Title.Length == 0 || !MediaSource.IsOnline(song.Path) || StreamingShell.Client.TrackDetails(song.Path) is not null) continue;
             StreamingShell.Client.SetTrackDetails(song.Path, new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl)
             {
                 Duration = TimeSpan.FromMilliseconds(song.DurationMs),
             });
         }
-        paths = new HashSet<string>(PlaylistStore.Instance.FavouritePaths(), StringComparer.OrdinalIgnoreCase);
-        dispatcher?.Enqueue(() => Changed?.Invoke(null, EventArgs.Empty));
     }
 
     /// <summary>The favourites by name, for Smart queue. Not for the UI thread.</summary>

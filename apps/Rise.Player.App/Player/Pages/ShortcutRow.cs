@@ -31,6 +31,11 @@ public sealed class ShortcutKeyItem(ShortcutRow row, string? keys, string text, 
     public string Text { get; } = text;
 
     public string Name { get; } = name;
+
+    public Style Style { get; } = (Style)Application.Current.Resources[keys is null ? "AccentButtonStyle" : "DefaultButtonStyle"];
+
+    /// <summary>The icon goes while it says that it waits for a key.</summary>
+    public bool HasIcon { get; init; }
 }
 
 /// <summary>Something a key can do, as the dialog shows it: its icon, its name and its keys.</summary>
@@ -79,7 +84,8 @@ public sealed partial class ShortcutRow : ObservableObject
             return new(this, keys, keys == waitsFor ? waiting : text, Strings.Format("Shortcuts_Change", text));
         }
         var adds = Strings.Get("Shortcuts_Add");
-        Keys = [.. shortcut.Keys.Select(Item), new(this, null, waitsFor == "" ? waiting : "+", adds)];
+        var isAdding = waitsFor == "";
+        Keys = [.. shortcut.Keys.Select(Item), new(this, null, isAdding ? waiting : Strings.Get("Shortcuts_AddButton"), adds) { HasIcon = !isAdding }];
     }
 
     internal static string LabelOf(string id) => Strings.Get($"Shortcuts_Name_{id}");

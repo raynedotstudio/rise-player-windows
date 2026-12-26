@@ -35,7 +35,7 @@ pub mod can {
     pub const PLAY: u32 = 1;
     /// Play next and Add to queue.
     pub const QUEUE: u32 = 1 << 1;
-    /// Saved playlists hold file paths, so only files can join one.
+    /// A disc is not always in its drive, so only files and what is online can join a playlist.
     pub const ADD_TO_PLAYLIST: u32 = 1 << 2;
     pub const SHARE_INFO: u32 = 1 << 3;
     pub const SHARE_LINK: u32 = 1 << 4;
@@ -50,15 +50,9 @@ pub mod can {
     pub const DELETE: u32 = 1 << 11;
 
     pub const DISC: u32 = PLAY | QUEUE;
-    pub const ONLINE: u32 = DISC | SHARE_INFO | SHARE_LINK | DETAILS;
-    pub const FILE: u32 = ONLINE
-        | ADD_TO_PLAYLIST
-        | SHARE_FILE
-        | SHOW_IN_FOLDER
-        | PROPERTIES
-        | FILE_TOOLS
-        | HIDE_FROM_LIBRARY
-        | DELETE;
+    pub const ONLINE: u32 = DISC | ADD_TO_PLAYLIST | SHARE_INFO | SHARE_LINK | DETAILS;
+    pub const FILE: u32 =
+        ONLINE | SHARE_FILE | SHOW_IN_FOLDER | PROPERTIES | FILE_TOOLS | HIDE_FROM_LIBRARY | DELETE;
 }
 
 /// What `path` is, in the bits of [`is`].
@@ -297,6 +291,7 @@ mod tests {
         assert_eq!(actions("a.mp3") & can::DELETE, can::DELETE);
         assert_eq!(actions("https://example.com/a") & can::DELETE, 0);
         assert_eq!(actions("applemusic://song/1") & can::DETAILS, can::DETAILS);
+        assert_ne!(actions("https://youtu.be/1") & can::ADD_TO_PLAYLIST, 0);
         assert_eq!(actions("dvd://?device=E:"), can::PLAY | can::QUEUE);
     }
 

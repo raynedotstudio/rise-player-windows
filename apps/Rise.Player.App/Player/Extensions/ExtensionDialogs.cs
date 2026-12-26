@@ -14,7 +14,6 @@ internal static class ExtensionDialogs
 {
     public static async Task<bool> ConfirmInstallAsync(XamlRoot xamlRoot, string name, string version)
     {
-        var theme = xamlRoot.Content is FrameworkElement fe ? fe.ActualTheme : ElementTheme.Default;
         var confirm = new ContentDialog
         {
             Title = Strings.Get("Settings_InstallExtensionConfirm.Title"),
@@ -22,18 +21,16 @@ internal static class ExtensionDialogs
             PrimaryButtonText = Strings.Get("Settings_InstallExtensionConfirm.PrimaryButtonText"),
             CloseButtonText = Strings.Get("Settings_InstallExtensionConfirm.CloseButtonText"),
             DefaultButton = ContentDialogButton.Primary,
-            RequestedTheme = theme,
-            Background = LibraryHubController.ThemeBrush(theme, "AcrylicBackgroundFillColorDefaultBrush"),
+            Background = (Brush)Application.Current.Resources["AcrylicBackgroundFillColorDefaultBrush"],
             XamlRoot = xamlRoot
         };
-        return await confirm.ShowAsync() == ContentDialogResult.Primary;
+        return await confirm.ShowInAppThemeAsync() == ContentDialogResult.Primary;
     }
 
     // Asks for confirmation, then removes the extension through the catalog view model. Returns true if it was removed.
     public static async Task<bool> ConfirmRemoveAsync(XamlRoot xamlRoot, ExtensionCatalogViewModel catalog, string id)
     {
         var name = ExtensionStore.Packages.Installed().FirstOrDefault(m => m.Id == id)?.Name ?? id;
-        var theme = xamlRoot.Content is FrameworkElement fe ? fe.ActualTheme : ElementTheme.Default;
         var confirm = new ContentDialog
         {
             Title = Strings.Get("Settings_RemoveExtensionConfirm.Title"),
@@ -41,11 +38,10 @@ internal static class ExtensionDialogs
             PrimaryButtonText = Strings.Get("Settings_RemoveExtensionConfirm.PrimaryButtonText"),
             CloseButtonText = Strings.Get("Settings_RemoveExtensionConfirm.CloseButtonText"),
             DefaultButton = ContentDialogButton.Close,
-            RequestedTheme = theme,
-            Background = LibraryHubController.ThemeBrush(theme, "AcrylicBackgroundFillColorDefaultBrush"),
+            Background = (Brush)Application.Current.Resources["AcrylicBackgroundFillColorDefaultBrush"],
             XamlRoot = xamlRoot
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return false;
+        if (await confirm.ShowInAppThemeAsync() != ContentDialogResult.Primary) return false;
         return catalog.RemoveExtension(id, name);
     }
 }

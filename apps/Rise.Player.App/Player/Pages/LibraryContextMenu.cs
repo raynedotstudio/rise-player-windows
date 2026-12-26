@@ -91,7 +91,7 @@ public static class LibraryContextMenu
         {
             flyout.Items.Add(PlayNextItem(() => viewModel.EnqueuePaths(entry.Paths, playNext: true)));
             flyout.Items.Add(Allows(MediaActions.AddToPlaylist)
-                ? AddToSubMenu(entry.Title, entry.Paths, viewModel)
+                ? AddToSubMenu(entry, viewModel)
                 : Item(Strings.Get("Menu_AddToQueue.Text"), Icons.Queue, () => viewModel.EnqueuePaths(entry.Paths, playNext: false)));
         }
         if (isVideo)
@@ -151,28 +151,28 @@ public static class LibraryContextMenu
         }
     }
 
-    public static MenuFlyoutSubItem AddToSubMenu(string title, IReadOnlyList<string> paths, IContentHubHost viewModel)
+    public static MenuFlyoutSubItem AddToSubMenu(LibraryHubEntry entry, IContentHubHost viewModel)
     {
         var addTo = new MenuFlyoutSubItem { Text = Strings.Get("Menu_AddTo.Text"), Icon = MenuIcons.Create(Icons.Add) };
-        AddToItems(addTo.Items, title, paths, viewModel);
+        AddToItems(addTo.Items, entry, viewModel);
         return addTo;
     }
 
-    // Queue, then (for local files, which playlists can hold) every saved playlist and New playlist. Used by the Add to
+    // Queue, then (for what playlists can hold) every saved playlist and New playlist. Used by the Add to
     // submenu and the album page's Add to button.
-    public static void AddToItems(IList<MenuFlyoutItemBase> items, string title, IReadOnlyList<string> paths, IContentHubHost viewModel)
+    public static void AddToItems(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, IContentHubHost viewModel)
     {
-        items.Add(Item(Strings.Get("Menu_Queue.Text"), Icons.Queue, () => viewModel.EnqueuePaths(paths, playNext: false)));
-        if ((MediaSource.ActionsFor(paths) & MediaActions.AddToPlaylist) == 0) return;
+        items.Add(Item(Strings.Get("Menu_Queue.Text"), Icons.Queue, () => viewModel.EnqueuePaths(entry.Paths, playNext: false)));
+        if (!EntrySongs.CanKeep(entry.Paths)) return;
         items.Add(new MenuFlyoutSeparator());
         foreach (var playlist in viewModel.SavedPlaylists)
         {
             // These have an item of their own.
             if (PlaylistStore.Instance.IsFavourites(playlist)) continue;
-            items.Add(Item(playlist.Name, Icons.Playlist, () => viewModel.Run(() => viewModel.AddPathsToPlaylistAsync(playlist, paths))));
+            items.Add(Item(playlist.Name, Icons.Playlist, () => viewModel.Run(() => EntrySongs.AddToAsync(playlist, entry, viewModel))));
         }
         MenuFlyoutItem create = null!;
-        create = Item(Strings.Get("Menu_NewPlaylist.Text"), Icons.Playlist, () => viewModel.Run(() => NewPlaylistDialog.CreateAsync(create.XamlRoot, viewModel, paths, title)));
+        create = Item(Strings.Get("Menu_NewPlaylist.Text"), Icons.Playlist, () => viewModel.Run(() => NewPlaylistDialog.CreateAsync(create.XamlRoot, viewModel, entry)));
         items.Add(create);
     }
 
@@ -317,7 +317,7 @@ public static class LibraryContextMenu
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = xamlRoot,
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await confirm.ShowInAppThemeAsync() != ContentDialogResult.Primary) return;
 
         var blocked = await viewModel.MoveFilesToBinAsync(entry.Paths);
         if (blocked.Count == 0) return;
@@ -331,7 +331,7 @@ public static class LibraryContextMenu
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = xamlRoot,
         };
-        if (await permanent.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await permanent.ShowInAppThemeAsync() != ContentDialogResult.Primary) return;
         await viewModel.DeletePermanentlyAsync(blocked);
     }
 

@@ -69,20 +69,9 @@ pub struct HomeTitles {
 #[serde(rename_all = "camelCase")]
 pub struct Feed {
     pub provider: Provider,
-    pub account: AccountProfile,
     pub sections: Vec<Section>,
     pub is_personalized: bool,
     pub notice: Option<Notice>,
-}
-
-fn guest(provider: Provider) -> AccountProfile {
-    AccountProfile {
-        provider,
-        is_signed_in: false,
-        display_name: "Not signed in".to_owned(),
-        subtitle: Some("Showing public catalog".to_owned()),
-        avatar_url: None,
-    }
 }
 
 fn section(
@@ -115,37 +104,33 @@ fn add(
 }
 
 /// A personal page of Apple Music or Spotify.
-fn personal(provider: Provider, account: AccountProfile, sections: Vec<Section>) -> Feed {
+fn personal(provider: Provider, sections: Vec<Section>) -> Feed {
     Feed {
         provider,
-        account,
         notice: sections.is_empty().then_some(Notice::LibraryEmpty),
         sections,
         is_personalized: true,
     }
 }
 
-fn apple_account() -> AccountProfile {
-    AccountProfile {
-        provider: Provider::AppleMusic,
-        is_signed_in: true,
-        display_name: "Apple Music".to_owned(),
-        subtitle: None,
-        avatar_url: None,
-    }
-}
-
-fn spotify_account() -> AccountProfile {
-    AccountProfile {
-        provider: Provider::Spotify,
-        is_signed_in: true,
-        display_name: "Spotify Account".to_owned(),
-        subtitle: Some("Signed in".to_owned()),
-        avatar_url: None,
-    }
-}
-
 impl Client {
+    /// Who is signed in to a service. `None` when nobody is, or the service does not say: Apple Music
+    /// knows a listener by name only once they have made a profile there.
+    pub async fn account(self: &Arc<Self>, provider: Provider) -> Option<AccountProfile> {
+        let session = self.usable(provider)?;
+        match provider {
+            Provider::AppleMusic => {
+                let answer = self.apple(&session, "me/social-profile").await;
+                apple::parse_profile(&answer.ok()??)
+            }
+            Provider::Spotify => {
+                let none = json!({});
+                let answer = self.spotify(&session, "profileAttributes", &none).await;
+                spotify::parse_player_profile(&answer.ok()??).ok()?
+            }
+        }
+    }
+
     /// What a tab shows. A sign-in the service no longer accepts is signed out of. `country` is the
     /// computer's, for a listener who is not signed in.
     pub async fn home(
@@ -184,7 +169,6 @@ impl Client {
         };
         Ok(Feed {
             provider,
-            account: guest(provider),
             sections,
             is_personalized: false,
             notice: Some(notice),
@@ -325,7 +309,6 @@ impl Client {
         let sections: Vec<Section> = station.into_iter().chain(shelves).collect();
         Feed {
             provider: Provider::AppleMusic,
-            account: guest(Provider::AppleMusic),
             notice: sections.is_empty().then_some(Notice::Unavailable),
             sections,
             is_personalized: false,
@@ -428,7 +411,7 @@ impl Client {
                 .public_feed(Provider::AppleMusic, Notice::NothingPersonal)
                 .await;
         }
-        Ok(personal(Provider::AppleMusic, apple_account(), sections))
+        Ok(personal(Provider::AppleMusic, sections))
     }
 
     /// The shelves of Apple Music's Home page, as its own site requests them, with the listener's
@@ -463,10 +446,7 @@ impl Client {
             self.spotify_or_none(session, "home", home),
         )
         .await;
-        let profile = match profile? {
-            Some(json) => spotify::parse_player_profile(&json)?,
-            None => None,
-        };
+        profile?;
         let sections = match home {
             Some(json) => spotify::parse_sections(&json)?,
             None => Vec::new(),
@@ -476,8 +456,7 @@ impl Client {
                 .public_feed(Provider::Spotify, Notice::NothingPersonal)
                 .await;
         }
-        let account = profile.unwrap_or_else(spotify_account);
-        Ok(personal(Provider::Spotify, account, sections))
+        Ok(personal(Provider::Spotify, sections))
     }
 
     async fn liked_songs(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {
@@ -497,7 +476,7 @@ impl Client {
                 Small,
             );
         }
-        Ok(personal(Provider::Spotify, spotify_account(), all))
+        Ok(personal(Provider::Spotify, all))
     }
 }
 

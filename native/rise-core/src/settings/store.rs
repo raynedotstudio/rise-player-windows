@@ -260,10 +260,10 @@ impl Store {
         }
     }
 
-    /// Notes that something was played, unless the listener does not want that. Streams and discs
-    /// have no lasting path to return to, so they are left out.
+    /// Notes that something was played, unless the listener does not want that. Another disc may be
+    /// in the drive the next time, so discs are left out.
     pub fn recent_record(&mut self, item: RecentItem) -> CoreResult<()> {
-        if !self.is_on(SHOW_RECENTLY_PLAYED) || !is_lasting(&item.path) {
+        if !self.is_on(SHOW_RECENTLY_PLAYED) || source::kinds_of(&item.path) & is::DISC != 0 {
             return Ok(());
         }
         let mut list = self.recent_entries();
@@ -428,6 +428,7 @@ mod tests {
             artist: String::new(),
             album: String::new(),
             is_video: false,
+            artwork_url: None,
         }
     }
 
@@ -469,7 +470,8 @@ mod tests {
             let list = store.recent();
             list.items().iter().map(|i| i.title.clone()).collect()
         };
-        assert_eq!(titles(&store), ["b", "a"]);
+        let streams = ["Apple Music", "https://radio.example/live"];
+        assert_eq!(titles(&store), [streams[0], streams[1], "b", "a"]);
 
         store
             .set(SHOW_RECENTLY_PLAYED, &json!(false))
@@ -481,7 +483,7 @@ mod tests {
             .expect("shown");
         store.recent_clear(Some("c:\\B.mp3")).expect("removed");
         let (store_again, _) = Store::open(&temp.file()).expect("a store");
-        assert_eq!(titles(&store_again), ["a"]);
+        assert_eq!(titles(&store_again), [streams[0], streams[1], "a"]);
         store.recent_clear(None).expect("cleared");
         assert!(!store.contains(RECENTLY_PLAYED));
     }

@@ -23,6 +23,8 @@ public sealed class SavedPlaylistsTests
         playlists.Changed += () => changes++;
     }
 
+    private static PlaylistSong[] Songs(params string[] paths) => System.Array.ConvertAll(paths, path => new PlaylistSong(path));
+
     [TestCleanup]
     public void Close()
     {
@@ -34,12 +36,12 @@ public sealed class SavedPlaylistsTests
     public void APlaylist_IsMadeEditedAndRemoved()
     {
         string[] songs = [Song("a.mp3"), Song("björk.mp3")];
-        var (playlist, problem) = playlists.Create(new NewPlaylist("東京 🎵 \"x\"", "Mine"), songs);
+        var (playlist, problem) = playlists.Create(new NewPlaylist("東京 🎵 \"x\"", "Mine"), Songs(songs));
         Assert.IsNull(problem);
         Assert.AreEqual(playlist, playlists.All().Single());
         CollectionAssert.AreEqual(songs, playlists.Entries(playlist));
 
-        playlists.Append(playlist, [songs[0], Song("c.mp3")]);
+        playlists.Append(playlist, Songs(songs[0], Song("c.mp3")));
         playlists.MoveEntry(playlist, 2, -1);
         playlists.RemoveEntry(playlist, 0);
         CollectionAssert.AreEqual(new[] { Song("c.mp3"), songs[1] }, playlists.Entries(playlist));
@@ -63,13 +65,17 @@ public sealed class SavedPlaylistsTests
         Assert.IsTrue(playlists.IsFavourites(made));
         Assert.ThrowsExactly<RiseCoreException>(() => playlists.Remove(made));
 
-        var streamed = new Favourite("applemusic://song/1", "One", "Band", "Album", "https://a.example/1.jpg", 1000);
-        Assert.AreEqual(2, playlists.AddFavourites([streamed, new Favourite(Song("a.mp3"))]));
+        var streamed = new PlaylistSong("applemusic://song/1", "One", "Band", "Album", "https://a.example/1.jpg", 1000);
+        Assert.AreEqual(2, playlists.AddFavourites([streamed, new PlaylistSong(Song("a.mp3"))]));
         Assert.AreEqual(0, playlists.AddFavourites([streamed]));
-        Assert.AreEqual(streamed, playlists.FavouriteDetails().Single());
+        Assert.AreEqual(streamed, playlists.SongDetails().Single());
         CollectionAssert.AreEqual(new[] { streamed.Path, Song("a.mp3") }, playlists.FavouritePaths());
         playlists.RemoveFavourites([streamed.Path]);
         CollectionAssert.AreEqual(new[] { Song("a.mp3") }, playlists.Entries(made));
+
+        var mine = playlists.Create(new NewPlaylist("Mine"), []).Playlist;
+        playlists.Append(mine, [streamed]);
+        Assert.AreEqual(streamed, playlists.SongDetails().Single());
     }
 
     [TestMethod]
@@ -113,8 +119,8 @@ public sealed class SavedPlaylistsTests
     [TestMethod]
     public void Summaries_CountTracksAndSayWhatCouldNotBeRead()
     {
-        var kept = playlists.Create(new NewPlaylist("Kept"), [Song("a.mp3"), Song("b.mp3")]).Playlist;
-        var lost = playlists.Create(new NewPlaylist("Lost"), [Song("a.mp3")]).Playlist;
+        var kept = playlists.Create(new NewPlaylist("Kept"), Songs(Song("a.mp3"), Song("b.mp3"))).Playlist;
+        var lost = playlists.Create(new NewPlaylist("Lost"), Songs(Song("a.mp3"))).Playlist;
         File.Delete(lost.FilePath);
         using var indexer = new LibraryIndexer(Path.Combine(root, "library.db"), [".mp3"]);
 

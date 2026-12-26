@@ -366,6 +366,5 @@ FodyWeavers.xsd
 LastFM.cs
 # Rust workspace build output (rise_core.dll comes from here)
 native/target/
-apps/Rise.Player.App/BundledExtensions/risems-ex-device-support.rmpx
 
 extensions/device-support/dist/risems-ex-device-support.rmpx

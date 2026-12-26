@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 
@@ -61,6 +63,26 @@ public sealed partial class ExploreViewModel : ObservableObject
     [ObservableProperty]
     public partial string Logo { get; set; } = StreamingLogos.AppleMusic;
 
+    /// <summary>The name of that service.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccountName))]
+    public partial string ServiceName { get; set; } = "";
+
+    /// <summary>Who is signed in, once the service has said. It may not know a name.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccountName), nameof(ProfilePicture), nameof(Handle), nameof(HandleVisibility))]
+    public partial StreamingAccountProfile? Profile { get; set; }
+
+    public string AccountName => Profile?.Name ?? ServiceName;
+
+    public ImageSource? ProfilePicture => Uri.TryCreate(Profile?.AvatarUrl, UriKind.Absolute, out var picture)
+        ? new BitmapImage(picture) { DecodePixelWidth = 56, DecodePixelType = DecodePixelType.Logical }
+        : null;
+
+    public string Handle => Profile?.Handle is { } handle ? $"@{handle.TrimStart('@')}" : "";
+
+    public Visibility HandleVisibility => (Handle.Length > 0).ToVisibility();
+
     [ObservableProperty]
     public partial bool IsSignedOut { get; set; }
 
@@ -82,7 +104,25 @@ public sealed partial class ExploreViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task RefreshAsync() => Feed?.RefreshAsync() ?? Task.CompletedTask;
+    private Task RefreshAsync()
+    {
+        _ = LoadProfileAsync();
+        return Feed?.RefreshAsync() ?? Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private void SignOut() => Accounts.Providers.FirstOrDefault(account => account.Provider == service)?.ToggleAuthCommand.Execute(null);
+
+    private async Task LoadProfileAsync()
+    {
+        if (service is not { } asked) return;
+        try
+        {
+            var profile = await StreamingShell.Client.AccountAsync(asked);
+            if (service == asked && profile is not null) Profile = profile;
+        }
+        catch (Exception ex) { AppLog.Append("streaming.log", $"Could not read who is signed in: {ex.Message}"); }
+    }
 
     private async Task UseServiceAsync()
     {
@@ -94,6 +134,9 @@ public sealed partial class ExploreViewModel : ObservableObject
         IsSignedOut = signedIn is null;
         ContentVisibility = (signedIn is not null).ToVisibility();
         Logo = StreamingLogos.For(signedIn ?? StreamingProvider.AppleMusic);
+        ServiceName = signedIn is { } provider ? StreamingProviderNames.Of(provider) : "";
+        Profile = null;
+        _ = LoadProfileAsync();
         foreach (var feed in feeds.Values) feed.Reset();
         feeds.Clear();
         SelectedTab = null;

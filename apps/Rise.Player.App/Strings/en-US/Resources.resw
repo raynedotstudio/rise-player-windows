@@ -2718,12 +2718,6 @@ Song by {1}</value>
   <data name="Explore_Tabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Explore sections</value>
   </data>
-  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Refresh</value>
-  </data>
-  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Refresh</value>
-  </data>
   <data name="Explore_Tab_ListenNow.Text" xml:space="preserve">
     <value>Listen Now</value>
   </data>
@@ -2920,7 +2914,7 @@ Song by {1}</value>
     <value>Saved the queue as {0}</value>
   </data>
   <data name="Queue_SavedSome" xml:space="preserve">
-    <value>Saved the queue as {0}, without {1} streamed songs</value>
+    <value>Saved the queue as {0}, without {1} songs from a disc or station</value>
   </data>
   <data name="Queue_RemoveDuplicates" xml:space="preserve">
     <value>Remove duplicates</value>
@@ -3406,7 +3400,7 @@ Song by {1}</value>
     <value>Customize shortcuts</value>
   </data>
   <data name="Shortcuts_Hint.Text" xml:space="preserve">
-    <value>Choose a key to change it, or + to add another.</value>
+    <value>Choose a key to change it, or Add to add another.</value>
   </data>
   <data name="Shortcuts_Keyboard" xml:space="preserve">
     <value>Keyboard</value>
@@ -4008,4 +4002,13 @@ Song by {1}</value>
   <data name="Controls_WhenOnline" xml:space="preserve">
     <value>Only for online videos</value>
   </data>
+  <data name="Playlists_Added" xml:space="preserve"><value>Added to {0}</value></data>
+  <data name="Playlists_VideoNotFound" xml:space="preserve"><value>This music video could not be found on YouTube.</value></data>
+  <data name="Shortcuts_AddButton" xml:space="preserve"><value>Add</value></data>
+  <data name="Shortcuts_ShowKeyboard" xml:space="preserve"><value>Show keyboard</value></data>
+  <data name="Shortcuts_HideKeyboard" xml:space="preserve"><value>Hide keyboard</value></data>
+  <data name="Explore_RefreshText.Text" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Explore_SignOutText.Text" xml:space="preserve"><value>Sign out</value></data>
+  <data name="Explore_Account.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
+  <data name="Explore_Account.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Account</value></data>
 </root>

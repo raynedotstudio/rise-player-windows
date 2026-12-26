@@ -252,6 +252,8 @@ public sealed partial class PlayerViewModel
                 : await playback.OpenAsync(path);
             PerfLog.Measure($"open {(MediaSource.IsYouTubeMusic(path) ? "youtube music" : MediaSource.IsStream(path) ? "stream" : "local")}", openStarted);
             if (disposed || openVersion != currentOpenVersion) return;
+            // Recently played has a station under its own name, whatever song is on.
+            var playedAs = streaming.Find(path);
             // A station was queued under its own name; what is shown is the song it starts with.
             if (playback is IContinuousPlayback { NowPlaying: { } song } && song.Path == path)
             {
@@ -278,8 +280,14 @@ public sealed partial class PlayerViewModel
             // The list is read again once the item is in it.
             _ = Task.Run(() =>
             {
-                RecentlyPlayedStore.Record(recordedProps);
-                dispatcher.Enqueue(() => { if (!disposed) RefreshRecentlyPlayed(); });
+                RecordPlayed(recordedProps, playedAs);
+                dispatcher.Enqueue(() =>
+                {
+                    if (disposed) return;
+                    RefreshRecentlyPlayed();
+                    // Its details may have come while it was being recorded.
+                    if (playedAs is null) NameRecentlyPlayed(path);
+                });
             });
             if (!string.IsNullOrEmpty(Properties.ArtworkError)) Error = Properties.ArtworkError;
             OfferOrResume(path);
@@ -388,13 +396,29 @@ public sealed partial class PlayerViewModel
             var info = await streaming.GetMetadataAsync(path);
             if (info is null || disposed) return;
             streaming.Register(path, info);
-            dispatcher.Enqueue(() => ApplyResolvedStreamMetadata(path, info, openVersion));
+            dispatcher.Enqueue(() =>
+            {
+                ApplyResolvedStreamMetadata(path, info, openVersion);
+                NameRecentlyPlayed(path);
+            });
             var artwork = await GetArtworkSafeAsync(path);
             if (artwork is { Length: > 0 } && !disposed)
                 dispatcher.Enqueue(() => ApplyResolvedStreamArtwork(path, artwork, openVersion));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Debug.WriteLine(ex); }
+    }
+
+    private static void RecordPlayed(MediaProperties played, RemoteTrackInfo? info) => RecentlyPlayedStore.Record(
+        info is null ? played : played with { Title = info.Title, Artist = info.Artist, Album = info.Album }, info?.ArtworkUrl);
+
+    // A link is recorded as it starts to play, before it is known what it is called.
+    private void NameRecentlyPlayed(string path)
+    {
+        if (disposed || AppleMusicTrackUri.TryGetStationId(path, out _) || streaming.Find(path) is not { } info ||
+            RecentlyPlayed.FirstOrDefault(item => item.Path == path) is not { } recent) return;
+        RecentlyPlayedStore.Update(recent with { Title = info.Title, Artist = info.Artist, Album = info.Album, ArtworkUrl = info.ArtworkUrl });
+        RefreshRecentlyPlayed();
     }
 
     private void ApplyResolvedStreamMetadata(string path, RemoteTrackInfo info, int openVersion)

@@ -129,7 +129,7 @@ internal sealed partial class AppleDeviceDetailsPage
         viewModel.StateChanged += OnStateChanged;
         try
         {
-            var stop = await dialog.ShowAsync() == ContentDialogResult.Primary;
+            var stop = await dialog.ShowInAppThemeAsync() == ContentDialogResult.Primary;
             if (!viewModel.IsFirmwareBusy) return true;
             if (viewModel.IsRestoreRunning != restoring) return await AskToLeaveAsync();
             if (!stop) return false;
@@ -174,7 +174,7 @@ internal sealed partial class AppleDeviceDetailsPage
             CloseButtonText = ResourceStrings.Get("AppleDevice_Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowInAppThemeAsync() == ContentDialogResult.Primary;
     }
 
     private async Task ShowMessageAsync(string title, string message)
@@ -187,6 +187,6 @@ internal sealed partial class AppleDeviceDetailsPage
             Content = message,
             CloseButtonText = "OK",
         };
-        await dialog.ShowAsync();
+        await dialog.ShowInAppThemeAsync();
     }
 }

@@ -6,7 +6,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed record RecentlyPlayedItem(string Path, string Title, string Artist, string Album, bool IsVideo)
+public sealed record RecentlyPlayedItem(string Path, string Title, string Artist, string Album, bool IsVideo, string? ArtworkUrl = null)
 {
     public string Subtitle => string.Join(" \u00B7 ", new[] { Artist, Album }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
@@ -25,7 +25,7 @@ internal static class RecentlyPlayedStore
         try
         {
             return PlayerSettingsStore.File.Recent()
-                .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo))
+                .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo, item.ArtworkUrl))
                 .ToArray();
         }
         catch (Exception ex)
@@ -35,11 +35,11 @@ internal static class RecentlyPlayedStore
         }
     }
 
-    internal static void Record(MediaProperties properties) => Change(settings => settings.RecentRecord(new RecentItem(
-        properties.Path ?? "", properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo)));
+    internal static void Record(MediaProperties properties, string? artworkUrl) => Change(settings => settings.RecentRecord(new RecentItem(
+        properties.Path ?? "", properties.Title ?? "", properties.Artist ?? "", properties.Album ?? "", properties.IsVideo, artworkUrl)));
 
     internal static void Update(RecentlyPlayedItem item) => Change(settings => settings.RecentUpdate(new RecentItem(
-        item.Path, item.Title, item.Artist, item.Album, item.IsVideo)));
+        item.Path, item.Title, item.Artist, item.Album, item.IsVideo, item.ArtworkUrl)));
 
     internal static void Remove(RecentlyPlayedItem item) => Change(settings => settings.RecentClear(item.Path));
 

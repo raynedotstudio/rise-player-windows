@@ -403,6 +403,10 @@ public sealed class StreamingClient : IDisposable
     public async Task<IReadOnlyList<StreamingHomeItem>?> LibraryPlaylistsAsync(CancellationToken cancellationToken = default) =>
         await AskAsync("libraryPlaylists", null, Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>Who is signed in to a service; null when nobody is, or the service does not say.</summary>
+    public Task<StreamingAccountProfile?> AccountAsync(StreamingProvider provider, CancellationToken cancellationToken = default) =>
+        AskAsync("account", With("provider", provider, Json.StreamingProvider), Json.StreamingAccountProfile, cancellationToken);
+
     /// <summary>The plan of an account that is signing in.</summary>
     public Task<SpotifyPlan> SpotifyPlanAsync(StreamingSession session, CancellationToken cancellationToken = default) =>
         AskAsync("spotifyPlan", With("session", session, Json.StreamingSession), Json.SpotifyPlan, cancellationToken);

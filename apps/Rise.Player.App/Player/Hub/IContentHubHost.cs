@@ -77,8 +77,8 @@ public interface IContentHubHost : INotifyPropertyChanged
     Task<SavedPlaylist?> ImportPlaylistAsync(string playlistPath);
     Task<IReadOnlyList<string>> LoadPlaylistEntriesAsync(SavedPlaylist playlist);
     Task<IReadOnlyList<PlaylistSummary>> LoadPlaylistSummariesAsync();
-    Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IEnumerable<string> paths);
-    Task AddPathsToPlaylistAsync(SavedPlaylist playlist, IEnumerable<string> paths);
+    Task<SavedPlaylist?> CreatePlaylistAsync(NewPlaylist playlist, IReadOnlyList<PlaylistSong> songs);
+    Task<bool> AddToPlaylistAsync(SavedPlaylist playlist, IReadOnlyList<PlaylistSong> songs);
     void RemoveSavedPlaylist(SavedPlaylist playlist);
     void RenameSavedPlaylist(SavedPlaylist playlist, string name);
     Task ExportPlaylistAsync(SavedPlaylist playlist, string destinationPath);

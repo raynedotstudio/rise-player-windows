@@ -562,7 +562,8 @@ public sealed partial class ShellWindow : Window
         dialog.PrimaryButtonText = Strings.Get("Ui_AppUpdate_Open.Text");
         dialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
         AppUpdateMessage.Text = Strings.Format("Ui_AppUpdate_Body.Text", updates.AppUpdateVersion ?? "");
-        _ = dialog.ShowAsync();
+        dialog.XamlRoot = WindowLayout.XamlRoot;
+        _ = dialog.ShowInAppThemeAsync();
     });
 
     private async void OnAppUpdateOpenClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -579,7 +580,8 @@ public sealed partial class ShellWindow : Window
         ExtensionUpdateMessage.Text = Strings.Get("Ui_Update_Body.Text");
         dialog.PrimaryButtonText = Strings.Get("Ui_Update_All.Text");
         dialog.CloseButtonText = Strings.Get("Ui_Update_Later.Text");
-        _ = dialog.ShowAsync();
+        dialog.XamlRoot = WindowLayout.XamlRoot;
+        _ = dialog.ShowInAppThemeAsync();
     });
 
     private void OnExtensionUpdatesCleared(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() => ExtensionUpdateDialog?.Hide());
@@ -1230,7 +1232,7 @@ public sealed partial class ShellWindow : Window
         var dialog = EnsureStreamDialog();
         dialog.XamlRoot = WindowLayout.XamlRoot;
         playerPage.HideMenus();
-        try { await dialog.ShowAsync(ContentDialogPlacement.Popup); }
+        try { await dialog.ShowInAppThemeAsync(); }
         catch (InvalidOperationException) { ViewModel.Error = Strings.Get("Ui_Stream_Failed.Text"); }
         finally { streamDialogOpen = false; }
     }

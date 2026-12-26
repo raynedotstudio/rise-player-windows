@@ -462,7 +462,7 @@ internal sealed partial class AppleDeviceDetailsPage : UserControl
             CloseButtonText = ResourceStrings.Get("AppleDevice_Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        if (await dlg.ShowInAppThemeAsync() == ContentDialogResult.Primary)
             await viewModel.RenameDeviceAsync(box.Text);
     }
 

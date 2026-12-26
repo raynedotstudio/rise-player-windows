@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{PlaybackQueue, RepeatMode};
+use crate::media::source;
 use crate::streaming::apple::link::station_id_of;
 
 /// What the player does when the current track finishes on its own.
@@ -130,6 +131,9 @@ pub struct RecentItem {
     pub album: String,
     #[serde(default)]
     pub is_video: bool,
+    /// Where the picture of something online is. A file has its own.
+    #[serde(default)]
+    pub artwork_url: Option<String>,
 }
 
 /// The recently played list, newest first, stored as one line of tab-separated fields per entry.
@@ -167,7 +171,11 @@ impl RecentList {
             return;
         }
         if item.title.trim().is_empty() {
-            item.title = file_stem(&item.path).to_owned();
+            item.title = if source::kinds_of(&item.path) & source::is::ONLINE == 0 {
+                file_stem(&item.path).to_owned()
+            } else {
+                source::display_name(&item.path)
+            };
         }
         self.remove(&item.path);
         self.0.insert(0, item);
@@ -209,14 +217,15 @@ fn file_stem(path: &str) -> &str {
 }
 
 fn format_recent(item: &RecentItem) -> String {
-    [
+    let mut fields = vec![
         escape(&item.path),
         escape(&item.title),
         escape(&item.artist),
         escape(&item.album),
         if item.is_video { "1" } else { "0" }.to_owned(),
-    ]
-    .join("\t")
+    ];
+    fields.extend(item.artwork_url.as_deref().map(escape));
+    fields.join("\t")
 }
 
 fn parse_recent(line: &str) -> Option<RecentItem> {
@@ -224,8 +233,8 @@ fn parse_recent(line: &str) -> Option<RecentItem> {
         return None;
     }
     let fields: Vec<&str> = line.split('\t').collect();
-    // Entries saved before album was added have four fields; older six-field entries also
-    // carried an artwork path, which is ignored.
+    // Entries saved before album was added have four fields. Older ones have the path of a picture
+    // in the sixth, which is ignored.
     let (album, video) = match fields.len() {
         4 => (None, fields[3]),
         5 | 6 => (Some(fields[3]), fields[4]),
@@ -237,6 +246,10 @@ fn parse_recent(line: &str) -> Option<RecentItem> {
         artist: unescape(fields[2]),
         album: album.map(unescape).unwrap_or_default(),
         is_video: video == "1",
+        artwork_url: fields
+            .get(5)
+            .map(|url| unescape(url))
+            .filter(|url| url.starts_with("http")),
     })
 }
 
@@ -398,6 +411,7 @@ mod tests {
             artist: "A\tB".into(),
             album: "C\\D".into(),
             is_video: false,
+            artwork_url: None,
         }
     }
 
@@ -436,8 +450,14 @@ mod tests {
     fn the_stored_form_round_trips_and_reads_older_entries() {
         let mut list = RecentList::default();
         list.record(item("C:\\a\nb.mkv", "Line\r\nBreak"), 12);
+        let streamed = RecentItem {
+            artwork_url: Some("https://example.com/a.jpg".into()),
+            ..item("applemusic://song/1", "")
+        };
+        list.record(streamed, 12);
+        assert_eq!(list.items()[0].title, "Apple Music");
         let raw = list.format();
-        assert!(!raw.contains('\n'));
+        assert_eq!(raw.lines().count(), 2);
         assert_eq!(RecentList::parse(&raw), list);
 
         let old = "C:\\x.mp3\tX\tArtist\t1\nC:\\y.mp3\tY\tArtist\tAlbum\t0\tart.png\nbroken";
@@ -446,6 +466,7 @@ mod tests {
         assert!(parsed.items()[0].is_video);
         assert_eq!(parsed.items()[0].album, "");
         assert_eq!(parsed.items()[1].album, "Album");
+        assert_eq!(parsed.items()[1].artwork_url, None);
         assert_eq!(RecentList::parse(""), RecentList::default());
     }
 }

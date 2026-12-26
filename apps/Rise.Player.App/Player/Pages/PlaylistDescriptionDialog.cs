@@ -32,7 +32,7 @@ internal static class PlaylistDescriptionDialog
             XamlRoot = xamlRoot
         };
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await dialog.ShowInAppThemeAsync() != ContentDialogResult.Primary) return null;
         return box.Text.Trim();
     }
 }

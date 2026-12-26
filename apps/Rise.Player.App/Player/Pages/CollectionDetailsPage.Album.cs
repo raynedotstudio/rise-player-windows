@@ -339,7 +339,7 @@ public sealed partial class CollectionDetailsPage
     private MenuFlyout BuildAlbumAddToMenu(LibraryHubEntry album)
     {
         var flyout = new MenuFlyout();
-        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, album, album.Paths);
+        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, album);
         return flyout;
     }
 

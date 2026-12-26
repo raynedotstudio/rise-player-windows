@@ -96,7 +96,7 @@ public sealed partial class SettingsTextPage : UserControl
         _ = ErrorDialog.Guard(XamlRoot, async () =>
         {
             LyricsProvidersDialog.XamlRoot = XamlRoot;
-            await LyricsProvidersDialog.ShowAsync();
+            await LyricsProvidersDialog.ShowInAppThemeAsync();
         });
 
     private void OnEmbedExternalSubtitlesToggled(object sender, RoutedEventArgs e)

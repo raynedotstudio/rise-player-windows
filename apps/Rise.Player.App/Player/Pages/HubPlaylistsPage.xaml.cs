@@ -226,7 +226,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     private void ClearFilter() => LibrarySourceFilterStore.Set(LibrarySourceFilter.All);
 
     private void OnNewPlaylistClick(object sender, RoutedEventArgs e) =>
-        viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel, []));
+        viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel));
 
     // The segmented control raises SelectionChanged while it loads, so ignore calls before the grid exists.
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)

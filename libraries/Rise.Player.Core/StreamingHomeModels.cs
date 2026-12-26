@@ -89,14 +89,9 @@ public sealed record StreamingHomeSection(
     IReadOnlyList<StreamingHomeItem> Items,
     StreamingCardSize CardSize = StreamingCardSize.Medium);
 
-public sealed record StreamingAccountProfile(
-    StreamingProvider Provider,
-    bool IsSignedIn,
-    string DisplayName,
-    string? Subtitle = null,
-    string? AvatarUrl = null)
-{
-}
+/// <summary>Who is signed in to a service.</summary>
+/// <param name="Handle">The name others find them by.</param>
+public sealed record StreamingAccountProfile(string Name, string? Handle = null, string? AvatarUrl = null);
 
 public sealed record StreamingSession(
     StreamingProvider Provider,
@@ -123,7 +118,6 @@ public sealed record StreamingHomeTitles(string Featured, string LiveRadio, stri
 
 public sealed record StreamingHomeFeed(
     StreamingProvider Provider,
-    StreamingAccountProfile Account,
     IReadOnlyList<StreamingHomeSection> Sections,
     bool IsPersonalized,
     StreamingNotice? Notice = null);

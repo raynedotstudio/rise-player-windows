@@ -101,7 +101,7 @@ public sealed partial class CollectionDetailsPage
     private async Task<LibraryHubEntry[]> PlaylistRowsAsync(IReadOnlyList<string> paths)
     {
         var rows = LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray();
-        // Streamed favourites need not be in the library.
+        // Streamed songs need not be in the library.
         for (var i = 0; i < rows.Length; i++)
         {
             if (rows[i].Modified != default || !MediaSource.IsOnline(paths[i]) || StreamingShell.Client.TrackDetails(paths[i]) is not { } known) continue;
@@ -374,7 +374,7 @@ public sealed partial class CollectionDetailsPage
     private MenuFlyout BuildStreamingAddToMenu(StreamingHomeItem playlist)
     {
         var flyout = new MenuFlyout();
-        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, new LibraryHubEntry { Title = playlist.Title, Paths = playPaths }, playPaths);
+        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, new LibraryHubEntry { Title = playlist.Title, Paths = playPaths });
         return flyout;
     }
 
@@ -387,12 +387,12 @@ public sealed partial class CollectionDetailsPage
         return flyout;
     }
 
-    // The queue, the favourites and, for files, the playlists. Made as it opens, since the songs may be favourites by now.
-    private void FillAddToMenu(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, IReadOnlyList<string> paths)
+    // The queue, the favourites and the playlists. Made as it opens, since the songs may be favourites by now.
+    private void FillAddToMenu(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry)
     {
         items.Clear();
         SongTasteMenu.AddFavouriteTo(items, entry, viewModel);
-        LibraryContextMenu.AddToItems(items, entry.Title, paths, viewModel);
+        LibraryContextMenu.AddToItems(items, entry, viewModel);
     }
 
     private MenuFlyout BuildSavedPlayMenu()
@@ -406,9 +406,14 @@ public sealed partial class CollectionDetailsPage
     private MenuFlyout BuildSavedAddToMenu()
     {
         var flyout = new MenuFlyout();
-        flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(playPaths, playNext: true)));
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        LibraryContextMenu.AddToItems(flyout.Items, Saved.Name, playPaths, viewModel);
+        // Made as it opens, once the songs are known.
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(playPaths, playNext: true)));
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            LibraryContextMenu.AddToItems(flyout.Items, new LibraryHubEntry { Title = Saved.Name, Paths = playPaths }, viewModel);
+        };
         return flyout;
     }
 
@@ -417,10 +422,11 @@ public sealed partial class CollectionDetailsPage
         var flyout = new MenuFlyout();
         flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistInfo.Text"), null, () => viewModel.Run(ShareInfoAsync)));
         flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistFile.Text"), null, () => viewModel.Run(SharePlaylistFileAsync)));
-        flyout.Items.Add(MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), null, () =>
-        {
-            if (playPaths.Count > 0) viewModel.Run(() => viewModel.ShareFilesAsync(playPaths, Saved.Name));
-        }));
+        var files = MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), null, () =>
+            viewModel.Run(() => viewModel.ShareFilesAsync(playPaths.Where(path => MediaSource.Allows(path, MediaActions.ShareFile)).ToList(), Saved.Name)));
+        flyout.Items.Add(files);
+        // Streamed songs have no files to share.
+        flyout.Opening += (_, _) => files.Visibility = playPaths.Any(path => MediaSource.Allows(path, MediaActions.ShareFile)).ToVisibility();
         return flyout;
     }
 

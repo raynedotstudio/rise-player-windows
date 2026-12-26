@@ -40,6 +40,8 @@ public sealed class StreamingTrackRowViewModel
     {
         Title = Item.Title,
         Artist = Item.Subtitle,
+        Album = Item.Album,
+        ArtworkUrl = Item.ArtworkUrl,
         Duration = Item.Duration,
         IsVideo = Item.Kind == StreamingItemKind.MusicVideo,
         Paths = string.IsNullOrWhiteSpace(Item.ExternalUrl) ? Array.Empty<string>() : new[] { Item.ExternalUrl },

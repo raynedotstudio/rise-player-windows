@@ -763,7 +763,7 @@ public sealed partial class ContentHubView : UserControl
         shownSidebarTag = tag;
     }
 
-    private void CreateNewPlaylist() => viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel, []));
+    private void CreateNewPlaylist() => viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel));
 
     private MenuFlyout? openMediaMenu;
 

@@ -20,9 +20,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <ContentPresenter Grid.Column="1" Width="20" Height="20" VerticalAlignment="Center" Content="{x:Bind playerctl:ServiceIcons.FromLogo(ViewModel.Logo), Mode=OneWay}" />
             <ScrollViewer
                 HorizontalScrollBarVisibility="Hidden"
                 VerticalScrollBarVisibility="Disabled"
@@ -44,8 +42,58 @@
                     </controls:TokenView.ItemTemplate>
                 </controls:TokenView>
             </ScrollViewer>
-            <Button Grid.Column="2" x:Uid="Explore_Refresh" Command="{x:Bind ViewModel.RefreshCommand}" Background="Transparent" BorderBrush="Transparent">
-                <FontIcon Glyph="&#xE72C;" FontSize="16" />
+            <Button Grid.Column="1" x:Uid="Explore_Account" VerticalAlignment="Center" Padding="4,4,12,4" Background="Transparent" BorderBrush="Transparent">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PersonPicture Width="24" Height="24" DisplayName="{x:Bind ViewModel.Profile.Name, Mode=OneWay}" ProfilePicture="{x:Bind ViewModel.ProfilePicture, Mode=OneWay}" />
+                    <TextBlock MaxWidth="160" VerticalAlignment="Center" Text="{x:Bind ViewModel.AccountName, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedRight">
+                        <StackPanel Width="288" Spacing="16">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <PersonPicture Width="56" Height="56" DisplayName="{x:Bind ViewModel.Profile.Name, Mode=OneWay}" ProfilePicture="{x:Bind ViewModel.ProfilePicture, Mode=OneWay}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{x:Bind ViewModel.AccountName, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind ViewModel.Handle, Mode=OneWay}" Visibility="{x:Bind ViewModel.HandleVisibility, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Width="20" Height="20" VerticalAlignment="Top" Content="{x:Bind playerctl:ServiceIcons.FromLogo(ViewModel.Logo), Mode=OneWay}" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="{x:Bind ViewModel.ServiceName, Mode=OneWay}" />
+                                    <TextBlock Text="{x:Bind ViewModel.Accounts.AccountDescription, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind ViewModel.Accounts.ErrorMessage, Mode=OneWay}" Visibility="{x:Bind ViewModel.Accounts.ErrorVisibility, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button HorizontalAlignment="Stretch" Command="{x:Bind ViewModel.RefreshCommand}" Click="OnAccountActionClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                        <TextBlock x:Uid="Explore_RefreshText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="1" HorizontalAlignment="Stretch" Command="{x:Bind ViewModel.SignOutCommand}" Click="OnAccountActionClick">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xF3B1;" FontSize="14" />
+                                        <TextBlock x:Uid="Explore_SignOutText" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
             </Button>
         </Grid>
 

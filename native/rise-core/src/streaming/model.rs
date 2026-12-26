@@ -211,13 +211,13 @@ pub struct TrackPage {
     pub next: Option<String>,
 }
 
+/// Who is signed in to a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountProfile {
-    pub provider: Provider,
-    pub is_signed_in: bool,
-    pub display_name: String,
-    pub subtitle: Option<String>,
+    pub name: String,
+    /// The name others find them by.
+    pub handle: Option<String>,
     pub avatar_url: Option<String>,
 }
 

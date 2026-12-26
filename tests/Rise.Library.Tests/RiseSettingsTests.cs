@@ -91,11 +91,13 @@ public sealed class RiseSettingsTests
         using var settings = RiseSettings.Open(FilePath, out _);
         var film = new RecentItem("C:\\film.mkv", "Film – ü", "", "", IsVideo: true);
         settings.RecentRecord(film);
-        settings.RecentRecord(new RecentItem("https://radio.example/live", "Radio", "", "", IsVideo: false));
+        var streamed = new RecentItem("applemusic://song/1", "Song", "Band", "Album", IsVideo: false, "https://a.example/1.jpg");
+        settings.RecentRecord(streamed);
+        settings.RecentRecord(new RecentItem("cdda://1", "Track 1", "", "", IsVideo: false));
         settings.RecentRecord(new RecentItem("C:\\song.mp3", "", "Band", "Album", IsVideo: false));
-        CollectionAssert.AreEqual(new[] { new RecentItem("C:\\song.mp3", "song", "Band", "Album", IsVideo: false), film }, settings.Recent());
+        CollectionAssert.AreEqual(new[] { new RecentItem("C:\\song.mp3", "song", "Band", "Album", IsVideo: false), streamed, film }, settings.Recent());
         settings.RecentClear("c:\\SONG.mp3");
-        CollectionAssert.AreEqual(new[] { film }, settings.Recent());
+        CollectionAssert.AreEqual(new[] { streamed, film }, settings.Recent());
         settings.RecentClear();
         Assert.AreEqual(0, settings.Recent().Length);
     }
