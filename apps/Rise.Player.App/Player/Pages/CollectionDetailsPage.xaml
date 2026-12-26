@@ -76,7 +76,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" Translation="0,0,24" CornerRadius="{StaticResource MediaItemCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
+                        <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" Translation="0,0,24" CornerRadius="{x:Bind local:Look.Current.PageCoverCorners, Mode=OneWay}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
                             <Border.Shadow>
                                 <ThemeShadow />
                             </Border.Shadow>

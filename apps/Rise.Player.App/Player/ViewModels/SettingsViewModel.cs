@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -206,9 +207,30 @@ internal sealed partial class SettingsViewModel : ObservableObject
 
     public string Language => settings.Language;
 
+    // What the look and playback settings pages change, beyond what is put back one by one.
+    private static readonly string[] LookAndPlayback =
+    [
+        SettingKey.PlayerVolumeStep, SettingKey.PlayerSeekHoldSeconds, SettingKey.PlayerSpeedKeep,
+        SettingKey.PlayerPreviousRestarts, SettingKey.PlayerQueueFolder, SettingKey.PlayerPauseMinimised,
+        SettingKey.PlayerWheel, SettingKey.PlayerVideoClick, SettingKey.PlayerVideoDoubleClick, SettingKey.PlayerVideoFill, SettingKey.PlayerDiscStart,
+        SettingKey.PlayerVideoHardware, SettingKey.PlayerTimeRemaining, SettingKey.PlayerSidebarLightDismiss,
+        SettingKey.HubWindowGlazeEnabled, SettingKey.HubWindowGlazeOpacity, SettingKey.LookAnimations,
+        SettingKey.LookCoverCorners, SettingKey.LookArtistShape, SettingKey.LookRowHeight, SettingKey.LookShadeRows,
+        SettingKey.LookRowCovers, SettingKey.LookRowArtist, SettingKey.LookRowAlbum, SettingKey.LookRowGenre,
+        SettingKey.LookRowYear, SettingKey.LookRowLength, SettingKey.LookServiceLogos, SettingKey.LookBarTint,
+        SettingKey.LookBarWidth, SettingKey.LookPlayingCover, SettingKey.LookPlayingDetails, SettingKey.LookPlayingArtist,
+        SettingKey.LookPlayingAlbum, SettingKey.LookGlow, SettingKey.LookShrinkWhenPaused, SettingKey.LookPlayingTint,
+        SettingKey.LookSeekBar, SettingKey.LookActionSymbols, SettingKey.AppFont, SettingKey.WindowOnTop,
+        SettingKey.WindowOpenAs, SettingKey.WindowSongInTitle, SettingKey.HubStartPage, SettingKey.HubPane,
+        SettingKey.HubPlaylistsInPane, SettingKey.HubDoubleClickPlays, SettingKey.HubRememberViews,
+    ];
+
     /// <summary>Restores the appearance preferences to their defaults. The view applies the theme to its root.</summary>
     public void ResetAppearance()
     {
+        var hadFont = PlayerSettingsStore.Instance.Choice(SettingKey.AppFont).Length > 0;
+        PlayerSettingsStore.Instance.Reset(LookAndPlayback);
+        if (hadFont) player.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));
         Theme = ElementTheme.Default;
         settings.HubMaterial = PlayerSettingsStore.DefaultHubMaterial;
         VisualiserColourSource = "BuiltIn";

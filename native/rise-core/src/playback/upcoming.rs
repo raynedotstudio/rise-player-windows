@@ -214,6 +214,16 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_joins_a_file_is_shuffled() {
+        let folder = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
+        let mut alone = queue(&["c"], 0);
+        assert_eq!(alone.next_index(false, true), None);
+        assert!(alone.fill_from_folder("c", folder, true));
+        assert_eq!((alone.index(), alone.shuffle_order().len()), (2, 4));
+        assert_eq!(alone.shuffle_order()[0], 2);
+    }
+
+    #[test]
     fn an_ejected_drive_takes_its_songs_along() {
         let paths = [r"E:\a", r"C:\b", r"e:\c", r"C:\b", r"EF:\d"];
         let mut list = queue(&paths, 3);

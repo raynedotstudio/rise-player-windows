@@ -625,7 +625,7 @@
     <value>Reset settings?</value>
   </data>
   <data name="Settings_ResetConfirm.Content" xml:space="preserve">
-    <value>This restores appearance and playback preferences to their defaults. This can't be undone.</value>
+    <value>This puts the way the app looks and plays back to its defaults. This can't be undone.</value>
   </data>
   <data name="Settings_ResetConfirm.PrimaryButtonText" xml:space="preserve">
     <value>Reset</value>
@@ -819,6 +819,9 @@
   <data name="ContentHub_AudioCd.Content" xml:space="preserve">
     <value>Audio CD</value>
   </data>
+  <data name="ContentHub_Dvd.Content" xml:space="preserve">
+    <value>DVD / Blu-ray</value>
+  </data>
   <data name="ContentHub_Music.Content" xml:space="preserve">
     <value>Music</value>
   </data>
@@ -880,7 +883,7 @@
     <value>Remove whole section</value>
   </data>
   <data name="Settings_SectionSidebar.Text" xml:space="preserve">
-    <value>Sidebar items</value>
+    <value>Sidebar</value>
   </data>
   <data name="Settings_SidebarGeneral.Header" xml:space="preserve">
     <value>General</value>
@@ -908,6 +911,9 @@
   </data>
   <data name="Settings_SidebarItem_AudioCd.Header" xml:space="preserve">
     <value>Audio CD</value>
+  </data>
+  <data name="Settings_SidebarItem_Dvd.Header" xml:space="preserve">
+    <value>DVD / Blu-ray</value>
   </data>
   <data name="Settings_SidebarItem_Search.Header" xml:space="preserve">
     <value>Search</value>
@@ -1970,6 +1976,15 @@ Song by {1}</value>
   </data>
   <data name="Menu_Settings.Text" xml:space="preserve">
     <value>Settings</value>
+  </data>
+  <data name="Menu_DiscMenu.Text" xml:space="preserve">
+    <value>Disc menu</value>
+  </data>
+  <data name="Menu_DiscTitles.Text" xml:space="preserve">
+    <value>Titles</value>
+  </data>
+  <data name="Menu_DiscTitle.Text" xml:space="preserve">
+    <value>Title {0} ({1})</value>
   </data>
   <data name="Menu_Chapters.Text" xml:space="preserve">
     <value>Chapters</value>
@@ -3567,5 +3582,371 @@ Song by {1}</value>
   </data>
   <data name="Key_NumPad" xml:space="preserve">
     <value>Num {0}</value>
+  </data>
+  <data name="Settings_SeekSeconds_1.Content" xml:space="preserve">
+    <value>1 second</value>
+  </data>
+  <data name="Settings_SeekSeconds_3.Content" xml:space="preserve">
+    <value>3 seconds</value>
+  </data>
+  <data name="Settings_StartPage.Header" xml:space="preserve">
+    <value>Start page</value>
+  </data>
+  <data name="Settings_StartPage_home.Content" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="Settings_StartPage_last.Content" xml:space="preserve">
+    <value>Last page used</value>
+  </data>
+  <data name="Settings_StartPage_search.Content" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Settings_StartPage_explore.Content" xml:space="preserve">
+    <value>Explore</value>
+  </data>
+  <data name="Settings_StartPage_songs.Content" xml:space="preserve">
+    <value>Songs</value>
+  </data>
+  <data name="Settings_StartPage_albums.Content" xml:space="preserve">
+    <value>Albums</value>
+  </data>
+  <data name="Settings_StartPage_artists.Content" xml:space="preserve">
+    <value>Artists</value>
+  </data>
+  <data name="Settings_StartPage_playlists.Content" xml:space="preserve">
+    <value>Playlists</value>
+  </data>
+  <data name="Settings_StartPage_videos.Content" xml:space="preserve">
+    <value>Videos</value>
+  </data>
+  <data name="Settings_WindowOpenAs.Header" xml:space="preserve">
+    <value>Window size when opened</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Last.Content" xml:space="preserve">
+    <value>Last size</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Default.Content" xml:space="preserve">
+    <value>Default size</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Maximised.Content" xml:space="preserve">
+    <value>Maximised</value>
+  </data>
+  <data name="Settings_CheckForUpdates.Header" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="Settings_CheckForUpdates.Description" xml:space="preserve">
+    <value>Checks each time the app starts</value>
+  </data>
+  <data name="Settings_ReadingNotice.Header" xml:space="preserve">
+    <value>Library progress</value>
+  </data>
+  <data name="Settings_ReadingNotice.Description" xml:space="preserve">
+    <value>Show a notification while a streaming library is being read</value>
+  </data>
+  <data name="Settings_RecentCount.Header" xml:space="preserve">
+    <value>Number of items</value>
+  </data>
+  <data name="Settings_WindowGlazeStrength.Header" xml:space="preserve">
+    <value>Glaze strength</value>
+  </data>
+  <data name="Settings_AppFont.Header" xml:space="preserve">
+    <value>Font</value>
+  </data>
+  <data name="Settings_AppFont_Default.Text" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Settings_AppFont_Restart.Text" xml:space="preserve">
+    <value>Restart to use the new font</value>
+  </data>
+  <data name="Settings_Animations.Header" xml:space="preserve">
+    <value>Animations</value>
+  </data>
+  <data name="Settings_WindowOnTop.Header" xml:space="preserve">
+    <value>Always on top</value>
+  </data>
+  <data name="Settings_SongInTitle.Header" xml:space="preserve">
+    <value>Show the playing song in the window title</value>
+  </data>
+  <data name="Settings_SongInTitle.Description" xml:space="preserve">
+    <value>Seen on the taskbar and in Alt+Tab</value>
+  </data>
+  <data name="Settings_Window.Header" xml:space="preserve">
+    <value>Window</value>
+  </data>
+  <data name="Settings_SectionLibraryLook.Text" xml:space="preserve">
+    <value>Library</value>
+  </data>
+  <data name="Settings_CoverCorners.Header" xml:space="preserve">
+    <value>Corners</value>
+  </data>
+  <data name="Settings_CoverCorners_Square.Content" xml:space="preserve">
+    <value>Square</value>
+  </data>
+  <data name="Settings_CoverCorners_Slight.Content" xml:space="preserve">
+    <value>Slightly rounded</value>
+  </data>
+  <data name="Settings_CoverCorners_Round.Content" xml:space="preserve">
+    <value>Rounded</value>
+  </data>
+  <data name="Settings_CoverCorners_Rounder.Content" xml:space="preserve">
+    <value>Very rounded</value>
+  </data>
+  <data name="Settings_ArtistShape.Header" xml:space="preserve">
+    <value>Artist pictures</value>
+  </data>
+  <data name="Settings_ArtistShape_Round.Content" xml:space="preserve">
+    <value>Circle</value>
+  </data>
+  <data name="Settings_ArtistShape_Square.Content" xml:space="preserve">
+    <value>Same as covers</value>
+  </data>
+  <data name="Settings_ServiceLogos.Header" xml:space="preserve">
+    <value>Streaming service logos</value>
+  </data>
+  <data name="Settings_Covers.Header" xml:space="preserve">
+    <value>Covers</value>
+  </data>
+  <data name="Settings_RowHeight.Header" xml:space="preserve">
+    <value>Row height</value>
+  </data>
+  <data name="Settings_RowHeight_Compact.Content" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="Settings_RowHeight_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_RowHeight_Roomy.Content" xml:space="preserve">
+    <value>Tall</value>
+  </data>
+  <data name="Settings_ShadeRows.Header" xml:space="preserve">
+    <value>Shade every other row</value>
+  </data>
+  <data name="Settings_RowCovers.Header" xml:space="preserve">
+    <value>Covers</value>
+  </data>
+  <data name="Settings_RowArtist.Header" xml:space="preserve">
+    <value>Artist</value>
+  </data>
+  <data name="Settings_RowAlbum.Header" xml:space="preserve">
+    <value>Album</value>
+  </data>
+  <data name="Settings_RowGenre.Header" xml:space="preserve">
+    <value>Genre</value>
+  </data>
+  <data name="Settings_RowYear.Header" xml:space="preserve">
+    <value>Release year</value>
+  </data>
+  <data name="Settings_RowLength.Header" xml:space="preserve">
+    <value>Length</value>
+  </data>
+  <data name="Settings_SongRows.Header" xml:space="preserve">
+    <value>Song lists</value>
+  </data>
+  <data name="Settings_DoubleClickPlays.Header" xml:space="preserve">
+    <value>Double-click to play songs</value>
+  </data>
+  <data name="Settings_RememberViews.Header" xml:space="preserve">
+    <value>Remember how pages are shown</value>
+  </data>
+  <data name="Settings_RememberViews.Description" xml:space="preserve">
+    <value>Keeps the sorting, grouping, layout and card size of each page</value>
+  </data>
+  <data name="Settings_PlayingCover.Header" xml:space="preserve">
+    <value>Cover size</value>
+  </data>
+  <data name="Settings_PlayingCover_Small.Content" xml:space="preserve">
+    <value>Small</value>
+  </data>
+  <data name="Settings_PlayingCover_Medium.Content" xml:space="preserve">
+    <value>Medium</value>
+  </data>
+  <data name="Settings_PlayingCover_Large.Content" xml:space="preserve">
+    <value>Large</value>
+  </data>
+  <data name="Settings_PlayingDetails.Header" xml:space="preserve">
+    <value>Song details</value>
+  </data>
+  <data name="Settings_PlayingDetails_Auto.Content" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Settings_PlayingDetails_Beside.Content" xml:space="preserve">
+    <value>Beside the cover</value>
+  </data>
+  <data name="Settings_PlayingDetails_Below.Content" xml:space="preserve">
+    <value>Below the cover</value>
+  </data>
+  <data name="Settings_PlayingArtist.Header" xml:space="preserve">
+    <value>Show artist</value>
+  </data>
+  <data name="Settings_PlayingAlbum.Header" xml:space="preserve">
+    <value>Show album</value>
+  </data>
+  <data name="Settings_Glow.Header" xml:space="preserve">
+    <value>Glow behind the cover</value>
+  </data>
+  <data name="Settings_Glow_Off.Content" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Settings_Glow_Steady.Content" xml:space="preserve">
+    <value>Steady</value>
+  </data>
+  <data name="Settings_Glow_Beat.Content" xml:space="preserve">
+    <value>Follows the beat</value>
+  </data>
+  <data name="Settings_ShrinkWhenPaused.Header" xml:space="preserve">
+    <value>Shrink the cover while paused</value>
+  </data>
+  <data name="Settings_PlayingTint.Header" xml:space="preserve">
+    <value>Tint the background from the cover</value>
+  </data>
+  <data name="Settings_PlayingSong.Header" xml:space="preserve">
+    <value>Song and cover</value>
+  </data>
+  <data name="Settings_BarWidth.Header" xml:space="preserve">
+    <value>Width</value>
+  </data>
+  <data name="Settings_BarWidth_Centred.Content" xml:space="preserve">
+    <value>Centred</value>
+  </data>
+  <data name="Settings_BarWidth_Full.Content" xml:space="preserve">
+    <value>Full width</value>
+  </data>
+  <data name="Settings_BarTint.Header" xml:space="preserve">
+    <value>Tint from the cover</value>
+  </data>
+  <data name="Settings_MediaBar.Header" xml:space="preserve">
+    <value>Media bar</value>
+  </data>
+  <data name="Settings_SidebarLightDismiss.Header" xml:space="preserve">
+    <value>Close the queue and lyrics by clicking outside</value>
+  </data>
+  <data name="Settings_SidebarLightDismiss.Description" xml:space="preserve">
+    <value>They stay open while pinned</value>
+  </data>
+  <data name="Settings_SeekBar.Header" xml:space="preserve">
+    <value>Seek bar</value>
+  </data>
+  <data name="Settings_SeekBar_Thin.Content" xml:space="preserve">
+    <value>Thin</value>
+  </data>
+  <data name="Settings_SeekBar_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_SeekBar_Thick.Content" xml:space="preserve">
+    <value>Thick</value>
+  </data>
+  <data name="Settings_TimeRemaining.Header" xml:space="preserve">
+    <value>Show time remaining</value>
+  </data>
+  <data name="Settings_ActionSymbols.Header" xml:space="preserve">
+    <value>Show play and skip symbols over videos</value>
+  </data>
+  <data name="Settings_Pane.Header" xml:space="preserve">
+    <value>Navigation pane</value>
+  </data>
+  <data name="Settings_Pane_Auto.Content" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Settings_Pane_Icons.Content" xml:space="preserve">
+    <value>Icons only</value>
+  </data>
+  <data name="Settings_PlaylistsInPane.Header" xml:space="preserve">
+    <value>List playlists in the navigation pane</value>
+  </data>
+  <data name="Settings_SeekHold.Header" xml:space="preserve">
+    <value>Skip while a button is held</value>
+  </data>
+  <data name="Settings_PreviousRestarts.Header" xml:space="preserve">
+    <value>Previous restarts the song first</value>
+  </data>
+  <data name="Settings_PreviousRestarts.Description" xml:space="preserve">
+    <value>Press it again within 3 seconds for the song before</value>
+  </data>
+  <data name="Settings_SpeedKeep.Header" xml:space="preserve">
+    <value>Keep playback speed</value>
+  </data>
+  <data name="Settings_SpeedKeep.Description" xml:space="preserve">
+    <value>Uses the last speed after a restart</value>
+  </data>
+  <data name="Settings_QueueFolder.Header" xml:space="preserve">
+    <value>Queue the rest of the folder</value>
+  </data>
+  <data name="Settings_QueueFolder.Description" xml:space="preserve">
+    <value>When one file is opened</value>
+  </data>
+  <data name="Settings_PauseMinimised.Header" xml:space="preserve">
+    <value>Pause while minimised</value>
+  </data>
+  <data name="Settings_PauseMinimised_Never.Content" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="Settings_PauseMinimised_Video.Content" xml:space="preserve">
+    <value>Videos only</value>
+  </data>
+  <data name="Settings_PauseMinimised_Always.Content" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="Settings_Wheel.Header" xml:space="preserve">
+    <value>Scroll wheel over the player</value>
+  </data>
+  <data name="Settings_Wheel_Nothing.Content" xml:space="preserve">
+    <value>Does nothing</value>
+  </data>
+  <data name="Settings_Wheel_Volume.Content" xml:space="preserve">
+    <value>Changes the volume</value>
+  </data>
+  <data name="Settings_Wheel_Skip.Content" xml:space="preserve">
+    <value>Skips back or forward</value>
+  </data>
+  <data name="Settings_VideoClick.Header" xml:space="preserve">
+    <value>Click a video</value>
+  </data>
+  <data name="Settings_VideoClick_PlayPause.Content" xml:space="preserve">
+    <value>Plays or pauses</value>
+  </data>
+  <data name="Settings_VideoClick_Nothing.Content" xml:space="preserve">
+    <value>Does nothing</value>
+  </data>
+  <data name="Settings_VideoDoubleClick.Header" xml:space="preserve">
+    <value>Double-click a video</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_Skip.Content" xml:space="preserve">
+    <value>Skips back or forward</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_FullScreen.Content" xml:space="preserve">
+    <value>Full screen</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_Nothing.Content" xml:space="preserve">
+    <value>Does nothing</value>
+  </data>
+  <data name="Settings_Mouse.Header" xml:space="preserve">
+    <value>Mouse</value>
+  </data>
+  <data name="Settings_VolumeStep.Header" xml:space="preserve">
+    <value>Volume step</value>
+  </data>
+  <data name="Settings_VolumeStep.Description" xml:space="preserve">
+    <value>For the keyboard and scroll wheel</value>
+  </data>
+  <data name="Settings_VideoFill.Header" xml:space="preserve">
+    <value>Fill the window with video</value>
+  </data>
+  <data name="Settings_VideoFill.Description" xml:space="preserve">
+    <value>Crops the edges when the shapes differ</value>
+  </data>
+  <data name="Settings_DiscStart.Header" xml:space="preserve">
+    <value>Start DVDs and Blu-rays with</value>
+  </data>
+  <data name="Settings_DiscStart_Menu.Content" xml:space="preserve">
+    <value>Disc menu</value>
+  </data>
+  <data name="Settings_DiscStart_Film.Content" xml:space="preserve">
+    <value>Main film</value>
+  </data>
+  <data name="Settings_VideoHardware.Header" xml:space="preserve">
+    <value>Hardware video decoding</value>
+  </data>
+  <data name="Settings_VideoHardware.Description" xml:space="preserve">
+    <value>Turn off if videos flicker or show the wrong colours</value>
   </data>
 </root>

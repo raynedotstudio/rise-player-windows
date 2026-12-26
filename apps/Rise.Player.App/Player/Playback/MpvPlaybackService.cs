@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -443,7 +444,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         RenderDiagnostics.Write($"open begin {displayName}");
         var direct = source?.Direct;
         var item = PlaybackPlan.ItemOf(file?.FullName ?? path);
-        var request = Describe(item, source) with
+        var request = Describe(file?.FullName ?? path, item, source) with
         {
             Spectrum = visualisation != AudioVisualisation.AlbumArt,
             PositionMs = position,
@@ -521,9 +522,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     }
 
     // What mpv opens for an item.
-    private static RiseLoadRequest Describe(MediaItem item, PreparedStream? source)
+    private static RiseLoadRequest Describe(string path, MediaItem item, PreparedStream? source)
     {
         var request = new RiseLoadRequest(item.Path) { Kind = item.Kind, Device = item.Device };
+        // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
+        var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
         switch (item.Kind)
         {
             // A YouTube Music track keeps its watch URL as its identity; the direct URL only plays it.
@@ -531,9 +534,17 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                 return request with { Direct = ToRise(source?.Direct) };
             case RiseMediaKind.Stream when source is not null:
                 return request with { Path = source.MediaUrl, Referrer = source.Referer ?? "" };
+            case RiseMediaKind.Disc:
+                return request with
+                {
+                    // The disc is known by what was opened, and mpv opens it by a short address.
+                    Path = path,
+                    Url = item.Path,
+                    DiscMenu = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerDiscStart) == "Menu",
+                    AudioLanguages = audio,
+                    SubtitleLanguages = subtitles,
+                };
             case RiseMediaKind.File:
-                // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
-                var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
                 return request with { AudioLanguages = audio, SubtitleLanguages = subtitles };
             default:
                 return request;
@@ -600,7 +611,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         try
         {
             CreateRenderer(engine.MpvHandle);
-            engine.Set("hwdec", rendersOnGpu ? "auto-copy" : "no");
+            ChooseDecoder(engine);
         }
         catch
         {
@@ -608,6 +619,16 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             throw;
         }
         RendererCreated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ChooseDecoder(RisePlayer engine) =>
+        engine.Set("hwdec", rendersOnGpu && PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoHardware) ? "auto-copy" : "no");
+
+    private void OnSettingChanged(string key)
+    {
+        if (key != SettingKey.PlayerVideoHardware) return;
+        lock (gate)
+            if (!disposed && player is { } engine && renderContext != IntPtr.Zero) ChooseDecoder(engine);
     }
 
     private void ReleaseRenderer()
@@ -633,6 +654,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             AudioDevice = settings.AudioDevice,
         });
         options["gpu-api"] = "d3d11";
+        if (settings.IsOn(SettingKey.PlayerSpeedKeep))
+            options["speed"] = (settings.Number(SettingKey.PlayerSpeedPercent) / 100.0).ToString("0.##", CultureInfo.InvariantCulture);
         return options;
     }
 
@@ -754,6 +777,19 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         }
     }
 
+    /// <summary>The DVD or Blu-ray that is open. Null when something else is.</summary>
+    internal RiseDisc? Disc
+    {
+        get { lock (gate) return disposed ? null : player?.Disc; }
+    }
+
+    /// <summary>Does something with the disc that is open.</summary>
+    internal void WithDisc(Action<RisePlayer> action)
+    {
+        lock (gate)
+            if (!disposed && player is not null) action(player);
+    }
+
     public IReadOnlyList<PlaybackTrack> GetTracks()
     {
         lock (gate)
@@ -767,7 +803,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                     _ => PlaybackTrackType.Video,
                 },
                 track.Id, track.Title, ValidLanguageTag(track.Language), track.Codec, track.Selected,
-                track.Width, track.Height, track.Bitrate, track.Secondary)).ToArray();
+                track.Width, track.Height, track.Bitrate, track.Secondary, track.IsPicture)).ToArray();
         }
     }
 

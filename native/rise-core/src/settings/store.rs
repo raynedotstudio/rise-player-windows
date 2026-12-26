@@ -17,6 +17,7 @@ use crate::playback::{RecentItem, RecentList};
 
 const RECENTLY_PLAYED: &str = "Player.RecentlyPlayed";
 const SHOW_RECENTLY_PLAYED: &str = "Privacy.ShowRecentMedia";
+const RECENTLY_PLAYED_COUNT: &str = "Privacy.RecentCount";
 const KEEP_POSITIONS: &str = "Privacy.PlaybackPositionHistory";
 const RESUME_BY_ITSELF: &str = "Player.Resume.Auto";
 
@@ -251,7 +252,9 @@ impl Store {
     /// What was played lately, newest first; nothing while the listener does not want that shown.
     pub fn recent(&self) -> RecentList {
         if self.is_on(SHOW_RECENTLY_PLAYED) {
-            self.recent_entries()
+            let mut list = self.recent_entries();
+            list.shorten(self.recent_count());
+            list
         } else {
             RecentList::default()
         }
@@ -264,7 +267,7 @@ impl Store {
             return Ok(());
         }
         let mut list = self.recent_entries();
-        list.record(item);
+        list.record(item, self.recent_count());
         self.store_recent(&list)
     }
 
@@ -290,6 +293,11 @@ impl Store {
 
     fn is_on(&self, key: &str) -> bool {
         self.get(key) == Value::Bool(true)
+    }
+
+    fn recent_count(&self) -> usize {
+        let count = self.get(RECENTLY_PLAYED_COUNT).as_u64();
+        count.and_then(|n| usize::try_from(n).ok()).unwrap_or(0)
     }
 
     fn recent_entries(&self) -> RecentList {
@@ -421,6 +429,26 @@ mod tests {
             album: String::new(),
             is_video: false,
         }
+    }
+
+    #[test]
+    fn the_recent_list_is_as_long_as_was_chosen() {
+        let temp = Temp::new("recent-count");
+        let (mut store, _) = Store::open(&temp.file()).expect("a store");
+        let shown = |store: &Store| store.recent().items().len();
+        for (count, kept) in [(24, 24), (6, 6)] {
+            store
+                .set(RECENTLY_PLAYED_COUNT, &json!(count))
+                .expect("set");
+            for n in 0..30 {
+                store
+                    .recent_record(played(&format!("C:\\{n}.mp3")))
+                    .expect("kept");
+            }
+            assert_eq!(shown(&store), kept);
+        }
+        store.set(RECENTLY_PLAYED_COUNT, &json!(48)).expect("set");
+        assert_eq!(shown(&store), 6);
     }
 
     #[test]

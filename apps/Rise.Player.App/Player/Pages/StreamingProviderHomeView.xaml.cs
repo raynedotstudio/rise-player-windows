@@ -129,7 +129,7 @@ public sealed partial class StreamingProviderHomeView : UserControl
 
     private void OnTrackItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is StreamingTrackRowViewModel track)
+        if (e.ClickedItem is StreamingTrackRowViewModel track && SongClicks.Plays(track))
             track.PlayCommand.Execute(null);
     }
 }

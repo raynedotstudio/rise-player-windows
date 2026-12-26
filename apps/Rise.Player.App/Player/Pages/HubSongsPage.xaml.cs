@@ -50,7 +50,7 @@ public sealed partial class HubSongsPage : UserControl, IHubEmptyAware
 
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry entry) hub.PlayEntry(entry);
+        if (e.ClickedItem is LibraryHubEntry entry && SongClicks.Plays(entry)) hub.PlayEntry(entry);
     }
 
     // Raised by the song menu's Show album and Show artist items, with the song the menu was opened on.

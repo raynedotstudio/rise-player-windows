@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player.Services;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player.Controls;
 
@@ -293,7 +294,7 @@ public sealed partial class PlaybackTransport : UserControl
             Storyboard.SetTargetProperty(animation, property);
             storyboard.Children.Add(animation);
         }
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     // Press-and-hold mutes; a plain click opens the volume flyout. Middle-click mutes immediately.

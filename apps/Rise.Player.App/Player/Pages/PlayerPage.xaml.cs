@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,6 +20,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Windows.System;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -96,6 +98,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         };
         PlayerSettingsStore.Instance.WindowGlazeChanged += OnWindowGlazeChanged;
         PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
+        ApplyLook();
+        Look.Current.PropertyChanged += OnLookChanged;
         WindowLayout.SizeChanged += (_, _) =>
         {
             ApplyResponsiveLayout();
@@ -133,11 +137,13 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         VideoView.AddHandler(UIElement.RightTappedEvent, new RightTappedEventHandler(OnVideoRightTapped), true);
         VideoView.AddHandler(UIElement.TappedEvent, new TappedEventHandler(OnVideoTapped), true);
         VideoView.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(OnVideoDoubleTapped), true);
+        VideoView.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnVideoPointerMoved), true);
         VideoArea.PointerPressed += OnSphericalPointerPressed;
         VideoArea.PointerMoved += OnSphericalPointerMoved;
         VideoArea.PointerReleased += OnSphericalPointerReleased;
         VideoArea.PointerCaptureLost += OnSphericalPointerReleased;
         VideoArea.PointerWheelChanged += OnSphericalPointerWheel;
+        WindowLayout.PointerWheelChanged += OnPlayerPointerWheel;
         foreach (var flyout in menus.Flyouts) TrackFlyout(flyout);
         TrackFlyout(OpenFilesFlyout);
         sidebar.SetActive(isOnScreen);
@@ -284,6 +290,25 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
     }
 
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        ApplyLook();
+        ShowArtworkTint();
+        UpdateMusicNowPlayingShift();
+        UpdateArtworkPlayStateAnimation(animate: true);
+    }
+
+    private void ApplyLook()
+    {
+        MusicArtworkFrame.CornerRadius = MusicArtwork.CornerRadius = new CornerRadius(Look.Current.PlayingCorners);
+        TrackArtist.Visibility = Look.Current.PlayingArtist.ToVisibility();
+        TrackAlbum.Visibility = Look.Current.PlayingAlbum.ToVisibility();
+    }
+
+    // The colour of the cover, for the window behind it and for the visualiser.
+    private Windows.UI.Color? CoverTint =>
+        Look.Current.PlayingTint ? ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme) : null;
+
     private void OnWindowGlazeChanged() => DispatcherQueue.TryEnqueue(ShowArtworkTint);
 
     // The same as the media bar in the content hub.
@@ -293,7 +318,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     // Fades from the last song's colour to this one's, at the strength the user chose for the window's tint.
     private void ShowArtworkTint()
     {
-        var tint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        var tint = CoverTint;
         var opacity = tint is null ? 0 : PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0;
         var brush = ArtworkTintLayer.Fill as SolidColorBrush;
         if (brush is null) ArtworkTintLayer.Fill = brush = new SolidColorBrush(tint ?? Microsoft.UI.Colors.Transparent);
@@ -322,7 +347,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             FadeColour(VisualiserAcrylicBrush, nameof(AcrylicBrush.TintColor), fromVisualiser, VisualiserAcrylicBrush.TintColor),
             fade,
         } };
-        artworkTintStoryboard.Begin();
+        artworkTintStoryboard.Play();
     }
 
     private void UpdateOmbreTheme()
@@ -363,7 +388,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         var acrylic = PlayerThemePalette.Visualiser(WindowLayout.ActualTheme == ElementTheme.Light);
         // It hides the window's background and with it the tint there, so it takes the colour itself.
-        var tint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        var tint = CoverTint;
         VisualiserAcrylicBrush.TintColor = tint ?? ToColor(acrylic.Tint);
         VisualiserAcrylicBrush.FallbackColor = tint ?? ToColor(acrylic.Fallback);
         VisualiserAcrylicBrush.TintOpacity = tint is null ? acrylic.TintOpacity : TintedVisualiserOpacity;
@@ -719,19 +744,99 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void OnVideoTapped(object sender, TappedRoutedEventArgs args)
     {
         if (!ViewModel.HasMedia || args.OriginalSource is TextBox) return;
+        if (ViewModel.IsDiscMenuOpen)
+        {
+            PointInDiscMenu(args.GetPosition(VideoView), click: true);
+            args.Handled = true;
+            return;
+        }
+        if (PlayerSettingsStore.Instance.Choice(SettingKey.PlayerVideoClick) == "Nothing") return;
         TogglePlayPauseWithOverlay();
         args.Handled = true;
     }
 
+    private void PointInDiscMenu(Windows.Foundation.Point at, bool click)
+    {
+        if (VideoView.ActualWidth > 0 && VideoView.ActualHeight > 0)
+            ViewModel.PointInDiscMenu(at.X / VideoView.ActualWidth, at.Y / VideoView.ActualHeight, click);
+    }
+
+    // The button under the pointer lights up in a disc's menu.
+    private void OnVideoPointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (ViewModel.IsDiscMenuOpen) PointInDiscMenu(args.GetCurrentPoint(VideoView).Position, click: false);
+    }
+
+    /// <summary>Takes the keys of a disc's menu while it is on screen. True when it took this one.</summary>
+    internal bool HandleDiscMenuKey(VirtualKey key, DependencyObject behind)
+    {
+        if (!ViewModel.IsDiscMenuOpen) return false;
+        // Someone who moved to a button or slider with the keyboard means that one. The page behind the
+        // player can keep the focus while it is hidden, and that doesn't count.
+        var focused = FocusedElement();
+        if (focused is TextBox or MenuFlyoutItemBase or Control { FocusState: FocusState.Keyboard } &&
+            !IsWithin(focused as DependencyObject, behind)) return false;
+        var press = key switch
+        {
+            VirtualKey.Up => "up",
+            VirtualKey.Down => "down",
+            VirtualKey.Left => "left",
+            VirtualKey.Right => "right",
+            VirtualKey.Enter => "select",
+            VirtualKey.Back => "prev",
+            _ => null,
+        };
+        if (press is null) return false;
+        ViewModel.PressInDiscMenu(press);
+        return true;
+    }
+
     private void OnVideoDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
     {
-        if (!ViewModel.HasMedia || args.OriginalSource is TextBox) return;
+        if (!ViewModel.HasMedia || args.OriginalSource is TextBox || ViewModel.IsDiscMenuOpen) return;
+        var action = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerVideoDoubleClick);
+        args.Handled = true;
+        if (action == "Nothing") return;
+        if (action == "FullScreen")
+        {
+            // The first of the two clicks has already paused or played it.
+            if (PlayerSettingsStore.Instance.Choice(SettingKey.PlayerVideoClick) == "PlayPause") ViewModel.TogglePauseCommand.Execute(null);
+            HideTransportOverlays();
+            ViewModel.ToggleFullScreenCommand.Execute(null);
+            return;
+        }
         var x = args.GetPosition(VideoView).X;
         var isLeft = x < VideoView.ActualWidth / 2;
         if (isLeft) ViewModel.SeekBackCommand.Execute(null);
         else ViewModel.SeekForwardCommand.Execute(null);
         ShowTransportOverlay(isLeft ? SeekBackOverlay : SeekForwardOverlay);
+    }
+
+    // The queue, lyrics and settings scroll with the wheel, so it only counts over the player itself.
+    private void OnPlayerPointerWheel(object sender, PointerRoutedEventArgs args)
+    {
+        if (!ViewModel.HasMedia || IsWithin(args.OriginalSource as DependencyObject, SidebarHost)) return;
+        var isUp = args.GetCurrentPoint(WindowLayout).Properties.MouseWheelDelta > 0;
+        switch (PlayerSettingsStore.Instance.Choice(SettingKey.PlayerWheel))
+        {
+            case "Volume":
+                ViewModel.RunShortcut(isUp ? "volumeUp" : "volumeDown");
+                break;
+            case "Skip":
+                if (isUp) ViewModel.SeekForwardCommand.Execute(null);
+                else ViewModel.SeekBackCommand.Execute(null);
+                ShowTransportOverlay(isUp ? SeekForwardOverlay : SeekBackOverlay);
+                break;
+            default:
+                return;
+        }
         args.Handled = true;
+    }
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject part)
+    {
+        while (element is not null && element != part) element = VisualTreeHelper.GetParent(element);
+        return element is not null;
     }
 
     // Dragging looks around a 360° video; the scroll wheel zooms. Both are ignored for ordinary video.
@@ -776,9 +881,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private readonly Dictionary<UIElement, Microsoft.UI.Xaml.Media.Animation.Storyboard> overlayAnimations = new();
     private Microsoft.UI.Xaml.Media.Animation.Storyboard? artworkScaleStoryboard;
 
+    private double RestingArtworkScale => ViewModel.IsPlaying || !Look.Current.ShrinkWhenPaused ? 1.0 : 0.85;
+
     private void UpdateArtworkPlayStateAnimation(bool animate)
     {
-        var target = ViewModel.IsPlaying ? 1.0 : 0.85;
+        var target = RestingArtworkScale;
         MusicArtworkFrame.Translation = ViewModel.IsPlaying
             ? new System.Numerics.Vector3(0, 0, 32)
             : System.Numerics.Vector3.Zero;
@@ -801,12 +908,13 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         AddOverlayAnimation(sb, MusicArtworkScale, nameof(CompositeTransform.ScaleY), fromY, target, duration, ease);
         artworkScaleStoryboard = sb;
         sb.Completed += (_, _) => { if (artworkScaleStoryboard == sb) artworkScaleStoryboard = null; };
-        sb.Begin();
+        sb.Play();
     }
 
     // Shows one transport overlay with a zoom-in animation and restarts the auto-hide timer.
     private void ShowTransportOverlay(UIElement overlay)
     {
+        if (!Look.Current.ActionSymbols) return;
         HideTransportOverlays(except: overlay);
         if (overlayAnimations.TryGetValue(overlay, out var existing))
         {
@@ -831,7 +939,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             if (overlayAnimations.TryGetValue(overlay, out var current) && current == sb)
                 overlayAnimations.Remove(overlay);
         };
-        sb.Begin();
+        sb.Play();
 
         overlayHideTimer.Stop();
         overlayHideTimer.Start();
@@ -865,7 +973,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
                 overlayAnimations.Remove(overlay);
                 overlay.Visibility = Visibility.Collapsed;
             };
-            sb.Begin();
+            sb.Play();
         }
     }
 
@@ -883,7 +991,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         artworkScaleStoryboard?.Stop();
         artworkScaleStoryboard = null;
 
-        var targetScale = ViewModel.IsPlaying ? 1.0 : 0.85;
+        var targetScale = RestingArtworkScale;
         MusicArtworkFrame.Opacity = 0;
         MusicArtworkScale.ScaleX = 0.82;
         MusicArtworkScale.ScaleY = 0.82;
@@ -918,7 +1026,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         centerTransitionStoryboard = sb;
         sb.Completed += (_, _) => { if (centerTransitionStoryboard == sb) centerTransitionStoryboard = null; };
-        sb.Begin();
+        sb.Play();
     }
 
     internal void AnimateCenterExit()
@@ -948,7 +1056,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         centerTransitionStoryboard = sb;
         sb.Completed += (_, _) => { if (centerTransitionStoryboard == sb) centerTransitionStoryboard = null; };
-        sb.Begin();
+        sb.Play();
     }
 
     internal void ResetCenterVisual()
@@ -1095,7 +1203,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         sb.Children.Add(op);
         element.Opacity = 1;
 
-        sb.Begin();
+        sb.Play();
     }
 
     private void AnimateVisualiserTransition(bool fadeOut)
@@ -1147,7 +1255,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             }
         }
 
-        sb.Begin();
+        sb.Play();
     }
 
     private void UpdateMusicNowPlayingShift()
@@ -1177,7 +1285,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         MusicInfoPanel.Measure(new Windows.Foundation.Size(leftAreaWidth, availableH));
         var stackedInfoHeight = MusicInfoPanel.DesiredSize.Height;
 
-        var layout = MusicNowPlayingLayout.Calculate(leftAreaWidth, availableH, naturalInfoWidth, stackedInfoHeight);
+        var layout = MusicNowPlayingLayout.Calculate(leftAreaWidth, availableH, naturalInfoWidth, stackedInfoHeight,
+            Look.Current.PlayingCoverScale, Look.Current.PlayingDetails);
         ApplyMusicNowPlayingLayout(layout);
     }
 
@@ -1405,6 +1514,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.PlaybackEnded -= OnPlaybackEnded;
         PlayerSettingsStore.Instance.AppThemeChanged -= OnAppThemeChanged;
         PlayerSettingsStore.Instance.WindowGlazeChanged -= OnWindowGlazeChanged;
+        Look.Current.PropertyChanged -= OnLookChanged;
         menus.Hide();
         advancedConsoleWindow?.Close();
         Transport.HideFlyouts();

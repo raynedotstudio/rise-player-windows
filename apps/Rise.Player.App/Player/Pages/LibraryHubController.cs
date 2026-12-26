@@ -72,8 +72,9 @@ public sealed class LibraryHubController
     {
         this.viewModel = viewModel;
         this.kind = kind;
-        sortField = defaultSort;
-        grouping = defaultGrouped ? LibraryGroups.Of(defaultSort) : LibraryGrouping.None;
+        sortField = HubViews.Get($"{kind}.Sort", defaultSort);
+        descending = HubViews.IsOn($"{kind}.Descending", false);
+        grouping = HubViews.Get($"{kind}.Group", defaultGrouped ? LibraryGroups.Of(sortField) : LibraryGrouping.None);
         this.zoom = zoom;
         this.zoomedIn = zoomedIn;
         this.zoomedOut = zoomedOut;
@@ -464,6 +465,9 @@ public sealed class LibraryHubController
         if (grouping == LibraryGroups.Of(sortField)) grouping = LibraryGroups.Of(field);
         sortField = field;
         descending = isDescending;
+        HubViews.Set($"{kind}.Sort", sortField);
+        HubViews.Set($"{kind}.Descending", descending);
+        HubViews.Set($"{kind}.Group", grouping);
         SyncSortMenu();
         Refresh();
     }
@@ -471,6 +475,7 @@ public sealed class LibraryHubController
     private void SetGrouping(LibraryGrouping by)
     {
         grouping = by;
+        HubViews.Set($"{kind}.Group", grouping);
         SyncSortMenu();
         Refresh();
     }

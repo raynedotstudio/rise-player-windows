@@ -2,6 +2,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:player="using:Rise.App.Player">
 
     <StackPanel Spacing="2" HorizontalAlignment="Stretch">
@@ -18,6 +19,38 @@
                     <FontIcon Glyph="&#xE80F;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="StartInContentHubToggle" x:FieldModifier="internal" Toggled="OnStartInContentHubToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_StartPage">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8A5;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Hub.StartPage">
+                    <ComboBoxItem x:Uid="Settings_StartPage_home" Tag="home" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_last" Tag="last" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_search" Tag="search" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_explore" Tag="explore" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_songs" Tag="songs" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_albums" Tag="albums" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_artists" Tag="artists" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_playlists" Tag="playlists" />
+                    <ComboBoxItem x:Uid="Settings_StartPage_videos" Tag="videos" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_WindowOpenAs">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE740;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Window.OpenAs">
+                    <ComboBoxItem x:Uid="Settings_WindowOpenAs_Last" Tag="Last" />
+                    <ComboBoxItem x:Uid="Settings_WindowOpenAs_Default" Tag="Default" />
+                    <ComboBoxItem x:Uid="Settings_WindowOpenAs_Maximised" Tag="Maximised" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_CheckForUpdates">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE895;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="App.CheckForUpdates" />
             </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_DefaultPlayer">
                 <controls:SettingsCard.HeaderIcon>
@@ -38,6 +71,12 @@
                 </controls:SettingsCard.HeaderIcon>
                 <NumberBox x:Name="NoticeTimeoutBox" x:FieldModifier="internal" Minimum="0" Maximum="60" SpinButtonPlacementMode="Compact" MinWidth="180" ValueChanged="OnNoticeTimeoutChanged" />
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ReadingNotice">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8F1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Library.ReadingNotice" />
+            </controls:SettingsCard>
         </StackPanel>
 
         <!-- Privacy -->
@@ -50,6 +89,14 @@
                 </controls:SettingsExpander.HeaderIcon>
                 <ToggleSwitch x:Name="ShowRecentToggle" x:FieldModifier="internal" Toggled="OnShowRecentToggled" />
                 <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_RecentCount">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Privacy.RecentCount">
+                            <ComboBoxItem Content="6" Tag="6" />
+                            <ComboBoxItem Content="12" Tag="12" />
+                            <ComboBoxItem Content="24" Tag="24" />
+                            <ComboBoxItem Content="48" Tag="48" />
+                        </ComboBox>
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_ClearRecentMedia">
                         <Button x:Name="ClearRecentMediaButton" x:Uid="Settings_ClearRecentMediaButton" Click="OnClearRecentMediaClick" />
                     </controls:SettingsCard>

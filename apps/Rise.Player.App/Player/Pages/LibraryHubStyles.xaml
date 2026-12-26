@@ -319,7 +319,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
@@ -351,7 +351,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="160" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Height="160" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="56" />
                 <Image Source="{x:Bind Cover}" Stretch="UniformToFill" />
                 <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" />
@@ -370,7 +370,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="80" Height="80" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Width="80" Height="80" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <playerctl:PlaylistCoverView Playlist="{x:Bind Playlist, Mode=OneTime}" PlaceholderSize="32" />
                 <Image Source="{x:Bind Cover}" Stretch="UniformToFill" />
                 <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" />
@@ -390,7 +390,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Height="{x:Bind Card.VideoArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Height="{x:Bind Card.VideoArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
@@ -417,7 +417,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{x:Bind Card.VideoHorizontalArtWidth, Mode=OneWay}" Height="{x:Bind Card.VideoHorizontalArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Width="{x:Bind Card.VideoHorizontalArtWidth, Mode=OneWay}" Height="{x:Bind Card.VideoHorizontalArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoHorizontalPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
@@ -438,7 +438,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="4" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+            <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                 <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
@@ -464,7 +464,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}">
-                <Grid x:Name="ArtRoot" Width="{x:Bind Card.VerticalArtSize, Mode=OneWay}" Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
+                <Grid x:Name="ArtRoot" Width="{x:Bind Card.VerticalArtSize, Mode=OneWay}" Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}" CornerRadius="{x:Bind local:Look.Current.ArtistCorners, Mode=OneWay}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                     <FontIcon Glyph="&#xE77B;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 </Grid>
@@ -508,7 +508,7 @@
             </Grid.ColumnDefinitions>
             <!-- The photo clips to its circle, so the logo on its rim is a sibling rather than a child. -->
             <Grid Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
-                <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="99" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="{x:Bind local:Look.Current.ArtistCorners, Mode=OneWay}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
                     <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                     <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">

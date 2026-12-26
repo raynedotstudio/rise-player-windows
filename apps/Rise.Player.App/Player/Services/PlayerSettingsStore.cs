@@ -46,6 +46,8 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     {
     }
 
+    /// <summary>Raised with the key of every setting that was stored.</summary>
+    public event Action<string>? Changed;
     public event Action<bool>? NoticePositionChanged;
     public event Action? SidebarLayoutChanged;
     public event Action? InternetArtistArtChanged;
@@ -153,14 +155,14 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public bool WindowGlazeEnabled
     {
         get => Bool(SettingKey.HubWindowGlazeEnabled);
-        set { Write(SettingKey.HubWindowGlazeEnabled, value); WindowGlazeChanged?.Invoke(); }
+        set => Write(SettingKey.HubWindowGlazeEnabled, value);
     }
 
     // A whole percentage, whose limit keeps the glaze from covering the content completely.
     public int WindowGlazeOpacity
     {
         get => Int(SettingKey.HubWindowGlazeOpacity);
-        set { Write(SettingKey.HubWindowGlazeOpacity, value); WindowGlazeChanged?.Invoke(); }
+        set => Write(SettingKey.HubWindowGlazeOpacity, value);
     }
 
     public string HubMaterial
@@ -334,6 +336,25 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
 
     public void ClearResumePositions(string? path = null) => Try(() => File.ResumeClear(path));
 
+    // For the settings that nothing but their control and one place in the app knows of.
+    internal bool IsOn(string key) => Bool(key);
+
+    internal int Number(string key) => Int(key);
+
+    internal string Choice(string key) => Text(key);
+
+    internal void Put(string key, bool value) => Write(key, value);
+
+    internal void Put(string key, int value) => Write(key, value);
+
+    internal void Put(string key, string value) => Write(key, value);
+
+    /// <summary>Forgets what was chosen, so these read as their defaults again.</summary>
+    internal void Reset(IEnumerable<string> keys)
+    {
+        foreach (var key in keys) Store(key, () => File.Remove(key));
+    }
+
     private static bool Bool(string key) => Read(() => File.GetBool(key)) ?? false;
 
     private static int Int(string key) => Read(() => File.GetInt(key)) ?? 0;
@@ -359,15 +380,22 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         catch (Exception ex) { LogFailure(ex); }
     }
 
-    private static void Write(string key, bool value) => Try(() => File.Set(key, value));
+    private static void Write(string key, bool value) => Store(key, () => File.Set(key, value));
 
-    private static void Write(string key, int value) => Try(() => File.Set(key, value));
+    private static void Write(string key, int value) => Store(key, () => File.Set(key, value));
 
-    private static void Write(string key, double value) => Try(() => File.Set(key, value));
+    private static void Write(string key, double value) => Store(key, () => File.Set(key, value));
 
-    private static void Write(string key, string value) => Try(() => File.Set(key, value));
+    private static void Write(string key, string value) => Store(key, () => File.Set(key, value));
 
-    private static void Write(string key, IEnumerable<string> value) => Try(() => File.Set(key, value));
+    private static void Write(string key, IEnumerable<string> value) => Store(key, () => File.Set(key, value));
+
+    private static void Store(string key, Action change)
+    {
+        Try(change);
+        Instance.Changed?.Invoke(key);
+        if (key is SettingKey.HubWindowGlazeEnabled or SettingKey.HubWindowGlazeOpacity) Instance.WindowGlazeChanged?.Invoke();
+    }
 
     private static void LogFailure(Exception ex) => AppLog.Append(LogFile, ex.ToString());
 

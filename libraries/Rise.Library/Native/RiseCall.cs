@@ -37,6 +37,12 @@ public sealed class RiseArguments
         return this;
     }
 
+    public RiseArguments Add(string name, double value)
+    {
+        writer.WriteNumber(name, value);
+        return this;
+    }
+
     public RiseArguments Add(string name, long value)
     {
         writer.WriteNumber(name, value);

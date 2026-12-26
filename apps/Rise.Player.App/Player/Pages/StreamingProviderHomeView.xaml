@@ -117,7 +117,7 @@
                                     Grid.Column="1"
                                     Width="36"
                                     Height="36"
-                                    CornerRadius="4"
+                                    CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}"
                                     Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
                                     BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}"
                                     BorderThickness="1">

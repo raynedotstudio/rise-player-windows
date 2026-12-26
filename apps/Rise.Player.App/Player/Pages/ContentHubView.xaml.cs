@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using Rise.Library.Native;
+using CommunityToolkit.WinUI.Animations;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -105,9 +108,55 @@ public sealed partial class ContentHubView : UserControl
         playerViewModel.PropertyChanged += OnViewModelPropertyChanged;
         HubTitle.Text = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault()?.Content?.ToString() ?? string.Empty;
         ShowHome();
+        ApplyLook();
+        Look.Current.PropertyChanged += OnLookChanged;
+        PlayerSettingsStore.Instance.Changed += OnSettingChanged;
+        ShowStartPage();
         playerViewModel.Run(playerViewModel.EnsureLibraryIndexAsync);
         // Something may already be playing when the hub is first opened.
         Loaded += OnFirstLoaded;
+    }
+
+    // The page chosen for the start, if the sidebar has it. Home is already there for when it does not.
+    private void ShowStartPage()
+    {
+        var page = PlayerSettingsStore.Instance.Choice(SettingKey.HubStartPage);
+        if (page == LastPage) page = PlayerSettingsStore.Instance.Choice(SettingKey.HubLastPage);
+        if (page != "home" && IsLibraryPage(page) && FindSidebarItem(page) is { } item) HubNav.SelectedItem = item;
+    }
+
+    private const string LastPage = "last";
+
+    private static bool IsLibraryPage(string tag) =>
+        tag is "home" or "search" or "explore" or "songs" or "albums" or "artists" or "playlists" or "videos";
+
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();
+
+    private void ApplyLook()
+    {
+        HubMediaBarHost.MaxWidth = Look.Current.BarIsFullWidth ? double.PositiveInfinity : MediaBarWidth;
+        PlaceSidebar();
+        foreach (var part in new UIElement[] { HomeContent, HubFrame })
+        {
+            Implicit.SetShowAnimations(part, Motion.IsOn ? (ImplicitAnimationSet)RootGrid.Resources["HubFadeInAnimation"] : null);
+            Implicit.SetHideAnimations(part, Motion.IsOn ? (ImplicitAnimationSet)RootGrid.Resources["HubFadeOutAnimation"] : null);
+        }
+        ApplyPaneMode();
+    }
+
+    private const double MediaBarWidth = 800;
+
+    private void ApplyPaneMode()
+    {
+        var iconsOnly = PlayerSettingsStore.Instance.Choice(SettingKey.HubPane) == "Icons";
+        HubNav.PaneDisplayMode = iconsOnly ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
+        if (iconsOnly) HubNav.IsPaneOpen = false;
+    }
+
+    private void OnSettingChanged(string key)
+    {
+        if (key == SettingKey.HubPane) ApplyPaneMode();
+        else if (key == SettingKey.HubPlaylistsInPane) RebuildSidebar();
     }
 
     private void OnFirstLoaded(object sender, RoutedEventArgs e)
@@ -193,6 +242,8 @@ public sealed partial class ContentHubView : UserControl
         viewModel.SavedPlaylistsChanged -= OnSavedPlaylistsChanged;
         SongRowControl.ArtistRequested -= OnShowArtistRequested;
         SongRowControl.AlbumRequested -= OnShowAlbumRequested;
+        Look.Current.PropertyChanged -= OnLookChanged;
+        PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
         linkCts?.Cancel();
         linkCts?.Dispose();
         linkCts = null;
@@ -210,6 +261,7 @@ public sealed partial class ContentHubView : UserControl
         "search" => "\uE721",
         "network" => "\uE8CE",
         "cd" => "\uF414",
+        "dvd" => Icons.Dvd,
         "devices" => "\uE88E",
         "explore" => "\uF6FA",
         "songs" => "\uEC4F",
@@ -236,6 +288,7 @@ public sealed partial class ContentHubView : UserControl
     {
         "videos" => "ContentHub_AllVideos",
         "cd" => "ContentHub_AudioCd",
+        "dvd" => "ContentHub_Dvd",
         "search" => "ContentHub_Search",
         _ => "ContentHub_" + char.ToUpperInvariant(id[0]) + id[1..],
     };
@@ -329,7 +382,7 @@ public sealed partial class ContentHubView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(IContentHubHost.HasAudioCd))
+        if (e.PropertyName is nameof(IContentHubHost.HasAudioCd) or nameof(IContentHubHost.HasDvd))
             DispatcherQueue.TryEnqueue(RebuildSidebar);
     }
 
@@ -377,7 +430,7 @@ public sealed partial class ContentHubView : UserControl
         foreach (var section in layout)
         {
             if (!section.Visible) continue;
-            var visibleItems = section.Items.Where(i => i.Visible && (i.Id != "cd" || viewModel.HasAudioCd) && (i.Id != "devices" || ExtensionRegistry.HasDevices)).ToList();
+            var visibleItems = section.Items.Where(i => i.Visible && (i.Id != "cd" || viewModel.HasAudioCd) && (i.Id != "dvd" || viewModel.HasDvd) && (i.Id != "devices" || ExtensionRegistry.HasDevices)).ToList();
             if (visibleItems.Count == 0) continue;
 
             if (section.Id == SidebarLayout.SectionGeneral)
@@ -420,6 +473,7 @@ public sealed partial class ContentHubView : UserControl
     private void AddPlaylistChildren(NavigationViewItem playlistsItem)
     {
         sidebarPlaylists.Clear();
+        if (!PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane)) return;
         playlistsItem.MenuItems.Add(new NavigationViewItem
         {
             Content = Strings.Get("Playlists_NewTitle.Text"),
@@ -458,6 +512,8 @@ public sealed partial class ContentHubView : UserControl
                 ? new FontIcon { Glyph = Glyph(itemId), FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)Application.Current.Resources["MediaPlayerIcons"] }
                 : new FontIcon { Glyph = Glyph(itemId) },
             ContextFlyout = BuildItemMenu(sectionId, itemId),
+            // A video disc opens in the player and has no page of its own.
+            SelectsOnInvoked = itemId != "dvd",
         };
         if (itemId == "playlists") AddPlaylistChildren(item);
         else if (itemId == "devices") AddDeviceChildren(item);
@@ -605,6 +661,7 @@ public sealed partial class ContentHubView : UserControl
             return;
         }
         shownSidebarTag = tag;
+        if (IsLibraryPage(tag)) PlayerSettingsStore.Instance.Put(SettingKey.HubLastPage, tag);
 
         HubTitle.Text = item.Content is Grid ? ItemTitle(tag) : item.Content?.ToString() ?? string.Empty;
         hubBackStack.Clear();
@@ -723,6 +780,12 @@ public sealed partial class ContentHubView : UserControl
             case "addFolders":
                 ShowSettings();
                 settingsView?.ShowLibraryLocations();
+                break;
+            case "dvd" when viewModel.IsInsertedVideoDiscOpen:
+                NowPlayingRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case "dvd":
+                viewModel.OpenDvdCommand.Execute(null);
                 break;
             // Reads the disc again when its page is already open. Otherwise selecting the item opens it.
             case "cd" when shownSidebarTag == "cd":
@@ -1176,7 +1239,7 @@ public sealed partial class ContentHubView : UserControl
             content.Opacity = 0;
             var fadeStoryboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
             fadeStoryboard.Children.Add(Animate(content, "Opacity", 0, 1));
-            fadeStoryboard.Begin();
+            fadeStoryboard.Play();
 
             void StartBackConnected()
             {
@@ -1213,7 +1276,7 @@ public sealed partial class ContentHubView : UserControl
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         storyboard.Children.Add(Animate(content, "Opacity", 0, 1));
         storyboard.Children.Add(Animate(transform, "X", offset, 0));
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation Animate(DependencyObject target, string property, double from, double to)
@@ -1284,7 +1347,7 @@ public sealed partial class ContentHubView : UserControl
     {
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         storyboard.Children.Add(Animate(ArtistTintLayer, "Opacity", ArtistTintLayer.Opacity, to));
-        storyboard.Begin();
+        storyboard.Play();
         sidebar.SetTint((ArtistTintLayer.Fill as SolidColorBrush)?.Color, to);
     }
 
@@ -1372,6 +1435,15 @@ public sealed partial class ContentHubView : UserControl
                 return;
             }
 
+            // A folder with the files of a DVD is a film to play, not a place with songs.
+            var discs = folders.Select(DiscAddress.InFolder).OfType<string>().ToList();
+            if (discs.Count > 0)
+            {
+                HideFolderDropOverlay();
+                await viewModel.OpenAsync(discs);
+                return;
+            }
+
             isAddingDroppedFolders = true;
             ShowFolderDropProgress(folders.Count == 1 ? System.IO.Path.GetFileName(folders[0]) : null);
             await viewModel.AddLibraryFoldersAsync(folders);
@@ -1427,7 +1499,7 @@ public sealed partial class ContentHubView : UserControl
         storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "ScaleY", 0.92, 1, duration, ease));
         storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "TranslateY", 24, 0, duration, ease));
         folderOverlayStoryboard = storyboard;
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private void HideFolderDropOverlay()
@@ -1451,7 +1523,7 @@ public sealed partial class ContentHubView : UserControl
             FolderDropOverlay.Visibility = Visibility.Collapsed;
         };
         folderOverlayStoryboard = storyboard;
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation AnimateWithEase(

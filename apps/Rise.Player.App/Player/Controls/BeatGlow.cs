@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Composition;
@@ -8,7 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Services;
-using Windows.UI.ViewManagement;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player.Controls;
 
@@ -21,8 +22,6 @@ public sealed partial class BeatGlow : UserControl
 {
     // How far the light reaches past each edge of the art, as a share of the art's size.
     private const double Reach = 0.07;
-    // The same rounding as the art in front.
-    private const double ArtRounding = 10;
     private const double FadeInMs = 420;
     private const double FadeOutMs = 320;
     // The light's strength between beats, and at the height of one.
@@ -46,7 +45,6 @@ public sealed partial class BeatGlow : UserControl
     private readonly ShapeVisual outlineVisual;
     private readonly CompositionVisualSurface outlineSurface;
     private readonly DispatcherQueueTimer timer;
-    private readonly UISettings system = new();
     private readonly AudioLevelMeter meter = new();
     private readonly MusicPulse pulse = new();
     private readonly OnScreenWatcher watcher;
@@ -66,7 +64,6 @@ public sealed partial class BeatGlow : UserControl
         var compositor = CompositionTarget.GetCompositorForCurrentThread();
         shadow = compositor.CreateDropShadow();
         outline = compositor.CreateRoundedRectangleGeometry();
-        outline.CornerRadius = new Vector2((float)ArtRounding);
         var filled = compositor.CreateSpriteShape(outline);
         filled.FillBrush = compositor.CreateColorBrush(Microsoft.UI.Colors.Black);
         outlineVisual = compositor.CreateShapeVisual();
@@ -90,9 +87,19 @@ public sealed partial class BeatGlow : UserControl
         timer.Interval = Step;
         timer.Tick += (_, _) => OnStep();
         tint.RegisterPropertyChangedCallback(Border.BorderBrushProperty, (_, _) => WatchAccent());
-        Loaded += (_, _) => WatchAccent();
+        Loaded += (_, _) =>
+        {
+            WatchAccent();
+            Look.Current.PropertyChanged -= OnLookChanged;
+            Look.Current.PropertyChanged += OnLookChanged;
+            ApplyLook();
+        };
         // The brush belongs to the app and would keep a closed player's page alive.
-        Unloaded += (_, _) => StopWatchingAccent();
+        Unloaded += (_, _) =>
+        {
+            StopWatchingAccent();
+            Look.Current.PropertyChanged -= OnLookChanged;
+        };
         watcher = new OnScreenWatcher(this, UpdateDrawing);
     }
 
@@ -109,6 +116,16 @@ public sealed partial class BeatGlow : UserControl
         set => SetValue(ArtSizeProperty, value);
     }
 
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();
+
+    private void ApplyLook()
+    {
+        // The same rounding as the art in front.
+        outline.CornerRadius = new Vector2((float)Look.Current.PlayingCorners);
+        light.IsVisible = Look.Current.Glow != GlowKind.Off;
+        UpdateDrawing();
+    }
+
     private void Reshape()
     {
         var size = new Vector2((float)tint.ActualWidth, (float)tint.ActualHeight);
@@ -119,11 +136,11 @@ public sealed partial class BeatGlow : UserControl
     // Runs only while there is something to see changing.
     private void UpdateDrawing()
     {
-        var canAnimate = system.AnimationsEnabled;
+        var canAnimate = Motion.IsOn && Look.Current.Glow == GlowKind.Beat;
         if (!canAnimate) presence = IsPlaying ? 1 : 0;
         var shouldDraw = canAnimate && watcher.IsOnScreen && (IsPlaying || presence > 0);
         meter.SetRunning(shouldDraw && IsPlaying);
-        if (!shouldDraw && !isDrawing) Show(beat: 0);
+        if (!shouldDraw && (!isDrawing || !canAnimate)) Show(beat: 0);
         if (shouldDraw == isDrawing) return;
         isDrawing = shouldDraw;
         if (shouldDraw)

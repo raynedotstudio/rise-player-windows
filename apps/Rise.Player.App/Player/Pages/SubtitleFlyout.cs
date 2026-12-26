@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player.Services;
 using static Rise.App.Player.TrackFlyoutControls;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -261,7 +262,7 @@ internal sealed class SubtitleFlyout
         Storyboard.SetTargetProperty(animation, "X");
         var slide = new Storyboard();
         slide.Children.Add(animation);
-        slide.Begin();
+        slide.Play();
     }
 
     // Two-letter language of the Windows display language, e.g. "en" or "es".

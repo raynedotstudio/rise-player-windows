@@ -1,9 +1,11 @@
 using System;
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Services;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -26,6 +28,13 @@ public sealed partial class SongRowControl : UserControl
     {
         InitializeComponent();
         SizeChanged += OnSizeChanged;
+        Loaded += (_, _) =>
+        {
+            Look.Current.PropertyChanged -= OnLookChanged;
+            Look.Current.PropertyChanged += OnLookChanged;
+            ApplyLook();
+        };
+        Unloaded += (_, _) => Look.Current.PropertyChanged -= OnLookChanged;
         PointerPressed += OnRowPointerPressed;
         PointerReleased += OnRowPointerReleased;
         PointerCanceled += OnRowPointerReleased;
@@ -61,12 +70,32 @@ public sealed partial class SongRowControl : UserControl
 
     private static void OnShowArtChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is not SongRowControl row) return;
-        bool show = (bool)e.NewValue;
-        row.ArtSlot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        row.IndicatorColumn.Width = show ? new GridLength(32) : new GridLength(0);
-        Grid.SetColumn(row.RowPlayButton, show ? 0 : 1);
-        if (row.entry is not null) _ = row.LoadArtAsync(row.entry);
+        if (d is SongRowControl row) row.PlaceArt();
+    }
+
+    private bool HasArt => ShowArt && Look.Current.RowCovers;
+
+    private void PlaceArt()
+    {
+        var show = HasArt;
+        ArtSlot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        IndicatorColumn.Width = show ? new GridLength(32) : new GridLength(0);
+        Grid.SetColumn(RowPlayButton, show ? 0 : 1);
+        if (entry is not null) _ = LoadArtAsync(entry);
+    }
+
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();
+
+    // Only what differs from last time is touched, as every row does this each time its page is shown.
+    private void ApplyLook()
+    {
+        var look = Look.Current;
+        if (ArtSlot.CornerRadius != look.RowCoverCorners) ArtSlot.CornerRadius = look.RowCoverCorners;
+        if (ShowArt && (ArtSlot.Visibility == Visibility.Visible) != look.RowCovers) PlaceArt();
+        if (level >= 0) ApplyLevel(level);
+        if (VisualTreeHelpers.FindAncestor<ListViewItem>(this) is not { } container) return;
+        if (look.RowHeight is { } height) container.MinHeight = height;
+        else container.ClearValue(MinHeightProperty);
     }
 
     public LibraryHubEntry? Entry
@@ -97,6 +126,7 @@ public sealed partial class SongRowControl : UserControl
         row.RowPlayButton.Foreground = brush;
         row.DurationText.Foreground = brush;
         row.GenreText.Foreground = brush;
+        row.YearText.Foreground = brush;
         row.ArtistText.Foreground = brush;
         row.AlbumText.Foreground = brush;
     }
@@ -112,6 +142,7 @@ public sealed partial class SongRowControl : UserControl
         ArtistText.Text = entry.Artist;
         AlbumText.Text = entry.Album;
         GenreText.Text = entry.Genre;
+        YearText.Text = entry.YearText;
         DurationText.Text = entry.LengthText;
         ArtPlaceholderIcon.Glyph = entry.IsVideo ? VideoPlaceholderGlyph : MusicPlaceholderGlyph;
         _ = LoadArtAsync(entry);
@@ -124,7 +155,7 @@ public sealed partial class SongRowControl : UserControl
     {
         ArtImage.Source = null;
         ArtPlaceholderIcon.Visibility = Visibility.Visible;
-        if (!ShowArt) return;
+        if (!HasArt) return;
         var uri = Uri.TryCreate(source.ArtworkUrl, UriKind.Absolute, out var remoteArt)
             ? remoteArt
             : source.Paths.Count == 0
@@ -153,7 +184,7 @@ public sealed partial class SongRowControl : UserControl
 
     private void ShowPlayButton(bool show)
     {
-        if (ShowArt)
+        if (HasArt)
         {
             ArtImage.Opacity = show ? 0 : 1;
             ArtPlaceholderIcon.Opacity = show ? 0 : 0.6;
@@ -184,7 +215,7 @@ public sealed partial class SongRowControl : UserControl
         AddAnimation(sb, RowPlayButton, "Opacity", targetOpacity, duration, ease);
         AddAnimation(sb, RowPlayScale, "ScaleX", targetScale, duration, ease);
         AddAnimation(sb, RowPlayScale, "ScaleY", targetScale, duration, ease);
-        sb.Begin();
+        sb.Play();
     }
 
     private static void AddAnimation(
@@ -230,12 +261,22 @@ public sealed partial class SongRowControl : UserControl
 
     private void ApplyLevel(int target)
     {
-        bool showAlbum = ShowAlbum && target >= 2;
-        ArtistColumn.Width = target >= 1 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        AlbumColumn.Width = showAlbum ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        GenreColumn.Width = target >= 3 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        ArtistButton.Visibility = target >= 1 ? Visibility.Visible : Visibility.Collapsed;
-        AlbumButton.Visibility = showAlbum ? Visibility.Visible : Visibility.Collapsed;
-        GenreText.Visibility = target >= 3 ? Visibility.Visible : Visibility.Collapsed;
+        var look = Look.Current;
+        Show(ArtistColumn, ArtistButton, look.RowArtist && target >= 1, Shared);
+        Show(AlbumColumn, AlbumButton, look.RowAlbum && ShowAlbum && target >= 2, Shared);
+        Show(GenreColumn, GenreText, look.RowGenre && target >= 3, Shared);
+        Show(YearColumn, YearText, look.RowYear && target >= 2, YearWidth);
+        Show(LengthColumn, DurationText, look.RowLength, GridLength.Auto);
+        LengthColumn.MinWidth = look.RowLength ? LeastLengthWidth : 0;
+    }
+
+    private const double LeastLengthWidth = 54;
+    private static readonly GridLength Shared = new(1, GridUnitType.Star);
+    private static readonly GridLength YearWidth = new(56);
+
+    private static void Show(ColumnDefinition column, FrameworkElement content, bool isShown, GridLength width)
+    {
+        column.Width = isShown ? width : new GridLength(0);
+        content.Visibility = isShown.ToVisibility();
     }
 }

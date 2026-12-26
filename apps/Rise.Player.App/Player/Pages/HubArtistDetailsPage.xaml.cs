@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.Library;
 using Rise.Library.Native;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -395,7 +396,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Color");
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         storyboard.Children.Add(animation);
-        storyboard.Begin();
+        storyboard.Play();
 
         // The fade uses the page colour at increasing alpha, so it blends into the grid background.
         var alphas = new byte[] { 0, 0x60, 0xC0, 0xFF };
@@ -418,7 +419,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         storyboard.Children.Add(animation);
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     // The photo is often on disk already, so it shows as soon as it is read and Apple's colour and video follow.
@@ -612,7 +613,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry song) song.PlayCommand?.Execute(null);
+        if (e.ClickedItem is LibraryHubEntry song && SongClicks.Plays(song)) song.PlayCommand?.Execute(null);
     }
 
     private void PlaySong(LibraryHubEntry song)

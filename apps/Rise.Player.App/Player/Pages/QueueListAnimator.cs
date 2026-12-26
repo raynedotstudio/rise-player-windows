@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -40,7 +41,7 @@ internal sealed class QueueListAnimator
         var slide = new DoubleAnimation { From = SlideDistance, To = 0, Duration = SlideTime, EasingFunction = ease };
         Storyboard.SetTarget(slide, translate);
         Storyboard.SetTargetProperty(slide, "Y");
-        new Storyboard { Children = { fade, slide } }.Begin();
+        new Storyboard { Children = { fade, slide } }.Play();
     }
 
     public void SetWaveformRunning(bool isRunning)

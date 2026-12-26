@@ -7,11 +7,12 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rise_core::media::formats;
+use rise_core::media::{formats, source};
 use rise_core::playback::chapters::{chapters, Chapter};
 use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
 use serde::{Deserialize, Serialize};
 
+use crate::disc::{is_disc, place_in_picture, Disc};
 use crate::meter::{lock, LoudnessMeter};
 use crate::{stream, Event as MpvEvent, Mpv, MpvError};
 
@@ -72,6 +73,8 @@ const OPTIONAL: &[(&str, &str)] = &[
 const DECODER_THREADS: &str = "vd-lavc-threads";
 /// What one thread can be relied on to decode in a second, on a slow processor.
 const PIXELS_PER_THREAD: f64 = 1e8;
+
+const PICTURE_SUBTITLES: &[&str] = &["dvd_subtitle", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"];
 
 const CHROMA_SCALER: &str = "cscale";
 /// The colour of a video larger than this already has more detail than most screens. Enlarging it the plain way looks
@@ -138,8 +141,10 @@ pub struct LoadRequest {
     pub url: Option<String>,
     pub direct: Option<Direct>,
     pub referrer: String,
-    /// The drive or image file of a disc.
+    /// The drive, image file or folder of a disc.
     pub device: Option<String>,
+    /// Whether a disc starts with its menu, if it has one, and not with its longest film.
+    pub disc_menu: bool,
     /// Whether to give a moving spectrum as the picture of a sound.
     pub spectrum: bool,
     pub position_ms: i64,
@@ -213,6 +218,8 @@ pub struct Track {
     pub title: String,
     pub language: String,
     pub codec: String,
+    /// Subtitles that are pictures have no text for a shell to show, so mpv has to draw them.
+    pub is_picture: bool,
     pub selected: bool,
     /// Shown as the second line of subtitles.
     pub secondary: bool,
@@ -547,9 +554,11 @@ impl Player {
             return State::default();
         }
         let mpv = &self.shared.mpv;
+        // A menu has nowhere to seek to.
+        let is_in_menu = session.is_disc() && mpv.is_set("disc-menu-active");
         State {
             playing: !mpv.is_set("pause") && !self.shared.is_over(&session),
-            seekable: mpv.is_set("seekable"),
+            seekable: mpv.is_set("seekable") && !is_in_menu,
             position_ms: self.shared.milliseconds("time-pos"),
             duration_ms: session
                 .duration_ms
@@ -667,6 +676,8 @@ impl Player {
                     title: text("title"),
                     language: text("lang"),
                     codec: text("codec"),
+                    is_picture: kind == TrackKind::Subtitle
+                        && PICTURE_SUBTITLES.contains(&text("codec").as_str()),
                     selected: selected && !secondary,
                     secondary,
                     width: whole("demux-w"),
@@ -681,6 +692,66 @@ impl Player {
     pub fn chapters(&self, duration_ms: f64) -> Vec<Chapter> {
         let list = self.shared.mpv.text("chapter-list");
         chapters(serde_json::from_str(&list).unwrap_or_default(), duration_ms)
+    }
+
+    // ---- Discs ----
+
+    /// The DVD or Blu-ray that is open. `None` when something else is.
+    pub fn disc(&self) -> Option<Disc> {
+        if !lock(&self.shared.session).is_disc() {
+            return None;
+        }
+        let mpv = &self.shared.mpv;
+        let current = mpv.number("current-edition").map(|id| id as u32);
+        let in_menu = mpv.is_set("disc-menu-active");
+        Some(Disc::read(&mpv.text("edition-list"), current, in_menu))
+    }
+
+    /// Plays a title of the disc, by its number.
+    pub fn play_title(&self, number: u32) -> Result<(), MpvError> {
+        let id = number.saturating_sub(1).to_string();
+        let mpv = &self.shared.mpv;
+        // For this disc only. The next one starts by itself.
+        mpv.set_property("file-local-options/edition", &id)?;
+        mpv.set_property("pause", "no")
+    }
+
+    pub fn open_disc_menu(&self) -> Result<(), MpvError> {
+        let mpv = &self.shared.mpv;
+        // On a DVD "menu" is the one of the film that plays, which few have.
+        let is_dvd = mpv.text("path").starts_with("dvd");
+        mpv.command(&["discnav", if is_dvd { "title-menu" } else { "menu" }])?;
+        mpv.set_property("pause", "no")
+    }
+
+    /// Does what a key does in the disc's menu: `up`, `down`, `left`, `right`, `select` or `prev`.
+    pub fn press_in_disc_menu(&self, key: &str) -> Result<(), MpvError> {
+        let mpv = &self.shared.mpv;
+        mpv.command(&["discnav", key])?;
+        // What was chosen only starts while playing.
+        if key == "select" {
+            mpv.set_property("pause", "no")?;
+        }
+        Ok(())
+    }
+
+    /// Points at a place in the disc's menu, or clicks it. `x` and `y` go from 0 to 1 over the view.
+    pub fn point_in_disc_menu(&self, x: f64, y: f64, click: bool) -> Result<(), MpvError> {
+        let mpv = &self.shared.mpv;
+        let of = |name: &str| mpv.number(&format!("osd-dimensions/{name}")).unwrap_or(0.0);
+        let place = (
+            place_in_picture(x, (of("w"), of("ml"), of("mr"))),
+            place_in_picture(y, (of("h"), of("mt"), of("mb"))),
+        );
+        let (Some(x), Some(y)) = place else {
+            return Ok(());
+        };
+        let action = if click { "mouse-click" } else { "mouse-move" };
+        mpv.command(&["discnav", action, &x.to_string(), &y.to_string()])?;
+        if click {
+            mpv.set_property("pause", "no")?;
+        }
+        Ok(())
     }
 
     pub fn metadata(&self) -> Metadata {
@@ -741,6 +812,10 @@ impl NextSong {
 }
 
 impl Session {
+    fn is_disc(&self) -> bool {
+        self.current.as_ref().is_some_and(|s| is_disc(&s.url))
+    }
+
     fn close_item(&mut self) {
         self.open = false;
         self.over = true;
@@ -790,6 +865,8 @@ impl Shared {
             } else if source.url.starts_with("dvd") {
                 self.set(session, "dvd-device", device);
             }
+            let menu = if request.disc_menu { "yes" } else { "no" };
+            self.set(session, "disc-menu", menu);
         }
         let sound_only = match request.kind {
             Kind::File => !formats::is_picture_file(&request.path),
@@ -1273,7 +1350,12 @@ impl Shared {
         }
         session.open = true;
         session.over = false;
-        session.duration_ms = self.milliseconds("duration");
+        // The menu, the film and the extras of a disc each have a length of their own.
+        session.duration_ms = if session.is_disc() {
+            0
+        } else {
+            self.milliseconds("duration")
+        };
         session.easing = None;
         session.fade_out_check = Some(Instant::now());
         if session.smart_volume {
@@ -1472,9 +1554,17 @@ impl Shared {
                 (false, false) => Some(format!("{kind}: {codec}")),
             }
         };
+        let (path, title) = (self.mpv.text("path"), self.mpv.text("metadata/title"));
+        let is_disc = is_disc(&path);
         Metadata {
-            title: self.mpv.text("metadata/title"),
-            media_title: stream::name_for(&self.mpv.text("path"))
+            title: if is_disc {
+                source::title_of_label(&title)
+            } else {
+                title
+            },
+            // Without a label mpv calls a disc by its address.
+            media_title: stream::name_for(&path)
+                .or(is_disc.then(String::new))
                 .unwrap_or_else(|| self.mpv.text("media-title")),
             artist: self.mpv.text("metadata/artist"),
             album: self.mpv.text("metadata/album"),

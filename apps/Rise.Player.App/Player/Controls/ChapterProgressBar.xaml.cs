@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,6 +23,13 @@ public sealed partial class ChapterProgressBar : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => Rebuild();
+        Loaded += (_, _) =>
+        {
+            Look.Current.PropertyChanged -= OnLookChanged;
+            Look.Current.PropertyChanged += OnLookChanged;
+            ApplyLook();
+        };
+        Unloaded += (_, _) => Look.Current.PropertyChanged -= OnLookChanged;
     }
 
     public double[] ChapterPositions
@@ -60,7 +68,9 @@ public sealed partial class ChapterProgressBar : UserControl
             {
                 Minimum = 0,
                 Maximum = 100,
-                Height = 4,
+                Height = Look.Current.SeekBarHeight,
+                // The control's own least height is more than the thin bar's.
+                MinHeight = Look.Current.SeekBarHeight,
                 VerticalAlignment = VerticalAlignment.Center,
                 Value = 0,
             };
@@ -70,6 +80,13 @@ public sealed partial class ChapterProgressBar : UserControl
         }
 
         UpdateProgress();
+    }
+
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();
+
+    private void ApplyLook()
+    {
+        if (segments.Count > 0 && segments[0].Height != Look.Current.SeekBarHeight) Rebuild();
     }
 
     // A step shorter than this is not seen to glide.

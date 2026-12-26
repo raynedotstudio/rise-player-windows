@@ -7,6 +7,7 @@ using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using System;
 using System.ComponentModel;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -93,11 +94,11 @@ public sealed partial class WelcomePage : UserControl
     private void Slide(double from)
     {
         slide?.Stop();
-        if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+        if (!Motion.IsOn) return;
         slide = new Storyboard();
         Add(StepOffset, "X", from, 0);
         Add(StepHost, "Opacity", 0, 1);
-        slide.Begin();
+        slide.Play();
 
         void Add(DependencyObject target, string property, double start, double end)
         {

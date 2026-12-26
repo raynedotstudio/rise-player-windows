@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -10,6 +11,7 @@ using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Windows.UI;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -97,7 +99,7 @@ public sealed partial class MediaSidebar : UserControl
 
     private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        outsideClick = isActive && !viewModel.IsSidebarPinned && shownPage is { } page && !Contains(e.OriginalSource as DependencyObject) && !IsOnPlaybackControls(e)
+        outsideClick = PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerSidebarLightDismiss) && isActive && !viewModel.IsSidebarPinned && shownPage is { } page && !Contains(e.OriginalSource as DependencyObject) && !IsOnPlaybackControls(e)
             ? (e.Pointer.PointerId, page)
             : null;
     }
@@ -159,7 +161,7 @@ public sealed partial class MediaSidebar : UserControl
         Storyboard.SetTarget(opacityFade, WindowTint);
         Storyboard.SetTargetProperty(opacityFade, nameof(Opacity));
         tintFade = new Storyboard { Children = { colourFade, opacityFade } };
-        tintFade.Begin();
+        tintFade.Play();
     }
 
     internal SettleAnimation Motion => motion;

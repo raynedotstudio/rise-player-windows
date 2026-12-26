@@ -145,6 +145,19 @@ fn video_in(folder: &Path) -> Option<DiscKind> {
     }
 }
 
+/// The address that plays the video disc whose files are in a folder, which can be the disc's own
+/// `VIDEO_TS` or `BDMV`.
+pub fn video_address(folder: &Path) -> Option<String> {
+    let is_inside = folder.join("VIDEO_TS.IFO").is_file() || folder.join("index.bdmv").is_file();
+    let above = folder.parent().filter(|_| is_inside);
+    let disc = [Some(folder), above].into_iter().flatten();
+    let (disc, kind) = disc
+        .filter_map(|folder| Some((folder, video_in(folder)?)))
+        .next()?;
+    let scheme = if kind == DiscKind::Dvd { "dvd" } else { "bd" };
+    Some(source::disc_address(scheme, disc.to_str()?, None))
+}
+
 /// Reads the audio CD in a drive. One with only data on it has no tracks.
 pub fn read(drive: &str) -> CoreResult<AudioCd> {
     let disc = Drive::open(drive)?;
@@ -356,6 +369,20 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("rise-disc-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("VIDEO_TS")).expect("folder");
         assert_eq!(video_in(&folder), Some(DiscKind::Dvd));
+        let address = video_address(&folder);
+        assert_eq!(
+            address,
+            Some(source::disc_address(
+                "dvd",
+                folder.to_str().expect("path"),
+                None
+            ))
+        );
+        // The films' own folder stands for the disc.
+        let films = folder.join("VIDEO_TS");
+        assert_eq!(video_address(&films), None);
+        std::fs::write(films.join("VIDEO_TS.IFO"), "").expect("file");
+        assert_eq!(video_address(&films), address);
         std::fs::create_dir_all(folder.join("BDMV")).expect("folder");
         assert_eq!(video_in(&folder), Some(DiscKind::BluRay));
         std::fs::remove_dir_all(&folder).expect("remove");

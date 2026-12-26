@@ -12,6 +12,7 @@ using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Rise.Library;
 using Windows.UI;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -38,6 +39,13 @@ internal sealed partial class HubMediaBar : UserControl
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         CoverView.AspectChanged += (_, _) => UpdateCardShape();
         ActualThemeChanged += (_, _) => RefreshArtworkTint();
+        var hadTint = Look.Current.BarTint;
+        Look.Current.PropertyChanged += (_, _) =>
+        {
+            if (hadTint == Look.Current.BarTint) return;
+            hadTint = Look.Current.BarTint;
+            RefreshArtworkTint();
+        };
         Transport.SettingsRequested += OnTransportSettingsRequested;
         Transport.LyricsRequested += OnTransportLyricsRequested;
         Transport.QueueRequested += OnTransportQueueRequested;
@@ -135,7 +143,7 @@ internal sealed partial class HubMediaBar : UserControl
             barStoryboard = null;
             onCompleted?.Invoke();
         };
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -187,7 +195,7 @@ internal sealed partial class HubMediaBar : UserControl
         Storyboard.SetTargetProperty(animation, "Width");
         cardStoryboard = new Storyboard();
         cardStoryboard.Children.Add(animation);
-        cardStoryboard.Begin();
+        cardStoryboard.Play();
     }
 
     private void RefreshArtworkTint()
@@ -208,7 +216,7 @@ internal sealed partial class HubMediaBar : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             if (version != trackVersion) return;
-            var tint = ArtistArtColor.BackgroundTint(rawColor, ActualTheme == ElementTheme.Light);
+            var tint = ArtistArtColor.BackgroundTint(Look.Current.BarTint ? rawColor : null, ActualTheme == ElementTheme.Light);
             VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri) { DecodePixelWidth = 264, DecodePixelType = DecodePixelType.Logical };
             FadeTint(tint);
         });
@@ -227,6 +235,6 @@ internal sealed partial class HubMediaBar : UserControl
         Storyboard.SetTargetProperty(animation, "TintColor");
         var storyboard = new Storyboard();
         storyboard.Children.Add(animation);
-        storyboard.Begin();
+        storyboard.Play();
     }
 }

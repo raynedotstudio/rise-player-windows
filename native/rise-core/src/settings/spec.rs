@@ -71,6 +71,10 @@ const fn int(default: i64, min: i64, max: i64) -> Spec {
     }
 }
 
+const fn choice(default: &'static str, choices: &'static [&'static str]) -> Spec {
+    Spec::TextChoice { default, choices }
+}
+
 /// The key the resume positions live under.
 pub const RESUME_POSITIONS: &str = "Player.Resume.Positions";
 /// The controls the user arranged. They are used while the preset is `Custom`.
@@ -178,6 +182,46 @@ static SPECS: &[(&str, Spec)] = &[
             choices: &["Default", "Custom"],
         },
     ),
+    (
+        "Player.VolumeStep",
+        Spec::IntChoice {
+            default: 5,
+            choices: &[1, 2, 5, 10],
+        },
+    ),
+    (
+        "Player.Seek.HoldSeconds",
+        Spec::IntChoice {
+            default: 3,
+            choices: &[1, 3, 5, 10],
+        },
+    ),
+    ("Player.Speed.Keep", Spec::Bool(false)),
+    // The kept speed, as a percentage.
+    ("Player.Speed.Percent", int(100, 10, 400)),
+    ("Player.PreviousRestarts", Spec::Bool(false)),
+    ("Player.QueueFolder", Spec::Bool(true)),
+    (
+        "Player.PauseMinimised",
+        choice("Never", &["Never", "Video", "Always"]),
+    ),
+    (
+        "Player.Wheel",
+        choice("Nothing", &["Nothing", "Volume", "Skip"]),
+    ),
+    (
+        "Player.VideoClick",
+        choice("PlayPause", &["PlayPause", "Nothing"]),
+    ),
+    (
+        "Player.VideoDoubleClick",
+        choice("Skip", &["Skip", "FullScreen", "Nothing"]),
+    ),
+    ("Player.DiscStart", choice("Menu", &["Menu", "Film"])),
+    ("Player.Video.Fill", Spec::Bool(false)),
+    ("Player.Video.Hardware", Spec::Bool(true)),
+    ("Player.TimeRemaining", Spec::Bool(false)),
+    ("Player.SidebarLightDismiss", Spec::Bool(true)),
     // Copying an audio CD
     (
         "Cd.Rip.Format",
@@ -249,6 +293,78 @@ static SPECS: &[(&str, Spec)] = &[
     ("Player.ContentHubSidebarWidth", Spec::Length { min: 1 }),
     ("Window.Width", Spec::Length { min: 360 }),
     ("Window.Height", Spec::Length { min: 300 }),
+    // How the app looks
+    ("Look.Animations", Spec::Bool(true)),
+    (
+        "Look.CoverCorners",
+        choice("Slight", &["Square", "Slight", "Round", "Rounder"]),
+    ),
+    ("Look.ArtistShape", choice("Round", &["Round", "Square"])),
+    (
+        "Look.RowHeight",
+        choice("Normal", &["Compact", "Normal", "Roomy"]),
+    ),
+    ("Look.ShadeRows", Spec::Bool(true)),
+    ("Look.RowCovers", Spec::Bool(true)),
+    ("Look.RowArtist", Spec::Bool(true)),
+    ("Look.RowAlbum", Spec::Bool(true)),
+    ("Look.RowGenre", Spec::Bool(true)),
+    ("Look.RowYear", Spec::Bool(false)),
+    ("Look.RowLength", Spec::Bool(true)),
+    ("Look.ServiceLogos", Spec::Bool(true)),
+    ("Look.BarTint", Spec::Bool(true)),
+    ("Look.BarWidth", choice("Centred", &["Centred", "Full"])),
+    (
+        "Look.PlayingCover",
+        choice("Medium", &["Small", "Medium", "Large"]),
+    ),
+    (
+        "Look.PlayingDetails",
+        choice("Auto", &["Auto", "Beside", "Below"]),
+    ),
+    ("Look.PlayingArtist", Spec::Bool(true)),
+    ("Look.PlayingAlbum", Spec::Bool(true)),
+    ("Look.Glow", choice("Beat", &["Off", "Steady", "Beat"])),
+    ("Look.ShrinkWhenPaused", Spec::Bool(true)),
+    ("Look.PlayingTint", Spec::Bool(true)),
+    (
+        "Look.SeekBar",
+        choice("Normal", &["Thin", "Normal", "Thick"]),
+    ),
+    ("Look.ActionSymbols", Spec::Bool(true)),
+    ("App.Font", Spec::Text("")),
+    // The window
+    ("Window.OnTop", Spec::Bool(false)),
+    (
+        "Window.OpenAs",
+        choice("Last", &["Last", "Default", "Maximised"]),
+    ),
+    ("Window.SongInTitle", Spec::Bool(true)),
+    // The library window
+    (
+        "Hub.StartPage",
+        choice(
+            "home",
+            &[
+                "home",
+                "last",
+                "search",
+                "explore",
+                "songs",
+                "albums",
+                "artists",
+                "playlists",
+                "videos",
+            ],
+        ),
+    ),
+    ("Hub.LastPage", Spec::Text("home")),
+    ("Hub.Pane", choice("Auto", &["Auto", "Icons"])),
+    ("Hub.PlaylistsInPane", Spec::Bool(true)),
+    ("Hub.DoubleClickPlays", Spec::Bool(false)),
+    // How each page is sorted and shown, as JSON.
+    ("Hub.Views", Spec::Layout),
+    ("Hub.RememberViews", Spec::Bool(true)),
     // Subtitles
     ("Subtitle.FontSize", int(55, 20, 120)),
     ("Subtitle.TextColour", Spec::Colour("#FFFFFF")),
@@ -265,7 +381,16 @@ static SPECS: &[(&str, Spec)] = &[
     ("Subtitle.BlurRadius", int(6, 0, 30)),
     ("Subtitle.FontFamily", Spec::Text("")),
     // Privacy and internet
+    ("App.CheckForUpdates", Spec::Bool(true)),
+    ("Library.ReadingNotice", Spec::Bool(true)),
     ("Privacy.ShowRecentMedia", Spec::Bool(true)),
+    (
+        "Privacy.RecentCount",
+        Spec::IntChoice {
+            default: 12,
+            choices: &[6, 12, 24, 48],
+        },
+    ),
     ("Privacy.PlaybackPositionHistory", Spec::Bool(true)),
     ("Internet.ArtistArt", Spec::Bool(true)),
     ("Internet.ArtistInfo", Spec::Bool(true)),
@@ -522,6 +647,16 @@ mod tests {
         let before = keys.len();
         keys.dedup();
         assert_eq!(before, keys.len());
+    }
+
+    #[test]
+    fn every_default_is_one_of_the_choices() {
+        for (key, spec) in SPECS {
+            let default = spec.default_value();
+            if !default.is_null() {
+                assert_eq!(spec.normalise(&default), Some(default), "{key}");
+            }
+        }
     }
 
     #[test]

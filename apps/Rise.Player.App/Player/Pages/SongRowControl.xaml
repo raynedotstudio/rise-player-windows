@@ -13,14 +13,15 @@
             <ColumnDefinition x:Name="ArtistColumn" Width="0" />
             <ColumnDefinition x:Name="AlbumColumn" Width="0" />
             <ColumnDefinition x:Name="GenreColumn" Width="0" />
-            <ColumnDefinition Width="Auto" MinWidth="54" />
+            <ColumnDefinition x:Name="YearColumn" Width="0" />
+            <ColumnDefinition x:Name="LengthColumn" Width="Auto" MinWidth="54" />
         </Grid.ColumnDefinitions>
         <Grid.RenderTransform>
             <TranslateTransform x:Name="RootGridTranslateTransform" />
         </Grid.RenderTransform>
 
         <!--  Transparent surface so the whole row, including its padding, receives hover.  -->
-        <Border Grid.ColumnSpan="7" Background="Transparent" />
+        <Border Grid.ColumnSpan="8" Background="Transparent" />
 
         <Border x:Name="ArtSlot" Grid.Column="0" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" CornerRadius="{StaticResource MediaItemCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
             <Grid>
@@ -111,8 +112,18 @@
             Visibility="Collapsed" />
 
         <TextBlock
-            x:Name="DurationText"
+            x:Name="YearText"
             Grid.Column="6"
+            Margin="2,0"
+            VerticalAlignment="Center"
+            FontSize="{StaticResource CaptionTextBlockFontSize}"
+            Opacity="0.7"
+            TextTrimming="CharacterEllipsis"
+            Visibility="Collapsed" />
+
+        <TextBlock
+            x:Name="DurationText"
+            Grid.Column="7"
             Margin="0,0,12,0"
             HorizontalAlignment="Right"
             VerticalAlignment="Center"

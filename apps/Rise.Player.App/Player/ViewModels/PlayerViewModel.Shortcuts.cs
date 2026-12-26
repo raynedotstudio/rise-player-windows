@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -10,7 +11,7 @@ public sealed partial class PlayerViewModel
     /// <summary>The speeds the menu offers, which the slower and faster shortcuts step through.</summary>
     internal static readonly double[] SpeedSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
-    private const int VolumeStep = 5;
+    private static int VolumeStep => PlayerSettingsStore.Instance.Number(SettingKey.PlayerVolumeStep);
 
     /// <summary>Does what a shortcut is for. False when that cannot be done now.</summary>
     /// <param name="id">An action's id, from the shared core.</param>

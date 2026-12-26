@@ -32,7 +32,7 @@ public sealed partial class AlbumArtView : UserControl
     // The media bar and the compact card show the cover at about 100 pixels.
     private const int CompactDecodeSize = 120;
     // The most the now playing page gives its cover (see MusicNowPlayingLayout).
-    private const int FullDecodeSize = 320;
+    private static int FullDecodeSize => (int)(320 * Math.Max(1, Look.Current.PlayingCoverScale));
 
     /// <summary>The largest a cover is shown at, in physical pixels.</summary>
     internal static int LargestShownPixels() => (int)Math.Ceiling(FullDecodeSize * DisplayMetrics.SystemScale());

@@ -595,7 +595,7 @@
     <value>Reset settings?</value>
   </data>
   <data name="Settings_ResetConfirm.Content" xml:space="preserve">
-    <value>This restores appearance and playback preferences to their defaults. This can't be undone.</value>
+    <value>El aspecto y la reproducción volverán a sus valores predeterminados. No se puede deshacer.</value>
   </data>
   <data name="Settings_ResetConfirm.PrimaryButtonText" xml:space="preserve">
     <value>Reset</value>
@@ -789,6 +789,9 @@
   <data name="ContentHub_AudioCd.Content" xml:space="preserve">
     <value>CD de audio</value>
   </data>
+  <data name="ContentHub_Dvd.Content" xml:space="preserve">
+    <value>DVD / Blu-ray</value>
+  </data>
   <data name="ContentHub_Music.Content" xml:space="preserve">
     <value>Música</value>
   </data>
@@ -850,7 +853,7 @@
     <value>Quitar sección completa</value>
   </data>
   <data name="Settings_SectionSidebar.Text" xml:space="preserve">
-    <value>Elementos de la barra lateral</value>
+    <value>Barra lateral</value>
   </data>
   <data name="Settings_SidebarGeneral.Header" xml:space="preserve">
     <value>General</value>
@@ -884,6 +887,9 @@
   </data>
   <data name="Settings_SidebarItem_AudioCd.Header" xml:space="preserve">
     <value>CD de audio</value>
+  </data>
+  <data name="Settings_SidebarItem_Dvd.Header" xml:space="preserve">
+    <value>DVD / Blu-ray</value>
   </data>
   <data name="Settings_SidebarItem_Songs.Header" xml:space="preserve">
     <value>Canciones</value>
@@ -1922,6 +1928,15 @@ n del dispositivo</value>
   </data>
   <data name="Menu_Settings.Text" xml:space="preserve">
     <value>Configuración</value>
+  </data>
+  <data name="Menu_DiscMenu.Text" xml:space="preserve">
+    <value>Menú del disco</value>
+  </data>
+  <data name="Menu_DiscTitles.Text" xml:space="preserve">
+    <value>Títulos</value>
+  </data>
+  <data name="Menu_DiscTitle.Text" xml:space="preserve">
+    <value>Título {0} ({1})</value>
   </data>
   <data name="Menu_Chapters.Text" xml:space="preserve">
     <value>Chapters</value>
@@ -3570,5 +3585,371 @@ n del dispositivo</value>
   </data>
   <data name="Key_NumPad" xml:space="preserve">
     <value>Num {0}</value>
+  </data>
+  <data name="Settings_SeekSeconds_1.Content" xml:space="preserve">
+    <value>1 segundo</value>
+  </data>
+  <data name="Settings_SeekSeconds_3.Content" xml:space="preserve">
+    <value>3 segundos</value>
+  </data>
+  <data name="Settings_StartPage.Header" xml:space="preserve">
+    <value>Página de inicio</value>
+  </data>
+  <data name="Settings_StartPage_home.Content" xml:space="preserve">
+    <value>Inicio</value>
+  </data>
+  <data name="Settings_StartPage_last.Content" xml:space="preserve">
+    <value>Última página usada</value>
+  </data>
+  <data name="Settings_StartPage_search.Content" xml:space="preserve">
+    <value>Buscar</value>
+  </data>
+  <data name="Settings_StartPage_explore.Content" xml:space="preserve">
+    <value>Explorar</value>
+  </data>
+  <data name="Settings_StartPage_songs.Content" xml:space="preserve">
+    <value>Canciones</value>
+  </data>
+  <data name="Settings_StartPage_albums.Content" xml:space="preserve">
+    <value>Álbumes</value>
+  </data>
+  <data name="Settings_StartPage_artists.Content" xml:space="preserve">
+    <value>Artistas</value>
+  </data>
+  <data name="Settings_StartPage_playlists.Content" xml:space="preserve">
+    <value>Listas de reproducción</value>
+  </data>
+  <data name="Settings_StartPage_videos.Content" xml:space="preserve">
+    <value>Vídeos</value>
+  </data>
+  <data name="Settings_WindowOpenAs.Header" xml:space="preserve">
+    <value>Tamaño de la ventana al abrir</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Last.Content" xml:space="preserve">
+    <value>Último tamaño</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Default.Content" xml:space="preserve">
+    <value>Tamaño predeterminado</value>
+  </data>
+  <data name="Settings_WindowOpenAs_Maximised.Content" xml:space="preserve">
+    <value>Maximizada</value>
+  </data>
+  <data name="Settings_CheckForUpdates.Header" xml:space="preserve">
+    <value>Buscar actualizaciones</value>
+  </data>
+  <data name="Settings_CheckForUpdates.Description" xml:space="preserve">
+    <value>Se comprueba cada vez que se inicia la aplicación</value>
+  </data>
+  <data name="Settings_ReadingNotice.Header" xml:space="preserve">
+    <value>Progreso de la biblioteca</value>
+  </data>
+  <data name="Settings_ReadingNotice.Description" xml:space="preserve">
+    <value>Muestra una notificación mientras se lee una biblioteca en streaming</value>
+  </data>
+  <data name="Settings_RecentCount.Header" xml:space="preserve">
+    <value>Número de elementos</value>
+  </data>
+  <data name="Settings_WindowGlazeStrength.Header" xml:space="preserve">
+    <value>Intensidad del tinte</value>
+  </data>
+  <data name="Settings_AppFont.Header" xml:space="preserve">
+    <value>Fuente</value>
+  </data>
+  <data name="Settings_AppFont_Default.Text" xml:space="preserve">
+    <value>Predeterminada</value>
+  </data>
+  <data name="Settings_AppFont_Restart.Text" xml:space="preserve">
+    <value>Reinicia para usar la nueva fuente</value>
+  </data>
+  <data name="Settings_Animations.Header" xml:space="preserve">
+    <value>Animaciones</value>
+  </data>
+  <data name="Settings_WindowOnTop.Header" xml:space="preserve">
+    <value>Siempre visible</value>
+  </data>
+  <data name="Settings_SongInTitle.Header" xml:space="preserve">
+    <value>Mostrar la canción en el título de la ventana</value>
+  </data>
+  <data name="Settings_SongInTitle.Description" xml:space="preserve">
+    <value>Se ve en la barra de tareas y en Alt+Tab</value>
+  </data>
+  <data name="Settings_Window.Header" xml:space="preserve">
+    <value>Ventana</value>
+  </data>
+  <data name="Settings_SectionLibraryLook.Text" xml:space="preserve">
+    <value>Biblioteca</value>
+  </data>
+  <data name="Settings_CoverCorners.Header" xml:space="preserve">
+    <value>Esquinas</value>
+  </data>
+  <data name="Settings_CoverCorners_Square.Content" xml:space="preserve">
+    <value>Rectas</value>
+  </data>
+  <data name="Settings_CoverCorners_Slight.Content" xml:space="preserve">
+    <value>Ligeramente redondeadas</value>
+  </data>
+  <data name="Settings_CoverCorners_Round.Content" xml:space="preserve">
+    <value>Redondeadas</value>
+  </data>
+  <data name="Settings_CoverCorners_Rounder.Content" xml:space="preserve">
+    <value>Muy redondeadas</value>
+  </data>
+  <data name="Settings_ArtistShape.Header" xml:space="preserve">
+    <value>Imágenes de artistas</value>
+  </data>
+  <data name="Settings_ArtistShape_Round.Content" xml:space="preserve">
+    <value>Círculo</value>
+  </data>
+  <data name="Settings_ArtistShape_Square.Content" xml:space="preserve">
+    <value>Igual que las portadas</value>
+  </data>
+  <data name="Settings_ServiceLogos.Header" xml:space="preserve">
+    <value>Logotipos de servicios de streaming</value>
+  </data>
+  <data name="Settings_Covers.Header" xml:space="preserve">
+    <value>Portadas</value>
+  </data>
+  <data name="Settings_RowHeight.Header" xml:space="preserve">
+    <value>Altura de las filas</value>
+  </data>
+  <data name="Settings_RowHeight_Compact.Content" xml:space="preserve">
+    <value>Compacta</value>
+  </data>
+  <data name="Settings_RowHeight_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_RowHeight_Roomy.Content" xml:space="preserve">
+    <value>Alta</value>
+  </data>
+  <data name="Settings_ShadeRows.Header" xml:space="preserve">
+    <value>Sombrear filas alternas</value>
+  </data>
+  <data name="Settings_RowCovers.Header" xml:space="preserve">
+    <value>Portadas</value>
+  </data>
+  <data name="Settings_RowArtist.Header" xml:space="preserve">
+    <value>Artista</value>
+  </data>
+  <data name="Settings_RowAlbum.Header" xml:space="preserve">
+    <value>Álbum</value>
+  </data>
+  <data name="Settings_RowGenre.Header" xml:space="preserve">
+    <value>Género</value>
+  </data>
+  <data name="Settings_RowYear.Header" xml:space="preserve">
+    <value>Año de lanzamiento</value>
+  </data>
+  <data name="Settings_RowLength.Header" xml:space="preserve">
+    <value>Duración</value>
+  </data>
+  <data name="Settings_SongRows.Header" xml:space="preserve">
+    <value>Listas de canciones</value>
+  </data>
+  <data name="Settings_DoubleClickPlays.Header" xml:space="preserve">
+    <value>Doble clic para reproducir canciones</value>
+  </data>
+  <data name="Settings_RememberViews.Header" xml:space="preserve">
+    <value>Recordar cómo se muestran las páginas</value>
+  </data>
+  <data name="Settings_RememberViews.Description" xml:space="preserve">
+    <value>Conserva el orden, la agrupación, el diseño y el tamaño de tarjeta de cada página</value>
+  </data>
+  <data name="Settings_PlayingCover.Header" xml:space="preserve">
+    <value>Tamaño de la portada</value>
+  </data>
+  <data name="Settings_PlayingCover_Small.Content" xml:space="preserve">
+    <value>Pequeño</value>
+  </data>
+  <data name="Settings_PlayingCover_Medium.Content" xml:space="preserve">
+    <value>Mediano</value>
+  </data>
+  <data name="Settings_PlayingCover_Large.Content" xml:space="preserve">
+    <value>Grande</value>
+  </data>
+  <data name="Settings_PlayingDetails.Header" xml:space="preserve">
+    <value>Detalles de la canción</value>
+  </data>
+  <data name="Settings_PlayingDetails_Auto.Content" xml:space="preserve">
+    <value>Automático</value>
+  </data>
+  <data name="Settings_PlayingDetails_Beside.Content" xml:space="preserve">
+    <value>Junto a la portada</value>
+  </data>
+  <data name="Settings_PlayingDetails_Below.Content" xml:space="preserve">
+    <value>Debajo de la portada</value>
+  </data>
+  <data name="Settings_PlayingArtist.Header" xml:space="preserve">
+    <value>Mostrar artista</value>
+  </data>
+  <data name="Settings_PlayingAlbum.Header" xml:space="preserve">
+    <value>Mostrar álbum</value>
+  </data>
+  <data name="Settings_Glow.Header" xml:space="preserve">
+    <value>Resplandor detrás de la portada</value>
+  </data>
+  <data name="Settings_Glow_Off.Content" xml:space="preserve">
+    <value>Desactivado</value>
+  </data>
+  <data name="Settings_Glow_Steady.Content" xml:space="preserve">
+    <value>Constante</value>
+  </data>
+  <data name="Settings_Glow_Beat.Content" xml:space="preserve">
+    <value>Sigue el ritmo</value>
+  </data>
+  <data name="Settings_ShrinkWhenPaused.Header" xml:space="preserve">
+    <value>Reducir la portada en pausa</value>
+  </data>
+  <data name="Settings_PlayingTint.Header" xml:space="preserve">
+    <value>Teñir el fondo con la portada</value>
+  </data>
+  <data name="Settings_PlayingSong.Header" xml:space="preserve">
+    <value>Canción y portada</value>
+  </data>
+  <data name="Settings_BarWidth.Header" xml:space="preserve">
+    <value>Ancho</value>
+  </data>
+  <data name="Settings_BarWidth_Centred.Content" xml:space="preserve">
+    <value>Centrada</value>
+  </data>
+  <data name="Settings_BarWidth_Full.Content" xml:space="preserve">
+    <value>Ancho completo</value>
+  </data>
+  <data name="Settings_BarTint.Header" xml:space="preserve">
+    <value>Teñir con la portada</value>
+  </data>
+  <data name="Settings_MediaBar.Header" xml:space="preserve">
+    <value>Barra multimedia</value>
+  </data>
+  <data name="Settings_SidebarLightDismiss.Header" xml:space="preserve">
+    <value>Cerrar la cola y las letras al hacer clic fuera</value>
+  </data>
+  <data name="Settings_SidebarLightDismiss.Description" xml:space="preserve">
+    <value>Permanecen abiertas si están ancladas</value>
+  </data>
+  <data name="Settings_SeekBar.Header" xml:space="preserve">
+    <value>Barra de progreso</value>
+  </data>
+  <data name="Settings_SeekBar_Thin.Content" xml:space="preserve">
+    <value>Fina</value>
+  </data>
+  <data name="Settings_SeekBar_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_SeekBar_Thick.Content" xml:space="preserve">
+    <value>Gruesa</value>
+  </data>
+  <data name="Settings_TimeRemaining.Header" xml:space="preserve">
+    <value>Mostrar tiempo restante</value>
+  </data>
+  <data name="Settings_ActionSymbols.Header" xml:space="preserve">
+    <value>Mostrar símbolos de reproducción y salto sobre los vídeos</value>
+  </data>
+  <data name="Settings_Pane.Header" xml:space="preserve">
+    <value>Panel de navegación</value>
+  </data>
+  <data name="Settings_Pane_Auto.Content" xml:space="preserve">
+    <value>Automático</value>
+  </data>
+  <data name="Settings_Pane_Icons.Content" xml:space="preserve">
+    <value>Solo iconos</value>
+  </data>
+  <data name="Settings_PlaylistsInPane.Header" xml:space="preserve">
+    <value>Mostrar las listas en el panel de navegación</value>
+  </data>
+  <data name="Settings_SeekHold.Header" xml:space="preserve">
+    <value>Salto al mantener pulsado un botón</value>
+  </data>
+  <data name="Settings_PreviousRestarts.Header" xml:space="preserve">
+    <value>Anterior reinicia primero la canción</value>
+  </data>
+  <data name="Settings_PreviousRestarts.Description" xml:space="preserve">
+    <value>Púlsalo de nuevo antes de 3 segundos para la canción anterior</value>
+  </data>
+  <data name="Settings_SpeedKeep.Header" xml:space="preserve">
+    <value>Mantener la velocidad de reproducción</value>
+  </data>
+  <data name="Settings_SpeedKeep.Description" xml:space="preserve">
+    <value>Usa la última velocidad tras reiniciar</value>
+  </data>
+  <data name="Settings_QueueFolder.Header" xml:space="preserve">
+    <value>Poner en cola el resto de la carpeta</value>
+  </data>
+  <data name="Settings_QueueFolder.Description" xml:space="preserve">
+    <value>Al abrir un solo archivo</value>
+  </data>
+  <data name="Settings_PauseMinimised.Header" xml:space="preserve">
+    <value>Pausar al minimizar</value>
+  </data>
+  <data name="Settings_PauseMinimised_Never.Content" xml:space="preserve">
+    <value>Nunca</value>
+  </data>
+  <data name="Settings_PauseMinimised_Video.Content" xml:space="preserve">
+    <value>Solo vídeos</value>
+  </data>
+  <data name="Settings_PauseMinimised_Always.Content" xml:space="preserve">
+    <value>Siempre</value>
+  </data>
+  <data name="Settings_Wheel.Header" xml:space="preserve">
+    <value>Rueda sobre el reproductor</value>
+  </data>
+  <data name="Settings_Wheel_Nothing.Content" xml:space="preserve">
+    <value>No hace nada</value>
+  </data>
+  <data name="Settings_Wheel_Volume.Content" xml:space="preserve">
+    <value>Cambia el volumen</value>
+  </data>
+  <data name="Settings_Wheel_Skip.Content" xml:space="preserve">
+    <value>Salta atrás o adelante</value>
+  </data>
+  <data name="Settings_VideoClick.Header" xml:space="preserve">
+    <value>Clic en un vídeo</value>
+  </data>
+  <data name="Settings_VideoClick_PlayPause.Content" xml:space="preserve">
+    <value>Reproduce o pausa</value>
+  </data>
+  <data name="Settings_VideoClick_Nothing.Content" xml:space="preserve">
+    <value>No hace nada</value>
+  </data>
+  <data name="Settings_VideoDoubleClick.Header" xml:space="preserve">
+    <value>Doble clic en un vídeo</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_Skip.Content" xml:space="preserve">
+    <value>Salta atrás o adelante</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_FullScreen.Content" xml:space="preserve">
+    <value>Pantalla completa</value>
+  </data>
+  <data name="Settings_VideoDoubleClick_Nothing.Content" xml:space="preserve">
+    <value>No hace nada</value>
+  </data>
+  <data name="Settings_Mouse.Header" xml:space="preserve">
+    <value>Ratón</value>
+  </data>
+  <data name="Settings_VolumeStep.Header" xml:space="preserve">
+    <value>Paso de volumen</value>
+  </data>
+  <data name="Settings_VolumeStep.Description" xml:space="preserve">
+    <value>Para el teclado y la rueda</value>
+  </data>
+  <data name="Settings_VideoFill.Header" xml:space="preserve">
+    <value>Llenar la ventana con el vídeo</value>
+  </data>
+  <data name="Settings_VideoFill.Description" xml:space="preserve">
+    <value>Recorta los bordes si las formas no coinciden</value>
+  </data>
+  <data name="Settings_DiscStart.Header" xml:space="preserve">
+    <value>Empezar los DVD y Blu-ray con</value>
+  </data>
+  <data name="Settings_DiscStart_Menu.Content" xml:space="preserve">
+    <value>Menú del disco</value>
+  </data>
+  <data name="Settings_DiscStart_Film.Content" xml:space="preserve">
+    <value>Película principal</value>
+  </data>
+  <data name="Settings_VideoHardware.Header" xml:space="preserve">
+    <value>Decodificación de vídeo por hardware</value>
+  </data>
+  <data name="Settings_VideoHardware.Description" xml:space="preserve">
+    <value>Desactívala si los vídeos parpadean o muestran colores incorrectos</value>
   </data>
 </root>

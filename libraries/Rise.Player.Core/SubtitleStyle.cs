@@ -21,9 +21,6 @@ public sealed record SubtitleStyle(
 {
     public static SubtitleStyle Default { get; } = new(55, "#FFFFFF", false, "#000000", 3, 2, true, "#000000", 75, 22);
 
-    /// <summary>The app draws the subtitles itself, so mpv's own drawing is switched off.</summary>
-    public static string MpvVisibility => "no";
-
     /// <summary>The mpv properties to set for this look, as name and value.</summary>
     public string[][] ToMpvProperties() => Ask("settings.subtitleProperties", With("style", this, Json.SubtitleStyle), Json.StringArrayArray)!;
 }

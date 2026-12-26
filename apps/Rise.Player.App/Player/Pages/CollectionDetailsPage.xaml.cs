@@ -13,6 +13,7 @@ using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Rise.Library;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -250,7 +251,7 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry song) PlaySong(song);
+        if (e.ClickedItem is LibraryHubEntry song && SongClicks.Plays(song)) PlaySong(song);
     }
 
     // Plays the song within the collection, so the songs after it follow.
@@ -340,7 +341,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         Storyboard.SetTargetProperty(animation, "Color");
         var storyboard = new Storyboard();
         storyboard.Children.Add(animation);
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     // The fade uses the page colour at increasing alpha, so it blends into the grid background.
@@ -364,7 +365,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         Storyboard.SetTargetProperty(animation, "Opacity");
         var storyboard = new Storyboard();
         storyboard.Children.Add(animation);
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     // Plays motion art on the cover. The still picture stays underneath until the first frame is ready.

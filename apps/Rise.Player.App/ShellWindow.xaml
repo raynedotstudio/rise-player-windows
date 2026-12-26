@@ -60,6 +60,7 @@
             </Grid.RenderTransform>
             <SystemBackdropElement x:Name="NowPlayingBackdrop" />
             <ContentControl x:Name="NowPlayingHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            <ProgressRing Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="{x:Bind ViewModel.IsOpeningVideoDisc, Mode=OneWay}" />
         </Grid>
         <Grid x:Name="PlayerTitleBarHost" VerticalAlignment="Top">
             <Grid.RenderTransform>

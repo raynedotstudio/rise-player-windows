@@ -189,10 +189,9 @@ public sealed partial class PlayerViewModel
     private async Task ScanFolderInBackgroundAsync(string targetFile, int scanToken)
     {
         var dir = Path.GetDirectoryName(targetFile);
-        if (string.IsNullOrWhiteSpace(dir)) return;
-
         var folderFiles = await Task.Run(() =>
         {
+            if (string.IsNullOrWhiteSpace(dir)) return Array.Empty<string>();
             try
             {
                 return MediaFormats.FilesIn(dir);
@@ -205,7 +204,12 @@ public sealed partial class PlayerViewModel
         });
 
         if (disposed || scanToken != folderScanVersion) return;
-        if (!queue.FillFromFolder(targetFile, folderFiles, IsShuffling)) return;
+        if (!queue.FillFromFolder(targetFile, folderFiles, IsShuffling))
+        {
+            // It really is alone, and one song cannot shuffle.
+            if (!queue.HasMultiple) IsShuffling = false;
+            return;
+        }
         RebuildQueueItems();
         NotifyNavigation();
     }

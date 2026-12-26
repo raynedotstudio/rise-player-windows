@@ -4,6 +4,7 @@
 use serde::Serialize;
 use url::Url;
 
+use super::disc_image;
 use super::formats::{self, SourceKind};
 use crate::streaming::apple::link::{self, DEFAULT_STOREFRONT};
 use crate::streaming::links;
@@ -139,6 +140,8 @@ pub fn display_name(path: &str) -> String {
             _ => "DVD Video",
         };
         return match disc_of(path).device {
+            // The files of a disc in a folder.
+            Some(device) if drive_name(&device).is_none() => file_name(&device).to_owned(),
             Some(device) => format!("{name} ({device})"),
             None => name.into(),
         };
@@ -151,8 +154,38 @@ pub fn display_name(path: &str) -> String {
             return url.into();
         }
     }
+    file_name(path).to_owned()
+}
+
+fn file_name(path: &str) -> &str {
     let is_separator = |c| c == '/' || (cfg!(windows) && c == '\\');
-    path.rsplit(is_separator).next().unwrap_or(path).to_owned()
+    path.rsplit(is_separator).next().unwrap_or(path)
+}
+
+/// The scheme that plays the image of a disc.
+pub fn image_scheme(path: &str) -> &'static str {
+    if disc_image::is_blu_ray(path) {
+        "bd"
+    } else {
+        "dvd"
+    }
+}
+
+/// A disc's own name as a title: `THE_LONG_FILM` is The Long Film.
+pub fn title_of_label(label: &str) -> String {
+    let is_shouted = !label.contains(char::is_lowercase);
+    let word = |word: &str| {
+        let mut letters = word.chars();
+        match letters.next() {
+            // Numbers and the like stay as they are, as do parts such as D1.
+            Some(first) if is_shouted && word.chars().all(char::is_alphabetic) => {
+                first.to_string() + &letters.as_str().to_lowercase()
+            }
+            _ => word.to_owned(),
+        }
+    };
+    let words = label.split(['_', ' ']).filter(|word| !word.is_empty());
+    words.map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// A page anyone can open for an online item: the song's on its service, or its YouTube link.
@@ -206,10 +239,12 @@ pub fn disc_of(address: &str) -> Disc {
     disc
 }
 
-/// The address of a disc, or of one track on it.
+/// The address of a disc, or of one track on it. The device can be a folder with the disc's files.
 pub fn disc_address(scheme: &str, device: &str, track: Option<u32>) -> String {
     let device =
         drive_name(device).unwrap_or_else(|| device.trim().trim_end_matches('\\').to_owned());
+    // What would end the device's name, or be decoded in it.
+    let device = device.replace('%', "%25").replace('&', "%26");
     let track = track.map_or(String::new(), |track| format!("&track={track}"));
     format!("{scheme}://?device={device}{track}")
 }
@@ -322,6 +357,23 @@ mod tests {
         let disc = disc_of(&disc_address("dvd", "/dev/sr0", None));
         assert_eq!(disc.device.as_deref(), Some("/dev/sr0"));
         assert_eq!(disc_of("cdda://?track=100&device=E%3A").track, None);
+        for folder in ["/films/You & Me 100%", "/films/a?b=c"] {
+            let disc = disc_of(&disc_address("dvd", folder, None));
+            assert_eq!(disc.device.as_deref(), Some(folder));
+        }
+    }
+
+    #[test]
+    fn a_disc_is_named_after_its_label() {
+        for (label, title) in [
+            ("THE_LONG_FILM", "The Long Film"),
+            ("FILM_D1", "Film D1"),
+            ("My film_2", "My film 2"),
+            ("", ""),
+        ] {
+            assert_eq!(title_of_label(label), title);
+        }
+        assert_eq!(display_name("dvd://?device=/films/Holiday"), "Holiday");
         assert_eq!(drive_name("Drive"), None);
     }
 }

@@ -310,6 +310,8 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         // The audio CD in a drive, as `{discId, text, tracks}`.
         "cd.read" => json_buffer(&rise_system::cd::read(a.text("device")?)?),
         "cd.drives" => json_buffer(&rise_system::cd::drives()),
+        // The address that plays the video disc in a folder. `null` when there is none.
+        "cd.inFolder" => json_buffer(&rise_system::cd::video_address(Path::new(a.text("path")?))),
         "cd.discIn" => json_buffer(&rise_system::cd::disc_in(a.text("drive")?)),
         // Where libmpv is, for what is not given it: looping videos, except on Windows.
         "mpv.useLibrary" => {

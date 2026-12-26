@@ -6,6 +6,13 @@ namespace Rise.App.Player.Helpers;
 
 internal static class VisualTreeHelpers
 {
+    internal static T? FindAncestor<T>(DependencyObject element) where T : DependencyObject
+    {
+        for (var above = VisualTreeHelper.GetParent(element); above is not null; above = VisualTreeHelper.GetParent(above))
+            if (above is T found) return found;
+        return null;
+    }
+
     internal static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject =>
         FindDescendant<T>(root, _ => true);
 

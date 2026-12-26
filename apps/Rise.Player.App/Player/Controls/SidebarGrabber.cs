@@ -78,7 +78,7 @@ internal static class SidebarGrabber
         if (VisualTreeHelpers.FindDescendant<FrameworkElement>(edge, static part => part.Name == "RootGrid") is not { } layer ||
             VisualTreeHelpers.FindDescendant<FrameworkElement>(edge, static part => part.Name == "PART_Thumb") is not { } thumb)
             return;
-        var animate = !instantly && System.AnimationsEnabled;
+        var animate = !instantly && Motion.IsOn;
         layer.OpacityTransition = animate ? new ScalarTransition { Duration = Duration } : null;
         thumb.ScaleTransition = animate ? new Vector3Transition { Duration = Duration } : null;
         thumb.CenterPoint = new Vector3(thumb.ActualSize / 2, 0);

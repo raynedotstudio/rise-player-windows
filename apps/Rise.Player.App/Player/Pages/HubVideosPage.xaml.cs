@@ -15,11 +15,11 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
     private readonly LibraryHubController hub;
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
-    private bool showThumbnail = true;
-    private bool showTitle = true;
-    private bool showDuration = true;
+    private bool showThumbnail = HubViews.IsOn("Videos.Thumbnail", true);
+    private bool showTitle = HubViews.IsOn("Videos.Title", true);
+    private bool showDuration = HubViews.IsOn("Videos.Duration", true);
     private bool horizontalCards;
-    private LibraryCardSize cardSize = LibraryCardSize.Small;
+    private LibraryCardSize cardSize = HubViews.Get("Videos.Size", LibraryCardSize.Small);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
@@ -49,6 +49,8 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
             (Strings.Get("Hub_Sort_DateModified"), LibrarySortField.Modified),
             (Strings.Get("Hub_Sort_Length"), LibrarySortField.Length));
         ViewButton.Flyout = BuildViewMenu();
+        HubViews.RestoreLayout(CardStyleSwitch, "Videos");
+        ApplyAllCards();
         hub.EntriesRefreshed += (_, _) => ApplyAllCards();
         ZoomedInList.ContainerContentChanging += OnVideoContainerContentChanging;
     }
@@ -56,10 +58,10 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
     private MenuFlyout BuildViewMenu()
     {
         var flyout = new MenuFlyout();
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Thumbnail"), showThumbnail, value => showThumbnail = value, ApplyAllCards));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => showTitle = value, ApplyAllCards));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Duration"), showDuration, value => showDuration = value, ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { cardSize = value; ApplyAllCards(); });
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Thumbnail"), showThumbnail, value => HubViews.Set("Videos.Thumbnail", showThumbnail = value), ApplyAllCards));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Videos.Title", showTitle = value), ApplyAllCards));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Duration"), showDuration, value => HubViews.Set("Videos.Duration", showDuration = value), ApplyAllCards));
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Videos.Size", cardSize = value); ApplyAllCards(); });
         return flyout;
     }
 
@@ -73,6 +75,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
     {
         if (ZoomedInList is null || CardStyleSwitch is null) return;
         SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
+        HubViews.KeepLayout(CardStyleSwitch, "Videos");
     }
 
     private void ApplyAllCards()

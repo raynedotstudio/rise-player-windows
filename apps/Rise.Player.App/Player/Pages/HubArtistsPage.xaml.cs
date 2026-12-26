@@ -27,12 +27,12 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private CancellationTokenSource? loadCts;
-    private bool showArt = true;
-    private bool showLogo;
-    private bool showTitle = true;
-    private bool showTrackCount = true;
+    private bool showArt = HubViews.IsOn("Artists.Art", true);
+    private bool showLogo = HubViews.IsOn("Artists.Logo", false);
+    private bool showTitle = HubViews.IsOn("Artists.Title", true);
+    private bool showTrackCount = HubViews.IsOn("Artists.TrackCount", true);
     private bool horizontalCards;
-    private LibraryCardSize cardSize = LibraryCardSize.Medium;
+    private LibraryCardSize cardSize = HubViews.Get("Artists.Size", LibraryCardSize.Medium);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
@@ -70,22 +70,24 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
             (Strings.Get("Hub_Sort_Name"), LibrarySortField.Title),
             (Strings.Get("Hub_Sort_NumberOfTracks"), LibrarySortField.TrackCount));
         ViewButton.Flyout = BuildViewMenu();
+        HubViews.RestoreLayout(CardStyleSwitch, "Artists");
+        ApplyAllCards();
     }
 
     private MenuFlyout BuildViewMenu()
     {
         var flyout = new MenuFlyout();
 
-        var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistArt"), showArt, value => showArt = value, ApplyAllCards, () => showTitle);
-        var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => showTitle = value, ApplyAllCards, () => showArt);
-        var logo = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistLogo"), showLogo, value => showLogo = value, ApplyAllCards);
+        var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistArt"), showArt, value => HubViews.Set("Artists.Art", showArt = value), ApplyAllCards, () => showTitle);
+        var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Artists.Title", showTitle = value), ApplyAllCards, () => showArt);
+        var logo = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistLogo"), showLogo, value => HubViews.Set("Artists.Logo", showLogo = value), ApplyAllCards);
         flyout.Items.Add(art);
         flyout.Items.Add(title);
         flyout.Items.Add(logo);
         flyout.Items.Add(new MenuFlyoutSeparator());
-        var tracks = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => showTrackCount = value, ApplyAllCards);
+        var tracks = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => HubViews.Set("Artists.TrackCount", showTrackCount = value), ApplyAllCards);
         flyout.Items.Add(tracks);
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { cardSize = value; ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Artists.Size", cardSize = value); ApplyAllCards(); });
 
         return flyout;
     }
@@ -102,6 +104,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     {
         if (ZoomedInList is null) return;
         SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
+        HubViews.KeepLayout(CardStyleSwitch, "Artists");
     }
 
     private void ApplyAllCards()

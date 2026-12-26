@@ -288,12 +288,14 @@ mod sys {
                 )
             }));
         }
-        if asked.hProcess.is_invalid() {
+        // Copied out first, as 32-bit Windows packs the structure and its fields cannot be borrowed there.
+        let process = asked.hProcess;
+        if process.is_invalid() {
             return Err(failed("Failed to start Recovery/DFU USB driver installer."));
         }
         // SAFETY: Windows gave this handle to the caller, and it is closed once.
-        let _owner = unsafe { OwnedHandle::from_raw_handle(asked.hProcess.0) };
-        wait(asked.hProcess, goes_on)
+        let _owner = unsafe { OwnedHandle::from_raw_handle(process.0) };
+        wait(process, goes_on)
     }
 
     fn wait(

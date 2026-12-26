@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI.ViewManagement;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -53,7 +54,7 @@ internal sealed class CoverCollageAnimator
     /// <summary>Starts animating <paramref name="grid"/>, or returns null when there is nothing to animate or motion is off.</summary>
     internal static CoverCollageAnimator? Start(Grid grid, IReadOnlyList<ImageSource> covers)
     {
-        if (covers.Count < 2 || grid.Children.Count < 2 || !new UISettings().AnimationsEnabled) return null;
+        if (covers.Count < 2 || grid.Children.Count < 2 || !Motion.IsOn) return null;
         var animator = new CoverCollageAnimator(grid, covers);
         if (grid.IsLoaded) animator.Resume();
         return animator;

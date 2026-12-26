@@ -221,6 +221,8 @@ pub(crate) mod tests {
         if cfg!(windows) {
             let system = if cfg!(target_arch = "aarch64") {
                 "ARM64"
+            } else if cfg!(target_arch = "x86") {
+                "x86"
             } else {
                 "x64"
             };

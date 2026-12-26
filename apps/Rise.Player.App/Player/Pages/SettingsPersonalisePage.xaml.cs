@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Windows.UI;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -29,6 +30,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
     {
         if (width <= 0) return;
         ResponsiveWidth.SetMinimum(ThemeCombo, 180, width);
+        ResponsiveWidth.SetMinimum(AppFontCombo, 180, width);
         ResponsiveWidth.SetMinimum(AccentColourCombo, 180, width);
         ResponsiveWidth.SetMinimum(WindowBackgroundCombo, 180, width);
         ResponsiveWidth.SetMinimum(VisualisationCombo, 180, width);
@@ -82,6 +84,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
             AcrylicOpacitySlider.Value = Preferences.AcrylicOpacity;
             UpdateAcrylicOpacityVisibility();
             WindowGlazeToggle.IsOn = Preferences.WindowGlazeEnabled;
+            FillFonts();
             ShowControlsWhenPausedToggle.IsOn = Preferences.ControlsShowWhenPaused;
             ComboBoxTagHelper.SelectByTag(DismissControlsCombo, Preferences.ControlsDismissSeconds.ToString(), selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(VisualisationCombo, ViewModel.Visualisation.ToString(), selectFirstWhenMissing: true);
@@ -89,6 +92,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
             ComboBoxTagHelper.SelectByTag(VisualiserColourSourceCombo, Preferences.VisualiserColourSource, selectFirstWhenMissing: true);
             RebuildCustomColourSwatches();
             SyncSidebarToggles();
+            FillFonts();
         }
         finally
         {
@@ -120,6 +124,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
             (SidebarDevicesToggle, SidebarDevicesCard, "devices"),
             (SidebarNetworkToggle, SidebarNetworkCard, "network"),
             (SidebarAudioCdToggle, SidebarAudioCdCard, "cd"),
+            (SidebarDvdToggle, SidebarDvdCard, "dvd"),
             (SidebarSearchToggle, SidebarSearchCard, "search"));
         SidebarDevicesCard.Visibility = ExtensionRegistry.HasDevices.ToVisibility();
         SetSidebarSection(layout, SidebarLayout.SectionMusic, SidebarMusicToggle, SidebarMusicExpander, SidebarMusicHeaderToggle,
@@ -187,6 +192,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
         "devices" => SidebarDevicesToggle,
         "network" => SidebarNetworkToggle,
         "cd" => SidebarAudioCdToggle,
+        "dvd" => SidebarDvdToggle,
         "search" => SidebarSearchToggle,
         "explore" => SidebarExploreToggle,
         "songs" => SidebarSongsToggle,
@@ -282,6 +288,35 @@ public sealed partial class SettingsPersonalisePage : UserControl
     {
         if (initializing) return;
         Preferences.AcrylicOpacity = (int)Math.Round(e.NewValue);
+    }
+
+    // Every installed font is only listed once the list is opened, as there can be hundreds.
+    private void FillFonts()
+    {
+        var chosen = PlayerSettingsStore.Instance.Choice(SettingKey.AppFont);
+        if (AppFontCombo.Items.Count == 0)
+        {
+            AppFontCombo.Items.Add(new ComboBoxItem { Content = Strings.Get("Settings_AppFont_Default.Text"), Tag = "" });
+            if (chosen.Length > 0) AppFontCombo.Items.Add(new ComboBoxItem { Content = chosen, Tag = chosen });
+            AppFontCombo.DropDownOpened += OnAppFontsOpened;
+        }
+        ComboBoxTagHelper.SelectByTag(AppFontCombo, chosen, selectFirstWhenMissing: true);
+    }
+
+    private void OnAppFontsOpened(object? sender, object e)
+    {
+        AppFontCombo.DropDownOpened -= OnAppFontsOpened;
+        var listed = AppFontCombo.Items.OfType<ComboBoxItem>().Select(item => item.Tag as string).ToHashSet();
+        foreach (var family in SettingsTextPage.InstalledFontFamilies())
+            if (!listed.Contains(family)) AppFontCombo.Items.Add(new ComboBoxItem { Content = family, Tag = family });
+    }
+
+    // The font is part of every control's style, which is read once.
+    private void OnAppFontChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (initializing || AppFontCombo.SelectedItem is not ComboBoxItem { Tag: string family }) return;
+        PlayerSettingsStore.Instance.Put(SettingKey.AppFont, family);
+        ViewModel.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));
     }
 
     private void OnWindowGlazeToggled(object sender, RoutedEventArgs e)

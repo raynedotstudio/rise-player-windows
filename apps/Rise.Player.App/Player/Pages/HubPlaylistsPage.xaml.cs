@@ -84,8 +84,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     // Set until the service has answered, so the page does not say it is empty and then fill up.
     private bool awaitingStreamed = true;
     private CancellationTokenSource? streamedCts;
-    private bool sortDescending;
-    private LibraryGrouping grouping = LibraryGrouping.None;
+    private bool sortDescending = HubViews.IsOn("Playlists.Descending", false);
+    private LibraryGrouping grouping = HubViews.Get("Playlists.Group", LibraryGrouping.None);
     private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
     private readonly ContentUnavailableView noMatches;
     private bool isEmpty = true;
@@ -108,7 +108,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         filterMenu.Opening += (_, _) => FillFilterMenu(filterMenu.Items);
         FilterButton.Flyout = filterMenu;
         noMatches = LibraryFilterMenu.AddNoMatchesView((Grid)Content, 2, ClearFilter);
-        SortByText.Text = Strings.Get("Hub_Sort_Ascending");
+        SortByText.Text = Strings.Get(sortDescending ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
+        HubViews.RestoreLayout(CardStyleSwitch, "Playlists");
         viewModel.SavedPlaylistsChanged += () => DispatcherQueue.TryEnqueue(() => viewModel.Run(RefreshAsync));
         Loaded += (_, _) =>
         {
@@ -232,6 +233,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     {
         if (PlaylistGrid is null) return;
         PlaylistGrid.ItemTemplate = (DataTemplate)Application.Current.Resources[CardStyleSwitch.SelectedIndex == 1 ? "SharedHorizontalPlaylistCardTemplate" : "SharedPlaylistCardTemplate"];
+        HubViews.KeepLayout(CardStyleSwitch, "Playlists");
     }
 
     private MenuFlyout BuildSortMenu()
@@ -248,7 +250,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         foreach (var (by, text) in new[] { (LibraryGrouping.None, "Hub_GroupBy_None"), (LibraryGrouping.Title, "Hub_Sort_Name"), (LibraryGrouping.Source, "Hub_Source") })
         {
             var item = new RadioMenuFlyoutItem { Text = Strings.Get(text), GroupName = "PlaylistGroupBy", IsChecked = by == grouping };
-            item.Click += (_, _) => { grouping = by; ShowCards(); };
+            item.Click += (_, _) => { HubViews.Set("Playlists.Group", grouping = by); ShowCards(); };
             groupBy.Items.Add(item);
             groupItems[by] = item;
         }
@@ -268,6 +270,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     private void SetSortDescending(bool value)
     {
         sortDescending = value;
+        HubViews.Set("Playlists.Descending", value);
         SyncSortMenu();
         SortByText.Text = Strings.Get(value ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
         ShowCards();

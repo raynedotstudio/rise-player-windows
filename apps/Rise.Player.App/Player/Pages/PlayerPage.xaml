@@ -113,7 +113,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <playerctl:BeatGlow x:Name="MusicGlow" ArtSize="320" HorizontalAlignment="Center" VerticalAlignment="Center" IsPlaying="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}" />
-            <Border x:Name="MusicArtworkFrame" CornerRadius="10" Width="320" Height="320" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+            <Border x:Name="MusicArtworkFrame" Width="320" Height="320" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
                 <Border.Shadow>
                     <ThemeShadow />
                 </Border.Shadow>
@@ -121,7 +121,7 @@
                     <CompositeTransform x:Name="MusicArtworkScale" ScaleX="1" ScaleY="1" />
                 </Border.RenderTransform>
                 <Grid>
-                    <player:AlbumArtView x:Name="MusicArtwork" CornerRadius="10" Width="320" Height="320" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
+                    <player:AlbumArtView x:Name="MusicArtwork" Width="320" Height="320" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
                     <playerctl:SourcePill Margin="12" IconSize="28" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
                 </Grid>
             </Border>

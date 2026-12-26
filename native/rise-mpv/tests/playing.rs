@@ -39,6 +39,8 @@ fn library() -> Option<PathBuf> {
 fn library() -> Option<PathBuf> {
     let architecture = if cfg!(target_arch = "aarch64") {
         "ARM64"
+    } else if cfg!(target_arch = "x86") {
+        "x86"
     } else {
         "x64"
     };
@@ -502,4 +504,123 @@ fn a_file_is_converted_whole_or_not_at_all() {
     assert!(matches!(failed, Err(ConvertError::Failed(_))), "{failed:?}");
     assert_eq!(files(), 1);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A DVD with a menu, a red film of 14 seconds and a green extra of 11.
+fn disc(menu: bool) -> LoadRequest {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/two-titles.iso");
+    LoadRequest {
+        kind: Kind::Disc,
+        url: Some("dvd://".to_owned()),
+        device: Some(path.to_owned()),
+        disc_menu: menu,
+        ..request(path)
+    }
+}
+
+/// Opens the disc, unless this libmpv cannot play it. Distributions often leave discs out.
+fn open_disc(stage: &Stage, menu: bool) -> bool {
+    let protocols = stage.player.mpv().text("protocol-list");
+    let commands = stage.player.mpv().text("command-list");
+    if !protocols.contains("dvd") || !commands.contains("discnav") {
+        eprintln!("skipped: this libmpv has no disc menus");
+        return false;
+    }
+    let loaded = stage.player.load(&disc(menu)).expect("opened");
+    assert_eq!(loaded.metadata.title, "Two Titles");
+    true
+}
+
+fn plays_title(number: u32) -> impl Fn(&Player) -> bool {
+    move |player| {
+        let title = player.disc().expect("a disc").title;
+        title == Some(number) && player.state().position_ms > 0
+    }
+}
+
+fn shows_menu(player: &Player) -> bool {
+    player.disc().expect("a disc").in_menu
+}
+
+/// mpv drops keys and clicks while it still tells the time of the title before, which is longer.
+fn shows_a_picture_of_the_menu(player: &Player) -> bool {
+    let state = player.state();
+    state.duration_ms < 10_000 && state.position_ms > 200
+}
+
+#[test]
+fn a_disc_starts_with_its_film_and_goes_to_others() {
+    let Some(stage) = Stage::new("disc", &Settings::default()) else {
+        return;
+    };
+    let player = &stage.player;
+    if !open_disc(&stage, false) {
+        return;
+    }
+    stage.until("the film", plays_title(1));
+    let disc = player.disc().expect("a disc");
+    let titles: Vec<_> = disc
+        .titles
+        .iter()
+        .map(|t| (t.number, t.duration_ms))
+        .collect();
+    assert_eq!(titles, [(1, 14_000), (2, 11_000)]);
+    assert!(disc.has_menu);
+    assert_eq!(player.state().duration_ms, 14_000);
+    assert_eq!(player.chapters(14_000.0).len(), 2);
+
+    // A shorter one is not as long as the one before.
+    player.play_title(2).expect("title");
+    stage.until("the extra", plays_title(2));
+    assert_eq!(player.state().duration_ms, 11_000);
+
+    player.open_disc_menu().expect("menu");
+    stage.until("the menu", shows_menu);
+    assert!(!player.state().seekable);
+
+    // The title that was chosen does not stay chosen.
+    player.load(&crate::disc(false)).expect("opened");
+    stage.until("the film", plays_title(1));
+
+    let song = stage.song("One.wav", 1.0, 0.2);
+    player.load(&request(&song)).expect("opened");
+    assert_eq!(player.disc(), None);
+}
+
+#[test]
+fn the_menu_of_a_disc_takes_keys_and_clicks() {
+    let Some(stage) = Stage::new("menu", &Settings::default()) else {
+        return;
+    };
+    let player = &stage.player;
+    if !open_disc(&stage, true) {
+        return;
+    }
+    stage.until("the menu", shows_menu);
+    stage.until("a picture", shows_a_picture_of_the_menu);
+    player.press_in_disc_menu("down").expect("key");
+    // What is chosen plays, even when the menu was paused.
+    player.toggle_pause().expect("pause");
+    player.press_in_disc_menu("select").expect("key");
+    stage.until("the extra", plays_title(2));
+
+    player.open_disc_menu().expect("menu");
+    stage.until("the menu", shows_menu);
+    stage.until("a picture", shows_a_picture_of_the_menu);
+    // Beside the picture, then on the first button.
+    player.point_in_disc_menu(-0.2, 0.25, true).expect("click");
+    assert!(shows_menu(player));
+    player.point_in_disc_menu(0.4, 0.25, true).expect("click");
+    stage.until("the film", plays_title(1));
+
+    // The film leads back to the menu. mpv drops a seek while it still tells the time of the menu.
+    stage.until("the film's own time", |player| {
+        let state = player.state();
+        state.duration_ms > 10_000 && state.position_ms > 0
+    });
+    player.seek(13_000).expect("seek");
+    stage.until("the menu again", shows_menu);
+    // The disc goes on, so nothing tells the shell to open what follows it.
+    let mut events = stage.events.try_iter();
+    assert!(events.all(|event| matches!(event, PlayerEvent::VideoSize { .. })));
 }

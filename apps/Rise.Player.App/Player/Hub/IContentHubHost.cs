@@ -30,6 +30,7 @@ public interface IContentHubHost : INotifyPropertyChanged
     bool HasRecentlyPlayed { get; }
     bool HasAudioCd { get; }
     bool HasDvd { get; }
+    bool IsInsertedVideoDiscOpen { get; }
     bool CanOpenSource { get; }
 
     ICommand OpenFilesCommand { get; }

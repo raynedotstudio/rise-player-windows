@@ -25,6 +25,8 @@ public static class MediaFormats
 
     public static Task<IReadOnlyList<string>> ReadFolderAsync(string path) => Task.Run<IReadOnlyList<string>>(() =>
     {
+        // The files of a DVD belong together: played one by one they are pieces of a film.
+        if (DiscAddress.InFolder(path) is { } disc) return [disc];
         var files = FilesIn(path);
         if (files.Length == 0) throw new InvalidOperationException("The selected folder contains no supported media files.");
         return files;

@@ -62,15 +62,160 @@
                     <controls:SettingsCard x:Uid="Settings_WindowGlaze">
                         <ToggleSwitch x:Name="WindowGlazeToggle" x:FieldModifier="internal" Toggled="OnWindowGlazeToggled" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_WindowGlazeStrength">
+                        <Slider Width="180" StepFrequency="5" playerctl:Setting.Key="Hub.WindowGlaze.Opacity" />
+                    </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
-            
+            <controls:SettingsCard x:Uid="Settings_AppFont">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8D2;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="AppFontCombo" MinWidth="180" SelectionChanged="OnAppFontChanged" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Animations">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE945;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Look.Animations" />
+            </controls:SettingsCard>
+            <controls:SettingsExpander x:Uid="Settings_Window">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE737;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_WindowOnTop">
+                        <ToggleSwitch playerctl:Setting.Key="Window.OnTop" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_SongInTitle">
+                        <ToggleSwitch playerctl:Setting.Key="Window.SongInTitle" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+        </StackPanel>
+
+        <!-- Library -->
+        <StackPanel x:Name="LibraryLookSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionLibraryLook" />
+
+            <controls:SettingsExpander x:Uid="Settings_Covers">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B9;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_CoverCorners">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.CoverCorners">
+                            <ComboBoxItem x:Uid="Settings_CoverCorners_Square" Tag="Square" />
+                            <ComboBoxItem x:Uid="Settings_CoverCorners_Slight" Tag="Slight" />
+                            <ComboBoxItem x:Uid="Settings_CoverCorners_Round" Tag="Round" />
+                            <ComboBoxItem x:Uid="Settings_CoverCorners_Rounder" Tag="Rounder" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ArtistShape">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.ArtistShape">
+                            <ComboBoxItem x:Uid="Settings_ArtistShape_Round" Tag="Round" />
+                            <ComboBoxItem x:Uid="Settings_ArtistShape_Square" Tag="Square" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ServiceLogos">
+                        <ToggleSwitch playerctl:Setting.Key="Look.ServiceLogos" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+            <controls:SettingsExpander x:Uid="Settings_SongRows">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE8FD;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_RowHeight">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.RowHeight">
+                            <ComboBoxItem x:Uid="Settings_RowHeight_Compact" Tag="Compact" />
+                            <ComboBoxItem x:Uid="Settings_RowHeight_Normal" Tag="Normal" />
+                            <ComboBoxItem x:Uid="Settings_RowHeight_Roomy" Tag="Roomy" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ShadeRows">
+                        <ToggleSwitch playerctl:Setting.Key="Look.ShadeRows" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowCovers">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowCovers" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowArtist">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowArtist" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowAlbum">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowAlbum" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowGenre">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowGenre" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowYear">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowYear" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_RowLength">
+                        <ToggleSwitch playerctl:Setting.Key="Look.RowLength" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_DoubleClickPlays">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE962;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Hub.DoubleClickPlays" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RememberViews">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8CB;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Hub.RememberViews" />
+            </controls:SettingsCard>
         </StackPanel>
 
         <!-- Now playing -->
         <StackPanel x:Name="NowPlayingAppearanceSection" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionNowPlaying" />
+
+            <controls:SettingsExpander x:Uid="Settings_PlayingSong">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xEC4F;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_PlayingCover">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.PlayingCover">
+                            <ComboBoxItem x:Uid="Settings_PlayingCover_Small" Tag="Small" />
+                            <ComboBoxItem x:Uid="Settings_PlayingCover_Medium" Tag="Medium" />
+                            <ComboBoxItem x:Uid="Settings_PlayingCover_Large" Tag="Large" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlayingDetails">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.PlayingDetails">
+                            <ComboBoxItem x:Uid="Settings_PlayingDetails_Auto" Tag="Auto" />
+                            <ComboBoxItem x:Uid="Settings_PlayingDetails_Beside" Tag="Beside" />
+                            <ComboBoxItem x:Uid="Settings_PlayingDetails_Below" Tag="Below" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlayingArtist">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PlayingArtist" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlayingAlbum">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PlayingAlbum" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_Glow">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.Glow">
+                            <ComboBoxItem x:Uid="Settings_Glow_Off" Tag="Off" />
+                            <ComboBoxItem x:Uid="Settings_Glow_Steady" Tag="Steady" />
+                            <ComboBoxItem x:Uid="Settings_Glow_Beat" Tag="Beat" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ShrinkWhenPaused">
+                        <ToggleSwitch playerctl:Setting.Key="Look.ShrinkWhenPaused" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlayingTint">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PlayingTint" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
 
             <!-- Visualiser: one expander. Its toggle turns the visualiser off entirely. -->
             <controls:SettingsExpander x:Name="VisualiserSection" x:FieldModifier="internal" x:Uid="Settings_SectionVisualiser">
@@ -122,19 +267,68 @@
                             <ComboBoxItem Tag="30" x:Uid="Settings_Dismiss30s" />
                         </ComboBox>
                     </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_SeekBar">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.SeekBar">
+                            <ComboBoxItem x:Uid="Settings_SeekBar_Thin" Tag="Thin" />
+                            <ComboBoxItem x:Uid="Settings_SeekBar_Normal" Tag="Normal" />
+                            <ComboBoxItem x:Uid="Settings_SeekBar_Thick" Tag="Thick" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_TimeRemaining">
+                        <ToggleSwitch playerctl:Setting.Key="Player.TimeRemaining" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ActionSymbols">
+                        <ToggleSwitch playerctl:Setting.Key="Look.ActionSymbols" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_CustomiseControls">
                         <Button x:Name="CustomiseControlsButton" x:Uid="Settings_CustomiseControlsButton" Click="OnCustomiseControlsClick" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
+            <controls:SettingsExpander x:Uid="Settings_MediaBar">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE768;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_BarWidth">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.BarWidth">
+                            <ComboBoxItem x:Uid="Settings_BarWidth_Centred" Tag="Centred" />
+                            <ComboBoxItem x:Uid="Settings_BarWidth_Full" Tag="Full" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_BarTint">
+                        <ToggleSwitch playerctl:Setting.Key="Look.BarTint" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_SidebarLightDismiss">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8BB;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.SidebarLightDismiss" />
+            </controls:SettingsCard>
         </StackPanel>
-
-        
 
         <!-- Sidebar items: one expander per section, with a toggle for the section and each item. -->
         <StackPanel x:Name="SidebarItemsSection" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionSidebar" />
+
+            <controls:SettingsCard x:Uid="Settings_Pane">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8A0;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Hub.Pane">
+                    <ComboBoxItem x:Uid="Settings_Pane_Auto" Tag="Auto" />
+                    <ComboBoxItem x:Uid="Settings_Pane_Icons" Tag="Icons" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlaylistsInPane">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE90B;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Hub.PlaylistsInPane" />
+            </controls:SettingsCard>
 
             <controls:SettingsExpander x:Name="SidebarGeneralExpander" x:FieldModifier="internal" x:Uid="Settings_SidebarGeneral">
                 <controls:SettingsExpander.HeaderIcon>
@@ -156,6 +350,9 @@
                     </controls:SettingsCard>
                     <controls:SettingsCard x:Name="SidebarAudioCdCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_AudioCd">
                         <ToggleSwitch x:Name="SidebarAudioCdToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="SidebarDvdCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Dvd">
+                        <ToggleSwitch x:Name="SidebarDvdToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
                     </controls:SettingsCard>
                     <controls:SettingsCard x:Name="SidebarSearchCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Search">
                         <ToggleSwitch x:Name="SidebarSearchToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />

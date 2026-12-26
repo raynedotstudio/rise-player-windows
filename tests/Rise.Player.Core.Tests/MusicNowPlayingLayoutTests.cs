@@ -24,6 +24,21 @@ public sealed class MusicNowPlayingLayoutTests
     }
 
     [TestMethod]
+    public void ArtworkGrowsAndShrinksWithTheChosenSize()
+    {
+        Assert.AreEqual(480, MusicNowPlayingLayout.Calculate(2000, 2000, 300, 120, scale: 1.5).ArtworkSize);
+        Assert.AreEqual(240, MusicNowPlayingLayout.Calculate(2000, 2000, 300, 120, scale: 0.75).ArtworkSize);
+    }
+
+    [TestMethod]
+    public void InfoGoesBelowWhenAskedAndThereIsRoom()
+    {
+        Assert.AreEqual(MusicInfoPlacement.Below, MusicNowPlayingLayout.Calculate(1200, 600, 300, 120, wanted: MusicInfoPlacement.Below).Placement);
+        Assert.AreEqual(MusicInfoPlacement.Beside, MusicNowPlayingLayout.Calculate(1200, 200, 300, 120, wanted: MusicInfoPlacement.Below).Placement);
+        Assert.AreEqual(MusicInfoPlacement.Below, MusicNowPlayingLayout.Calculate(300, 300, 300, 80, wanted: MusicInfoPlacement.Beside).Placement);
+    }
+
+    [TestMethod]
     public void ShortAreaStacksInfoBelowArtwork()
     {
         var result = MusicNowPlayingLayout.Calculate(300, 300, 300, 80);

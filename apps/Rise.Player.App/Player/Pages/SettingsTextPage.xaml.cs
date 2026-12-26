@@ -169,7 +169,7 @@ public sealed partial class SettingsTextPage : UserControl
         SubtitleFontCombo.SelectedIndex = index;
     }
 
-    private static IEnumerable<string> InstalledFontFamilies()
+    internal static IEnumerable<string> InstalledFontFamilies()
     {
         var names = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
         try

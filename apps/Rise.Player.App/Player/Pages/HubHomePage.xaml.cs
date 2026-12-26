@@ -28,10 +28,10 @@ public sealed partial class HubHomePage : UserControl
     private readonly IPlayerSettings settings;
     private readonly List<LibraryHubEntry> cards = new();
     private readonly HashSet<LibraryHubEntry> videoCards = new();
-    private bool showArt = true;
-    private bool showTitle = true;
-    private RecentSort sortField = RecentSort.Recent;
-    private LibraryCardSize cardSize = LibraryCardSize.Medium;
+    private bool showArt = HubViews.IsOn("Home.Art", true);
+    private bool showTitle = HubViews.IsOn("Home.Title", true);
+    private RecentSort sortField = HubViews.Get("Home.Sort", RecentSort.Recent);
+    private LibraryCardSize cardSize = HubViews.Get("Home.Size", LibraryCardSize.Medium);
     private readonly List<(RecentSort Field, RadioMenuFlyoutItem Item)> sortItems = new();
 
     // Raised by the menus' Show album and Show artist items, with the item the menu was opened on.
@@ -46,6 +46,7 @@ public sealed partial class HubHomePage : UserControl
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
         ViewButton.Flyout = BuildViewMenu();
+        HubViews.RestoreLayout(CardStyleSwitch, "Home");
         // The page is kept and shown again, so it listens each time it comes back.
         Loaded += (_, _) =>
         {
@@ -182,6 +183,7 @@ public sealed partial class HubHomePage : UserControl
         item.Click += (_, _) =>
         {
             sortField = field;
+            HubViews.Set("Home.Sort", field);
             SyncSortMenu();
             ApplySort();
         };
@@ -191,9 +193,9 @@ public sealed partial class HubHomePage : UserControl
     private MenuFlyout BuildViewMenu()
     {
         var flyout = new MenuFlyout();
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => showArt = value, ApplyAllCards, () => showTitle));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => showTitle = value, ApplyAllCards, () => showArt));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { cardSize = value; ApplyAllCards(); });
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Home.Art", showArt = value), ApplyAllCards, () => showTitle));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Home.Title", showTitle = value), ApplyAllCards, () => showArt));
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Home.Size", cardSize = value); ApplyAllCards(); });
         return flyout;
     }
 
@@ -207,6 +209,7 @@ public sealed partial class HubHomePage : UserControl
         if (RecentList is null) return;
         var horizontal = CardStyleSwitch.SelectedIndex == 1;
         RecentList.ItemTemplate = (DataTemplate)Application.Current.Resources[horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
+        HubViews.KeepLayout(CardStyleSwitch, "Home");
     }
 
     private void OnOpenClick(SplitButton sender, SplitButtonClickEventArgs args) => viewModel.OpenFilesCommand.Execute(null);

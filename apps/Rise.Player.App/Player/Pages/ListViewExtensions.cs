@@ -125,6 +125,8 @@ public static class ListViewExtensions
                 listViewBase.ContainerContentChanging += AlternatingOnContainerContentChanging;
                 listViewBase.ActualThemeChanged += AlternatingOnActualThemeChanged;
                 listViewBase.Unloaded += OnListViewBaseUnloaded;
+                listViewBase.Loaded -= AlternatingOnLoaded;
+                listViewBase.Loaded += AlternatingOnLoaded;
                 ApplyAlternatingToRealizedRows(listViewBase);
             }
         }
@@ -134,6 +136,15 @@ public static class ListViewExtensions
     private static void AlternatingOnActualThemeChanged(FrameworkElement sender, object args)
     {
         if (sender is ListViewBase listViewBase) ApplyAlternatingToRealizedRows(listViewBase);
+    }
+
+    // A page is kept while another is shown, and the rows may have been told to look different by then.
+    private static void AlternatingOnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ListViewBase listViewBase) return;
+        listViewBase.ContainerContentChanging -= AlternatingOnContainerContentChanging;
+        listViewBase.ContainerContentChanging += AlternatingOnContainerContentChanging;
+        ApplyAlternatingToRealizedRows(listViewBase);
     }
 
     private static void ApplyAlternatingToRealizedRows(ListViewBase listViewBase)
@@ -160,6 +171,7 @@ public static class ListViewExtensions
 
     private static void ApplyAlternating(ListViewBase sender, SelectorItem container, bool isEven, Brush evenBackground)
     {
+        isEven &= Look.Current.ShadeRows;
         container.Background = isEven ? evenBackground : null;
         var border = VisualTreeHelpers.FindDescendant<Border>(container);
         if (border == null) return;
@@ -190,6 +202,8 @@ public static class ListViewExtensions
     private static void ItemMarginOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.Phase > 0 || args.InRecycleQueue || GetItemMargin(sender) is not { } margin) return;
+        // Set before the row is first measured, as the row's own part of the look comes too late to make it shorter.
+        if (Look.Current.RowHeight is { } height) args.ItemContainer.MinHeight = height;
         // Windows 11 ListViewItem has an inner Border with a 4,2,4,2 margin; set that instead of the container margin.
         var border = VisualTreeHelpers.FindDescendant<Border>(args.ItemContainer);
         if (border != null)

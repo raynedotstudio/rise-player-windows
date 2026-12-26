@@ -143,7 +143,7 @@ public sealed partial class QueueItem : CommunityToolkit.Mvvm.ComponentModel.Obs
 }
 
 public sealed record PlaybackTrack(PlaybackTrackType Type, int Id, string Title, string Language, string Codec, bool IsSelected,
-    int Width = 0, int Height = 0, long Bitrate = 0, bool IsSecondary = false)
+    int Width = 0, int Height = 0, long Bitrate = 0, bool IsSecondary = false, bool IsPicture = false)
 {
     public string Label
     {

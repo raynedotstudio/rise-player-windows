@@ -186,7 +186,10 @@ pub fn item_of(path: &str) -> CoreResult<Item> {
     } else if extension_of(path).eq_ignore_ascii_case(".iso") {
         Item {
             device: Some(path.to_owned()),
-            ..item(MediaKind::Disc, "dvd://")
+            ..item(
+                MediaKind::Disc,
+                &format!("{}://", source::image_scheme(path)),
+            )
         }
     } else {
         item(MediaKind::File, path)

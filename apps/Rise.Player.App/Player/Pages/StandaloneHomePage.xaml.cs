@@ -65,7 +65,8 @@ public sealed partial class StandaloneHomePage : UserControl
         viewModel.Run(async () =>
         {
             var items = await data.GetStorageItemsAsync();
-            var files = items.OfType<StorageFile>().Select(file => file.Path).Where(MediaFormats.IsSupported).ToList();
+            var files = items.OfType<StorageFile>().Select(file => file.Path).Where(MediaFormats.IsSupported)
+                .Concat(items.OfType<StorageFolder>().Select(folder => DiscAddress.InFolder(folder.Path)).OfType<string>()).ToList();
             if (files.Count > 0) await viewModel.OpenAsync(files);
         });
     }

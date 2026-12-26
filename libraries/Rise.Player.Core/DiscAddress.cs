@@ -11,6 +11,9 @@ public sealed record DiscAddress(string Address, string? Device, int? Track)
     public static string Of(string scheme, string device, int? track = null) =>
         Ask("disc.address", With("scheme", scheme).Add("device", device).Add("track", track, Json.NullableInt32), Json.String)!;
 
+    /// <summary>The address that plays the video disc whose files are in a folder. Null when there is none.</summary>
+    public static string? InFolder(string folder) => Ask("cd.inFolder", With("path", folder), Json.String);
+
     /// <summary>A drive as this system names it (<c>E:</c>), however it was written; null when it is none.</summary>
     public static string? DriveName(string name) => Ask("disc.driveName", With("name", name), Json.String);
 }

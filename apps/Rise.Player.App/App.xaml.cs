@@ -58,6 +58,28 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         Current is App app && app.window != null ? WinRT.Interop.WindowNative.GetWindowHandle(app.window) : IntPtr.Zero;
     private Window? standaloneSettingsWindow;
 
+    // Only once the app has started: replacing a font any earlier ends the app with no error.
+    private void ApplyFont()
+    {
+        if (PlayerSettingsStore.Instance.Choice(Rise.Library.Native.SettingKey.AppFont) is not { Length: > 0 } font) return;
+        foreach (var key in new[] { "ContentControlThemeFontFamily", "ControlContentThemeFontFamily", "TextControlThemeFontFamily" })
+            Resources[key] = new Microsoft.UI.Xaml.Media.FontFamily(font);
+        // The text styles name the system's font themselves.
+        foreach (var key in TextStyles)
+        {
+            var style = new Style(typeof(TextBlock)) { BasedOn = (Style)Resources[key] };
+            style.Setters.Add(new Setter(TextBlock.FontFamilyProperty, new Microsoft.UI.Xaml.Media.FontFamily(font)));
+            Resources[key] = style;
+        }
+    }
+
+    private static readonly string[] TextStyles =
+    [
+        "CaptionTextBlockStyle", "BodyTextBlockStyle", "BodyStrongTextBlockStyle", "SubtitleTextBlockStyle", "TitleTextBlockStyle",
+        "TitleLargeTextBlockStyle", "DisplayTextBlockStyle", "SettingsSectionHeaderStyle",
+        "NavigationViewItemHeaderTextStyle",
+    ];
+
     public App()
     {
         PerfLog.Startup("app constructor");
@@ -79,6 +101,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
     private async Task LaunchAsync(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        ApplyFont();
         // Defer background shell registration so it never contends with cold-start or "Open with" I/O.
         _ = System.Threading.Tasks.Task.Run(async () =>
         {

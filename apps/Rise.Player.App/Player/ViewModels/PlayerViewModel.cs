@@ -229,6 +229,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         this.folderPicker = folderPicker;
         this.dispatcher = dispatcher;
         this.clipboardImage = clipboardImage;
+        FitMode = UsualFit;
+        PlayerSettingsStore.Instance.Changed += OnSettingChanged;
         snapshots = new SnapshotService(() => playback as IAdvancedPlaybackService, clipboardImage);
         foreach (var engine in Engines)
         {
@@ -398,13 +400,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             // Only offer a disc type when that disc is actually inserted and ready, matching what its Open command would play.
-            var (hasAudioCd, hasDvd) = await Task.Run(() =>
-                (DiscHelper.FindReadyDrive(dvd: false) != null, DiscHelper.FindReadyDrive(dvd: true) != null));
+            var (hasAudioCd, video) = await Task.Run(() =>
+                (DiscHelper.FindReadyDrive(dvd: false) != null, DiscHelper.FindReadyDrive(dvd: true)));
             dispatcher.Enqueue(() =>
             {
                 if (disposed) return;
                 HasAudioCd = hasAudioCd;
-                HasDvd = hasDvd;
+                HasDvd = video is not null;
+                insertedVideoDisc = video?.Disc is { } kind ? DiscHelper.BuildDiscUri(kind, video.Name) : null;
             });
         }
         // A failed optical drive probe means no disc is shown as available, which is the safe default.
@@ -817,6 +820,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             service.WriteProperty("speed", speed.ToString("0.##", CultureInfo.InvariantCulture));
             PlaybackSpeed = speed;
+            // Used the next time the app starts, if it is to be kept.
+            PlayerSettingsStore.Instance.Put(SettingKey.PlayerSpeedPercent, (int)Math.Round(speed * 100));
         });
     }
 
@@ -927,8 +932,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         UseAdvanced(service =>
         {
             service.WriteProperty(property, option);
-            // Keep mpv's own subtitle drawing off, so the overlay is the only renderer.
-            service.WriteProperty("sub-visibility", SubtitleStyle.MpvVisibility);
+            // The next refresh finds out whether the app can draw what was chosen.
+            lastSlowRefresh = 0;
             Refresh();
         });
     }
@@ -1072,7 +1077,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         {
             foreach (var property in style.ToMpvProperties())
                 service.WriteProperty(property[0], property[1]);
-            service.WriteProperty("sub-visibility", SubtitleStyle.MpvVisibility);
+            service.WriteProperty("sub-visibility", MpvValues.ToFlag(mpvDrawsSubtitles));
         });
     }
 
@@ -1126,7 +1131,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool HasMultipleFiles => HasMedia && queue.HasMultiple;
 
     public bool CanShuffle => CanControl && queue.HasMultiple;
-    public bool HasPrevious => CanControl && queue.CanStepPrevious(RepeatsAll, IsShuffling);
+    public bool HasPrevious => CanControl && (queue.CanStepPrevious(RepeatsAll, IsShuffling) || (CanSeek && RestartsFirst));
     // A radio station is endless: Next moves it on to its next song rather than leaving it.
     public bool HasNext => CanControl && (IsContinuousItemPlaying || queue.CanStepNext(RepeatsAll, IsShuffling));
 
@@ -1344,7 +1349,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private async Task OpenVideoDiscAsync()
     {
-        if (IsBusy) return;
+        if (disposed || IsBusy || IsOpeningVideoDisc) return;
         Error = "";
         // Asking a drive whether it is ready can wait for the disc to spin up.
         var (driveName, kind, hasDrive) = await Task.Run(() =>
@@ -1356,7 +1361,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (disposed) return;
         if (driveName is not null)
         {
-            await GuardAsync(() => PlayDiscDriveAsync(kind, driveName));
+            IsOpeningVideoDisc = true;
+            try { await GuardAsync(() => PlayDiscDriveAsync(kind, driveName)); }
+            finally { IsOpeningVideoDisc = false; }
             return;
         }
 
@@ -1580,8 +1587,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private async Task StartQueueAsync(string[] paths, bool fillsFromFolder)
     {
         var scanToken = ++folderScanVersion;
+        fillsFromFolder &= PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerQueueFolder);
         queue.Replace(paths, 0);
-        ApplyQueueReplacement();
+        // A file is alone only until its folder joins it, so shuffle stays on for that.
+        if (fillsFromFolder) RebuildQueueItems();
+        else ApplyQueueReplacement();
         await OpenCurrentAsync();
         if (fillsFromFolder && !disposed) _ = ScanFolderInBackgroundAsync(paths[0], scanToken);
     }
@@ -1599,10 +1609,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         await GuardAsync(async () => { await playback.StopAsync(); Refresh(); });
     }
 
+    private const long RestartAfterMs = 3000;
+
+    private static bool RestartsFirst => PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerPreviousRestarts);
+
     [RelayCommand]
     private async Task PreviousAsync()
     {
         if (!HasPrevious) return;
+        if (CanSeek && RestartsFirst && (playback.GetState().Position > RestartAfterMs || !queue.CanStepPrevious(RepeatsAll, IsShuffling)))
+        {
+            Seek(0);
+            return;
+        }
         LastNavigationDirection = -1;
         queue.StepPrevious(RepeatsAll, IsShuffling);
         await OpenCurrentAsync();
@@ -2287,7 +2306,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void SeekForward() => SeekRelative(SeekForwardSeconds * 1000.0);
 
     // Smaller step used while the transport button is held, so scanning stays controllable.
-    private const int SeekHoldSeconds = 3;
+    private static int SeekHoldSeconds => PlayerSettingsStore.Instance.Number(SettingKey.PlayerSeekHoldSeconds);
 
     [RelayCommand]
     private void SeekHoldBack() => SeekRelative(-SeekHoldSeconds * 1000.0);
@@ -2295,13 +2314,34 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [RelayCommand]
     private void SeekHoldForward() => SeekRelative(SeekHoldSeconds * 1000.0);
 
-    private bool showRemainingTime;
+    private bool showRemainingTime = PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerTimeRemaining);
+
+    private void OnSettingChanged(string key)
+    {
+        switch (key)
+        {
+            case SettingKey.PlayerTimeRemaining:
+                showRemainingTime = PlayerSettingsStore.Instance.IsOn(key);
+                Refresh();
+                break;
+            case SettingKey.PlayerVideoFill:
+                FitMode = UsualFit;
+                break;
+            case SettingKey.PlayerPreviousRestarts:
+                NotifyNavigation();
+                break;
+            case SettingKey.PrivacyRecentCount:
+                RefreshRecentlyPlayed();
+                break;
+        }
+    }
+
+    private static VideoFitMode UsualFit => PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoFill) ? VideoFitMode.Fill : VideoFitMode.Fit;
 
     [RelayCommand]
     private void ToggleTimeDisplay()
     {
-        showRemainingTime = !showRemainingTime;
-        Refresh();
+        PlayerSettingsStore.Instance.Put(SettingKey.PlayerTimeRemaining, !showRemainingTime);
     }
 
     private void SeekRelative(double deltaMilliseconds)
@@ -2377,6 +2417,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 TransportStateChanged?.Invoke(this, EventArgs.Empty);
             }
             CanSeek = state.IsSeekable;
+            RefreshDisc();
             var slowRefreshDue = System.Diagnostics.Stopwatch.GetElapsedTime(lastSlowRefresh) >= TimeSpan.FromMilliseconds(1500);
             if (pendingAutoResumeMs > 0 && state.IsSeekable && state.Duration > 0)
             {
@@ -2450,6 +2491,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                         var subtitles = tracks.Where(track => track.Type == PlaybackTrackType.Subtitle).ToArray();
                         if (!AudioTracks.SequenceEqual(audio)) AudioTracks = audio;
                         if (!SubtitleTracks.SequenceEqual(subtitles)) SubtitleTracks = subtitles;
+                        ChooseSubtitleRenderer(advanced);
                     }
                 }
             }
@@ -2520,6 +2562,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         AudioTracks = Array.Empty<PlaybackTrack>();
         SubtitleTracks = Array.Empty<PlaybackTrack>();
         SecondarySubtitleText = "";
+        Disc = null;
         IsMuted = false;
         AspectOverride = "-1";
         chaptersLoaded = false;

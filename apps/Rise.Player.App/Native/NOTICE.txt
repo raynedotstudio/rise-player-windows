@@ -4,22 +4,18 @@ Native\GeneralUser-GS.flac is GeneralUser GS v2.0.3 by S. Christian Collins, unc
 
 libmpv runtime provenance
 
-Source: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111
-Pinned upstream release: 20261111; build revision bcde6b93cc
+Source: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+Pinned upstream release: 20261210; build revision afd386480c
 
 The following upstream mpv-dev archives were downloaded and SHA-256 verified against the GitHub Releases API asset digests:
 
-  mpv-dev-aarch64-20261111-git-bcde6b93cc.7z
-	archive SHA-256: a42c1cebf7366a957c7c321a20df414b80d4a55bbc65ded032d78b749c8d6445
-	Native\ARM64\libmpv-2.dll SHA-256: e9a7ab8ec7fc862d6c1b5eeb2be90384b4be74a25ded84c94655c80d442b4ebb
+  mpv-dev-aarch64-20261210-git-afd386480c.7z
+	archive SHA-256: 2d6c2be4386b90a7f93340df0382272b16769849e1002a055a85dbc7a31786d9
+	Native\ARM64\libmpv-2.dll SHA-256: afb339384ce58c636581c82e01b8d67418e3091a1ba828027bf1a7b32948227b
 
-  mpv-dev-i686-20261111-git-bcde6b93cc.7z
-	archive SHA-256: f648b25096e5db9ee8e6b3a82bfa9ab57ec5634ab4820cf58c9ec71b5b033d98
-	Native\x86\libmpv-2.dll SHA-256: d048e84b7b2f446bdedbe716c61e2cfa5b636afb9370bd7785e971662126d5b3
-
-  mpv-dev-x86_64-20261111-git-bcde6b93cc.7z
-	archive SHA-256: 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452
-	Native\x64\libmpv-2.dll SHA-256: 88504ee5560942a955405e99dfb5971368e4cf851321f36565bf2a667271db1b
+  mpv-dev-x86_64-20261210-git-afd386480c.7z
+	archive SHA-256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+	Native\x64\libmpv-2.dll SHA-256: 0cdea144d82472c0fa7b74e6184d30cbea123d2bcad9f4f8dec9bded4fccb62a
 
 mpv and the linked FFmpeg and other libraries retain their respective upstream licenses; the mpv project is GPL-2.0-or-later. The mpv license text is in MPVLICENSE (GPL-2.0, from upstream LICENSE.GPL). See https://github.com/mpv-player/mpv and the build project for licensing and dependency provenance.
 

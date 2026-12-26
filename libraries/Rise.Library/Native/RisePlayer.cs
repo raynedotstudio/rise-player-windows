@@ -43,8 +43,11 @@ public sealed record RiseLoadRequest(string Path)
     public RiseDirectStream? Direct { get; init; }
     public string Referrer { get; init; } = "";
 
-    /// <summary>The drive or image file of a disc.</summary>
+    /// <summary>The drive, image file or folder of a disc.</summary>
     public string? Device { get; init; }
+
+    /// <summary>Whether a disc starts with its menu, if it has one, and not with its longest film.</summary>
+    public bool DiscMenu { get; init; }
 
     /// <summary>Whether to give a moving spectrum as the picture of a sound.</summary>
     public bool Spectrum { get; init; }
@@ -71,7 +74,21 @@ public enum RiseTrackKind { Audio, Subtitle, Video }
 
 public sealed record RiseTrack(
     RiseTrackKind Kind, int Id, string Title, string Language, string Codec,
-    bool Selected, bool Secondary, int Width, int Height, long Bitrate);
+    bool Selected, bool Secondary, int Width, int Height, long Bitrate, bool IsPicture);
+
+/// <summary>A film or an extra on a disc. Its number counts from 1.</summary>
+public sealed record RiseDiscTitle(int Number, long DurationMs);
+
+/// <summary>The DVD or Blu-ray that is open.</summary>
+/// <param name="Title">The number of the title that is playing. Null in the menu.</param>
+/// <param name="InMenu">The menu is on screen, and takes keys and clicks.</param>
+public sealed record RiseDisc(RiseDiscTitle[] Titles, int? Title, bool InMenu, bool HasMenu)
+{
+    public bool Equals(RiseDisc? other) =>
+        other is not null && Title == other.Title && InMenu == other.InMenu && HasMenu == other.HasMenu && Titles.SequenceEqual(other.Titles);
+
+    public override int GetHashCode() => HashCode.Combine(Title, InMenu, HasMenu, Titles.Length);
+}
 
 public sealed record RiseAudioDevice(string Name, string Description);
 
@@ -190,6 +207,20 @@ public sealed unsafe class RisePlayer : IDisposable
     public RiseChapter[] Chapters(double durationMs) =>
         Ask("chapters", RisePlayerJson.Default.RiseChapterArray, new RiseArguments().Add("durationMs", (long)durationMs));
 
+    /// <summary>The disc that is open. Null when something else is.</summary>
+    public RiseDisc? Disc => Ask("disc", RisePlayerJson.Default.RiseDisc);
+
+    public void PlayTitle(int number) => Do("playTitle", new RiseArguments().Add("number", number));
+
+    public void OpenDiscMenu() => Do("openDiscMenu");
+
+    /// <summary>Does what a key does in the disc's menu: up, down, left, right, select or prev.</summary>
+    public void PressInDiscMenu(string key) => Do("pressInDiscMenu", new RiseArguments().Add("key", key));
+
+    /// <summary>Points at a place in the disc's menu, or clicks it. Both numbers go from 0 to 1 over the view.</summary>
+    public void PointInDiscMenu(double x, double y, bool click) =>
+        Do("pointInDiscMenu", new RiseArguments().Add("x", x).Add("y", y).Add("click", click));
+
     public RiseAudioDevice[] AudioDevices => Ask("audioDevices", RisePlayerJson.Default.RiseAudioDeviceArray);
 
     /// <summary>Reads an mpv property; empty when it is unavailable right now.</summary>
@@ -273,6 +304,7 @@ internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Tex
 [JsonSerializable(typeof(RiseTrack[]))]
 [JsonSerializable(typeof(RiseAudioDevice[]))]
 [JsonSerializable(typeof(RiseChapter[]))]
+[JsonSerializable(typeof(RiseDisc))]
 [JsonSerializable(typeof(RisePlayerEvent))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]

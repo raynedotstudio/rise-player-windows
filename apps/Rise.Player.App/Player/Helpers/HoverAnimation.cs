@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
 using Windows.UI.ViewManagement;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -84,7 +85,7 @@ internal static class HoverAnimation
     {
         var state = states.GetOrCreateValue(owner);
         state.Storyboard = null;
-        if (!system.AnimationsEnabled) { completed?.Invoke(); return; }
+        if (!Motion.IsOn) { completed?.Invoke(); return; }
         var animation = new DoubleAnimation
         {
             From = from, To = to, Duration = TimeSpan.FromMilliseconds(milliseconds),
@@ -114,6 +115,6 @@ internal static class HoverAnimation
             state.Storyboard = null;
             completed?.Invoke();
         };
-        storyboard.Begin();
+        storyboard.Play();
     }
 }

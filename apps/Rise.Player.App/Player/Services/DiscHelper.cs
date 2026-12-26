@@ -36,6 +36,7 @@ internal static class DiscHelper
             var name = NormalizeDriveName(Path.GetPathRoot(trimmed));
             var drive = OpticalDrive.All().FirstOrDefault(drive => drive.Name == name);
             if (drive?.Disc is { } kind and not DiscKind.Data) return BuildDiscUri(kind, name);
+            return DiscAddress.InFolder(trimmed);
         }
 
         return MediaFormats.IsSupported(trimmed) ? trimmed : null;

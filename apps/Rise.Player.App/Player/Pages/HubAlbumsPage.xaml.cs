@@ -27,14 +27,14 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private CancellationTokenSource? loadCts;
-    private bool showArt = true;
-    private bool showTitle = true;
-    private bool showTrackCount;
-    private bool showRuntime;
-    private bool showYear;
-    private bool showRating;
+    private bool showArt = HubViews.IsOn("Albums.Art", true);
+    private bool showTitle = HubViews.IsOn("Albums.Title", true);
+    private bool showTrackCount = HubViews.IsOn("Albums.TrackCount", false);
+    private bool showRuntime = HubViews.IsOn("Albums.Runtime", false);
+    private bool showYear = HubViews.IsOn("Albums.Year", false);
+    private bool showRating = HubViews.IsOn("Albums.Rating", false);
     private bool horizontalCards;
-    private LibraryCardSize cardSize = LibraryCardSize.Medium;
+    private LibraryCardSize cardSize = HubViews.Get("Albums.Size", LibraryCardSize.Medium);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
@@ -69,22 +69,24 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
             (Strings.Get("Hub_Sort_ReleaseYear"), LibrarySortField.Year),
             (Strings.Get("Hub_Sort_DateAdded"), LibrarySortField.Created));
         ViewButton.Flyout = BuildViewMenu();
+        HubViews.RestoreLayout(CardStyleSwitch, "Albums");
+        ApplyAllCards();
     }
 
     private MenuFlyout BuildViewMenu()
     {
         var flyout = new MenuFlyout();
 
-        var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => showArt = value, ApplyAllCards, () => showTitle);
-        var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => showTitle = value, ApplyAllCards, () => showArt);
+        var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Albums.Art", showArt = value), ApplyAllCards, () => showTitle);
+        var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Albums.Title", showTitle = value), ApplyAllCards, () => showArt);
         flyout.Items.Add(art);
         flyout.Items.Add(title);
         flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => showTrackCount = value, ApplyAllCards));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Runtime"), showRuntime, value => showRuntime = value, ApplyAllCards));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ReleaseYear"), showYear, value => showYear = value, ApplyAllCards));
-        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Rating"), showRating, value => showRating = value, ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { cardSize = value; ApplyAllCards(); });
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => HubViews.Set("Albums.TrackCount", showTrackCount = value), ApplyAllCards));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Runtime"), showRuntime, value => HubViews.Set("Albums.Runtime", showRuntime = value), ApplyAllCards));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ReleaseYear"), showYear, value => HubViews.Set("Albums.Year", showYear = value), ApplyAllCards));
+        flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Rating"), showRating, value => HubViews.Set("Albums.Rating", showRating = value), ApplyAllCards));
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Albums.Size", cardSize = value); ApplyAllCards(); });
         return flyout;
     }
 
@@ -100,6 +102,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
     {
         if (ZoomedInList is null) return;
         SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
+        HubViews.KeepLayout(CardStyleSwitch, "Albums");
     }
 
     private void ApplyAllCards()

@@ -39,6 +39,23 @@
                     <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
                 </ComboBox>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SeekHold">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8AB;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.Seek.HoldSeconds">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_1" Tag="1" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_3" Tag="3" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PreviousRestarts">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE892;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.PreviousRestarts" />
+            </controls:SettingsCard>
             <player:CrossfadeSettingExpander x:Name="CrossfadeExpander" x:FieldModifier="internal" EnabledChanged="OnCrossfadeEnabledChanged" SecondsChanged="OnCrossfadeSecondsChanged" />
             <!-- Picks from the library too, so it does not depend on streaming. -->
             <controls:SettingsCard x:Uid="Settings_SmartQueue">
@@ -53,6 +70,55 @@
                 </controls:SettingsCard.HeaderIcon>
                 <Button x:Uid="Settings_HeldBack_Clear" Click="OnClearHeldBackClick" />
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SpeedKeep">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEC4A;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.Speed.Keep" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_QueueFolder">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B7;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.QueueFolder" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PauseMinimised">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE769;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.PauseMinimised">
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Never" Tag="Never" />
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Video" Tag="Video" />
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Always" Tag="Always" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsExpander x:Uid="Settings_Mouse">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE962;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_Wheel">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Player.Wheel">
+                            <ComboBoxItem x:Uid="Settings_Wheel_Nothing" Tag="Nothing" />
+                            <ComboBoxItem x:Uid="Settings_Wheel_Volume" Tag="Volume" />
+                            <ComboBoxItem x:Uid="Settings_Wheel_Skip" Tag="Skip" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_VideoClick">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoClick">
+                            <ComboBoxItem x:Uid="Settings_VideoClick_PlayPause" Tag="PlayPause" />
+                            <ComboBoxItem x:Uid="Settings_VideoClick_Nothing" Tag="Nothing" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_VideoDoubleClick">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoDoubleClick">
+                            <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Skip" Tag="Skip" />
+                            <ComboBoxItem x:Uid="Settings_VideoDoubleClick_FullScreen" Tag="FullScreen" />
+                            <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Nothing" Tag="Nothing" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
             <controls:SettingsCard x:Uid="Settings_Shortcuts">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE765;" />
@@ -84,6 +150,17 @@
                     <Slider x:Name="VolumeBoostSlider" x:FieldModifier="internal" Width="200" Minimum="0" Maximum="100" StepFrequency="25" TickFrequency="25" TickPlacement="Outside" SnapsTo="Ticks" ValueChanged="OnVolumeBoostChanged" />
                     <TextBlock x:Name="VolumeBoostLabel" x:FieldModifier="internal" MinWidth="70" VerticalAlignment="Center" TextAlignment="Right" />
                 </playerctl:WrapPanel>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VolumeStep">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE767;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VolumeStep">
+                    <ComboBoxItem Content="1%" Tag="1" />
+                    <ComboBoxItem Content="2%" Tag="2" />
+                    <ComboBoxItem Content="5%" Tag="5" />
+                    <ComboBoxItem Content="10%" Tag="10" />
+                </ComboBox>
             </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_SmartVolume">
                 <controls:SettingsCard.HeaderIcon>
@@ -127,6 +204,27 @@
                     <ComboBoxItem x:Uid="Settings_AutoResize_Always" Tag="always" />
                     <ComboBoxItem x:Uid="Settings_AutoResize_OnLaunch" Tag="launch" />
                 </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VideoFill">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9A6;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.Video.Fill" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_DiscStart">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE958;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.DiscStart">
+                    <ComboBoxItem x:Uid="Settings_DiscStart_Menu" Tag="Menu" />
+                    <ComboBoxItem x:Uid="Settings_DiscStart_Film" Tag="Film" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VideoHardware">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE950;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Player.Video.Hardware" />
             </controls:SettingsCard>
             <controls:SettingsExpander x:Uid="Settings_TrackLanguages">
                 <controls:SettingsExpander.HeaderIcon>

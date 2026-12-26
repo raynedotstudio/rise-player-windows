@@ -64,7 +64,7 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Downloads
 
-[Download Beta 3 for Windows (x64, x86, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
+[Download Beta 3 for Windows (x64, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
 
 You'll need Windows 10 1903 or later. If you're new here, install the certificate first to **Local Machine > Trusted People**, then install the app. There are full steps in [getting started](/docs/getting-started.md) if Windows complains about it.
 

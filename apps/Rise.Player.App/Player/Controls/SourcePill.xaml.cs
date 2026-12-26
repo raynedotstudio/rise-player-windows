@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -30,6 +31,13 @@ public sealed partial class SourcePill : UserControl
     public SourcePill()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            Look.Current.PropertyChanged -= OnLookChanged;
+            Look.Current.PropertyChanged += OnLookChanged;
+            Update();
+        };
+        Unloaded += (_, _) => Look.Current.PropertyChanged -= OnLookChanged;
     }
 
     public LibraryItemSource Source
@@ -61,9 +69,11 @@ public sealed partial class SourcePill : UserControl
 
     private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((SourcePill)d).Update();
 
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => Update();
+
     private void Update()
     {
-        var source = Source;
+        var source = Look.Current.ServiceLogos ? Source : LibraryItemSource.Local;
         Visibility = source == LibraryItemSource.Local ? Visibility.Collapsed : Visibility.Visible;
         if (source == LibraryItemSource.Local) return;
         if (Root is null) FindName(nameof(Root));

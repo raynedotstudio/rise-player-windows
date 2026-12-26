@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.UI.ViewManagement;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -62,7 +63,7 @@ internal sealed class SettleAnimation
         storyboard?.Stop();
         storyboard = null;
         tracks.Clear();
-        if (!animate || !System.AnimationsEnabled)
+        if (!animate || !Motion.IsOn)
         {
             completed?.Invoke();
             return;
@@ -93,6 +94,6 @@ internal sealed class SettleAnimation
         };
         storyboard = board;
         started = Stopwatch.GetTimestamp();
-        board.Begin();
+        board.Play();
     }
 }

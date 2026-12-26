@@ -12,6 +12,7 @@ using CommunityToolkit.WinUI.Controls;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -254,7 +255,7 @@ public sealed partial class SettingsView : UserControl
         var storyboard = new Storyboard();
         storyboard.Children.Add(slide);
         storyboard.Children.Add(fade);
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private readonly SettingsSegment[] segments =

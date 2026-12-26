@@ -12,6 +12,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Windows.System;
+using Rise.Library.Native;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
 
@@ -135,6 +136,7 @@ internal sealed class PlayerMenus : IDisposable
         }
         AddBarOverflow(items, Strings.Get("Menu_Chapters.Text"), "\uE8FD", null,
             () => model.HasChapters, TransportControl.Chapters, () => showBarFlyout(TransportControl.Chapters), context);
+        ComposeDisc(items);
         AddBarOverflow(items, Strings.Get("Menu_Time_Display.Text"), "\uE916", model.ToggleTimeDisplayCommand,
             () => true, TransportControl.Time, context: context);
         AddSeparator(items);
@@ -171,6 +173,37 @@ internal sealed class PlayerMenus : IDisposable
             updates.Add(() => ((FontIcon)aspectRatio.Icon).Glyph = model.VideoFitGlyph);
             AddAspectItems(aspectRatio.Items);
         }
+    }
+
+    private void ComposeDisc(IList<MenuFlyoutItemBase> items)
+    {
+        var menu = MenuIcons.Item(Strings.Get("Menu_DiscMenu.Text"), Icons.Dvd, model.OpenDiscMenu);
+        var titles = new MenuFlyoutSubItem { Text = Strings.Get("Menu_DiscTitles.Text"), Icon = Icon("\uE8A9") };
+        items.Add(menu);
+        items.Add(titles);
+        overflowGroup.Add(menu);
+        overflowGroup.Add(titles);
+        RiseDisc? shown = null;
+        menu.Visibility = titles.Visibility = Visibility.Collapsed;
+        updates.Add(() =>
+        {
+            if (Equals(model.Disc, shown)) return;
+            shown = model.Disc;
+            menu.Visibility = (shown is { HasMenu: true, InMenu: false }).ToVisibility();
+            titles.Visibility = (shown?.Titles.Length > 1).ToVisibility();
+            titles.Items.Clear();
+            foreach (var title in shown?.Titles ?? [])
+            {
+                var item = new RadioMenuFlyoutItem
+                {
+                    Text = Strings.Format("Menu_DiscTitle.Text", title.Number, PlaybackTiming.FormatTime(title.DurationMs)),
+                    IsChecked = title.Number == shown?.Title,
+                    GroupName = "DiscTitles",
+                };
+                item.Click += (_, _) => model.PlayDiscTitle(title.Number);
+                titles.Items.Add(item);
+            }
+        });
     }
 
     // Shared by the Speed submenu and the Speed bar flyout, so both stay in step.

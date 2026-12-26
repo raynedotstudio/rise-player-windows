@@ -15,6 +15,7 @@ using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Rise.Library;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -189,7 +190,7 @@ internal sealed partial class HubSearchPage : UserControl
         storyboard.Children.Add(AnimateFilterBar(transform, nameof(TranslateTransform.Y), transform.Y, shown ? 0 : -FilterBarSlideDistance));
         if (!shown) storyboard.Completed += (_, _) => FilterBar.Visibility = Visibility.Collapsed;
         filterBarAnimation = storyboard;
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private static DoubleAnimation AnimateFilterBar(DependencyObject target, string property, double from, double to)

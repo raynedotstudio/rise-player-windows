@@ -7,7 +7,15 @@ use serde::{Deserialize, Serialize};
 const SECTIONS: [(&str, &[&str]); 3] = [
     (
         "general",
-        &["home", "playlists", "devices", "network", "cd", "search"],
+        &[
+            "home",
+            "playlists",
+            "devices",
+            "network",
+            "cd",
+            "dvd",
+            "search",
+        ],
     ),
     ("music", &["explore", "songs", "albums", "artists"]),
     ("videos", &["videos"]),

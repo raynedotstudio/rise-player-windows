@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -15,6 +16,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App;
 
@@ -113,7 +115,7 @@ public sealed partial class ShellWindow : Window
         var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "App", "App.ico");
         if (System.IO.File.Exists(iconPath))
             AppWindow.SetIcon(iconPath);
-        var savedSize = PlayerSettingsStore.Instance.WindowSize;
+        var savedSize = PlayerSettingsStore.Instance.Choice(SettingKey.WindowOpenAs) == "Default" ? null : PlayerSettingsStore.Instance.WindowSize;
         AppWindow.Resize(savedSize is { } size
             ? new Windows.Graphics.SizeInt32(size.Width, size.Height)
             : new Windows.Graphics.SizeInt32(1200, 820));
@@ -122,6 +124,8 @@ public sealed partial class ShellWindow : Window
             presenter.PreferredMinimumWidth = (int)ResponsiveLayout.MinimumWindowWidth;
             presenter.PreferredMinimumHeight = (int)ResponsiveLayout.MinimumWindowHeight;
         }
+        KeepOnTop();
+        PlayerSettingsStore.Instance.Changed += OnSettingChanged;
         ViewModel.PropertyChanged += OnPlayerChanged;
         ViewModel.PropertyChanged += OnNotificationChanged;
         PageHost.Shadow = new Microsoft.UI.Xaml.Media.ThemeShadow();
@@ -132,6 +136,59 @@ public sealed partial class ShellWindow : Window
         VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
         Closed += OnClosed;
         IdleMemory.Start();
+    }
+
+    private void OnSettingChanged(string key)
+    {
+        switch (key)
+        {
+            case SettingKey.WindowOnTop:
+                KeepOnTop();
+                break;
+            case SettingKey.WindowSongInTitle:
+                UpdateWindowTitle();
+                break;
+            case SettingKey.LibraryReadingNotice:
+                OnStreamingLibraryStatusChanged(null, EventArgs.Empty);
+                break;
+        }
+    }
+
+    // Full screen has a presenter of its own, and the window's comes back afterwards as it was.
+    private void KeepOnTop()
+    {
+        if ((windowedPresenter ?? AppWindow.Presenter) is OverlappedPresenter presenter)
+            presenter.IsAlwaysOnTop = PlayerSettingsStore.Instance.IsOn(SettingKey.WindowOnTop);
+    }
+
+    // The name on the taskbar and in Alt+Tab.
+    private void UpdateWindowTitle()
+    {
+        var playing = PlayerSettingsStore.Instance.IsOn(SettingKey.WindowSongInTitle) && ViewModel.HasMedia ? ViewModel.Properties : null;
+        var title = string.IsNullOrWhiteSpace(playing?.Title) ? AppName
+            : string.IsNullOrWhiteSpace(playing.Artist) ? playing.Title
+            : $"{playing.Title} \u2013 {playing.Artist}";
+        if (Title != title) Title = title;
+    }
+
+    private const string AppName = "Rise Player";
+    private bool pausedByMinimising;
+
+    // Starts again when the window comes back, but only what this stopped.
+    private void PauseWhileMinimised()
+    {
+        var isMinimised = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (!isMinimised)
+        {
+            if (pausedByMinimising && !ViewModel.IsPlaying) ViewModel.TogglePauseCommand.Execute(null);
+            pausedByMinimising = false;
+            return;
+        }
+        if (!ViewModel.IsPlaying || pausedByMinimising) return;
+        var when = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerPauseMinimised);
+        if (when != "Always" && !(when == "Video" && ViewModel.Properties?.IsVideo == true)) return;
+        pausedByMinimising = true;
+        ViewModel.TogglePauseCommand.Execute(null);
     }
 
     private void OnAudioCdOpening(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() =>
@@ -155,9 +212,18 @@ public sealed partial class ShellWindow : Window
             IdleMemory.IsPlayingVideo = ViewModel.IsPlaying && ViewModel.Properties?.IsVideo == true;
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia) && ViewModel.HasMedia)
             inShellSettingsOpen = false;
+        // The menu of a disc needs the whole window, so the player comes up as soon as the disc is found.
+        if (args.PropertyName == nameof(PlayerViewModel.IsOpeningVideoDisc) && contentHubOpen)
+        {
+            if (ViewModel.IsOpeningVideoDisc) ShowNowPlaying();
+            else if (!ViewModel.HasMedia) HideNowPlaying();
+        }
 
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.Properties))
+        {
             UpdateMediaControls();
+            UpdateWindowTitle();
+        }
 
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsImmersive)
             or nameof(PlayerViewModel.IsVisualising) or nameof(PlayerViewModel.Properties)
@@ -234,7 +300,7 @@ public sealed partial class ShellWindow : Window
         Storyboard.SetTargetProperty(fade, "Opacity");
         sb.Children.Add(fade);
         sb.Completed += (_, _) => ClearNoticeSource(notice);
-        sb.Begin();
+        sb.Play();
     }
 
     // Auto-dismiss: a shared timer fills each notice's bar, and the notice closes with the same animation as its X button.
@@ -372,7 +438,7 @@ public sealed partial class ShellWindow : Window
     private void OnStreamingLibraryStatusChanged(object? sender, EventArgs args)
     {
         var status = StreamingLibraryStore.Status;
-        if (!status.IsReading || status.Provider is null)
+        if (!status.IsReading || status.Provider is null || !PlayerSettingsStore.Instance.IsOn(SettingKey.LibraryReadingNotice))
         {
             readingDismissed = false;
             if (noticeReading is not null) DismissNoticeCard(noticeReading);
@@ -475,16 +541,18 @@ public sealed partial class ShellWindow : Window
             Storyboard.SetTarget(ty, NotificationListTransform);
             Storyboard.SetTargetProperty(ty, "Y");
             sb.Children.Add(ty);
-            sb.Begin();
+            sb.Play();
         }
     }
 
     /// <summary>Called once launch routing (including any open-with media) has been started.</summary>
     public void CompleteStartup()
     {
+        if (PlayerSettingsStore.Instance.Choice(SettingKey.WindowOpenAs) == "Maximised" && AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Maximize();
         startupComplete = true;
         ShowPage();
-        updates.Start();
+        if (PlayerSettingsStore.Instance.IsOn(SettingKey.AppCheckForUpdates)) updates.Start();
     }
 
     private void OnAppUpdateAvailable(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
@@ -680,7 +748,7 @@ public sealed partial class ShellWindow : Window
             contentHub?.SlideMediaBarIn();
             ShowPage();
         };
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     // Now playing opened from the content hub collapses downward, so the back icon becomes a chevron.
@@ -720,7 +788,7 @@ public sealed partial class ShellWindow : Window
             nowPlayingStoryboard = null;
             ResetNowPlayingVisual();
         };
-        storyboard.Begin();
+        storyboard.Play();
     }
 
     private void ResetNowPlayingVisual()
@@ -820,7 +888,7 @@ public sealed partial class ShellWindow : Window
 
         PlayerTitleBar.RequestedTheme = ViewModel.HasMedia && (ViewModel.Properties?.IsVideo == true || ViewModel.IsVisualising) ? ElementTheme.Dark : ElementTheme.Default;
         var video = ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true;
-        PlayerTitleBar.Title = ViewModel.HasMedia ? (ViewModel.Properties?.Title ?? "Rise Player") : "Rise Player";
+        PlayerTitleBar.Title = ViewModel.HasMedia ? (ViewModel.Properties?.Title ?? AppName) : AppName;
         PlayerTitleBar.Background = null;
         if (video && IsWindowActiveForTimers()) captionTimer?.Start(); else captionTimer?.Stop();
         UpdateTitleBarVisibility();
@@ -932,7 +1000,7 @@ public sealed partial class ShellWindow : Window
             completed();
         };
         pageStoryboard = sb;
-        sb.Begin();
+        sb.Play();
     }
 
     private void FinishHomeExit()
@@ -1079,6 +1147,7 @@ public sealed partial class ShellWindow : Window
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        if (args.DidSizeChange) PauseWhileMinimised();
         if (!args.DidPresenterChange) return;
         ViewModel.IsFullScreen = sender.Presenter.Kind == AppWindowPresenterKind.FullScreen;
         ShowPage();
@@ -1179,6 +1248,11 @@ public sealed partial class ShellWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (nowPlayingOpen && playerPage.HandleDiscMenuKey(args.Key, ContentHubHost))
+        {
+            args.Handled = true;
+            return;
+        }
         // Space goes to the shortcut it has rather than to the button that has the focus.
         if (args.Key == Windows.System.VirtualKey.Space && nowPlayingOpen && ViewModel.HasMedia)
         {
@@ -1262,7 +1336,9 @@ public sealed partial class ShellWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
-        if (AppWindow.Presenter.Kind == AppWindowPresenterKind.Overlapped)
+        PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
+        // A maximised window keeps the size it had before.
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
             PlayerSettingsStore.Instance.SaveWindowSize(AppWindow.Size.Width, AppWindow.Size.Height);
         ViewModel.PropertyChanged -= OnPlayerChanged;
         mediaControls?.Dispose();

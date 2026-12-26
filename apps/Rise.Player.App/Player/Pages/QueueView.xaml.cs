@@ -402,7 +402,7 @@ public sealed partial class QueueView : UserControl
         {
             var items = await data.GetStorageItemsAsync();
             var paths = items.SelectMany(item => item is StorageFolder folder
-                ? Directory.EnumerateFiles(folder.Path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Order(StringComparer.CurrentCultureIgnoreCase)
+                ? DiscAddress.InFolder(folder.Path) is { } disc ? [disc] : Directory.EnumerateFiles(folder.Path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Order(StringComparer.CurrentCultureIgnoreCase)
                 : Enumerable.Repeat(item.Path, 1)).ToList();
             ViewModel.AddFilesToQueue(paths);
         });

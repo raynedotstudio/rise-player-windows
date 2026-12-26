@@ -241,6 +241,13 @@ fn run(player: &Player, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "features" => return json_buffer(&player.features()),
         "tracks" => return json_buffer(&player.tracks()),
         "chapters" => return json_buffer(&player.chapters(a.get("durationMs")?)),
+        "disc" => return json_buffer(&player.disc()),
+        "playTitle" => player.play_title(a.get("number")?)?,
+        "openDiscMenu" => player.open_disc_menu()?,
+        "pressInDiscMenu" => player.press_in_disc_menu(a.text("key")?)?,
+        "pointInDiscMenu" => {
+            player.point_in_disc_menu(a.get("x")?, a.get("y")?, a.get("click")?)?;
+        }
         "metadata" => return json_buffer(&player.metadata()),
         "audioDevices" => return json_buffer(&player.audio_devices()),
         // Anything of mpv's own. A property that is unavailable right now reads as empty.

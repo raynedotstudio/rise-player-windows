@@ -115,8 +115,8 @@ pub fn resume_start(stored: Option<i64>, auto_resume: bool, resumable: bool) -> 
     }
 }
 
-/// The most entries the recently played list keeps.
-pub const RECENT_MAX_ITEMS: usize = 12;
+/// The most entries the recently played list can be asked to keep.
+pub const RECENT_MAX_ITEMS: usize = 48;
 
 /// One entry in the recently played list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,9 +160,9 @@ impl RecentList {
         &self.0
     }
 
-    /// Puts `item` first, dropping any older entry for the same path and anything past the limit.
+    /// Puts `item` first, dropping any older entry for the same path and anything past `most`.
     /// A blank title falls back to the file name.
-    pub fn record(&mut self, mut item: RecentItem) {
+    pub fn record(&mut self, mut item: RecentItem, most: usize) {
         if item.path.trim().is_empty() {
             return;
         }
@@ -171,7 +171,12 @@ impl RecentList {
         }
         self.remove(&item.path);
         self.0.insert(0, item);
-        self.0.truncate(RECENT_MAX_ITEMS);
+        self.shorten(most);
+    }
+
+    /// Drops the oldest entries past `most`.
+    pub fn shorten(&mut self, most: usize) {
+        self.0.truncate(most.min(RECENT_MAX_ITEMS));
     }
 
     /// Takes on the new details of something already in the list, which stays where it is.
@@ -399,8 +404,8 @@ mod tests {
     #[test]
     fn an_edited_entry_keeps_its_place() {
         let mut list = RecentList::default();
-        list.record(item("a.mp3", "A"));
-        list.record(item("b.mp3", "B"));
+        list.record(item("a.mp3", "A"), 12);
+        list.record(item("b.mp3", "B"), 12);
         assert!(list.update(item("A.mp3", "New")));
         assert!(!list.update(item("c.mp3", "C")));
         let titles: Vec<_> = list.items().iter().map(|e| e.title.as_str()).collect();
@@ -411,10 +416,10 @@ mod tests {
     fn recording_moves_an_entry_to_the_front_once() {
         let mut list = RecentList::default();
         for i in 0..15 {
-            list.record(item(&format!("C:\\{i}.mp3"), "t"));
+            list.record(item(&format!("C:\\{i}.mp3"), "t"), 12);
         }
-        assert_eq!(list.items().len(), RECENT_MAX_ITEMS);
-        list.record(item("c:\\10.MP3", ""));
+        assert_eq!(list.items().len(), 12);
+        list.record(item("c:\\10.MP3", ""), 12);
         assert_eq!(list.items()[0].title, "10");
         assert_eq!(
             list.items()
@@ -430,7 +435,7 @@ mod tests {
     #[test]
     fn the_stored_form_round_trips_and_reads_older_entries() {
         let mut list = RecentList::default();
-        list.record(item("C:\\a\nb.mkv", "Line\r\nBreak"));
+        list.record(item("C:\\a\nb.mkv", "Line\r\nBreak"), 12);
         let raw = list.format();
         assert!(!raw.contains('\n'));
         assert_eq!(RecentList::parse(&raw), list);

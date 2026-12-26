@@ -102,6 +102,7 @@
                         <TextBlock
     x:Name="HubTitle"
     VerticalAlignment="Top"
+    FontFamily="{ThemeResource ContentControlThemeFontFamily}"
     FontSize="{StaticResource HubTitleFontSize}"
     FontWeight="SemiBold"
     TextTrimming="CharacterEllipsis"

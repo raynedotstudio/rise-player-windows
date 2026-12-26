@@ -8,6 +8,7 @@
 //! context on [`Mpv::raw_handle`].
 
 mod convert;
+mod disc;
 mod meter;
 mod player;
 mod stream;
@@ -15,6 +16,7 @@ pub mod values;
 mod video_loop;
 
 pub use convert::{Conversion, ConvertError};
+pub use disc::{Disc, Title};
 pub use meter::LoudnessMeter;
 pub use player::{
     AudioDevice, Direct, Event as PlayerEvent, Features, Kind, LoadError, LoadRequest, Loaded,
