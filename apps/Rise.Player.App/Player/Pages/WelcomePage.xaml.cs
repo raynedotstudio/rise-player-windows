@@ -2,7 +2,9 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using System;
@@ -18,6 +20,7 @@ public sealed partial class WelcomePage : UserControl
 
     private int shownStep;
     private Storyboard? slide;
+    private bool hasGreeted;
     private InputActivationListener? activation;
 
     internal WelcomePage(PlayerViewModel player)
@@ -62,7 +65,71 @@ public sealed partial class WelcomePage : UserControl
         // Coming back from Windows Settings, the default apps may have changed.
         activation = InputActivationListener.GetForWindowId(XamlRoot.ContentIslandEnvironment.AppWindowId);
         activation.InputActivationChanged += OnActivationChanged;
-        if (ViewModel.StepIndex == 0) StartButton.Focus(FocusState.Programmatic);
+        if (ViewModel.StepIndex != 0) return;
+        if (hasGreeted || !Motion.IsOn) StartButton.Focus(FocusState.Programmatic);
+        else PlayIntro();
+    }
+
+    private void PlayIntro()
+    {
+        var intro = new WelcomeIntro(GreetingLogo);
+        AutomationProperties.SetName(intro, Strings.Get("Welcome_Title.Text"));
+        Grid.SetRowSpan(intro, 2);
+        // Nothing on the page can be reached before it is seen.
+        Greeting.Opacity = 0;
+        StepScroll.IsEnabled = false;
+        intro.Settling += (_, _) =>
+        {
+            var entrance = GreetingEntrance();
+            GreetingLogo.Opacity = 0;
+            Greeting.Opacity = 1;
+            StepScroll.IsEnabled = true;
+            entrance.Begin();
+        };
+        intro.Finished += (_, _) =>
+        {
+            hasGreeted = !intro.WasTakenAway;
+            Greeting.Opacity = 1;
+            GreetingLogo.Opacity = 1;
+            Root.Children.Remove(intro);
+            StepScroll.IsEnabled = true;
+            // Without the outline, which would jump in as everything comes to rest.
+            if (IsLoaded) StartButton.Focus(FocusState.Pointer);
+        };
+        Root.Children.Add(intro);
+    }
+
+    // What is under the logo rises into place, one after another.
+    private Storyboard GreetingEntrance()
+    {
+        var entrance = new Storyboard();
+        for (var i = 1; i < Greeting.Children.Count; i++)
+        {
+            var offset = new TranslateTransform();
+            var part = Greeting.Children[i];
+            part.RenderTransform = offset;
+            var wait = 150 + i * 90;
+            AddTo(entrance, offset, "Y", 24, 0, 420, wait);
+            AddTo(entrance, part, "Opacity", 0, 1, 420, wait);
+        }
+        return entrance;
+    }
+
+    private static void AddTo(Storyboard storyboard, DependencyObject target, string property, double from, double to, double milliseconds, double wait = 0)
+    {
+        // Key frames also hold the first value during the wait.
+        var animation = new DoubleAnimationUsingKeyFrames();
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.Zero, Value = from });
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(wait), Value = from });
+        animation.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            KeyTime = TimeSpan.FromMilliseconds(wait + milliseconds),
+            Value = to,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, property);
+        storyboard.Children.Add(animation);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -96,23 +163,9 @@ public sealed partial class WelcomePage : UserControl
         slide?.Stop();
         if (!Motion.IsOn) return;
         slide = new Storyboard();
-        Add(StepOffset, "X", from, 0);
-        Add(StepHost, "Opacity", 0, 1);
+        AddTo(slide, StepOffset, "X", from, 0, 260);
+        AddTo(slide, StepHost, "Opacity", 0, 1, 260);
         slide.Play();
-
-        void Add(DependencyObject target, string property, double start, double end)
-        {
-            var animation = new DoubleAnimation
-            {
-                From = start,
-                To = end,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            };
-            Storyboard.SetTarget(animation, target);
-            Storyboard.SetTargetProperty(animation, property);
-            slide!.Children.Add(animation);
-        }
     }
 
     private async System.Threading.Tasks.Task LoadLyricsAsync()

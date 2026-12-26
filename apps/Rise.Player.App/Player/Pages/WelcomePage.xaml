@@ -95,7 +95,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <Grid>
+    <Grid x:Name="Root">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -107,8 +107,8 @@
                     <TranslateTransform x:Name="StepOffset" />
                 </Grid.RenderTransform>
 
-                <StackPanel Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 0), Mode=OneWay}">
-                    <Image Width="112" Height="112" Margin="0,0,0,24" AutomationProperties.AccessibilityView="Raw">
+                <StackPanel x:Name="Greeting" Style="{StaticResource StepStyle}" Visibility="{x:Bind local:WelcomePage.OnStep(ViewModel.StepIndex, 0), Mode=OneWay}">
+                    <Image x:Name="GreetingLogo" Width="112" Height="112" Margin="0,0,0,24" AutomationProperties.AccessibilityView="Raw">
                         <Image.Source>
                             <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="112" />
                         </Image.Source>
