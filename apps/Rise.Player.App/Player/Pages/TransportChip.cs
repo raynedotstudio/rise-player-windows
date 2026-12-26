@@ -39,6 +39,7 @@ public sealed class TransportChip(TransportControl control, string glyph, FontFa
             TransportControl.Queue => ("\uE90B", false),
             TransportControl.Fit => ("\uE799", false),
             TransportControl.FullScreen => ("\uE740", false),
+            TransportControl.Quality => (Icons.Quality, false),
             TransportControl.Speed => (Icons.Speed, false),
             TransportControl.Share => (Icons.Share, false),
             TransportControl.Cast => (Icons.Cast, false),
@@ -52,6 +53,7 @@ public sealed class TransportChip(TransportControl control, string glyph, FontFa
         {
             TransportControl.Lyrics => Strings.Get("Controls_WhenMusic"),
             TransportControl.Tracks or TransportControl.Fit => Strings.Get("Controls_WhenVideo"),
+            TransportControl.Quality => Strings.Get("Controls_WhenOnline"),
             TransportControl.Chapters => Strings.Get("Controls_WhenChapters"),
             TransportControl.Queue => Strings.Get("Controls_WhenQueue"),
             _ => "",

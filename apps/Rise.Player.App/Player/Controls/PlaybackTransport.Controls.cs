@@ -41,6 +41,7 @@ public sealed partial class PlaybackTransport
         videoFitButton = (ToggleButton)slots[TransportControl.Fit].Element;
         settingsButton = (ToggleButton)slots[TransportControl.Settings].Element;
         tracksButton = (Button)slots[TransportControl.Tracks].Element;
+        qualityButton = (Button)slots[TransportControl.Quality].Element;
 
         slots[TransportControl.Queue].Element.Click += OnQueueButtonClick;
         slots[TransportControl.Lyrics].Element.Click += OnLyricsButtonClick;
@@ -72,7 +73,7 @@ public sealed partial class PlaybackTransport
 
         switch (definition.Content)
         {
-            case TransportContentKind.Time:
+            case TransportContentKind.Time or TransportContentKind.Quality:
             {
                 var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
                 element.Content = text;
@@ -148,7 +149,7 @@ public sealed partial class PlaybackTransport
         }
         if (slot.SeekIcon is not null)
             slot.SeekIcon.Seconds = slot.Control == TransportControl.SkipForward ? model.SeekForwardSeconds : model.SeekBackSeconds;
-        if (slot.Text is not null) slot.Text.Text = model.Elapsed;
+        if (slot.Text is not null) slot.Text.Text = slot.Control == TransportControl.Quality ? model.QualityText : model.Elapsed;
         if (slot.Slash is not null)
         {
             var off = slot.Control == TransportControl.Shuffle ? model.ShowShuffleOffSlash : model.ShowRepeatOffSlash;
@@ -188,8 +189,8 @@ public sealed partial class PlaybackTransport
                 SizeButton(element, metrics.PlaySize, metrics.PlayCornerRadius);
                 if (slot.Icon is not null) slot.Icon.FontSize = metrics.PlayIconSize;
                 break;
-            case { Content: TransportContentKind.Time }:
-                // Time is text, so it sizes to its content at the shared height.
+            case { Content: TransportContentKind.Time or TransportContentKind.Quality }:
+                // These are text, so they size to its content at the shared height.
                 element.Width = double.NaN;
                 element.MinWidth = 0;
                 element.Height = metrics.ButtonSize;

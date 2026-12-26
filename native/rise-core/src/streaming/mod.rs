@@ -19,6 +19,7 @@ pub mod quality;
 pub mod resolve;
 pub mod smooth;
 pub mod spotify;
+pub mod versions;
 pub mod video_match;
 pub(crate) mod youtube;
 pub(crate) mod yt_dlp;

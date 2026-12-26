@@ -23,6 +23,8 @@ public sealed partial class PlayerViewModel
     // Where the viewer looks now, and where that glides to.
     private SphericalView? sphereView;
     private SphericalView? sphereTarget;
+    // The video the layout was last set for, and what it said.
+    private (string? Path, SphereLayout? Layout) sphereSource;
 
     internal SphericalView? ViewNow => sphereView;
 
@@ -38,6 +40,9 @@ public sealed partial class PlayerViewModel
 
     /// <summary>Lets the picture go on a little after it was let go of. The numbers are how much further it would get.</summary>
     public void ThrowView(double across, double down, double width) => GlideTo(sphereView?.Dragged(across, down, width));
+
+    /// <summary>Moves the picture on by a step of a wheel. Steps that come fast add up.</summary>
+    public void ScrollView(double across, double down, double width) => GlideTo(sphereTarget?.Dragged(across, down, width));
 
     public void TurnView(double right, double up) => GlideTo(sphereTarget?.Turned(right, up));
 

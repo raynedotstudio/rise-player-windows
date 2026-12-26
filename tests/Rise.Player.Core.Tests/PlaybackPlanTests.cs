@@ -48,6 +48,9 @@ public sealed class PlaybackPlanTests
     {
         var options = PlaybackPlan.MpvOptions(new MpvChoices { Quality = "audio", CookiesFrom = "edge" });
         Assert.AreEqual("bestaudio/best", options["ytdl-format"]);
+        Assert.AreEqual(720, PlaybackPlan.LineLimit("720", 3840, 2160));
+        Assert.AreEqual(1080, PlaybackPlan.LineLimit("auto", 1920, 1080));
+        Assert.IsNull(PlaybackPlan.LineLimit("auto", 0, 0));
         StringAssert.EndsWith(options["ytdl-raw-options"], "cookies-from-browser=edge");
         Assert.IsFalse(options.ContainsKey("audio-device"));
     }

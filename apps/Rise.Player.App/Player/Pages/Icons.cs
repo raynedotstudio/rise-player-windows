@@ -43,6 +43,7 @@ public static class Icons
     public const string Settings = "\uE713";
     public const string Cast = "\uEC15";
     public const string Speed = "\uEC57";
+    public const string Quality = "\uE7F4";
     public const string Tracks = "\uED1E";
     public const string Lyrics = "\uF12E";
     public const string Cover = "\uE91B";

@@ -59,7 +59,28 @@ public sealed record RiseLoadRequest(string Path)
     public string? AudioLanguages { get; init; }
 
     public string? SubtitleLanguages { get; init; }
+
+    /// <summary>Which quality an online video starts in.</summary>
+    public RiseQualityLimit Quality { get; init; } = new(null, false);
 }
+
+/// <summary>The most lines to play an online video with. Null is no limit.</summary>
+/// <param name="IsOfScreen">The limit is what the screen can show, and not what someone chose.</param>
+public sealed record RiseQualityLimit(int? Lines, bool IsOfScreen);
+
+/// <summary>One of the qualities an online video comes in, such as "1080p60 HD".</summary>
+public sealed record RiseQuality(int Track, int Lines, string Name);
+
+/// <summary>Small pictures of a video, many to a sheet, in rows from left to right.</summary>
+/// <param name="IntervalMs">How much of the video each picture stands for.</param>
+public sealed record RisePreview(int Width, int Height, int Columns, int Rows, double IntervalMs, string[] Sheets);
+
+/// <summary>What an online video offers beside its picture and sound.</summary>
+/// <param name="Qualities">Best first.</param>
+/// <param name="Playing">The track of the quality that plays.</param>
+/// <param name="Layout">How a 360° or 180° video is laid out.</param>
+/// <param name="IsLayoutOpen">It is a 360° or 180° video, but its layout is only known once a picture has been decoded.</param>
+public sealed record RiseOnline(RiseQuality[] Qualities, int Playing, string? Layout, bool IsLayoutOpen, RisePreview? Preview);
 
 /// <summary>How many of each kind of track the open item has, and what can be done with it.</summary>
 public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapters, bool Seekable);
@@ -203,6 +224,14 @@ public sealed unsafe class RisePlayer : IDisposable
     public RiseMetadata Metadata => Ask("metadata", RisePlayerJson.Default.RiseMetadata);
     public RiseTrack[] Tracks => Ask("tracks", RisePlayerJson.Default.RiseTrackArray);
 
+    /// <summary>What the open online video offers. Null for anything else.</summary>
+    public RiseOnline? Online => Ask("online", RisePlayerJson.Default.RiseOnline);
+
+    /// <summary>Plays an online video in another quality from where it is. Without a track, in the best one within the limit.</summary>
+    public void ChooseQuality(int? track, RiseQualityLimit limit) =>
+        Do("chooseQuality", new RiseArguments().Add("track", track, RisePlayerJson.Default.NullableInt32)
+            .Add("limit", limit, RisePlayerJson.Default.RiseQualityLimit));
+
     /// <summary>The chapters of the current item, which is this long.</summary>
     public RiseChapter[] Chapters(double durationMs) =>
         Ask("chapters", RisePlayerJson.Default.RiseChapterArray, new RiseArguments().Add("durationMs", (long)durationMs));
@@ -305,6 +334,9 @@ internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Tex
 [JsonSerializable(typeof(RiseAudioDevice[]))]
 [JsonSerializable(typeof(RiseChapter[]))]
 [JsonSerializable(typeof(RiseDisc))]
+[JsonSerializable(typeof(RiseOnline))]
+[JsonSerializable(typeof(RiseQualityLimit))]
+[JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(RisePlayerEvent))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(string[]))]

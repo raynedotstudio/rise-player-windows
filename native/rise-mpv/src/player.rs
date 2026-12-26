@@ -3,13 +3,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use rise_core::media::spherical::Layout;
 use rise_core::media::{formats, source};
 use rise_core::playback::chapters::{chapters, Chapter};
 use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
+use rise_core::streaming::versions::{
+    self, mesh_layout, qualities, Check, Listed, OnlineVideo, Preview, Projection, Quality,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::disc::{is_disc, place_in_picture, Disc};
@@ -69,6 +74,19 @@ const OPTIONAL: &[(&str, &str)] = &[
     // A small buffer leaves the device less to play out at a change of song.
     ("audio-buffer", "0.05"),
 ];
+
+/// The title of captions that a machine made. A shell has its own words for it.
+pub const HEARD_CAPTIONS: &str = "auto-generated";
+/// What yt-dlp said about the open item.
+const ONLINE_ANSWER: &str = "user-data/mpv/ytdl/json-subprocess-result/stdout";
+/// These choose tracks while a file opens, and are gone with it.
+const OPENING_PICTURE: &str = "file-local-options/vid";
+const OPENING_SOUND: &str = "file-local-options/aid";
+/// Whether it was asked, which stays known once the answer has been read.
+const ONLINE_STATUS: &str = "user-data/mpv/ytdl/json-subprocess-result/status";
+/// A 360° video shows only a part of its picture at a time, so it needs more lines to look as sharp.
+const SPHERE_LINES: i64 = 2;
+const MOST_SPHERE_LINES: i64 = 2160;
 
 const DECODER_THREADS: &str = "vd-lavc-threads";
 /// What one thread can be relied on to decode in a second, on a slow processor.
@@ -152,6 +170,32 @@ pub struct LoadRequest {
     /// Preferred languages, as mpv's `alang` and `slang`. `None` leaves them as they are.
     pub audio_languages: Option<String>,
     pub subtitle_languages: Option<String>,
+    /// Which quality an online video starts in.
+    pub quality: QualityLimit,
+}
+
+/// The most lines to play an online video with. `None` is no limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QualityLimit {
+    pub lines: Option<i64>,
+    /// The limit is what the screen can show, and not what someone chose.
+    pub is_of_screen: bool,
+}
+
+/// What an online video offers beside its picture and sound.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Online {
+    /// Best first.
+    pub qualities: Vec<Quality>,
+    /// The track of the quality that plays.
+    pub playing: i64,
+    /// How a 360° or 180° video is laid out.
+    pub layout: Option<Layout>,
+    /// It is a 360° or 180° video, but only a decoded picture will tell the layout.
+    pub is_layout_open: bool,
+    pub preview: Option<Preview>,
 }
 
 /// The song to play after this one.
@@ -319,6 +363,10 @@ struct Session {
     duration_ms: i64,
     load_ticket: u64,
     loading: Option<Loading>,
+    // The open item came from a video site, or is a playlist with several qualities.
+    online: Option<Arc<Versions>>,
+    /// How the stream being opened is to be played, until it is known what there is of it.
+    quality: Option<QualityLimit>,
 
     next: Option<NextSong>,
     // `next` is to be put in mpv's playlist once the current item is open.
@@ -334,6 +382,45 @@ struct Session {
 
     // Properties as they were last set, by name.
     set: BTreeMap<&'static str, String>,
+}
+
+/// The versions of an online video.
+#[derive(Debug, Default)]
+struct Versions {
+    video: Option<OnlineVideo>,
+    qualities: Vec<Quality>,
+    /// The uncertain qualities can be played to the end too.
+    is_whole: Arc<AtomicBool>,
+}
+
+/// One of mpv's tracks, as its list has it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+struct TrackEntry {
+    id: i64,
+    r#type: String,
+    title: String,
+    lang: String,
+    codec: String,
+    selected: bool,
+    main_selection: i64,
+    albumart: bool,
+    demux_w: i64,
+    demux_h: i64,
+    demux_fps: f64,
+    demux_bitrate: f64,
+    /// The versions of a stream it belongs to. Empty where they all share it.
+    program_ids: Vec<i64>,
+}
+
+impl TrackEntry {
+    fn goes_with(&self, other: &Self) -> bool {
+        self.program_ids.is_empty()
+            || self
+                .program_ids
+                .iter()
+                .any(|own| other.program_ids.contains(own))
+    }
 }
 
 /// How an item is opened again.
@@ -659,33 +746,113 @@ impl Player {
     }
 
     pub fn tracks(&self) -> Vec<Track> {
-        let mpv = &self.shared.mpv;
-        self.shared
-            .track_prefixes()
-            .filter_map(|prefix| {
-                let kind = self.shared.track_kind(&prefix)?;
-                let text = |name: &str| mpv.text(&format!("{prefix}{name}"));
-                let whole = |name: &str| self.shared.whole(&format!("{prefix}{name}"));
-                let selected = mpv.is_set(&format!("{prefix}selected"));
-                // mpv marks both subtitle tracks as selected; this tells the second one.
-                let secondary =
-                    selected && kind == TrackKind::Subtitle && whole("main-selection") == 1;
-                Some(Track {
-                    kind,
-                    id: text("id").parse().ok()?,
-                    title: text("title"),
-                    language: text("lang"),
-                    codec: text("codec"),
-                    is_picture: kind == TrackKind::Subtitle
-                        && PICTURE_SUBTITLES.contains(&text("codec").as_str()),
-                    selected: selected && !secondary,
-                    secondary,
-                    width: whole("demux-w"),
-                    height: whole("demux-h"),
-                    bitrate: whole("demux-bitrate"),
-                })
+        let versions = lock(&self.shared.session).online.clone();
+        let entries = self.shared.track_list();
+        let sounds = versions
+            .as_ref()
+            .and_then(|versions| versions.video.as_ref())
+            .map(|video| video.sounds(&listed(&entries, TrackKind::Audio)));
+        let track = |entry: &TrackEntry| {
+            let kind = entry.kind()?;
+            // mpv marks both subtitle tracks as selected; this tells the second one.
+            let secondary =
+                entry.selected && kind == TrackKind::Subtitle && entry.main_selection == 1;
+            Some(Track {
+                kind,
+                id: entry.id,
+                title: entry.title.clone(),
+                language: entry.lang.clone(),
+                codec: entry.codec.clone(),
+                is_picture: kind == TrackKind::Subtitle
+                    && PICTURE_SUBTITLES.contains(&entry.codec.as_str()),
+                selected: entry.selected && !secondary,
+                secondary,
+                width: entry.demux_w,
+                height: entry.demux_h,
+                bitrate: entry.demux_bitrate as i64,
             })
-            .collect()
+        };
+        let Some(sounds) = sounds else {
+            // In a playlist each quality can have a sound of its own, all of them the same.
+            let playing = entries
+                .iter()
+                .find(|entry| entry.selected && entry.kind() == Some(TrackKind::Video));
+            let is_own = |entry: &&TrackEntry| {
+                versions.is_none()
+                    || entry.kind() != Some(TrackKind::Audio)
+                    || entry.selected
+                    || playing.map_or(true, |playing| entry.goes_with(playing))
+            };
+            return entries.iter().filter(is_own).filter_map(track).collect();
+        };
+        // A video site has every quality as a track, dozens in all. The picture's are for
+        // `online`, and a language of the sound is one to the viewer.
+        let of_sound = sounds.into_iter().filter_map(|sound| {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.kind() == Some(TrackKind::Audio) && entry.id == sound.track)?;
+            Some(Track {
+                title: sound.name,
+                language: sound.language,
+                ..track(entry)?
+            })
+        });
+        let others = entries.iter().filter(|entry| match entry.kind() {
+            Some(TrackKind::Video) => entry.selected,
+            kind => kind == Some(TrackKind::Subtitle),
+        });
+        of_sound.chain(others.filter_map(track)).collect()
+    }
+
+    /// What the open online video offers. `None` for anything else.
+    pub fn online(&self) -> Option<Online> {
+        let versions = lock(&self.shared.session).online.clone()?;
+        let video = versions.video.as_ref();
+        let (layout, is_layout_open) = match video.map(OnlineVideo::projection) {
+            Some(Projection::Known(layout)) => (Some(layout), false),
+            Some(Projection::Mesh) => {
+                let layout = mesh_layout(&self.shared.mpv.text("video-params/stereo-in"));
+                (layout, layout.is_none())
+            }
+            _ => (None, false),
+        };
+        let is_whole = versions.is_whole.load(Ordering::Relaxed);
+        let playing = self.shared.whole("vid");
+        let is_offered =
+            |quality: &&Quality| is_whole || !quality.is_uncertain || quality.track == playing;
+        Some(Online {
+            qualities: versions
+                .qualities
+                .iter()
+                .filter(is_offered)
+                .cloned()
+                .collect(),
+            playing,
+            layout,
+            is_layout_open,
+            preview: video.and_then(OnlineVideo::preview),
+        })
+    }
+
+    /// Some qualities may break off after a minute, and are only offered once this has been checked:
+    /// the byte to ask for, and what to set if it is served.
+    pub fn uncertain(&self) -> Option<(Check, Arc<AtomicBool>)> {
+        let versions = lock(&self.shared.session).online.clone()?;
+        let is_uncertain = versions.qualities.iter().any(|own| own.is_uncertain);
+        let check = versions.video.as_ref()?.check()?;
+        is_uncertain.then(|| (check, Arc::clone(&versions.is_whole)))
+    }
+
+    /// Plays an online video in another quality from where it is. Without a track, in the best one
+    /// within the limit.
+    pub fn choose_quality(&self, track: Option<i64>, limit: QualityLimit) -> Result<(), MpvError> {
+        let Some(versions) = lock(&self.shared.session).online.clone() else {
+            return Ok(());
+        };
+        match track.or_else(|| versions.best(limit)) {
+            Some(track) => self.shared.show_track(track),
+            None => Ok(()),
+        }
     }
 
     /// The open item's chapters. Its length is asked for because mpv may not know it yet.
@@ -811,6 +978,73 @@ impl NextSong {
     }
 }
 
+impl TrackEntry {
+    fn kind(&self) -> Option<TrackKind> {
+        match self.r#type.as_str() {
+            "audio" => Some(TrackKind::Audio),
+            "sub" => Some(TrackKind::Subtitle),
+            "video" if !self.albumart => Some(TrackKind::Video),
+            _ => None,
+        }
+    }
+}
+
+/// The sound to change to with a picture that has one of its own, in the language that plays.
+fn sound_of<'a>(video: &TrackEntry, entries: &'a [TrackEntry]) -> Option<&'a TrackEntry> {
+    let sounds = || {
+        entries
+            .iter()
+            .filter(|entry| entry.kind() == Some(TrackKind::Audio))
+    };
+    if video.title.contains(" muxed-") {
+        return sounds().find(|sound| sound.title == video.title);
+    }
+    let playing = sounds().find(|sound| sound.selected);
+    if playing.is_some_and(|playing| playing.goes_with(video)) {
+        return None;
+    }
+    let own = || sounds().filter(|sound| !sound.program_ids.is_empty() && sound.goes_with(video));
+    match playing {
+        Some(playing) => own()
+            .find(|sound| sound.lang == playing.lang)
+            .or_else(|| own().next()),
+        // mpv chooses well between several by itself.
+        None => own().next().filter(|_| own().count() == 1),
+    }
+}
+
+fn listed(entries: &[TrackEntry], kind: TrackKind) -> Vec<Listed<'_>> {
+    entries
+        .iter()
+        .filter(|entry| entry.kind() == Some(kind))
+        .map(|entry| Listed {
+            id: entry.id,
+            title: &entry.title,
+            language: &entry.lang,
+            selected: entry.selected,
+            width: entry.demux_w,
+            height: entry.demux_h,
+            fps: entry.demux_fps,
+        })
+        .collect()
+}
+
+impl Versions {
+    fn best(&self, limit: QualityLimit) -> Option<i64> {
+        let is_sphere = self
+            .video
+            .as_ref()
+            .is_some_and(|video| video.projection() != Projection::Flat);
+        let lines = match limit.lines {
+            Some(lines) if limit.is_of_screen && is_sphere => {
+                Some((lines * SPHERE_LINES).min(MOST_SPHERE_LINES).max(lines))
+            }
+            lines => lines,
+        };
+        versions::pick(&self.qualities, lines).map(|quality| quality.track)
+    }
+}
+
 impl Session {
     fn is_disc(&self) -> bool {
         self.current.as_ref().is_some_and(|s| is_disc(&s.url))
@@ -868,6 +1102,13 @@ impl Shared {
             let menu = if request.disc_menu { "yes" } else { "no" };
             self.set(session, "disc-menu", menu);
         }
+        // Every quality of an online video is then a track to switch to. A disc keeps its titles apart.
+        let is_flat = request.kind == Kind::Stream;
+        self.set(
+            session,
+            "flatten-editions",
+            if is_flat { "yes" } else { "no" },
+        );
         let sound_only = match request.kind {
             Kind::File => !formats::is_picture_file(&request.path),
             Kind::Music | Kind::AudioCd => true,
@@ -914,6 +1155,8 @@ impl Shared {
         session.open = false;
         session.over = false;
         session.duration_ms = 0;
+        session.online = None;
+        session.quality = (request.kind == Kind::Stream).then_some(request.quality);
         session.entry = entry;
         session.loading = Some(Loading {
             ticket: session.load_ticket,
@@ -928,7 +1171,13 @@ impl Shared {
         session: &mut Session,
         request: &LoadRequest,
     ) -> Result<Loaded, MpvError> {
-        let features = self.features();
+        let mut features = self.features();
+        if request.kind == Kind::Stream {
+            // Only the sound of a video was asked for.
+            if session.online.is_some() && self.mpv.text("vid") == "no" {
+                features.video = 0;
+            }
+        }
         if request.kind == Kind::Stream && request.spectrum && features.video == 0 {
             self.set_spectrum(session, true);
         }
@@ -941,6 +1190,98 @@ impl Shared {
             metadata: self.metadata(),
             direct_problem: None,
         })
+    }
+
+    /// Finds out which versions of a stream there are, and starts with the right one. This is before
+    /// mpv connects to any of them.
+    fn find_versions(&self, session: &mut Session, limit: QualityLimit) {
+        // mpv gives the text as a JSON string, quotes and all.
+        let answer = serde_json::from_str::<String>(&self.mpv.text(ONLINE_ANSWER));
+        let video = answer.ok().and_then(|answer| OnlineVideo::parse(&answer));
+        // Close to a megabyte, and not needed again.
+        let _ = self.mpv.command(&["del", ONLINE_ANSWER]);
+        let qualities = {
+            let entries = self.track_list();
+            qualities(video.as_ref(), &listed(&entries, TrackKind::Video))
+        };
+        if video.is_none() && qualities.len() < 2 {
+            return;
+        }
+        if let Some((language, url)) = video.as_ref().and_then(OnlineVideo::heard_captions) {
+            // Looked up only when they are chosen.
+            let address = format!(
+                "edl://!no_clip;!delay_open,media_type=sub,codec=subrip;%{}%{url}",
+                url.len()
+            );
+            // A video plays without them just as well.
+            let _ = self
+                .mpv
+                .command(&["sub-add", &address, "auto", HEARD_CAPTIONS, language]);
+        }
+        let versions = Versions {
+            video,
+            qualities,
+            is_whole: Arc::default(),
+        };
+        if let Some(track) = self.first_sound(&versions) {
+            let _ = self.mpv.set_property(OPENING_SOUND, &track.to_string());
+        }
+        let is_shown = self.mpv.text("vid") != "no";
+        if let Some(track) = versions.best(limit).filter(|_| is_shown) {
+            // mpv goes on with its own choice if this fails.
+            let _ = self.select(track, OPENING_PICTURE, OPENING_SOUND);
+        }
+        session.online = Some(Arc::new(versions));
+    }
+
+    /// The sound to start with: the first wanted language there is, or the one the video was made in.
+    fn first_sound(&self, versions: &Versions) -> Option<i64> {
+        if self.mpv.text("aid") == "no" {
+            return None;
+        }
+        let entries = self.track_list();
+        let video = versions.video.as_ref()?;
+        let sounds = video.sounds(&listed(&entries, TrackKind::Audio));
+        let main = |language: &str| language.split('-').next().unwrap_or("").to_owned();
+        let wanted = self.mpv.text("alang");
+        wanted
+            .split(',')
+            .filter(|language| !language.is_empty())
+            .find_map(|language| {
+                sounds
+                    .iter()
+                    .find(|sound| main(&sound.language) == main(language))
+            })
+            .or_else(|| sounds.first())
+            .map(|sound| sound.track)
+    }
+
+    /// Shows another picture track of an online video.
+    fn show_track(&self, track: i64) -> Result<(), MpvError> {
+        if self.whole("vid") == track {
+            return Ok(());
+        }
+        self.prepare_for_video(Some(track));
+        self.select(track, "vid", "aid")
+    }
+
+    /// Selects a picture track by setting these.
+    fn select(&self, track: i64, picture: &str, sound: &str) -> Result<(), MpvError> {
+        let entries = self.track_list();
+        self.mpv.set_property(picture, &track.to_string())?;
+        // Its sound comes along where they are one file, or both files would be loaded.
+        let own = entries
+            .iter()
+            .find(|entry| entry.kind() == Some(TrackKind::Video) && entry.id == track)
+            .and_then(|video| sound_of(video, &entries));
+        match own {
+            Some(own) => self.mpv.set_property(sound, &own.id.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    fn track_list(&self) -> Vec<TrackEntry> {
+        serde_json::from_str(&self.mpv.text("track-list")).unwrap_or_default()
     }
 
     /// Hands an item to mpv and gives the id of its playlist entry.
@@ -1241,7 +1582,8 @@ impl Shared {
                     return;
                 }
                 if let MpvEvent::Opened(number) = event {
-                    self.prepare_for_video();
+                    let track = self.choose_versions(&mut lock(&self.session));
+                    self.prepare_for_video(track);
                     self.mpv.go_on(number);
                     continue;
                 }
@@ -1261,17 +1603,31 @@ impl Shared {
         }
     }
 
+    /// Chooses what to play of an online video that was just opened. This is its picture track.
+    fn choose_versions(&self, session: &mut Session) -> Option<i64> {
+        // What was open before can still announce itself.
+        if session.playing_entry < session.entry {
+            return None;
+        }
+        let limit = session.quality.take()?;
+        self.find_versions(session, limit);
+        let versions = session.online.as_ref()?;
+        versions.best(limit)
+    }
+
     /// Fits what decodes and draws a video to its size, before either starts.
     ///
     /// Each thread of a decoder holds pictures of its own, and mpv starts one for every core: over
     /// 400 MB for a 4K video on a large processor. Only as many are started as the video needs.
-    fn prepare_for_video(&self) {
+    /// Without a track, for the largest there is.
+    fn prepare_for_video(&self, track: Option<i64>) {
         let of = |track: i64, name: &str| {
             let name = format!("track-list/{track}/{name}");
             self.mpv.number(&name).unwrap_or(0.0)
         };
         let videos: Vec<(f64, f64)> = (0..self.whole("track-list/count"))
-            .filter(|&track| self.mpv.text(&format!("track-list/{track}/type")) == "video")
+            .filter(|&own| self.mpv.text(&format!("track-list/{own}/type")) == "video")
+            .filter(|&own| track.map_or(true, |track| of(own, "id") as i64 == track))
             .map(|track| {
                 let pixels = of(track, "demux-w") * of(track, "demux-h");
                 (pixels, of(track, "demux-fps"))
@@ -1337,6 +1693,7 @@ impl Shared {
                 path: incoming.source.path.clone(),
             });
             session.current = Some(incoming.source);
+            session.online = None;
             session.fading_out = false;
             if session.overlap.is_some() {
                 self.start_fade(session, 0.0, 1.0, HAND_OVER);
@@ -1545,7 +1902,12 @@ impl Shared {
     }
 
     fn metadata(&self) -> Metadata {
+        // A video site has dozens of tracks, and all but those that play are other versions.
+        let is_online = !self.mpv.text(ONLINE_STATUS).is_empty();
         let describe = |prefix: String| {
+            if is_online && !self.mpv.is_set(&format!("{prefix}selected")) {
+                return None;
+            }
             let kind = self.mpv.text(&format!("{prefix}type"));
             let codec = self.mpv.text(&format!("{prefix}codec"));
             match (kind.is_empty(), codec.is_empty()) {
@@ -1594,5 +1956,37 @@ fn same_file(a: &str, b: &str) -> bool {
         a.to_lowercase() == b.to_lowercase()
     } else {
         a == b
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_brings_its_own_sound() {
+        let entry = |id, kind: &str, lang: &str, selected, programs: &[i64]| TrackEntry {
+            id,
+            r#type: kind.into(),
+            lang: lang.into(),
+            selected,
+            program_ids: programs.to_vec(),
+            ..TrackEntry::default()
+        };
+        let picture = entry(2, "video", "", false, &[1]);
+        let mut entries = vec![
+            entry(1, "audio", "en", false, &[0]),
+            entry(2, "audio", "de", true, &[0]),
+            entry(3, "audio", "en", false, &[1]),
+            entry(4, "audio", "de", false, &[1]),
+        ];
+        let own = |entries: &[TrackEntry]| sound_of(&picture, entries).map(|sound| sound.id);
+        assert_eq!(own(&entries), Some(4));
+        entries[1].selected = false;
+        assert_eq!(own(&entries), None);
+        // One that all pictures share goes on.
+        entries[1].selected = true;
+        entries[1].program_ids.clear();
+        assert_eq!(own(&entries), None);
     }
 }

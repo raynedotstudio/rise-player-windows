@@ -539,9 +539,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (!Equals(IntroChapter, intro))
         {
             IntroChapter = intro;
+            introShownFrom = positionMs;
             OnPropertyChanged(nameof(SkipIntroVisibility));
         }
+        // Someone who went back in it is offered it again.
+        introShownFrom = Math.Min(introShownFrom, positionMs);
+        IsSkipIntroOffered = intro is not null && PlaybackTiming.OffersSkip(introShownFrom, positionMs, PlaybackSpeed);
     }
+
+    private double introShownFrom;
+
+    /// <summary>Whether the button to skip an intro shows. It goes away after some seconds.</summary>
+    [ObservableProperty] public partial bool IsSkipIntroOffered { get; private set; }
 
     // Set only while playback is inside a chapter whose title marks it as an intro.
     public ChapterItem? IntroChapter { get; private set; }
@@ -2400,6 +2409,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             CanSeek = state.IsSeekable;
             RefreshDisc();
             var slowRefreshDue = System.Diagnostics.Stopwatch.GetElapsedTime(lastSlowRefresh) >= TimeSpan.FromMilliseconds(1500);
+            RefreshOnline(slowRefreshDue);
             if (pendingAutoResumeMs > 0 && state.IsSeekable && state.Duration > 0)
             {
                 var target = pendingAutoResumeMs;
@@ -2552,7 +2562,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Chapters = Array.Empty<ChapterItem>();
         CurrentChapter = null;
         AvailableFeatures = PlaybackRequirement.None;
-        SelectSphereLayout(value?.SphereLayout);
+        // A title or picture that comes in later must not turn the view back to the front.
+        if ((value?.Path, value?.SphereLayout) != sphereSource)
+        {
+            sphereSource = (value?.Path, value?.SphereLayout);
+            SelectSphereLayout(value?.SphereLayout);
+        }
         VisualiserPalette.Apply(value?.AlbumArt);
         OnPropertyChanged(nameof(AlbumArtVisibility));
         OnPropertyChanged(nameof(NowPlayingService));

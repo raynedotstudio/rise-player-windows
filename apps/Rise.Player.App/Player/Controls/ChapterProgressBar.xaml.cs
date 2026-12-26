@@ -45,6 +45,24 @@ public sealed partial class ChapterProgressBar : UserControl
         set => SetValue(ProgressProperty, value);
     }
 
+    public static readonly DependencyProperty LoadedProperty = DependencyProperty.Register(
+        nameof(LoadedFraction), typeof(double), typeof(ChapterProgressBar),
+        new PropertyMetadata(0d, (d, _) => ((ChapterProgressBar)d).UpdateLoaded()));
+
+    // How much of a stream has loaded, 0..1. 0 shows nothing.
+    public double LoadedFraction
+    {
+        get => (double)GetValue(LoadedProperty);
+        set => SetValue(LoadedProperty, value);
+    }
+
+    private void UpdateLoaded()
+    {
+        LoadedBar.Width = Math.Max(0, LoadedFraction * ActualWidth);
+        LoadedBar.Height = Look.Current.SeekBarHeight;
+        LoadedBar.CornerRadius = new CornerRadius(Look.Current.SeekBarHeight / 2.0);
+    }
+
     private readonly List<ProgressBar> segments = [];
     private double[] segmentStarts = [0];
     private double[] segmentEnds = [1];
@@ -80,6 +98,7 @@ public sealed partial class ChapterProgressBar : UserControl
         }
 
         UpdateProgress();
+        UpdateLoaded();
     }
 
     private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();

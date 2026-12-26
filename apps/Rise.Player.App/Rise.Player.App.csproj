@@ -49,6 +49,7 @@
     <Content Include="..\..\native\assets\GeneralUser-GS*" Link="Native\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Native\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Player\Assets\Shaders\mpv360.glsl" Link="Assets\Shaders\mpv360.glsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Player\Assets\Cursors\*.cur" Link="Assets\Cursors\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="BundledExtensions\*.rmpx" Condition="Exists('BundledExtensions')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

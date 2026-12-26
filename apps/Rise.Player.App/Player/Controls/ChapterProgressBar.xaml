@@ -2,5 +2,9 @@
     x:Class="Rise.App.Player.Controls.ChapterProgressBar"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid x:Name="SegmentsGrid" ColumnSpacing="1" VerticalAlignment="Center" />
+    <Grid>
+        <!-- How much of a stream has loaded. -->
+        <Border x:Name="LoadedBar" HorizontalAlignment="Left" VerticalAlignment="Center" Width="0" Background="{ThemeResource ControlStrongFillColorDefaultBrush}" Opacity="0.6" />
+        <Grid x:Name="SegmentsGrid" ColumnSpacing="1" VerticalAlignment="Center" />
+    </Grid>
 </UserControl>

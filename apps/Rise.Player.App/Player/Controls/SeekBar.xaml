@@ -11,7 +11,7 @@
     </UserControl.Resources>
 
     <Grid>
-        <playerctl:ChapterProgressBar x:Name="ChapterBar" VerticalAlignment="Center" MinHeight="32" Margin="0,0,0,0" IsHitTestVisible="False" ChapterPositions="{x:Bind ViewModel.ChapterPositions, Mode=OneWay}" />
+        <playerctl:ChapterProgressBar LoadedFraction="{x:Bind ViewModel.LoadedFraction, Mode=OneWay}" x:Name="ChapterBar" VerticalAlignment="Center" MinHeight="32" Margin="0,0,0,0" IsHitTestVisible="False" ChapterPositions="{x:Bind ViewModel.ChapterPositions, Mode=OneWay}" />
         <playerctl:ChapterSlider x:Name="Slider" Style="{StaticResource SeekSliderStyle}" VerticalAlignment="Center" MinHeight="32" Margin="0" Padding="0" Minimum="0" Maximum="{x:Bind ViewModel.Duration, Mode=OneWay}" Value="{x:Bind ViewModel.Position, Mode=OneWay}" ChapterPositions="{x:Bind ViewModel.ChapterPositions, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanSeek, Mode=OneWay}" IsThumbToolTipEnabled="False" AutomationProperties.Name="Playback position" KeyUp="OnKeyUp" PointerEntered="OnPointerEntered" PointerMoved="OnPointerMoved" PointerExited="OnPointerExited" ValueChanged="OnValueChanged">
             <playerctl:ChapterSlider.Resources>
                 <SolidColorBrush x:Key="SliderTrackFill" Color="Transparent" />

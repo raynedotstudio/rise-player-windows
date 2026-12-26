@@ -7,7 +7,7 @@ mod proxy;
 #[cfg(unix)]
 mod script;
 
-pub use download::{download, Failure};
+pub use download::{download, has_byte, Failure};
 pub use proxy::ask_script;
 #[cfg(unix)]
 pub use script::script_runner;

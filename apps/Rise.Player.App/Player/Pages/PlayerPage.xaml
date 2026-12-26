@@ -89,12 +89,12 @@
         </Grid.ColumnDefinitions>
         <!-- Tints the window's background with the colour of the artwork, as the content hub does for an album's page. -->
         <Rectangle x:Name="ArtworkTintLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False" Opacity="0" />
-        <Grid x:Name="VideoArea" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0" Background="Transparent" Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
-            <Grid.RenderTransform>
+        <playerctl:CursorGrid x:Name="VideoArea" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0" Background="Transparent" Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
+            <playerctl:CursorGrid.RenderTransform>
                 <CompositeTransform x:Name="VideoAreaScale" ScaleX="1" ScaleY="1" />
-            </Grid.RenderTransform>
+            </playerctl:CursorGrid.RenderTransform>
             <player:MpvVideoView x:Name="VideoView" FillWindow="{x:Bind ViewModel.IsVisualisationActive, Mode=OneWay}" FitMode="{x:Bind ViewModel.FitMode, Mode=OneWay}" />
-        </Grid>
+        </playerctl:CursorGrid>
         <Border x:Name="VisualiserAcrylicBackdrop" Grid.RowSpan="2" Grid.ColumnSpan="1" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.VisualiserBackdropVisibility, Mode=OneWay}">
             <Border.Background>
                 <AcrylicBrush x:Name="VisualiserAcrylicBrush" TintColor="#B31A1A1A" TintOpacity="0" TintLuminosityOpacity="0.00" FallbackColor="#B31A1A1A" />
@@ -185,12 +185,18 @@
                     </Grid>
                 </StackPanel>
             </Border>
-            <Button x:Name="SkipIntroButton" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,22" Padding="20,12" FontSize="16" CornerRadius="8" Visibility="{x:Bind ViewModel.SkipIntroVisibility, Mode=OneWay}" Click="OnSkipIntroClick" IsHitTestVisible="True">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <FontIcon Glyph="&#xE893;" FontSize="18" />
-                    <TextBlock x:Name="SkipIntroText" x:Uid="Player_Skip_Intro" />
-                </StackPanel>
-            </Button>
+            <!-- Fades the button, which cannot do that and move at the same time. -->
+            <Grid x:Name="SkipIntroFade" Opacity="0" IsHitTestVisible="False">
+                <Grid.OpacityTransition>
+                    <ScalarTransition />
+                </Grid.OpacityTransition>
+                <Button x:Name="SkipIntroButton" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,22" Padding="20,12" FontSize="16" CornerRadius="8" Visibility="{x:Bind ViewModel.SkipIntroVisibility, Mode=OneWay}" Click="OnSkipIntroClick" IsTabStop="False">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE893;" FontSize="18" />
+                        <TextBlock x:Name="SkipIntroText" x:Uid="Player_Skip_Intro" />
+                    </StackPanel>
+                </Button>
+            </Grid>
         </Grid>
         <Grid x:Name="VideoHoverOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" IsHitTestVisible="False">
             <Border x:Name="TopOmbreBorder" VerticalAlignment="Top" Height="120">
@@ -255,7 +261,15 @@
 
         <Canvas x:Name="SeekToolTipLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False">
             <Border x:Name="SeekToolTip" x:Load="False" Visibility="Collapsed" Padding="8,4" CornerRadius="4" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
-                <TextBlock x:Name="SeekToolTipText" FontSize="12" />
+                <StackPanel Spacing="4">
+                    <Border x:Name="SeekPreview" Visibility="Collapsed" Margin="-4,0,-4,0" CornerRadius="4">
+                        <Canvas>
+                            <Image x:Name="SeekPreviewSheet" Stretch="Fill" />
+                        </Canvas>
+                    </Border>
+                    <TextBlock x:Name="SeekToolTipChapter" FontSize="12" MaxWidth="200" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="SeekToolTipText" FontSize="12" HorizontalAlignment="Center" />
+                </StackPanel>
             </Border>
         </Canvas>
     </Grid>

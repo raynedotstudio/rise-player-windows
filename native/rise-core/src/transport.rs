@@ -27,6 +27,7 @@ const CONTROLS: &[(&str, Section)] = &[
     ("Chapters", Section::Left),
     ("Time", Section::Left),
     ("Volume", Section::Right),
+    ("Quality", Section::Right),
     ("Tracks", Section::Right),
     ("Lyrics", Section::Right),
     ("Queue", Section::Right),

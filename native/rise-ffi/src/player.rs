@@ -4,6 +4,7 @@
 
 use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use rise_mpv::{LoadError, LoadRequest, MpvError, NextSong, Player, Settings};
 use serde_json::Value;
@@ -13,6 +14,7 @@ use crate::abi::{
     RiseStatus,
 };
 use crate::call::Args;
+use crate::system;
 
 /// A player. Opaque to callers. Every call is thread-safe.
 #[derive(Debug)]
@@ -171,9 +173,23 @@ pub unsafe extern "C" fn rise_player_load(
             )
         };
         let loaded = json_buffer(&player.0.load(&request)?)?;
+        check_qualities(&player.0);
         // SAFETY: caller contract.
         unsafe { write_out(out, loaded, "out") }
     })
+}
+
+/// Finds out in the background whether some qualities of an online video can be offered.
+fn check_qualities(player: &Player) {
+    if let Some((check, is_whole)) = player.uncertain() {
+        // Without the thread they are not offered.
+        let _ = std::thread::Builder::new()
+            .name("Rise qualities".to_owned())
+            .spawn(move || {
+                let is_served = rise_http::has_byte(&check.url, check.at, system::proxy_script());
+                is_whole.store(is_served, Ordering::Relaxed);
+            });
+    }
 }
 
 /// Writes where the open item is. Cheap enough to ask several times a second.
@@ -239,6 +255,8 @@ fn run(player: &Player, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "setCrossfade" => player.set_crossfade(a.get("seconds")?),
         "setSmartVolume" => player.set_smart_volume(a.get("on")?)?,
         "features" => return json_buffer(&player.features()),
+        "online" => return json_buffer(&player.online()),
+        "chooseQuality" => player.choose_quality(a.get("track")?, a.get("limit")?)?,
         "tracks" => return json_buffer(&player.tracks()),
         "chapters" => return json_buffer(&player.chapters(a.get("durationMs")?)),
         "disc" => return json_buffer(&player.disc()),

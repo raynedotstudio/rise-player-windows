@@ -57,6 +57,25 @@ pub fn download(
     result
 }
 
+/// Whether the server gives the byte at this place of a file. The calling thread waits for it.
+pub fn has_byte(url: &str, at: i64, proxy: Option<ProxyScript>) -> bool {
+    let ask = async {
+        let client = new_client(proxy)?;
+        let request = client
+            .get(url)
+            .header("Range", format!("bytes={at}-{at}"))
+            .send();
+        let answer = tokio::time::timeout(HEADERS_PATIENCE, request).await.ok()?;
+        Some(answer.ok()?.status().is_success())
+    };
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()
+        .and_then(|runtime| runtime.block_on(ask))
+        .unwrap_or(false)
+}
+
 async fn fetch(
     url: &str,
     mut file: File,

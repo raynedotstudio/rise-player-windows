@@ -331,6 +331,43 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
 
     private static string SphericalShaderPath => Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", "mpv360.glsl");
 
+    private int? chosenLines;
+
+    // Someone who chose a quality for one video means the next ones too, until the app is closed.
+    private RiseQualityLimit QualityLimit
+    {
+        get
+        {
+            if (chosenLines is { } lines) return new(lines, false);
+            var (width, height) = DisplayMetrics.DesktopSize();
+            var quality = PlayerSettingsStore.Instance.StreamQuality;
+            return new(PlaybackPlan.LineLimit(quality, width, height), quality == "auto");
+        }
+    }
+
+    /// <summary>Whether the quality is left to the app.</summary>
+    internal bool IsQualityAutomatic => chosenLines is null;
+
+    /// <summary>What the open online video offers. Null for anything else.</summary>
+    internal RiseOnline? Online
+    {
+        get { lock (gate) return disposed ? null : player?.Online; }
+    }
+
+    internal static SphereLayout? LayoutOf(RiseOnline? online) =>
+        Enum.TryParse<SphereLayout>(online?.Layout, ignoreCase: true, out var layout) ? layout : null;
+
+    /// <summary>Plays the open online video in another quality. Null leaves the choice to the app.</summary>
+    internal void ChooseQuality(RiseQuality? quality)
+    {
+        lock (gate)
+        {
+            if (disposed || player is null) return;
+            chosenLines = quality?.Lines;
+            player.ChooseQuality(quality?.Track, QualityLimit);
+        }
+    }
+
     /// <summary>Whether a video can be looked around in, which takes a graphics card.</summary>
     internal bool CanLookAround => rendersOnGpu;
 
@@ -467,6 +504,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             Spectrum = visualisation != AudioVisualisation.AlbumArt,
             PositionMs = position,
             Paused = paused,
+            Quality = QualityLimit,
         };
         var kind = request.Kind;
         AudioCdTrackMetadata? cdMetadata = null;
@@ -514,6 +552,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         if (stream)
             AppLog.Append("streaming.log", $"mpv file loaded for {displayName}{(direct is null || loaded.DirectProblem is not null ? "" : " (direct stream)")}");
         RenderDiagnostics.Write("file loaded");
+        if (stream && loaded.Features.Video > 0 && LayoutOf(Online) is { } told)
+        {
+            sphere = told;
+            lock (gate) SetSphericalView(SphericalView.Front(told));
+        }
 
         var artwork = kind == RiseMediaKind.AudioCd
             ? new EmbeddedArtwork.Result(false, cdMetadata?.Artwork, "")

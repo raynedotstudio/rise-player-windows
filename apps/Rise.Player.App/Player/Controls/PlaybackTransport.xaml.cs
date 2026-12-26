@@ -29,6 +29,7 @@ public sealed partial class PlaybackTransport : UserControl
     private ToggleButton videoFitButton = null!;
     private ToggleButton settingsButton = null!;
     private Button tracksButton = null!;
+    private Button qualityButton = null!;
     private ScaleTransform playScale = null!;
     private Flyout volumeFlyout = null!;
     private Slider volumeSlider = null!;
@@ -94,6 +95,7 @@ public sealed partial class PlaybackTransport : UserControl
             menus = value;
             optionsButton.Flyout = value?.Options;
             tracksButton.Flyout = value?.Subtitles;
+            qualityButton.Flyout = value?.Quality;
             RefreshLayout(rearrange: false);
         }
     }
@@ -147,6 +149,7 @@ public sealed partial class PlaybackTransport : UserControl
         if (args.PropertyName is nameof(PlayerViewModel.Position) or nameof(PlayerViewModel.Duration)
             or nameof(PlayerViewModel.SubtitleText) or nameof(PlayerViewModel.SecondarySubtitleText)
             or nameof(PlayerViewModel.ChapterPositions) or nameof(PlayerViewModel.VideoAspect)
+            or nameof(PlayerViewModel.LoadedFraction)
             or nameof(PlayerViewModel.SeekProgress) or nameof(PlayerViewModel.CurrentTimeText)
             or nameof(PlayerViewModel.TotalTimeText) or nameof(PlayerViewModel.RemainingTimeText)
             or nameof(PlayerViewModel.LeftTimeText) or nameof(PlayerViewModel.TrackArtistAlbum)
@@ -240,6 +243,7 @@ public sealed partial class PlaybackTransport : UserControl
         if (model.HasMultipleFiles) allowed |= TransportControl.Queue;
         if (!isVideo && model.CanShowSidebar) allowed |= TransportControl.Lyrics;
         if (isVideo && model.CanShowTracks) allowed |= TransportControl.Tracks;
+        if (isVideo && model.CanChooseQuality) allowed |= TransportControl.Quality;
         if (model.CanSetVideoFit) allowed |= TransportControl.Fit;
         if (model.CanFullScreen) allowed |= TransportControl.FullScreen;
         if (model.CanUseAdvanced) allowed |= TransportControl.Speed;

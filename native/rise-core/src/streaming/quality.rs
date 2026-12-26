@@ -23,6 +23,14 @@ pub fn format_selector(quality: &str, screen_width: i32, screen_height: i32) -> 
     }
 }
 
+/// The most lines to play a video with for a quality preset, or for a number of lines. `None` is no limit.
+pub fn line_limit(quality: &str, screen_width: i32, screen_height: i32) -> Option<i32> {
+    match quality.parse() {
+        Ok(lines) => Some(lines),
+        Err(_) => screen_height_limit(screen_width, screen_height),
+    }
+}
+
 /// The largest video height worth playing on a screen; `None` when the screen is unknown or larger
 /// than any video.
 pub fn screen_height_limit(screen_width: i32, screen_height: i32) -> Option<i32> {

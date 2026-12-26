@@ -58,6 +58,14 @@ public sealed class PlaybackTimingTests
     }
 
     [TestMethod]
+    [DataRow(1_000, 8_900, 1, true)]
+    [DataRow(1_000, 9_000, 1, false)]
+    // The same time on the clock at double speed.
+    [DataRow(0, 15_000, 2, true)]
+    public void OffersSkip_EndsAfterAWhile(double from, double position, double speed, bool expected) =>
+        Assert.AreEqual(expected, PlaybackTiming.OffersSkip(from, position, speed));
+
+    [TestMethod]
     public void ChapterFractions_DropStartsAtOrOutsideTheMedia()
     {
         var chapters = new List<ChapterItem> { new("A", 0), new("B", 25_000), new("C", 100_000) };

@@ -3984,4 +3984,28 @@ Song by {1}</value>
   <data name="Settings_VideoHardware.Description" xml:space="preserve">
     <value>Turn off if videos flicker or show the wrong colors</value>
   </data>
+  <data name="Transport_Quality.AutomationProperties.Name" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="Transport_Quality.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="Menu_Quality.Text" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="Menu_Quality_Auto.Text" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="Menu_Quality_AutoNow.Text" xml:space="preserve">
+    <value>Auto ({0})</value>
+  </data>
+  <data name="Menu_Captions_Auto.Text" xml:space="preserve">
+    <value>auto-generated</value>
+  </data>
+  <data name="Controls_Name_Quality" xml:space="preserve">
+    <value>Quality</value>
+  </data>
+  <data name="Controls_WhenOnline" xml:space="preserve">
+    <value>Only for online videos</value>
+  </data>
 </root>

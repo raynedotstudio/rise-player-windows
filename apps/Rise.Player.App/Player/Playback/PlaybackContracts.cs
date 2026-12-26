@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
@@ -146,6 +147,9 @@ public sealed partial class QueueItem : CommunityToolkit.Mvvm.ComponentModel.Obs
 public sealed record PlaybackTrack(PlaybackTrackType Type, int Id, string Title, string Language, string Codec, bool IsSelected,
     int Width = 0, int Height = 0, long Bitrate = 0, bool IsSecondary = false, bool IsPicture = false)
 {
+    // What the core calls captions that a machine made from what is said.
+    private const string HeardCaptions = "auto-generated";
+
     public string Label
     {
         get
@@ -165,12 +169,14 @@ public sealed record PlaybackTrack(PlaybackTrackType Type, int Id, string Title,
                 {
                     var qualifier = string.IsNullOrWhiteSpace(Title) || Title.Equals(Language, StringComparison.OrdinalIgnoreCase)
                         ? null
-                        : Title.Trim();
+                        : Title == HeardCaptions ? Strings.Get("Menu_Captions_Auto.Text") : Title.Trim();
                     return qualifier == null || qualifier.Equals(name, StringComparison.OrdinalIgnoreCase)
                         ? name
                         : $"{name} ({qualifier})";
                 }
             }
+            if (Type == PlaybackTrackType.Audio && string.IsNullOrWhiteSpace(Title) && LanguageDisplayName(Language) is { Length: > 0 } spoken)
+                return spoken;
             return string.IsNullOrWhiteSpace(Title)
                 ? $"{Type} {Id}" + (string.IsNullOrWhiteSpace(Language) ? "" : $" ({Language})")
                 : Title + (string.IsNullOrWhiteSpace(Language) ? "" : $" ({Language})");
@@ -179,6 +185,7 @@ public sealed record PlaybackTrack(PlaybackTrackType Type, int Id, string Title,
 
     private static string? LanguageDisplayName(string code)
     {
+        if (string.IsNullOrWhiteSpace(code)) return null;
         try
         {
             return new System.Globalization.CultureInfo(code.Trim()).DisplayName;

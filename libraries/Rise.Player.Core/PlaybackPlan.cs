@@ -67,6 +67,10 @@ public static class PlaybackPlan
     public static Dictionary<string, string> MpvOptions(MpvChoices choices) =>
         Ask("playback.options", With("choices", choices, Json.MpvChoices), Json.DictionaryStringString)!;
 
+    /// <summary>The most lines to play a video with for the quality in the settings, or null for no limit.</summary>
+    public static int? LineLimit(string quality, int screenWidth, int screenHeight) =>
+        Ask("playback.lineLimit", With("quality", quality).Add("screenWidth", screenWidth).Add("screenHeight", screenHeight), Json.NullableInt32);
+
     /// <summary>Where a jump to the next or previous chapter goes, or null past the last or first.</summary>
     public static double? ChapterJump(double[] starts, double position, bool isForward) =>
         Ask("playback.chapterJump", With("starts", starts, Json.DoubleArray).Add("position", position, Json.Double).Add("isForward", isForward), Json.NullableDouble);

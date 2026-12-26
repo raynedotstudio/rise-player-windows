@@ -26,7 +26,9 @@ internal enum TransportContentKind
     // The seek-by-seconds icon.
     Seek,
     // Elapsed or remaining time text.
-    Time
+    Time,
+    // The quality of the video, such as 1080p.
+    Quality
 }
 
 /// <summary>
@@ -133,6 +135,8 @@ internal static class TransportControlCatalog
             PinWhileChecked: true),
         new(TransportControl.Tracks, TransportButtonKind.Button, Glyph: "\uED1E",
             LabelKey: "Transport_Tracks.AutomationProperties.Name", Enabled: model => model.CanShowTracks),
+        new(TransportControl.Quality, TransportButtonKind.Button, TransportContentKind.Quality,
+            LabelKey: "Transport_Quality.AutomationProperties.Name", Enabled: model => model.CanChooseQuality),
         new(TransportControl.Speed, TransportButtonKind.Button, Glyph: "\uEC57",
             LabelKey: "Transport_Speed.AutomationProperties.Name", Enabled: model => model.CanUseAdvanced),
         new(TransportControl.Share, TransportButtonKind.Button, Glyph: "\uE72D",

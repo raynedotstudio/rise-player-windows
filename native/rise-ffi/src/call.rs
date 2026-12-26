@@ -20,7 +20,7 @@ use rise_core::playback::{
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
 use rise_core::streaming::client::Tab;
-use rise_core::streaming::{albums, deezer, discography, item_ref, spotify};
+use rise_core::streaming::{albums, deezer, discography, item_ref, quality, spotify};
 use rise_core::transport::TransportLayout;
 use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
 use rise_system::devices as connected;
@@ -265,6 +265,11 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "playback.item" => json_buffer(&opening::item_of(a.text("path")?)?),
         "playback.tries" => json_buffer(&upcoming::tries(a.get("asked")?, a.get("total")?)),
         "playback.options" => json_buffer(&options::options(&a.get("choices")?)),
+        "playback.lineLimit" => json_buffer(&quality::line_limit(
+            a.text("quality")?,
+            a.get("screenWidth")?,
+            a.get("screenHeight")?,
+        )),
         "playback.chapterJump" => json_buffer(&chapters::jump(
             &a.get::<Vec<_>>("starts")?,
             a.get("position")?,

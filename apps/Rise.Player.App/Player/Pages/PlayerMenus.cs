@@ -33,6 +33,7 @@ internal sealed class PlayerMenus : IDisposable
     internal MenuFlyout Aspect { get; } = new();
     internal MenuFlyout Tracks { get; } = new();
     internal MenuFlyout Speed { get; } = new();
+    internal MenuFlyout Quality { get; } = new();
     internal Flyout Subtitles { get; } = new();
 
     private readonly IntPtr owner;
@@ -63,8 +64,9 @@ internal sealed class PlayerMenus : IDisposable
         this.showVideoPanel = showVideoPanel;
         this.showSettingsPanel = showSettingsPanel;
         this.showBarFlyout = showBarFlyout;
-        flyouts.AddRange(new FlyoutBase[] { Options, Context, Aspect, Tracks, Subtitles, Speed });
+        flyouts.AddRange(new FlyoutBase[] { Options, Context, Aspect, Tracks, Subtitles, Speed, Quality });
         AddSpeedItems(Speed.Items);
+        AddQualityItems(Quality.Items);
         subtitleFlyout = new SubtitleFlyout(model, Subtitles);
         updates.Add(subtitleFlyout.Refresh);
         AddTracks(Tracks.Items);
@@ -161,6 +163,10 @@ internal sealed class PlayerMenus : IDisposable
             () => model.HasMultipleFiles, () => true, control: TransportControl.Queue, shortcut: "queue", context: context);
         AddSeparator(items);
 
+        var qualityMenu = Submenu(items, Strings.Get("Menu_Quality.Text"), Icons.Quality, () => model.CanChooseQuality,
+            () => !OnBar(TransportControl.Quality, context));
+        overflowGroup.Add(qualityMenu);
+        AddQualityItems(qualityMenu.Items);
         var speedMenu = Submenu(items, Strings.Get("Menu_Playback_Speed.Text"), "\uEC57", () => model.CanUseAdvanced,
             () => !OnBar(TransportControl.Speed, context));
         overflowGroup.Add(speedMenu);
@@ -208,6 +214,38 @@ internal sealed class PlayerMenus : IDisposable
                 };
                 item.Click += (_, _) => model.PlayDiscTitle(title.Number);
                 titles.Items.Add(item);
+            }
+        });
+    }
+
+    // Shared by the Quality submenu and the flyout of its button on the bar.
+    private void AddQualityItems(IList<MenuFlyoutItemBase> items)
+    {
+        IReadOnlyList<RiseQuality>? shown = null;
+        var choices = new List<(RadioMenuFlyoutItem Item, RiseQuality? Quality)>();
+        void Choice(RiseQuality? quality)
+        {
+            var item = new RadioMenuFlyoutItem { Text = quality?.Name ?? "", GroupName = "Quality" + items.GetHashCode().ToString(CultureInfo.InvariantCulture) };
+            item.Click += (_, _) => model.SelectQuality(quality);
+            items.Add(item);
+            choices.Add((item, quality));
+        }
+        updates.Add(() =>
+        {
+            if (!ReferenceEquals(shown, model.Qualities))
+            {
+                shown = model.Qualities;
+                items.Clear();
+                choices.Clear();
+                Choice(null);
+                foreach (var quality in shown) Choice(quality);
+            }
+            foreach (var (item, quality) in choices)
+            {
+                if (quality is null)
+                    item.Text = model.IsQualityAutomatic && model.PlayingQuality is { } playing
+                        ? Strings.Format("Menu_Quality_AutoNow.Text", playing.Name) : Strings.Get("Menu_Quality_Auto.Text");
+                item.IsChecked = quality is null ? model.IsQualityAutomatic : !model.IsQualityAutomatic && quality == model.PlayingQuality;
             }
         });
     }
@@ -678,7 +716,8 @@ internal sealed class PlayerMenus : IDisposable
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (!Options.IsOpen && !Context.IsOpen && !Tracks.IsOpen && !Subtitles.IsOpen &&
-            args.PropertyName is nameof(PlayerViewModel.Position) or nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.Elapsed))
+            args.PropertyName is nameof(PlayerViewModel.Position) or nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.Elapsed)
+                or nameof(PlayerViewModel.LoadedFraction))
             return;
         Refresh();
     }

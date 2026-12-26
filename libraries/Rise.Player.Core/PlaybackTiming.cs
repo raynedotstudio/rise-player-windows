@@ -38,6 +38,12 @@ public static class PlaybackTiming
     public static ChapterItem? IntroAt(ChapterItem? current, double positionMs) =>
         current is { IsIntro: true } c && positionMs < c.EndMs ? c : null;
 
+    private const double SkipIntroMs = 8000;
+
+    // Whether the button to skip an intro still shows. It goes away after a while for someone who wants to watch it.
+    public static bool OffersSkip(double shownFromMs, double positionMs, double speed) =>
+        positionMs - shownFromMs < SkipIntroMs * Math.Max(speed, 1);
+
     // Chapter starts as a fraction of the duration, for drawing ticks on the seek bar.
     public static double[] ChapterFractions(IEnumerable<ChapterItem> chapters, double durationMs) =>
         chapters.Select(c => c.TimeMs / durationMs).Where(r => r > 0 && r < 1).ToArray();

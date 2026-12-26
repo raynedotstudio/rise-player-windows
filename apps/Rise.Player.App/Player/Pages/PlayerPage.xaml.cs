@@ -209,6 +209,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(PlayerViewModel.VideoAspect)) UpdateControls();
+        if (args.PropertyName == nameof(PlayerViewModel.IsSkipIntroOffered)) OfferSkipIntro(ViewModel.IsSkipIntroOffered);
+        if (args.PropertyName == nameof(PlayerViewModel.Preview)) ForgetPreview();
+        if (args.PropertyName == nameof(PlayerViewModel.IsSphericalVideo)) ShowHand();
         if (args.PropertyName == nameof(PlayerViewModel.ArtworkColour)) ShowArtworkTint();
         if (args.PropertyName == nameof(PlayerViewModel.CurrentSubtitleStyle)) ApplySubtitleOverlayStyle(ViewModel.CurrentSubtitleStyle);
         if (args.PropertyName == nameof(PlayerViewModel.IsFullScreen))
@@ -735,6 +738,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         advancedConsoleWindow.Activate();
     }
 
+    private void OfferSkipIntro(bool isOffered)
+    {
+        SkipIntroFade.Opacity = isOffered ? 1 : 0;
+        SkipIntroFade.IsHitTestVisible = SkipIntroButton.IsTabStop = isOffered;
+    }
+
     private void OnSkipIntroClick(object sender, RoutedEventArgs args) => ViewModel.SkipIntro();
 
     private void OnVideoTapped(object sender, TappedRoutedEventArgs args)
@@ -1099,6 +1108,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
         var tooltip = EnsureSeekToolTip();
         SeekToolTipText.Text = PlaybackTiming.FormatTime((long)Math.Round(milliseconds));
+        SeekToolTipChapter.Text = PlaybackTiming.ChapterAt(ViewModel.Chapters, milliseconds)?.Title ?? "";
+        SeekToolTipChapter.Visibility = (SeekToolTipChapter.Text.Length > 0).ToVisibility();
+        ShowPreview(milliseconds);
         tooltip.Visibility = Visibility.Visible;
         tooltip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var origin = SeekBar.TransformToVisual(WindowLayout).TransformPoint(new Windows.Foundation.Point(0, 0));
