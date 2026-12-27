@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
 using Rise.Player.Extensions;
 
 [assembly: RiseExtension(typeof(Rise.Amm.AmmExtension))]
@@ -12,8 +15,8 @@ namespace Rise.Amm;
 // Named requests the player can make. Payloads and results are the JSON DTOs in MediaTagModels.cs.
 public sealed class AmmExtension : IRiseExtension
 {
-    private PropertiesShell? propertiesWindow;
-    private ConvertWindow? convertWindow;
+    // By what they are for, so that each item has only one of a kind.
+    private readonly Dictionary<string, Window> windows = new(StringComparer.OrdinalIgnoreCase);
     private AmmHostServices? hostServices;
     private DispatcherQueue? uiQueue;
     private CurrentMediaInfo? currentMedia;
@@ -42,12 +45,7 @@ public sealed class AmmExtension : IRiseExtension
 
         host.Subscribe("player.currentMedia", payload => currentMedia = Deserialize<CurrentMediaInfo>(payload));
         host.Handle("amm.openCurrent", payload => OnUiAsync(async () => await OpenProperties(PathFrom(payload) ?? RequireCurrentMedia().Path, host)));
-        host.Handle("amm.convertCurrent", payload => OnUiAsync(() =>
-        {
-            var media = PathFrom(payload) is { } path ? new CurrentMediaInfo(path, string.Empty, string.Empty, string.Empty, false) : RequireCurrentMedia();
-            OpenConvert(media.Path, media.IsVideo);
-            return Task.CompletedTask;
-        }));
+        host.Handle("amm.convertCurrent", payload => OnUiAsync(async () => await OpenConvertAsync(PathFrom(payload) ?? RequireCurrentMedia().Path, host)));
         host.Handle("amm.openForPath", payload => OnUiAsync(async () => await OpenProperties(Deserialize<PathRequest>(payload).Path, host)));
         host.Handle("amm.openAlbum", payload => OnUiAsync(async () => await OpenAlbumProperties(Deserialize<PathsRequest>(payload).Paths, host)));
         host.Handle("launch.file", payload => OnLaunch(payload, host));
@@ -75,38 +73,62 @@ public sealed class AmmExtension : IRiseExtension
 
     private async Task OpenProperties(string path, IExtensionHost host)
     {
+        var key = "properties|" + path;
+        if (TryActivate(key)) return;
         var input = await DescribeAsync(path, host);
         var data = await hostServices!.Tags.ReadAsync(input);
         var lyricsAvailable = await hostServices.IsLyricsExtensionAvailableAsync();
-        ShowProperties(() => new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable));
+        ShowWindow(key, () => new PropertiesWindow(data, hostServices, update => SaveSongAsync(update, host), lyricsAvailable, source => OpenConvert(source, data.IsVideo)));
     }
 
     private async Task OpenAlbumProperties(IReadOnlyList<string> paths, IExtensionHost host)
     {
+        var key = "album|" + string.Join('|', paths.Order(StringComparer.OrdinalIgnoreCase));
+        if (TryActivate(key)) return;
         var album = await hostServices!.Tags.ReadAlbumAsync(paths);
-        ShowProperties(() => new AlbumPropertiesWindow(album, hostServices, update => SaveThroughPlayerAsync(update, host)));
+        ShowWindow(key, () => new AlbumPropertiesWindow(album, hostServices, update => SaveThroughPlayerAsync(update, host), path => OpenProperties(path, host)));
     }
 
-    private void ShowProperties(Func<PropertiesShell> create)
+    private bool TryActivate(string key)
     {
-        propertiesWindow?.Close();
+        if (!windows.TryGetValue(key, out var window)) return false;
+        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        window.Activate();
+        return true;
+    }
+
+    private void ShowWindow(string key, Func<Window> create)
+    {
+        // It may have been asked for again while its file was read.
+        if (TryActivate(key)) return;
         var window = create();
-        propertiesWindow = window;
-        // Closed can arrive after a replacement window has been stored, and must not clear that one.
-        window.Closed += (_, _) => { if (ReferenceEquals(propertiesWindow, window)) propertiesWindow = null; };
+        windows[key] = window;
+        window.Closed += (_, _) => windows.Remove(key);
         window.Activate();
     }
 
-    private void OpenConvert(string sourcePath, bool isVideo)
+    private async Task OpenConvertAsync(string path, IExtensionHost host) => OpenConvert(path, (await DescribeAsync(path, host)).IsVideo);
+
+    private void OpenConvert(string sourcePath, bool isVideo) =>
+        ShowWindow("convert|" + sourcePath, () => new ConvertWindow(sourcePath, isVideo, hostServices!));
+
+    private async Task<(bool Success, string? Error)> SaveSongAsync(MediaTagUpdate update, IExtensionHost host)
     {
-        if (convertWindow != null)
+        var saved = await SaveThroughPlayerAsync(update, host);
+        if (!saved.Success) return saved;
+        foreach (var album in windows.Values.OfType<AlbumPropertiesWindow>().ToArray())
         {
-            convertWindow.Activate();
-            return;
+            try
+            {
+                await album.RefreshSongAsync(update.Path);
+            }
+            catch (Exception ex)
+            {
+                // The song itself is saved. The list only shows how it was.
+                System.Diagnostics.Debug.WriteLine($"'{update.Path}' could not be read again: {ex.Message}");
+            }
         }
-        convertWindow = new ConvertWindow(sourcePath, isVideo, hostServices!);
-        convertWindow.Closed += (_, _) => convertWindow = null;
-        convertWindow.Activate();
+        return saved;
     }
 
     // The player owns the playback stop and reopen around a write. The extension only supplies the write.
@@ -134,7 +156,7 @@ public sealed class AmmExtension : IRiseExtension
         var request = Deserialize<LaunchRequest>(payload);
         await OnUiAsync(async () =>
         {
-            if (request.Mode == "--amm-convert") OpenConvert(request.Path, isVideo: false);
+            if (request.Mode == "--amm-convert") await OpenConvertAsync(request.Path, host);
             else await OpenProperties(request.Path, host);
         });
         return Serialize(true);

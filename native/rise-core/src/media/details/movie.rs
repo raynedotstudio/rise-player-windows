@@ -8,40 +8,40 @@ use std::ops::Range;
 use super::room::{bytes_at, damaged, length_of, no_room, Patches, Room};
 use super::Properties;
 
-type Name = [u8; 4];
+pub(super) type Name = [u8; 4];
 
-const MOVIE: Name = *b"moov";
+pub(super) const MOVIE: Name = *b"moov";
 const USER_DATA: Name = *b"udta";
 const META: Name = *b"meta";
-const HANDLER: Name = *b"hdlr";
+pub(super) const HANDLER: Name = *b"hdlr";
 const LIST: Name = *b"ilst";
 /// Empty space has either name.
-const FREE: [Name; 2] = [*b"free", *b"skip"];
+pub(super) const FREE: [Name; 2] = [*b"free", *b"skip"];
 /// The size and the name of a box.
-const START: u64 = 8;
+pub(super) const START: u64 = 8;
 /// Space for later edits.
 const SPACE: usize = 1024;
 /// Says that the tags are of the kind iTunes made.
 const ITUNES: &[u8] = b"\0\0\0\0\0\0\0\0mdirappl\0\0\0\0\0\0\0\0\0";
 
 /// A box right in the file.
-struct Part {
-    name: Name,
-    whole: Range<u64>,
-    data: u64,
+pub(super) struct Part {
+    pub name: Name,
+    pub whole: Range<u64>,
+    pub data: u64,
     /// Whether it says that it goes on to the end of the file.
-    is_open: bool,
+    pub is_open: bool,
 }
 
 fn number(data: &[u8]) -> u64 {
     data.iter().take(8).fold(0, |n, b| n << 8 | u64::from(*b))
 }
 
-fn number_at(data: &[u8], at: usize, width: usize) -> u64 {
+pub(super) fn number_at(data: &[u8], at: usize, width: usize) -> u64 {
     data.get(at..at + width).map_or(0, number)
 }
 
-fn parts(file: &mut File) -> Result<Vec<Part>> {
+pub(super) fn parts(file: &mut File) -> Result<Vec<Part>> {
     let length = length_of(file)?;
     let mut all = Vec::new();
     let mut at = 0;
@@ -68,7 +68,7 @@ fn parts(file: &mut File) -> Result<Vec<Part>> {
 }
 
 /// The boxes in some bytes.
-fn boxes(data: &[u8]) -> Option<Vec<(Name, &[u8])>> {
+pub(super) fn boxes(data: &[u8]) -> Option<Vec<(Name, &[u8])>> {
     let mut all = Vec::new();
     let mut rest = data;
     // A list of user data may end with a zero.
@@ -86,11 +86,11 @@ fn boxes(data: &[u8]) -> Option<Vec<(Name, &[u8])>> {
     Some(all)
 }
 
-fn find<'a>(all: &[(Name, &'a [u8])], name: Name) -> Option<&'a [u8]> {
+pub(super) fn find<'a>(all: &[(Name, &'a [u8])], name: Name) -> Option<&'a [u8]> {
     all.iter().find(|(n, _)| *n == name).map(|(_, data)| *data)
 }
 
-fn boxed(name: Name, data: &[u8]) -> Vec<u8> {
+pub(super) fn boxed(name: Name, data: &[u8]) -> Vec<u8> {
     let size = (data.len() as u64 + START) as u32;
     [&size.to_be_bytes(), &name[..], data].concat()
 }

@@ -60,6 +60,7 @@ public sealed class ConvertWindow : Window
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         convertTitleBar.Title = ResourceStrings.Get("Convert_Title");
+        convertTitleBar.Icon = UiHelpers.TitleIcon(ViewModel.IsVideo ? WindowIcon.Video : WindowIcon.Song);
         convertTitleBar.FontFamily = UiHelpers.Theme<FontFamily>("ContentControlThemeFontFamily");
         Grid.SetRow(convertTitleBar, 0);
 

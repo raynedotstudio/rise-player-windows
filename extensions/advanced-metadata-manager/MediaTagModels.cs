@@ -88,35 +88,41 @@ public sealed record MediaTagData(
     long SizeInBytes,
     VideoTags? Video = null);
 
+/// <summary>What to change in a file. Null stays as it is.</summary>
 public sealed record MediaTagUpdate(
     string Path,
     bool IsVideo,
-    string Title,
-    string Artist,
-    string Album,
-    string Track,
-    string Genres,
-    string Year,
-    string AlbumArtist,
-    string Disc,
-    double Rating,
+    string? Title,
+    string? Artist,
+    string? Album,
+    string? Track,
+    string? Genres,
+    string? Year,
+    string? AlbumArtist,
+    string? Disc,
+    double? Rating,
     byte[]? Artwork,
     bool ArtworkChanged,
-    string Lyrics,
+    string? Lyrics,
     bool LyricsChanged,
-    string Subtitle,
-    string Composers,
-    string Conductor,
-    string Grouping,
-    string BeatsPerMinute,
-    string TrackCount,
-    string DiscCount,
-    string Copyright,
-    string Comment,
+    string? Subtitle,
+    string? Composers,
+    string? Conductor,
+    string? Grouping,
+    string? BeatsPerMinute,
+    string? TrackCount,
+    string? DiscCount,
+    string? Copyright,
+    string? Comment,
     DateTimeOffset? CreatedDate,
     DateTimeOffset? ModifiedDate,
     bool DatesChanged,
-    VideoTags? Video = null);
+    VideoEdit? Video = null,
+    SubtitleEdit? Subtitles = null);
+
+public sealed record VideoEdit(
+    string? Description, string? Directors, string? Producers, string? Writers, string? Publisher, string? EncodedBy,
+    string? AgeRating, string? Keywords, string? Show, string? Season, string? Episode, string? Network);
 
 public sealed record ConvertProfile(
     string Name,

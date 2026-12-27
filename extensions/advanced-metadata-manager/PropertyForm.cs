@@ -92,9 +92,12 @@ internal sealed class PropertyForm(IPropertiesEditor editor)
     }
 
     /// <summary>A card of what is only shown. Null when none of it is known.</summary>
-    public static Border? ValueCard(string title, params (string Label, string Text)[] rows)
+    public static Border? ValueCard(string title, params (string Label, string Text)[] rows) => ValueCard(title, [], rows);
+
+    /// <summary>The same, after some rows that are always there.</summary>
+    public static Border? ValueCard(string title, (string Label, FrameworkElement Value, double Height)[] first, params (string Label, string Text)[] rows)
     {
-        var known = rows.Where(row => row.Text.Length > 0).Select(row => Value(row.Label, row.Text)).ToArray();
+        var known = first.Concat(rows.Where(row => row.Text.Length > 0).Select(row => Value(row.Label, row.Text))).ToArray();
         return known.Length == 0 ? null : UiHelpers.Card(new StackPanel { Spacing = 8, Children = { Heading(title), Rows(known) } });
     }
 

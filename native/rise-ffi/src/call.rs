@@ -380,6 +380,17 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             &a.get("edit")?,
             &a.get::<Vec<_>>("songs")?,
         )),
+        // The subtitles inside a video, and files of them to put in.
+        "tracks.subtitles" => json_buffer(&details::subtitles::list(Path::new(a.text("path")?))?),
+        "tracks.languages" => json_buffer(&details::subtitles::languages()),
+        "tracks.checkSubtitles" => json_buffer(&known(details::subtitles::check(Path::new(
+            a.text("path")?,
+        )))?),
+        "tracks.editSubtitles" => json_buffer(&details::subtitles::edit(
+            Path::new(a.text("path")?),
+            &a.get::<Vec<_>>("remove")?,
+            &a.get::<Vec<_>>("add")?,
+        )?),
         "tags.copy" => {
             let source = Path::new(a.text("source")?);
             let copied = details::copy(source, Path::new(a.text("destination")?));

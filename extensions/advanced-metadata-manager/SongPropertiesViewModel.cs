@@ -25,6 +25,8 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
     private readonly AmmHostServices host;
     private readonly Func<MediaTagUpdate, Task<(bool Success, string? Error)>> saveAsync;
     private readonly bool lyricsAvailable;
+    private readonly MediaTagData original;
+    private readonly Action<string> convert;
     private bool artworkChanged;
     private bool lyricsChanged;
     private bool datesChanged;
@@ -36,8 +38,12 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         MediaTagData data,
         AmmHostServices host,
         Func<MediaTagUpdate, Task<(bool Success, string? Error)>> saveAsync,
-        bool lyricsAvailable)
+        bool lyricsAvailable,
+        Action<string> convert)
     {
+        original = data;
+        this.convert = convert;
+        Subtitles = new SubtitlesViewModel(data.Path, host);
         this.host = host;
         this.saveAsync = saveAsync;
         this.lyricsAvailable = lyricsAvailable;
@@ -213,13 +219,21 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
     /// <summary>What is inside the file. Null until it is known, and when it cannot be.</summary>
     public MediaInspection? Inspection { get; private set; }
 
+    /// <summary>The subtitles inside a video.</summary>
+    public SubtitlesViewModel Subtitles { get; }
+
+    [RelayCommand]
+    private void Convert() => convert(PathLocation);
+
     /// <summary>Looks into a video. It opens the file again, so the window does not wait for it.</summary>
     public async Task InspectAsync()
     {
         if (!IsLocal) return;
         IsInspecting = true;
         var still = HasArtwork ? null : host.GetVideoStillAsync(PathLocation);
+        var subtitles = Subtitles.LoadAsync();
         Inspection = await host.InspectAsync(PathLocation);
+        await subtitles;
         if (Inspection?.Video is [var picture, ..] && picture.Width > 0) Resolution = $"{picture.Width} × {picture.Height}";
         if (Inspection is { DurationMs: > 0 } media) DurationText = MediaText.Time(media.DurationMs);
         IsInspecting = false;
@@ -385,15 +399,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         IsSaving = true;
         try
         {
-            var update = new MediaTagUpdate(
-                PathLocation, IsVideo,
-                Title, Artist, Album, Track, Genres, Year, AlbumArtist, Disc,
-                Rating, Artwork, artworkChanged, Lyrics, lyricsChanged,
-                Subtitle, Composers, Conductor, Grouping, BeatsPerMinute,
-                TrackCount, DiscCount, Copyright, Comment,
-                CreatedDate, ModifiedDate, datesChanged,
-                IsVideo ? new VideoTags(Description, Directors, Producers, Writers, Publisher, EncodedBy, AgeRating, Keywords, Show, Season, Episode, Network) : null);
-            var (success, error) = await saveAsync(update);
+            var (success, error) = await saveAsync(Changes());
             if (success)
             {
                 SaveSucceeded?.Invoke(this, EventArgs.Empty);
@@ -408,6 +414,31 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
             IsSaving = false;
         }
     }
+
+    // Only what was changed, so another window that is open for the same song does not lose what it saved.
+    private MediaTagUpdate Changes()
+    {
+        var before = original;
+        return new MediaTagUpdate(
+            PathLocation, IsVideo,
+            Changed(before.Title, Title), Changed(before.Artist, Artist), Changed(before.Album, Album), Changed(before.Track, Track),
+            Changed(before.Genres, Genres), Changed(before.Year, Year), Changed(before.AlbumArtist, AlbumArtist), Changed(before.Disc, Disc),
+            Rating == before.Rating ? null : Rating, artworkChanged ? Artwork : null, artworkChanged, lyricsChanged ? Lyrics : null, lyricsChanged,
+            Changed(before.Subtitle, Subtitle), Changed(before.Composers, Composers), Changed(before.Conductor, Conductor),
+            Changed(before.Grouping, Grouping), Changed(before.BeatsPerMinute, BeatsPerMinute), Changed(before.TrackCount, TrackCount),
+            Changed(before.DiscCount, DiscCount), Changed(before.Copyright, Copyright), Changed(before.Comment, Comment),
+            CreatedDate, ModifiedDate, datesChanged,
+            IsVideo ? VideoChanges(before.Video ?? new VideoTags()) : null,
+            Subtitles.Edit);
+    }
+
+    private VideoEdit VideoChanges(VideoTags before) => new(
+        Changed(before.Description, Description), Changed(before.Directors, Directors), Changed(before.Producers, Producers),
+        Changed(before.Writers, Writers), Changed(before.Publisher, Publisher), Changed(before.EncodedBy, EncodedBy),
+        Changed(before.AgeRating, AgeRating), Changed(before.Keywords, Keywords), Changed(before.Show, Show),
+        Changed(before.Season, Season), Changed(before.Episode, Episode), Changed(before.Network, Network));
+
+    private static string? Changed(string? before, string? now) => (before ?? "") == (now ?? "") ? null : now ?? "";
 
     private static IReadOnlyList<FormattedLyricLine> ParseLrcLines(string raw)
     {

@@ -12,7 +12,7 @@ namespace Rise.Amm;
 /// <summary>A song in the list of an album's properties.</summary>
 public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
 {
-    public AlbumSong Song => song;
+    public AlbumSong Song { get; private set; } = song;
     public string Duration { get; } = MediaText.Time(song.DurationMs);
 
     [ObservableProperty] public partial string Track { get; set; } = NumberText(song.Track);
@@ -23,10 +23,19 @@ public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
     {
         get
         {
-            var title = Title == song.Title ? null : Title;
-            var track = Track == NumberText(song.Track) ? null : Track;
-            return title is null && track is null ? null : new AlbumSongEdit(song.Path, title, track);
+            var title = Title == Song.Title ? null : Title;
+            var track = Track == NumberText(Song.Track) ? null : Track;
+            return title is null && track is null ? null : new AlbumSongEdit(Song.Path, title, track);
         }
+    }
+
+    /// <summary>Shows what the file has now. What the user typed here stays.</summary>
+    public void Refresh(AlbumSong now)
+    {
+        var (title, track) = Edit is { } edit ? (edit.Title, edit.Track) : (null, null);
+        Song = now;
+        Title = title ?? now.Title;
+        Track = track ?? NumberText(now.Track);
     }
 
     internal static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
@@ -36,6 +45,7 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
 {
     private readonly AmmHostServices host;
     private readonly Func<AlbumUpdate, Task<(bool Success, string? Error)>> saveAsync;
+    private readonly Func<string, Task> openSong;
     private readonly HashSet<string> mixed;
     private readonly AlbumEdit original;
     private bool artworkChanged;
@@ -44,10 +54,11 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
     public event EventHandler? SaveSucceeded;
     public event EventHandler<string>? SaveFailed;
 
-    public AlbumPropertiesViewModel(AlbumTags album, AmmHostServices host, Func<AlbumUpdate, Task<(bool Success, string? Error)>> saveAsync)
+    public AlbumPropertiesViewModel(AlbumTags album, AmmHostServices host, Func<AlbumUpdate, Task<(bool Success, string? Error)>> saveAsync, Func<string, Task> openSong)
     {
         this.host = host;
         this.saveAsync = saveAsync;
+        this.openSong = openSong;
         mixed = new HashSet<string>(album.Mixed, StringComparer.OrdinalIgnoreCase);
 
         var tags = album.Details;
@@ -126,6 +137,16 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
             var number = 0;
             foreach (var row in disc) row.Track = (++number).ToString(CultureInfo.InvariantCulture);
         }
+    }
+
+    /// <summary>Opens the properties of a song in their own window.</summary>
+    [RelayCommand(FlowExceptionsToTaskScheduler = true, AllowConcurrentExecutions = true)]
+    private Task OpenSongAsync(AlbumSongRow row) => openSong(row.Song.Path);
+
+    public async Task RefreshSongAsync(string path)
+    {
+        if (Songs.FirstOrDefault(row => string.Equals(row.Song.Path, path, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        if ((await host.Tags.ReadAlbumAsync(new[] { row.Song.Path })).Songs is [var now]) row.Refresh(now);
     }
 
     internal static string CountText(int count) =>

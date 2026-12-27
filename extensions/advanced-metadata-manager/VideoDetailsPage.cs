@@ -14,7 +14,7 @@ public sealed class VideoDetailsPage : Page
                 Spacing = 16,
                 Children =
                 {
-                    form.Header(160, 90, "\uE714", nameof(vm.Title), nameof(vm.HeaderSubtitle), nameof(vm.Still)),
+                    form.Header(128, 72, "\uE8B2", nameof(vm.Title), nameof(vm.HeaderSubtitle), nameof(vm.Still)),
                     UiHelpers.CardDivider(),
                     PropertyForm.Rows(
                         form.Field(ResourceStrings.Get("Common_Title"), nameof(vm.Title)),

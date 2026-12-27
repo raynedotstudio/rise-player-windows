@@ -40,9 +40,11 @@ public sealed class VideoMediaPage : Page
     private IEnumerable<UIElement?> CardsOf(MediaInspection media)
     {
         yield return Overview(media);
+        // Other formats only say what the player finds in them.
+        if (vm.Subtitles.CanEdit || media.Subtitles.Count == 0 || vm.Subtitles.Tracks.Count > 0) yield return new SubtitlesCard(vm.Subtitles);
+        else yield return ListCard(ResourceStrings.Get("Details_Subtitles"), media.Subtitles.Select(SubtitleRow));
         for (var i = 0; i < media.Video.Count; i++) yield return VideoCard(media.Video[i], Numbered("Media_Video", i, media.Video.Count));
         for (var i = 0; i < media.Audio.Count; i++) yield return AudioCard(media.Audio[i], Numbered("Media_Audio", i, media.Audio.Count));
-        if (media.Subtitles.Count > 0) yield return ListCard(ResourceStrings.Get("Details_Subtitles"), media.Subtitles.Select(SubtitleRow));
         if (media.Chapters.Count > 0) yield return ListCard(ResourceStrings.Get("Media_Chapters"), media.Chapters.Select(ChapterRow));
     }
 
@@ -52,8 +54,9 @@ public sealed class VideoMediaPage : Page
     private Border? Overview(MediaInspection? media)
     {
         var duration = media is { DurationMs: > 0 } ? Time(media.DurationMs) : vm.DurationText;
-        return PropertyForm.ValueCard(ResourceStrings.Get("Media_General"),
-            (ResourceStrings.Get("Media_Container"), media?.Container ?? vm.Extension),
+        var container = PropertyForm.Value(ResourceStrings.Get("Media_Container"), media?.Container ?? vm.Extension);
+        if (vm.IsLocal) container.Value = WithConvertLink(container.Value);
+        return PropertyForm.ValueCard(ResourceStrings.Get("Media_General"), [container],
             (ResourceStrings.Get("Common_Duration"), duration),
             // Without the streams, all that is known of the picture is its size.
             (ResourceStrings.Get("Common_Resolution"), media is null ? vm.Resolution : ""),
@@ -61,6 +64,22 @@ public sealed class VideoMediaPage : Page
             (ResourceStrings.Get("Media_Projection"), media?.ProjectionText ?? ""),
             (ResourceStrings.Get("Media_Recorded"), media?.CreatedText ?? ""),
             (ResourceStrings.Get("Media_Encoder"), media?.Encoder ?? ""));
+    }
+
+    private Grid WithConvertLink(FrameworkElement value)
+    {
+        var link = new HyperlinkButton
+        {
+            Style = UiHelpers.InlineLinkButtonStyle(),
+            Content = ResourceStrings.Get("Menu_Convert"),
+            Command = vm.ConvertCommand
+        };
+        Grid.SetColumn(link, 1);
+        // The name of the container goes over to a new line before it pushes the link out.
+        var grid = new Grid { ColumnSpacing = 12, Children = { value, link } };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        return grid;
     }
 
     private static Border? VideoCard(VideoStream video, string title) => PropertyForm.ValueCard(title,
@@ -96,16 +115,8 @@ public sealed class VideoMediaPage : Page
         (ResourceStrings.Get("Media_Sample_Rate"), audio.SampleRate > 0 ? (audio.SampleRate / 1000.0).ToString("0.###", CultureInfo.CurrentCulture) + " kHz" : ""),
         (ResourceStrings.Get("Common_Bitrate"), Kbps(audio.Kbps)));
 
-    private static (string, string) SubtitleRow(SubtitleStream subtitle, int index)
-    {
-        var language = Language(subtitle.Language);
-        var name = language.Length > 0 ? language : subtitle.Title.Length > 0 ? subtitle.Title : ResourceStrings.Format("Media_Track", index + 1);
-        return (name, Join(
-            subtitle.Title == name ? "" : subtitle.Title,
-            subtitle.Codec,
-            subtitle.IsForced ? ResourceStrings.Get("Media_Forced") : "",
-            subtitle.IsForDeaf ? "SDH" : ""));
-    }
+    private static (string, string) SubtitleRow(SubtitleStream subtitle, int index) =>
+        SubtitlesCard.Describe(subtitle.Language, subtitle.Title, subtitle.Codec, subtitle.IsForced, subtitle.IsForDeaf, index);
 
     private static (string, string) ChapterRow(MediaChapter chapter, int index) =>
         (chapter.StartMs > 0 ? Time(chapter.StartMs) : "0:00", chapter.Title.Length > 0 ? chapter.Title : ResourceStrings.Format("Media_Chapter", index + 1));

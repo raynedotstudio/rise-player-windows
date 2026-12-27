@@ -17,6 +17,7 @@ mod movie;
 mod program;
 mod room;
 mod small;
+pub mod subtitles;
 mod theora;
 mod xiph;
 

@@ -11,6 +11,7 @@ public sealed class SongFilePage : Page
 {
 	private readonly TextBlock fileName = new() { VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true, TextTrimming = TextTrimming.CharacterEllipsis };
 	private readonly TextBlock fileType = new() { VerticalAlignment = VerticalAlignment.Center };
+	private readonly HyperlinkButton convertLink = new() { Content = ResourceStrings.Get("Menu_Convert") };
 	private readonly TextBlock opensWith = new() { TextTrimming = TextTrimming.CharacterEllipsis };
 	private readonly Button opensWithButton = new();
 	private readonly MenuFlyoutItem changeOpensWithItem = new();
@@ -54,6 +55,8 @@ public sealed class SongFilePage : Page
 		modifiedText.SetBinding(TextBlock.TextProperty, UiHelpers.Bind(vm, nameof(vm.Modified)));
 		createdButton.SetBinding(IsEnabledProperty, UiHelpers.Bind(vm, nameof(vm.IsLocal)));
 		modifiedButton.SetBinding(IsEnabledProperty, UiHelpers.Bind(vm, nameof(vm.IsLocal)));
+		convertLink.Command = vm.ConvertCommand;
+		convertLink.Visibility = vm is { IsVideo: true, IsLocal: true } ? Visibility.Visible : Visibility.Collapsed;
 		changeOpensWithItem.Command = vm.ChangeOpensWithCommand;
 		openLocationButton.Command = vm.OpenFileLocationCommand;
 		openLocationButton.SetBinding(IsEnabledProperty, UiHelpers.Bind(vm, nameof(vm.IsLocal)));
@@ -105,7 +108,8 @@ public sealed class SongFilePage : Page
 		AddLabel(grid, ResourceStrings.Get("Common_File_Type"), 1, 0);
 		AddLabel(grid, ResourceStrings.Get("File_Opens_With"), 2, 0);
 		Place(grid, fileName, 0, 1);
-		Place(grid, fileType, 1, 1);
+		convertLink.Style = UiHelpers.InlineLinkButtonStyle();
+		Place(grid, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { fileType, convertLink } }, 1, 1);
 
 		opensWithButton.Style = UiHelpers.InlineFlyoutButtonStyle();
 		opensWithButton.Content = opensWith;

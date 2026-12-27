@@ -91,6 +91,10 @@ public sealed class AmmHostServices
         return AsString(result);
     }
 
+    /// <summary>The path of a file of subtitles. Null when none was chosen.</summary>
+    public async Task<string?> PickSubtitlesAsync() =>
+        AsString(await host.Request("host.pickFilePath", Payload(new { extensions = new[] { ".srt", ".vtt", ".ass", ".ssa" } })));
+
     public async Task<string> GetDefaultAppNameAsync(string extensionOrPath)
     {
         var result = await host.Request("host.defaultAppName", Payload(new { extensionOrPath }));

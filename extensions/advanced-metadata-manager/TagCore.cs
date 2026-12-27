@@ -108,6 +108,20 @@ public sealed class TagCore(IExtensionHost host)
     public async Task<IReadOnlyList<AlbumFailure>> WriteAlbumAsync(AlbumUpdate update) =>
         (await CallAsync("tags.writeAlbum", new { update.Paths, update.Edit, update.Songs }).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
 
+    /// <summary>Null when the core does not know this kind of file.</summary>
+    public async Task<EmbeddedSubtitles?> ReadSubtitlesAsync(string path) =>
+        (await CallAsync("tracks.subtitles", new { path }).ConfigureAwait(false))?.Deserialize<EmbeddedSubtitles>(AmmJson.Options);
+
+    /// <summary>Null when there are none in the file.</summary>
+    public async Task<SubtitleFile?> CheckSubtitlesAsync(string path) =>
+        (await CallAsync("tracks.checkSubtitles", new { path }).ConfigureAwait(false))?.Deserialize<SubtitleFile>(AmmJson.Options);
+
+    public Task EditSubtitlesAsync(string path, SubtitleEdit edit) => CallAsync("tracks.editSubtitles", new { path, edit.Remove, edit.Add });
+
+    /// <summary>The codes of the languages that subtitles can have.</summary>
+    public async Task<IReadOnlyList<string>> ReadLanguagesAsync() =>
+        (await CallAsync("tracks.languages", new { }).ConfigureAwait(false))?.Deserialize<string[]>(AmmJson.Options) ?? [];
+
     /// <summary>False, with the destination as it was, when the core cannot do this with either file.</summary>
     public async Task<bool> CopyAsync(string source, string destination) =>
         IsTrue(await CallAsync("tags.copy", new { source, destination }).ConfigureAwait(false));

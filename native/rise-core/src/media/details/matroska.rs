@@ -16,26 +16,26 @@ use super::{
 
 pub(super) const START: [u8; 4] = [0x1A, 0x45, 0xDF, 0xA3];
 
-const SEGMENT: u32 = 0x1853_8067;
-const SEEK_HEAD: u32 = 0x114D_9B74;
-const SEEK: u32 = 0x4DBB;
-const SEEK_ID: u32 = 0x53AB;
-const SEEK_POSITION: u32 = 0x53AC;
-const CLUSTER: u32 = 0x1F43_B675;
-const VOID: u32 = 0xEC;
-const CHECKSUM: u32 = 0xBF;
-const INFO: u32 = 0x1549_A966;
+pub(super) const SEGMENT: u32 = 0x1853_8067;
+pub(super) const SEEK_HEAD: u32 = 0x114D_9B74;
+pub(super) const SEEK: u32 = 0x4DBB;
+pub(super) const SEEK_ID: u32 = 0x53AB;
+pub(super) const SEEK_POSITION: u32 = 0x53AC;
+pub(super) const CLUSTER: u32 = 0x1F43_B675;
+pub(super) const VOID: u32 = 0xEC;
+pub(super) const CHECKSUM: u32 = 0xBF;
+pub(super) const INFO: u32 = 0x1549_A966;
 const INFO_TITLE: u32 = 0x7BA9;
 const INFO_DURATION: u32 = 0x4489;
-const INFO_SCALE: u32 = 0x2A_D7B1;
-const TRACKS: u32 = 0x1654_AE6B;
-const TRACK: u32 = 0xAE;
+pub(super) const INFO_SCALE: u32 = 0x2A_D7B1;
+pub(super) const TRACKS: u32 = 0x1654_AE6B;
+pub(super) const TRACK: u32 = 0xAE;
 const VIDEO: u32 = 0xE0;
 const PIXEL_WIDTH: u32 = 0xB0;
 const PIXEL_HEIGHT: u32 = 0xBA;
-const TAGS: u32 = 0x1254_C367;
-const TAG: u32 = 0x7373;
-const TARGETS: u32 = 0x63C0;
+pub(super) const TAGS: u32 = 0x1254_C367;
+pub(super) const TAG: u32 = 0x7373;
+pub(super) const TARGETS: u32 = 0x63C0;
 const TARGET_LEVEL: u32 = 0x68CA;
 /// Of a track, an edition, a chapter and an attached file.
 const TARGET_PARTS: [u32; 4] = [0x63C5, 0x63C9, 0x63C4, 0x63C6];
@@ -59,10 +59,10 @@ const COLLECTION: u64 = 70;
 /// The least a `Void` takes up.
 const LEAST: u64 = 2;
 
-type Element = (u32, Vec<u8>);
+pub(super) type Element = (u32, Vec<u8>);
 
 /// A number that starts with its own width. An id keeps the bit that tells it.
-fn number(data: &[u8], keep: bool) -> Option<(u64, usize)> {
+pub(super) fn number(data: &[u8], keep: bool) -> Option<(u64, usize)> {
     let first = *data.first()?;
     let width = first.leading_zeros() as usize + 1;
     if width > 8 {
@@ -95,7 +95,7 @@ fn header(data: &[u8]) -> Option<(u32, Option<u64>, usize)> {
     ))
 }
 
-fn children(data: &[u8]) -> Result<Vec<Element>> {
+pub(super) fn children(data: &[u8]) -> Result<Vec<Element>> {
     let mut all = Vec::new();
     let mut rest = data;
     while !rest.is_empty() {
@@ -110,28 +110,28 @@ fn children(data: &[u8]) -> Result<Vec<Element>> {
     Ok(all)
 }
 
-fn child(elements: &[Element], id: u32) -> Option<&[u8]> {
+pub(super) fn child(elements: &[Element], id: u32) -> Option<&[u8]> {
     let found = elements.iter().find(|(i, _)| *i == id);
     found.map(|(_, data)| data.as_slice())
 }
 
-fn unsigned(data: &[u8]) -> u64 {
+pub(super) fn unsigned(data: &[u8]) -> u64 {
     data.iter().fold(0, |n, b| n << 8 | u64::from(*b))
 }
 
-fn string(data: &[u8]) -> String {
+pub(super) fn string(data: &[u8]) -> String {
     let text = String::from_utf8_lossy(data);
     text.trim_end_matches('\0').to_owned()
 }
 
 /// A size in this many bytes, or None when it does not fit.
-fn sized(size: u64, width: usize) -> Option<Vec<u8>> {
+pub(super) fn sized(size: u64, width: usize) -> Option<Vec<u8>> {
     let fits = size < (1 << (7 * width)) - 1;
     let marked = size | 1 << (7 * width);
     fits.then(|| marked.to_be_bytes()[8 - width..].to_vec())
 }
 
-fn element(id: u32, data: &[u8]) -> Vec<u8> {
+pub(super) fn element(id: u32, data: &[u8]) -> Vec<u8> {
     let mut all = id_bytes(id);
     let size = (1..=8).find_map(|width| sized(data.len() as u64, width));
     all.extend(size.unwrap_or_default());
@@ -139,19 +139,19 @@ fn element(id: u32, data: &[u8]) -> Vec<u8> {
     all
 }
 
-fn elements(all: &[Element]) -> Vec<u8> {
+pub(super) fn elements(all: &[Element]) -> Vec<u8> {
     all.iter()
         .flat_map(|(id, data)| element(*id, data))
         .collect()
 }
 
-fn id_bytes(id: u32) -> Vec<u8> {
+pub(super) fn id_bytes(id: u32) -> Vec<u8> {
     let bytes = id.to_be_bytes();
     bytes[id.leading_zeros() as usize / 8..].to_vec()
 }
 
 /// Empty space of exactly this length, of at least [`LEAST`].
-fn void(length: u64) -> Vec<u8> {
+pub(super) fn void(length: u64) -> Vec<u8> {
     let width: usize = if length <= 128 { 1 } else { 8 };
     let empty = length.saturating_sub(1 + width as u64);
     let mut all = vec![VOID as u8];
@@ -180,7 +180,7 @@ struct Segment {
     is_open: bool,
 }
 
-fn header_at(file: &mut File, at: u64) -> Result<Option<(u32, Option<u64>, usize)>> {
+pub(super) fn header_at(file: &mut File, at: u64) -> Result<Option<(u32, Option<u64>, usize)>> {
     file.seek(SeekFrom::Start(at))?;
     let mut data = Vec::new();
     file.take(12).read_to_end(&mut data)?;

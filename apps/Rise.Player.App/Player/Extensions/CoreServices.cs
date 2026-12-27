@@ -31,7 +31,7 @@ internal static class CoreServices
     internal const string VisualiserChange = "core.visualiser.change";
 
     // The parts meant for extensions. The rest is the player's own and may change with any version.
-    private static readonly string[] Areas = ["lyrics.", "devices.", "tags.", "visualiser."];
+    private static readonly string[] Areas = ["lyrics.", "devices.", "tags.", "tracks.", "visualiser."];
 
     private static readonly Dictionary<string, CancellationTokenSource> Asked = new(StringComparer.Ordinal);
 

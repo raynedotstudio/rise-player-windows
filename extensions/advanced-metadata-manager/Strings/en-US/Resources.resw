@@ -532,4 +532,31 @@
   <data name="Album_Some_Not_Saved" xml:space="preserve">
     <value>{0} of {1} songs could not be saved, starting with {2}.</value>
   </data>
+  <data name="Album_Song_Properties" xml:space="preserve">
+    <value>Song properties</value>
+  </data>
+  <data name="Subtitles_Add" xml:space="preserve">
+    <value>Add subtitles</value>
+  </data>
+  <data name="Subtitles_Remove" xml:space="preserve">
+    <value>Remove subtitles</value>
+  </data>
+  <data name="Subtitles_Keep" xml:space="preserve">
+    <value>Keep subtitles</value>
+  </data>
+  <data name="Subtitles_No_Language" xml:space="preserve">
+    <value>No language</value>
+  </data>
+  <data name="Subtitles_Lines" xml:space="preserve">
+    <value>{0} lines</value>
+  </data>
+  <data name="Subtitles_One_Line" xml:space="preserve">
+    <value>1 line</value>
+  </data>
+  <data name="Subtitles_None_Found" xml:space="preserve">
+    <value>{0} has no subtitles in it.</value>
+  </data>
+  <data name="Subtitles_Not_Possible" xml:space="preserve">
+    <value>This file format can’t hold subtitles.</value>
+  </data>
 </root>

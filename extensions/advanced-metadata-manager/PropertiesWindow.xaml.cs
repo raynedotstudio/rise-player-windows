@@ -7,20 +7,18 @@ namespace Rise.Amm;
 /// <summary>The properties of a song or a video.</summary>
 public sealed class PropertiesWindow : PropertiesShell
 {
-    private const int SongWidth = 380;
-    private const int VideoWidth = 440;
-
     public PropertiesWindow(
         MediaTagData data,
         AmmHostServices host,
         Func<MediaTagUpdate, Task<(bool Success, string? Error)>> saveAsync,
-        bool lyricsAvailable)
-        : this(new SongPropertiesViewModel(data, host, saveAsync, lyricsAvailable), host, lyricsAvailable)
+        bool lyricsAvailable,
+        Action<string> convert)
+        : this(new SongPropertiesViewModel(data, host, saveAsync, lyricsAvailable, convert), host, lyricsAvailable)
     {
     }
 
     private PropertiesWindow(SongPropertiesViewModel vm, AmmHostServices host, bool lyricsAvailable)
-        : base(vm, host, ResourceStrings.Get("Properties_Title"), vm.IsVideo ? VideoWidth : SongWidth, Tabs(vm, lyricsAvailable))
+        : base(vm, host, ResourceStrings.Get("Properties_Title"), vm.IsVideo ? WindowIcon.Video : WindowIcon.Song, Tabs(vm, lyricsAvailable))
     {
         if (vm.IsVideo) _ = vm.InspectAsync();
     }

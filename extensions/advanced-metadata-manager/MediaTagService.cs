@@ -135,10 +135,30 @@ public sealed class MediaTagService(TagCore core)
     public async Task SaveAsync(MediaTagUpdate update)
     {
         if (!await core.WriteAsync(update).ConfigureAwait(false)) throw new IOException(ResourceStrings.Get("Errors_Unable_To_Save_Tags"));
+        // Last, so that trying again after a failure does not put them in twice.
+        if (update.Subtitles is { } subtitles) await core.EditSubtitlesAsync(update.Path, subtitles).ConfigureAwait(false);
         if (!update.DatesChanged) return;
         if (update.CreatedDate.HasValue) File.SetCreationTime(update.Path, update.CreatedDate.Value.LocalDateTime);
         if (update.ModifiedDate.HasValue) File.SetLastWriteTime(update.Path, update.ModifiedDate.Value.LocalDateTime);
     }
+
+    /// <summary>Null when they cannot be read. The window is still useful then.</summary>
+    public async Task<EmbeddedSubtitles?> ReadSubtitlesAsync(string path)
+    {
+        try
+        {
+            return await core.ReadSubtitlesAsync(path).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Subtitles of '{path}' could not be read: {ex.Message}");
+            return null;
+        }
+    }
+
+    public Task<SubtitleFile?> CheckSubtitlesAsync(string path) => core.CheckSubtitlesAsync(path);
+
+    public Task<IReadOnlyList<string>> ReadLanguagesAsync() => core.ReadLanguagesAsync();
 
     public Task<AlbumTags> ReadAlbumAsync(IReadOnlyList<string> paths) => core.ReadAlbumAsync(paths);
 

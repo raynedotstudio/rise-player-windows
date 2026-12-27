@@ -14,6 +14,9 @@ using Path = System.IO.Path;
 
 namespace Rise.Amm;
 
+/// <summary>What a window is about.</summary>
+internal enum WindowIcon { Song, Album, Video }
+
 internal static class UiHelpers
 {
     public static T Theme<T>(string key) where T : class =>
@@ -38,6 +41,23 @@ internal static class UiHelpers
         Fill = Theme<Brush>("DividerStrokeColorDefaultBrush")
     };
 
+    /// <summary>A button with only an icon, which has no outline.</summary>
+    public static Button IconButton(string glyph, string name)
+    {
+        var button = new Button
+        {
+            Width = 32,
+            Height = 32,
+            Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Style = Theme<Style>("SubtleButtonStyle"),
+            Content = new FontIcon { Glyph = glyph, FontSize = 14 }
+        };
+        ToolTipService.SetToolTip(button, name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+        return button;
+    }
+
     public static Style InlineFlyoutButtonStyle() => new(typeof(Button))
     {
         Setters =
@@ -61,6 +81,14 @@ internal static class UiHelpers
             new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center),
             new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Left)
         }
+    };
+
+    /// <summary>The icon of a window's title bar. The glyphs are those of the player's sidebar.</summary>
+    public static FontIcon TitleIcon(WindowIcon icon) => icon switch
+    {
+        WindowIcon.Album => new FontIcon { Glyph = "\uED3B", FontSize = 16, FontFamily = Theme<FontFamily>("MediaPlayerIcons") },
+        WindowIcon.Video => new FontIcon { Glyph = "\uE8B2", FontSize = 16 },
+        _ => new FontIcon { Glyph = "\uEC4F", FontSize = 16 },
     };
 
     // Sets the player's icon and gives the window its size, which is also its minimum. Sizes are in effective pixels.
