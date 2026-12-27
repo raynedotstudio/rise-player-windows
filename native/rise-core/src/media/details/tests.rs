@@ -95,7 +95,7 @@ pub(super) fn full() -> Edit {
     Edit {
         title: some("Title"),
         subtitle: some("Subtitle"),
-        artist: some("One; Two, Three"),
+        artist: some("One, Two, Three"),
         album: some("Album"),
         album_artist: some("Various"),
         composers: some("Composer"),

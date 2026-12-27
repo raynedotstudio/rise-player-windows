@@ -511,9 +511,6 @@
   <data name="Album_Label" xml:space="preserve">
     <value>Label</value>
   </data>
-  <data name="Album_Number_Songs" xml:space="preserve">
-    <value>Number songs in this order</value>
-  </data>
   <data name="Album_No_Disc" xml:space="preserve">
     <value>No disc number</value>
   </data>
@@ -558,5 +555,32 @@
   </data>
   <data name="Subtitles_Not_Possible" xml:space="preserve">
     <value>This file format can’t hold subtitles.</value>
+  </data>
+  <data name="Album_Drag" xml:space="preserve">
+    <value>Drag to reorder</value>
+  </data>
+  <data name="Values_Show" xml:space="preserve">
+    <value>Show values</value>
+  </data>
+  <data name="Values_Add" xml:space="preserve">
+    <value>Add a value</value>
+  </data>
+  <data name="Values_Remove" xml:space="preserve">
+    <value>Remove value</value>
+  </data>
+  <data name="Values_None" xml:space="preserve">
+    <value>No values</value>
+  </data>
+  <data name="Values_All_Songs" xml:space="preserve">
+    <value>All songs</value>
+  </data>
+  <data name="Values_Some_Songs" xml:space="preserve">
+    <value>{0} of {1} songs</value>
+  </data>
+  <data name="Values_Add_To_All" xml:space="preserve">
+    <value>Add to all songs</value>
+  </data>
+  <data name="Values_Use_For_All" xml:space="preserve">
+    <value>Use for all songs</value>
   </data>
 </root>

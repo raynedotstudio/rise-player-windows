@@ -379,6 +379,7 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             &a.get::<Vec<_>>("paths")?,
             &a.get("edit")?,
             &a.get::<Vec<_>>("songs")?,
+            &a.get::<Option<_>>("values")?.unwrap_or_default(),
         )),
         // The subtitles inside a video, and files of them to put in.
         "tracks.subtitles" => json_buffer(&details::subtitles::list(Path::new(a.text("path")?))?),

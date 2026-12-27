@@ -133,6 +133,16 @@ impl WebSession {
         !is_preview
     }
 
+    /// The sound has stopped for a while without the song being paused. The clock waits for it.
+    pub fn hold(&mut self, position: i64) {
+        if self.state.has_media {
+            self.clock = Clock {
+                position,
+                since: None,
+            };
+        }
+    }
+
     /// The song has finished. False when that is known already.
     pub fn ended(&mut self) -> bool {
         if !std::mem::take(&mut self.awaits_end) {

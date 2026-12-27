@@ -2,9 +2,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Rise.Amm;
@@ -14,6 +16,9 @@ public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
 {
     public AlbumSong Song { get; private set; } = song;
     public string Duration { get; } = MediaText.Time(song.DurationMs);
+
+    /// <summary>Changes when the song is dragged to another disc.</summary>
+    public uint Disc { get; set; } = song.Disc;
 
     [ObservableProperty] public partial string Track { get; set; } = NumberText(song.Track);
     [ObservableProperty] public partial string Title { get; set; } = song.Title;
@@ -25,7 +30,8 @@ public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
         {
             var title = Title == Song.Title ? null : Title;
             var track = Track == NumberText(Song.Track) ? null : Track;
-            return title is null && track is null ? null : new AlbumSongEdit(Song.Path, title, track);
+            var disc = Disc == Song.Disc ? null : NumberText(Disc);
+            return title is null && track is null && disc is null ? null : new AlbumSongEdit(Song.Path, title, track, disc);
         }
     }
 
@@ -33,6 +39,7 @@ public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
     public void Refresh(AlbumSong now)
     {
         var (title, track) = Edit is { } edit ? (edit.Title, edit.Track) : (null, null);
+        if (Disc == Song.Disc) Disc = now.Disc;
         Song = now;
         Title = title ?? now.Title;
         Track = track ?? NumberText(now.Track);
@@ -41,6 +48,9 @@ public sealed partial class AlbumSongRow(AlbumSong song) : ObservableObject
     internal static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
 }
 
+/// <summary>The heading of a disc in the list of songs.</summary>
+public sealed record AlbumDisc(uint Number);
+
 public sealed partial class AlbumPropertiesViewModel : ObservableObject, IPropertiesEditor
 {
     private readonly AmmHostServices host;
@@ -48,6 +58,7 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
     private readonly Func<string, Task> openSong;
     private readonly HashSet<string> mixed;
     private readonly AlbumEdit original;
+    private readonly Dictionary<string, PropertyValues> values = new(StringComparer.Ordinal);
     private bool artworkChanged;
     private double? changedRating;
 
@@ -84,12 +95,36 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
         Songs = album.Songs
             .OrderBy(song => song.Disc).ThenBy(song => song.Track == 0).ThenBy(song => song.Track)
             .Select(song => new AlbumSongRow(song)).ToArray();
+        var discs = Songs.GroupBy(row => row.Disc).ToArray();
+        foreach (var disc in discs)
+        {
+            if (discs.Length > 1) SongItems.Add(new AlbumDisc(disc.Key));
+            foreach (var row in disc) SongItems.Add(row);
+        }
+        foreach (var property in EditedTexts)
+        {
+            var name = JsonNamingPolicy.CamelCase.ConvertName(property);
+            var isList = property is nameof(AlbumArtist) or nameof(Artist) or nameof(Genres) or nameof(Composers);
+            if (!album.Values.TryGetValue(name, out var different) && !isList) continue;
+            var field = GetType().GetProperty(property)!;
+            string Get() => (string?)field.GetValue(this) ?? "";
+            values[property] = new PropertyValues(Get, text => field.SetValue(this, text), Get(), isList, different, album.Songs.Count(song => song.IsKnown));
+        }
         var length = MediaText.Time(album.Songs.Sum(song => song.DurationMs));
         HeaderSubtitle = MediaText.Join(CountText(Songs.Count), length);
         Files = AlbumFiles.Of(album.Songs, length);
     }
 
-    public IReadOnlyList<AlbumSongRow> Songs { get; }
+    private static readonly string[] EditedTexts =
+    [
+        nameof(Album), nameof(AlbumArtist), nameof(Artist), nameof(Genres), nameof(Year), nameof(TrackCount), nameof(Disc), nameof(DiscCount),
+        nameof(Composers), nameof(Conductor), nameof(Grouping), nameof(Publisher), nameof(EncodedBy), nameof(Copyright), nameof(Comment)
+    ];
+
+    public IReadOnlyList<AlbumSongRow> Songs { get; private set; }
+
+    /// <summary>The songs in the order they are shown, with an <see cref="AlbumDisc"/> before each disc when there are several.</summary>
+    public ObservableCollection<object> SongItems { get; } = [];
     public AlbumFiles Files { get; }
     public string HeaderSubtitle { get; }
     public bool IsReadOnly => false;
@@ -124,19 +159,58 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
 
     public bool CanSave => !IsSaving;
 
-    /// <summary>Shown in an empty field whose songs do not have the same.</summary>
-    public string PlaceholderFor(string property) => mixed.Contains(property) ? ResourceStrings.Get("Album_Mixed") : "";
+    /// <summary>Shown beside the stars when the songs do not have the same.</summary>
+    public string RatingCaption => mixed.Contains(nameof(Rating)) ? ResourceStrings.Get("Album_Mixed") : "";
+
+    /// <summary>The separate values of a field. Null for one that has only one, which every song has.</summary>
+    public PropertyValues? ValuesOf(string property) => values.GetValueOrDefault(property);
 
     public void ChangeRating(double value) => changedRating = value;
 
-    /// <summary>Gives the songs of each disc the numbers from 1, in the order they are shown.</summary>
-    public void NumberSongs()
+    /// <summary>Numbers the songs after they were dragged into another order, or to another disc.</summary>
+    public void ApplyOrder()
     {
-        foreach (var disc in Songs.Where(row => row.Song.IsKnown).GroupBy(row => row.Song.Disc))
+        // A song can be dropped above the first heading, and is then the first of that disc.
+        var heading = SongItems.IndexOf(SongItems.OfType<AlbumDisc>().FirstOrDefault()!);
+        if (heading > 0) SongItems.Move(heading, 0);
+
+        var before = Songs.GroupBy(row => row.Disc).ToDictionary(disc => disc.Key, disc => disc.ToArray());
+        var number = SongItems.FirstOrDefault() is AlbumSongRow first ? first.Disc : 0;
+        foreach (var item in SongItems)
         {
-            var number = 0;
-            foreach (var row in disc) row.Track = (++number).ToString(CultureInfo.InvariantCulture);
+            if (item is AlbumDisc disc) number = disc.Number;
+            else if (item is AlbumSongRow { Song.IsKnown: true } row) row.Disc = number;
         }
+        Songs = SongItems.OfType<AlbumSongRow>().ToArray();
+        foreach (var disc in Songs.GroupBy(row => row.Disc))
+        {
+            var now = disc.ToArray();
+            var old = before.GetValueOrDefault(disc.Key) ?? [];
+            if (now.SequenceEqual(old)) continue;
+            var numbers = NumbersFor(now, old);
+            for (var i = 0; i < now.Length; i++)
+                if (now[i].Song.IsKnown) now[i].Track = AlbumSongRow.NumberText(numbers[i]);
+        }
+    }
+
+    // The songs of an album that is not whole keep its numbers between them. Otherwise they count from 1.
+    private static uint[] NumbersFor(AlbumSongRow[] now, AlbumSongRow[] old)
+    {
+        var numbers = now.Select(row => uint.TryParse(row.Track, out var track) ? track : 0).Order().ToArray();
+        var canKeep = now.Length == old.Length && !now.Except(old).Any() && numbers[0] > 0 && numbers.Distinct().Count() == numbers.Length;
+        return canKeep ? numbers : Enumerable.Range(1, now.Length).Select(i => (uint)i).ToArray();
+    }
+
+    /// <summary>Moves a song up or down by one, as dragging it does.</summary>
+    public void Move(AlbumSongRow row, int by)
+    {
+        var from = SongItems.IndexOf(row);
+        var to = from + by;
+        if (from < 0 || to < 0 || to >= SongItems.Count) return;
+        // Above the first heading there is no disc.
+        if (to == 0 && SongItems[0] is AlbumDisc) return;
+        SongItems.Move(from, to);
+        ApplyOrder();
     }
 
     /// <summary>Opens the properties of a song in their own window.</summary>
@@ -203,11 +277,12 @@ public sealed partial class AlbumPropertiesViewModel : ObservableObject, IProper
         try
         {
             var edit = Changes();
+            var changes = values.Where(pair => pair.Value.Change is not null).ToDictionary(pair => JsonNamingPolicy.CamelCase.ConvertName(pair.Key), pair => pair.Value.Change!);
             var songs = Songs.Select(row => row.Edit).OfType<AlbumSongEdit>().ToArray();
-            var changesAll = edit != new AlbumEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            var changesAll = edit != new AlbumEdit(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null) || changes.Count > 0;
             // Songs that nothing changes in are left out, so their files are not opened.
             var paths = changesAll ? Songs.Where(row => row.Song.IsKnown).Select(row => row.Song.Path).ToArray() : songs.Select(song => song.Path).ToArray();
-            var (success, error) = paths.Length == 0 ? (true, null) : await saveAsync(new AlbumUpdate(paths, edit, songs));
+            var (success, error) = paths.Length == 0 ? (true, null) : await saveAsync(new AlbumUpdate(paths, edit, songs, changes));
             if (success) SaveSucceeded?.Invoke(this, EventArgs.Empty);
             else SaveFailed?.Invoke(this, string.IsNullOrWhiteSpace(error) ? ResourceStrings.Get("Errors_Could_Not_Write_Metadata") : error);
         }

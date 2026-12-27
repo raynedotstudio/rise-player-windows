@@ -491,6 +491,7 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "player.warmUp" => client.warm_up_player(a.get("provider")?),
         "player.pageLoaded" => client.player_page_loaded(a.get("provider")?, a.text("url")?),
         // `source` is the address of the page that said `message`, which is JSON as it was posted.
+        "player.pageLost" => client.player_page_lost(a.get("provider")?, a.text("why")?),
         "player.message" => client.player_message(
             a.get("provider")?,
             a.text("source")?,

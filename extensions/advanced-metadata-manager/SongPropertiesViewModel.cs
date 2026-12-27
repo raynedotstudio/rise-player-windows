@@ -415,6 +415,27 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         }
     }
 
+    /// <summary>The separate values of a field that can have several.</summary>
+    public PropertyValues ValuesOf(string property)
+    {
+        var field = GetType().GetProperty(property)!;
+        string Get() => (string?)field.GetValue(this) ?? "";
+        return new PropertyValues(Get, text => field.SetValue(this, text), SavedText(property), isList: true);
+    }
+
+    private string SavedText(string property) => property switch
+    {
+        nameof(Artist) => original.Artist,
+        nameof(Genres) => original.Genres,
+        nameof(AlbumArtist) => original.AlbumArtist,
+        nameof(Composers) => original.Composers,
+        nameof(Directors) => original.Video?.Directors,
+        nameof(Producers) => original.Video?.Producers,
+        nameof(Writers) => original.Video?.Writers,
+        nameof(Keywords) => original.Video?.Keywords,
+        _ => null,
+    } ?? "";
+
     // Only what was changed, so another window that is open for the same song does not lose what it saved.
     private MediaTagUpdate Changes()
     {

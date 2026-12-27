@@ -74,6 +74,7 @@ internal sealed class ServiceWebView(string service, Panel container) : IService
         core = host.CoreWebView2;
         BlockPictures(core);
         core.NavigationCompleted += OnNavigationCompleted;
+        core.ProcessFailed += OnProcessFailed;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -87,8 +88,17 @@ internal sealed class ServiceWebView(string service, Panel container) : IService
     {
         _ = TrimMemoryAsync();
         // An error status still comes with a page of the service; without any status there is none.
-        if (!args.IsSuccess && args.HttpStatusCode == 0) return;
-        player?.PageLoaded(sender.Source);
+        if (args.IsSuccess || args.HttpStatusCode != 0) player?.PageLoaded(sender.Source);
+        // One that is cancelled has made way for another.
+        else if (args.WebErrorStatus is not CoreWebView2WebErrorStatus.OperationCanceled) player?.PageLost($"Its page could not be loaded: {args.WebErrorStatus}.");
+    }
+
+    // The browser starts its smaller helpers again by itself. Without the page's own process there is nothing left.
+    private void OnProcessFailed(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args)
+    {
+        AppLog.Append("streaming.log", $"{service}: a browser process failed: {args.ProcessFailedKind}, {args.Reason}.");
+        if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+            player?.PageLost("The browser closed unexpectedly.");
     }
 
     // Starting the page, or a song, leaves a lot behind that is not needed again. The browser gives memory back when its
@@ -169,6 +179,7 @@ internal sealed class ServiceWebView(string service, Panel container) : IService
         {
             core.WebMessageReceived -= OnWebMessageReceived;
             core.NavigationCompleted -= OnNavigationCompleted;
+            core.ProcessFailed -= OnProcessFailed;
         }
         core = null;
         if (host is null) return;

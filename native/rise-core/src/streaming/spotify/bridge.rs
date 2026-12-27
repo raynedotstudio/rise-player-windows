@@ -1,4 +1,4 @@
-//! Messages the Spotify web player bridge posts to the app (see `bridge.js`).
+//! Messages Spotify's pages post to the app (see `light.js` and `bridge.js`).
 
 use serde::Serialize;
 
@@ -16,6 +16,8 @@ pub struct Message {
     pub request_id: String,
     pub message: String,
     pub premium_required: bool,
+    /// Set for a song that would not play in another page either.
+    pub is_final: bool,
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -27,9 +29,13 @@ pub struct Message {
     pub expires_at_ms: i64,
 }
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 12] = [
     "ready",
+    "signedOut",
+    "unreachable",
     "unavailable",
+    "stalled",
+    "note",
     "token",
     "state",
     "loaded",
@@ -51,6 +57,7 @@ pub fn parse_message(json: &[u8]) -> Option<Message> {
             request_id: text("requestId"),
             message: text("message"),
             premium_required: root.is_true("premiumRequired"),
+            is_final: root.is_true("final"),
             title: text("title"),
             artist: text("artist"),
             album: text("album"),

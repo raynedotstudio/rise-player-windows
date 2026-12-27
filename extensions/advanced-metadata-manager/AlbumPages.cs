@@ -4,9 +4,12 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
-using System.Collections.Generic;
+using System;
+using Microsoft.UI.Input;
 using System.Linq;
 using System.Windows.Input;
+using Windows.System;
+using Windows.UI.Core;
 using Microsoft.UI.Xaml.Automation;
 
 namespace Rise.Amm;
@@ -18,7 +21,9 @@ public sealed class AlbumDetailsPage : Page
     {
         var form = new PropertyForm(vm);
         (string, FrameworkElement, double) Field(string label, string property) =>
-            form.Field(ResourceStrings.Get(label), property, vm.PlaceholderFor(property));
+            vm.ValuesOf(property) is { } values
+                ? form.Field(ResourceStrings.Get(label), property, values)
+                : form.Field(ResourceStrings.Get(label), property);
 
         Content = PropertyForm.Cards(
             UiHelpers.Card(new StackPanel
@@ -34,7 +39,7 @@ public sealed class AlbumDetailsPage : Page
                         Field("Details_Artists", nameof(vm.Artist)),
                         Field("Common_Genre", nameof(vm.Genres)),
                         Field("Details_Release_Year", nameof(vm.Year)),
-                        form.Rating(vm.Rating, vm.ChangeRating, vm.PlaceholderFor("Rating")))
+                        form.Rating(vm.Rating, vm.ChangeRating, vm.RatingCaption))
                 }
             }),
             UiHelpers.Card(PropertyForm.Rows(
@@ -48,11 +53,11 @@ public sealed class AlbumDetailsPage : Page
                 Field("Album_Label", nameof(vm.Publisher)),
                 Field("Details_Encoded_By", nameof(vm.EncodedBy)),
                 Field("Common_Copyright", nameof(vm.Copyright)))),
-            UiHelpers.Card(form.LongField(ResourceStrings.Get("Common_Comments"), nameof(vm.Comment), vm.PlaceholderFor(nameof(vm.Comment)))));
+            UiHelpers.Card(form.LongField(ResourceStrings.Get("Common_Comments"), nameof(vm.Comment), vm.ValuesOf(nameof(vm.Comment)))));
     }
 }
 
-/// <summary>The songs, with their numbers and titles to edit.</summary>
+/// <summary>The songs, with their numbers and titles to edit. Dragging one gives them new numbers.</summary>
 public sealed partial class AlbumSongsPage : Page
 {
     // The rows are made in code, as the extension has no pages of its own in XAML.
@@ -60,17 +65,17 @@ public sealed partial class AlbumSongsPage : Page
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><ContentControl IsTabStop='False' HorizontalContentAlignment='Stretch'/></DataTemplate>";
 
     private readonly AlbumPropertiesViewModel vm;
+    private readonly ListView list;
 
     public AlbumSongsPage(AlbumPropertiesViewModel vm)
     {
         this.vm = vm;
-        var number = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, Content = ResourceStrings.Get("Album_Number_Songs") };
-        number.Click += (_, _) => vm.NumberSongs();
-        Grid.SetRow(number, 1);
-
-        var list = new ListView
+        list = new ListView
         {
             SelectionMode = ListViewSelectionMode.None,
+            CanDragItems = true,
+            CanReorderItems = true,
+            AllowDrop = true,
             // Tab goes from field to field instead of leaving the list.
             TabNavigation = KeyboardNavigationMode.Local,
             Padding = new Thickness(4),
@@ -88,28 +93,24 @@ public sealed partial class AlbumSongsPage : Page
         };
         AutomationProperties.SetName(list, ResourceStrings.Get("Album_Tab_Songs"));
         list.ContainerContentChanging += OnContainerContentChanging;
-        list.ItemsSource = Items(vm.Songs);
+        // The disc headings stay where they are.
+        list.DragItemsStarting += (_, args) => args.Cancel = args.Items.Any(item => item is AlbumDisc);
+        list.DragItemsCompleted += (_, _) => vm.ApplyOrder();
+        list.ItemsSource = vm.SongItems;
 
         var card = UiHelpers.Card(list);
         card.Padding = new Thickness(0);
         card.VerticalAlignment = VerticalAlignment.Top;
-        var page = new Grid { RowSpacing = 8, Children = { card, number } };
-        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Content = page;
+        Content = card;
     }
 
-    // The songs, with the name of the disc before each when there are several.
-    private static List<object> Items(IReadOnlyList<AlbumSongRow> songs)
+    // The song gets another row, which takes over the focus.
+    private void Move(AlbumSongRow song, int by)
     {
-        var discs = songs.GroupBy(row => row.Song.Disc).ToArray();
-        var items = new List<object>();
-        foreach (var disc in discs)
-        {
-            if (discs.Length > 1) items.Add(disc.Key > 0 ? $"{ResourceStrings.Get("Details_Disc")} {disc.Key}" : ResourceStrings.Get("Album_No_Disc"));
-            items.AddRange(disc);
-        }
-        return items;
+        vm.Move(song, by);
+        list.ScrollIntoView(song);
+        list.UpdateLayout();
+        if ((list.ContainerFromItem(song) as ListViewItem)?.ContentTemplateRoot is ContentControl { Content: AlbumSongRowView row }) row.FocusTitle();
     }
 
     private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -123,15 +124,16 @@ public sealed partial class AlbumSongsPage : Page
         }
         if (args.Item is AlbumSongRow song)
         {
-            content.Content = new AlbumSongRowView(song, vm.OpenSongCommand);
+            content.Content = new AlbumSongRowView(song, vm.OpenSongCommand, by => Move(song, by));
             AutomationProperties.SetName(args.ItemContainer, song.Title);
         }
-        else if (args.Item is string disc)
+        else if (args.Item is AlbumDisc disc)
         {
-            var heading = PropertyForm.Heading(disc);
+            var name = disc.Number > 0 ? $"{ResourceStrings.Get("Details_Disc")} {disc.Number}" : ResourceStrings.Get("Album_No_Disc");
+            var heading = PropertyForm.Heading(name);
             heading.Margin = new Thickness(12, args.ItemIndex == 0 ? 8 : 16, 12, 4);
             content.Content = heading;
-            AutomationProperties.SetName(args.ItemContainer, disc);
+            AutomationProperties.SetName(args.ItemContainer, name);
         }
     }
 }
@@ -140,29 +142,33 @@ public sealed partial class AlbumSongsPage : Page
 internal sealed partial class AlbumSongRowView : UserControl
 {
     private readonly Button edit;
+    private readonly TextBox title;
     private readonly Grid grid;
     private bool isPointerOver;
     private bool hasFocus;
 
-    public AlbumSongRowView(AlbumSongRow row, ICommand openSong)
+    public AlbumSongRowView(AlbumSongRow row, ICommand openSong, Action<int> move)
     {
+        var grip = new FontIcon { Glyph = "\uE76F", FontSize = 12, Foreground = UiHelpers.Theme<Brush>("TextFillColorTertiaryBrush") };
+        ToolTipService.SetToolTip(grip, ResourceStrings.Get("Album_Drag"));
         IsTabStop = false;
         var track = Box(row, nameof(row.Track), ResourceStrings.Get("Details_Track_Number"));
         track.PlaceholderText = "–";
         track.TextAlignment = TextAlignment.Center;
         track.MinWidth = 0;
         track.Padding = new Thickness(4, 5, 4, 6);
-        var title = Box(row, nameof(row.Title), ResourceStrings.Get("Common_Title"));
+        Grid.SetColumn(track, 1);
+        title = Box(row, nameof(row.Title), ResourceStrings.Get("Common_Title"));
         // A song without a title is still told apart by its file.
         title.PlaceholderText = System.IO.Path.GetFileNameWithoutExtension(row.Song.Path);
-        Grid.SetColumn(title, 1);
+        Grid.SetColumn(title, 2);
         edit = UiHelpers.IconButton("\uE70F", ResourceStrings.Get("Album_Song_Properties"));
         edit.Command = openSong;
         edit.CommandParameter = row;
         edit.Opacity = 0;
-        Grid.SetColumn(edit, 2);
+        Grid.SetColumn(edit, 3);
         var duration = PropertyForm.Label(row.Duration);
-        Grid.SetColumn(duration, 3);
+        Grid.SetColumn(duration, 4);
 
         grid = new Grid
         {
@@ -172,18 +178,28 @@ internal sealed partial class AlbumSongRowView : UserControl
             CornerRadius = new CornerRadius(4),
             // Without a colour the empty parts would not notice the pointer.
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            Children = { track, title, edit, duration }
+            Children = { grip, track, title, edit, duration }
         };
-        foreach (var width in new[] { new GridLength(40), new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+        foreach (var width in new[] { new GridLength(20), new GridLength(36), new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         Content = grid;
 
+        // The same without a mouse.
+        PreviewKeyDown += (_, args) =>
+        {
+            var isAltDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
+            if (!isAltDown || args.Key is not (VirtualKey.Up or VirtualKey.Down)) return;
+            args.Handled = true;
+            move(args.Key == VirtualKey.Up ? -1 : 1);
+        };
         PointerEntered += (_, _) => { isPointerOver = true; Update(); };
         PointerExited += (_, _) => { isPointerOver = false; Update(); };
         PointerCanceled += (_, _) => { isPointerOver = false; Update(); };
         GotFocus += (_, _) => { hasFocus = true; Update(); };
         LostFocus += (_, _) => { hasFocus = false; Update(); };
     }
+
+    public void FocusTitle() => title.Focus(FocusState.Keyboard);
 
     private void Update()
     {

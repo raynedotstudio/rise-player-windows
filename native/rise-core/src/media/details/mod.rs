@@ -653,7 +653,7 @@ fn details_of(path: &Path, with_artwork: bool) -> CoreResult<Details> {
 }
 
 /// What to change, as the user typed it. What is absent stays, and what is empty is removed.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Edit {
     pub title: Option<String>,
@@ -692,9 +692,11 @@ pub struct Edit {
     pub artwork: Option<String>,
 }
 
-/// The parts of a list the user typed, which are separated by `;` or `,`.
+/// The parts of a list the user typed, which are separated by `;`, or else by `,`. A name with a
+/// comma in it is therefore kept whole with a `;` after it.
 fn split(list: &str) -> Vec<String> {
-    let parts = list.split([';', ',']).map(str::trim);
+    let between = if list.contains(';') { ';' } else { ',' };
+    let parts = list.split(between).map(str::trim);
     parts
         .filter(|part| !part.is_empty())
         .map(str::to_owned)

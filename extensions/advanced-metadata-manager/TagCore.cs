@@ -106,7 +106,7 @@ public sealed class TagCore(IExtensionHost host)
 
     /// <summary>Answers with the songs that could not be written.</summary>
     public async Task<IReadOnlyList<AlbumFailure>> WriteAlbumAsync(AlbumUpdate update) =>
-        (await CallAsync("tags.writeAlbum", new { update.Paths, update.Edit, update.Songs }).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
+        (await CallAsync("tags.writeAlbum", new { update.Paths, update.Edit, update.Songs, update.Values }).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
 
     /// <summary>Null when the core does not know this kind of file.</summary>
     public async Task<EmbeddedSubtitles?> ReadSubtitlesAsync(string path) =>

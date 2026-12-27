@@ -11,12 +11,15 @@ namespace Rise.App.Player;
 /// view and has the words for what goes wrong. The sound is protected inside the browser, out of reach of the app
 /// (Windows also silences it in loopback capture), so visualisers and the equaliser cannot work with it.
 /// </summary>
-internal abstract class ServicePlaybackService : IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource
+internal abstract class ServicePlaybackService :
+    IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, ICrossfadePlayback, INextItemPlayback, ISmartVolumePlayback
 {
     private readonly string service;
     private readonly ServiceWebView view;
     private int volume = 100;
     private bool isMuted;
+    private int crossfadeSeconds;
+    private bool smartVolume;
     private bool disposed;
 
     protected ServicePlaybackService(StreamingProvider provider, Panel container)
@@ -90,6 +93,25 @@ internal abstract class ServicePlaybackService : IStreamingPlayback, IPlaybackWa
         set => Player.SetVolume(volume, isMuted = value);
     }
 
+    public void PrepareNext(string path) => Player.Prepare(path);
+
+    /// <summary>Songs fade out and the next one fades in, but they do not overlap as local files do: there is one player.</summary>
+    public int CrossfadeSeconds
+    {
+        get => crossfadeSeconds;
+        set => Player.SetCrossfade(crossfadeSeconds = value);
+    }
+
+    /// <summary>
+    /// Only turns loud songs down, by an estimate from the service's preview of each song: the player's volume cannot go
+    /// above 1.
+    /// </summary>
+    public bool SmartVolume
+    {
+        get => smartVolume;
+        set => Player.SetSmartVolume(smartVolume = value);
+    }
+
     public PlaybackState GetState()
     {
         var state = Player.State;
@@ -115,11 +137,8 @@ internal abstract class ServicePlaybackService : IStreamingPlayback, IPlaybackWa
 /// Apple Music songs (<c>applemusic://song/{id}</c>) and radio stations (<c>applemusic://station/{id}</c>). A station is
 /// one queue item that reports each song it moves on to.
 /// </summary>
-internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback, ICrossfadePlayback, INextItemPlayback, ISmartVolumePlayback
+internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback
 {
-    private int crossfadeSeconds;
-    private bool smartVolume;
-
     internal AppleMusicPlaybackService(Panel container) : base(StreamingProvider.AppleMusic, container) =>
         Player.StationSongChanged += (_, song) => NowPlayingChanged?.Invoke(this, ChangeTo(song));
 
@@ -132,24 +151,6 @@ internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IConti
     public NowPlayingChange? NowPlaying => Player.StationSong is { } song ? ChangeTo(song) : null;
 
     public Task SkipAsync() => Do(Player.Skip);
-
-    public void PrepareNext(string path) => Player.Prepare(path);
-
-    /// <summary>Songs fade out and the next one fades in, but they do not overlap as local files do: there is one player.</summary>
-    public int CrossfadeSeconds
-    {
-        get => crossfadeSeconds;
-        set => Player.SetCrossfade(crossfadeSeconds = value);
-    }
-
-    /// <summary>
-    /// Only turns loud songs down, by an estimate from Apple's preview of each song: the player's volume cannot go above 1.
-    /// </summary>
-    public bool SmartVolume
-    {
-        get => smartVolume;
-        set => Player.SetSmartVolume(smartVolume = value);
-    }
 
     private static NowPlayingChange ChangeTo(StationSong song) => new(song.Path, song.Title, song.Artist, song.Album, song.ArtworkUrl);
 }

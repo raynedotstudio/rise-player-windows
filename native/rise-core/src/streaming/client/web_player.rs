@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,6 +39,13 @@ const RENEW_TOKEN_BEFORE_S: i64 = 7 * 24 * 3600;
 /// which takes far more memory.
 const LIGHT_PAGE: &str = "https://music.apple.com/robots.txt";
 const SPOTIFY_PAGE: &str = "https://open.spotify.com/";
+/// Likewise for the small player Spotify makes for other sites to embed.
+const SPOTIFY_LIGHT_PAGE: &str = "https://open.spotify.com/robots.txt";
+/// How long Spotify's web app is used once the light page has not worked.
+const WEB_APP_FOR: Duration = Duration::from_secs(30 * 60);
+/// How often, and how many times, a page is asked whether it has renewed the sign-in.
+const RENEWED_EVERY_MS: u64 = 250;
+const RENEWED_CHECKS: usize = 40;
 
 /// Nobody sees the page, so it is not laid out or painted. Its scripts, and the sound they play,
 /// go on.
@@ -133,9 +140,9 @@ pub struct PlayerSettings {
     /// In percent.
     pub volume: Option<i32>,
     pub is_muted: Option<bool>,
-    /// How long songs fade in and out; 0 turns that off. Apple Music only.
+    /// How long songs fade in and out; 0 turns that off.
     pub crossfade_seconds: Option<u32>,
-    /// Whether songs louder than most are turned down. Apple Music only.
+    /// Whether songs louder than most are turned down.
     pub smart_volume: Option<bool>,
 }
 
@@ -174,7 +181,26 @@ impl PlayerItem {
 
 struct Trouble(PlayerProblem, String);
 
+/// Whether the page is signed in with a player.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Readiness {
+    SignedIn,
+    SignedOut,
+    /// It broke down, or could not be loaded, before it could say.
+    #[default]
+    Lost,
+}
+
 type Tried<T> = Result<T, Trouble>;
+
+/// A load that the page did not manage.
+struct FailedLoad {
+    trouble: Trouble,
+    /// Its number, by which a later one is told from it.
+    load: u64,
+    /// Whether a new page may manage it.
+    is_worth_retry: bool,
+}
 
 fn trouble<T>(problem: PlayerProblem, detail: impl Into<String>) -> Tried<T> {
     Err(Trouble(problem, detail.into()))
@@ -194,6 +220,8 @@ impl Default for Start {
 #[derive(Debug, Clone, Default)]
 struct Loaded {
     failure: Option<String>,
+    /// Another try would fail in the same way.
+    is_final: bool,
     song: NowPlaying,
     duration: i64,
 }
@@ -214,17 +242,25 @@ struct State {
     /// The view, from when it is first asked for until it is closed.
     view: Option<Arc<Shared<Start>>>,
     /// Whether the page is signed in, once it has said so.
-    ready: Arc<Shared<bool>>,
-    /// The sign-in Apple's light page was last started with; `None` while the web app is open.
+    ready: Arc<Shared<Readiness>>,
+    /// The sign-in the light page was last started with; `None` while the web app is open.
     light: Option<Session>,
-    /// A sign-in the light page did not work with. The web app is used until there is another.
+    /// A sign-in Apple's light page did not work with. The web app is used until there is another.
     rejected: Option<Session>,
+    /// Until when Spotify's web app is used, as its light page did not work.
+    web_app_until: Option<Instant>,
+    /// Set once the page has not been ready in time.
+    is_late: bool,
     /// Why no song can play here, as the page last said.
     unavailable: Option<String>,
     loads: HashMap<String, Load>,
     last_load: u64,
     /// The song the open station is on.
     station: Option<NowPlaying>,
+    /// The song that was opened last, until it is stopped.
+    song: Option<String>,
+    /// Where a paused song was when its page was lost. It is opened again there when it goes on.
+    lost_at: Option<i64>,
     /// What is using the view for a moment.
     users: usize,
     /// Set from opening an item until it is stopped.
@@ -254,10 +290,14 @@ impl Player {
             ready: Shared::empty(),
             light: None,
             rejected: None,
+            web_app_until: None,
+            is_late: false,
             unavailable: None,
             loads: HashMap::new(),
             last_load: 0,
             station: None,
+            song: None,
+            lost_at: None,
             users: 0,
             has_item: false,
             uses: 0,
@@ -273,11 +313,19 @@ impl Player {
 impl State {
     /// The next page has yet to say whether it is signed in.
     fn expect_ready(&mut self) {
+        self.is_late = false;
         self.ready = Shared::empty();
     }
 
     fn is_idle(&self) -> bool {
         self.users == 0 && !self.has_item
+    }
+
+    /// Spotify's light page did not work; its web app takes over for a while.
+    fn leave_light_page(&mut self) {
+        if self.light.take().is_some() {
+            self.web_app_until = Some(Instant::now() + WEB_APP_FOR);
+        }
     }
 
     fn volume_call(&self) -> String {
@@ -313,9 +361,14 @@ fn bridge(provider: Provider) -> &'static str {
 fn page_script(provider: Provider) -> String {
     let script = match provider {
         Provider::AppleMusic => include_str!("../apple/bridge.js"),
-        Provider::Spotify => include_str!("../spotify/bridge.js"),
+        Provider::Spotify => concat!(
+            include_str!("../spotify/sound.js"),
+            include_str!("../spotify/light.js"),
+            include_str!("../spotify/bridge.js")
+        ),
     };
-    format!("{HIDE_PAGE}{script}")
+    // Kept out of the page's own names.
+    format!("(() => {{\n{HIDE_PAGE}{script}}})();")
 }
 
 /// The text as a script has it.
@@ -366,7 +419,7 @@ impl Client {
             Provider::Spotify => self.has_signed_in(provider),
         };
         if is_signed_in {
-            self.warm_up(provider, false);
+            self.warm_up(provider, false, true);
         }
     }
 
@@ -383,11 +436,13 @@ impl Client {
             }
             // Another account may have Premium.
             state.unavailable = None;
+            state.web_app_until = None;
         }
-        self.warm_up(provider, true);
+        self.warm_up(provider, true, true);
     }
 
-    fn warm_up(self: &Arc<Self>, provider: Provider, reload: bool) {
+    /// `for_song` also has the player get ready for the first song, not only the sign-in.
+    fn warm_up(self: &Arc<Self>, provider: Provider, reload: bool, for_song: bool) {
         // The app gets to finish starting first.
         let delay = match provider {
             Provider::AppleMusic => 3_000,
@@ -397,7 +452,9 @@ impl Client {
             client.net.pause(delay).await;
             let _use = client.use_player(provider);
             // The first item opens the view itself when this does not.
-            if let Err(Trouble(problem, detail)) = client.try_warm_up(provider, reload).await {
+            if let Err(Trouble(problem, detail)) =
+                client.try_warm_up(provider, reload, for_song).await
+            {
                 client.net.log(format!(
                     "Warming the {} player failed: {problem:?} {detail}",
                     name(provider)
@@ -406,16 +463,16 @@ impl Client {
         });
     }
 
-    async fn try_warm_up(self: &Arc<Self>, provider: Provider, reload: bool) -> Tried<()> {
+    async fn try_warm_up(
+        self: &Arc<Self>,
+        provider: Provider,
+        reload: bool,
+        for_song: bool,
+    ) -> Tried<()> {
         self.open_view(provider, reload).await?;
-        match provider {
-            Provider::AppleMusic => {
-                self.ready(provider).await?;
-                self.tell_page(provider, "warmUp()");
-            }
-            Provider::Spotify => {
-                self.is_ready(provider).await?;
-            }
+        self.ready(provider).await?;
+        if for_song {
+            self.tell_page(provider, "warmUp()");
         }
         Ok(())
     }
@@ -498,8 +555,8 @@ impl Client {
         };
         let wait = expiry - now_ms() - RENEWAL_MARGIN_MS;
         self.net.pause(u64::try_from(wait).unwrap_or(0)).await;
-        if lock(&self.player(provider).0).uses == uses {
-            self.warm_up_player(provider);
+        if lock(&self.player(provider).0).uses == uses && self.has_signed_in(provider) {
+            self.warm_up(provider, false, false);
         }
     }
 
@@ -543,11 +600,19 @@ impl Client {
     }
 
     fn start_url(&self, provider: Provider) -> String {
-        if provider == Provider::Spotify {
-            return SPOTIFY_PAGE.into();
-        }
         let saved = self.session(provider);
         let mut state = lock(&self.player(provider).0);
+        if provider == Provider::Spotify {
+            let web_app = state.web_app_until.is_some_and(|end| Instant::now() < end);
+            state.light = saved.filter(|_| !web_app);
+            let light = state.light.is_some();
+            return if light {
+                SPOTIFY_LIGHT_PAGE
+            } else {
+                SPOTIFY_PAGE
+            }
+            .into();
+        }
         state.light = saved
             .clone()
             .filter(|saved| works_on_light_page(saved) && state.rejected.as_ref() != Some(saved));
@@ -593,17 +658,26 @@ impl Client {
     }
 
     /// Waits for the page to say whether it is signed in with a player.
-    async fn is_ready(&self, provider: Provider) -> Tried<bool> {
+    async fn is_ready(self: &Arc<Self>, provider: Provider) -> Tried<bool> {
         let ready = Arc::clone(&lock(&self.player(provider).0).ready);
         match self.net.within(START_PATIENCE_MS, ready.get()).await {
-            Some(is_ready) => Ok(is_ready),
-            None => trouble(PlayerProblem::NotStarted, ""),
+            Some(Readiness::SignedIn) => Ok(true),
+            Some(Readiness::SignedOut) => Ok(false),
+            Some(Readiness::Lost) => trouble(PlayerProblem::NotStarted, ""),
+            None => {
+                // A slow connection can still get it there. The one after that gets a new page.
+                let was_late = std::mem::replace(&mut lock(&self.player(provider).0).is_late, true);
+                if was_late {
+                    self.player_page_lost(provider, "It took too long to get ready.");
+                }
+                trouble(PlayerProblem::NotStarted, "")
+            }
         }
     }
 
     /// Opens the view and waits for its player. A page that is not signed in is loaded again once:
-    /// the listener may have signed in since, and Apple's web app takes over from a light page that
-    /// did not work.
+    /// the listener may have signed in since, and the web app takes over from a light page that did
+    /// not work.
     async fn ready(self: &Arc<Self>, provider: Provider) -> Tried<()> {
         self.open_view(provider, false).await?;
         if self.is_ready(provider).await? {
@@ -614,7 +688,9 @@ impl Client {
         {
             let mut state = lock(&self.player(provider).0);
             // The light page has failed with this sign-in, unless there has been another since.
-            if state.light.is_some() && state.light == saved {
+            if provider == Provider::Spotify {
+                state.leave_light_page();
+            } else if state.light.is_some() && state.light == saved {
                 state.rejected = saved;
             }
             state.expect_ready();
@@ -635,7 +711,19 @@ impl Client {
         }
         let _use = self.use_player(provider);
         self.ready(provider).await.ok()?;
-        self.usable(provider)
+        let mut session = self.usable(provider);
+        if session.is_none() {
+            // A page that was open already may have slept through its own renewal.
+            self.tell_page(provider, "renew()");
+        }
+        for _ in 0..RENEWED_CHECKS {
+            if session.is_some() {
+                break;
+            }
+            self.net.pause(RENEWED_EVERY_MS).await;
+            session = self.usable(provider);
+        }
+        session
     }
 
     fn check_available(&self, provider: Provider) -> Tried<()> {
@@ -662,14 +750,54 @@ impl Client {
 
     async fn try_open(self: &Arc<Self>, path: &str, item: &PlayerItem) -> Tried<PlayerOpened> {
         let provider = item.provider();
-        let (kind, id) = item.parts();
-        let is_station = matches!(item, PlayerItem::Station(_));
         self.check_available(provider)?;
         {
             let mut state = lock(&self.player(provider).0);
             state.has_item = true;
             state.uses += 1;
+            state.song = Some(path.to_owned());
+            state.lost_at = None;
         }
+        self.load(path, item, None).await
+    }
+
+    /// Loads an item, and once more when its page was at fault. A song that lost its page goes on
+    /// at `start_at`.
+    async fn load(
+        self: &Arc<Self>,
+        path: &str,
+        item: &PlayerItem,
+        start_at: Option<i64>,
+    ) -> Tried<PlayerOpened> {
+        match self.try_load(path, item, start_at).await? {
+            Ok(opened) => Ok(opened),
+            Err(failed) => {
+                let provider = item.provider();
+                let is_wanted = {
+                    let state = lock(&self.player(provider).0);
+                    state.last_load == failed.load && state.has_item
+                };
+                if !failed.is_worth_retry || !is_wanted {
+                    return Err(failed.trouble);
+                }
+                self.net
+                    .log(format!("Trying again with a new {} page.", name(provider)));
+                self.try_load(path, item, start_at)
+                    .await?
+                    .map_err(|failed| failed.trouble)
+            }
+        }
+    }
+
+    async fn try_load(
+        self: &Arc<Self>,
+        path: &str,
+        item: &PlayerItem,
+        start_at: Option<i64>,
+    ) -> Tried<Result<PlayerOpened, FailedLoad>> {
+        let provider = item.provider();
+        let (kind, id) = item.parts();
+        let is_station = matches!(item, PlayerItem::Station(_));
         let title = format!("{} {kind} {id}", name(provider));
         self.net.log(format!("Opening {title}."));
         // The catalogue's song is looked up while the player starts. A library song without one is
@@ -679,7 +807,7 @@ impl Client {
         let id = catalog_id.as_deref().unwrap_or(id);
 
         let load = Shared::empty();
-        let (request, settings) = {
+        let (number, request, settings) = {
             let mut state = lock(&self.player(provider).0);
             state.last_load += 1;
             let request = state.last_load.to_string();
@@ -689,22 +817,29 @@ impl Client {
                 answer: Arc::clone(&load),
             };
             state.loads.insert(request.clone(), pending);
-            state.session.close();
+            if start_at.is_none() {
+                state.session.close();
+            }
             state.station = None;
             // Told before every item, as the page may have been loaded again since.
-            let mut settings = vec![state.volume_call()];
-            if provider == Provider::AppleMusic {
-                settings.push(format!("setCrossfade({})", state.crossfade));
-                settings.push(format!("setSmartVolume({})", state.smart_volume));
-            }
-            (request, settings)
+            let settings = [
+                state.volume_call(),
+                format!("setCrossfade({})", state.crossfade),
+                format!("setSmartVolume({})", state.smart_volume),
+            ];
+            (state.last_load, request, settings)
         };
         for call in &settings {
             self.tell_page(provider, call);
         }
-        let call = match provider {
-            Provider::AppleMusic => format!("load({}, '{kind}', {})", quoted(&request), quoted(id)),
-            Provider::Spotify => format!("load({}, {})", quoted(&request), quoted(id)),
+        let call = match (provider, start_at) {
+            (Provider::AppleMusic, _) => {
+                format!("load({}, '{kind}', {})", quoted(&request), quoted(id))
+            }
+            (Provider::Spotify, None) => format!("load({}, {})", quoted(&request), quoted(id)),
+            (Provider::Spotify, Some(at)) => {
+                format!("load({}, {}, {at})", quoted(&request), quoted(id))
+            }
         };
         let order = run_order(provider, &call, true);
         let loading = async {
@@ -713,27 +848,124 @@ impl Client {
         };
         let loaded = self.net.within(LOAD_PATIENCE_MS, loading).await;
         lock(&self.player(provider).0).loads.remove(&request);
+        let failed = |problem, detail: String, is_worth_retry| {
+            Ok(Err(FailedLoad {
+                trouble: Trouble(problem, detail),
+                load: number,
+                is_worth_retry,
+            }))
+        };
         let loaded = match loaded {
-            None => return trouble(PlayerProblem::TooSlow, kind),
+            None => {
+                self.net.log(format!("{title} did not start in time."));
+                // Spotify's page gives up sooner than this, so one that has not answered is stuck.
+                let is_stuck = provider == Provider::Spotify;
+                if is_stuck && lock(&self.player(provider).0).last_load == number {
+                    self.player_page_lost(provider, "It did not answer.");
+                }
+                return failed(PlayerProblem::TooSlow, kind.into(), is_stuck);
+            }
             Some(Err(why)) => return trouble(PlayerProblem::NoView, why),
             Some(Ok(loaded)) => loaded,
         };
         if let Some(why) = loaded.failure {
             self.net.log(format!("{title} could not be started: {why}"));
             self.check_available(provider)?;
+            let is_lost = lock(&self.player(provider).0).view.is_none();
+            let is_light_page_at_fault = provider == Provider::Spotify && !loaded.is_final && {
+                let mut state = lock(&self.player(provider).0);
+                let is_at_fault = state.light.is_some() && state.last_load == number && !is_lost;
+                if is_at_fault {
+                    state.leave_light_page();
+                    state.expect_ready();
+                }
+                is_at_fault
+            };
+            if is_light_page_at_fault {
+                self.open_view(provider, true).await?;
+            }
             let problem = if is_station {
                 PlayerProblem::StationFailed
             } else {
                 PlayerProblem::SongFailed
             };
-            return trouble(problem, why);
+            return failed(problem, why, is_lost || is_light_page_at_fault);
         }
-        Ok(PlayerOpened {
+        if let Some(at) = start_at.filter(|_| provider == Provider::AppleMusic) {
+            self.seek_player(provider, at);
+        }
+        Ok(Ok(PlayerOpened {
             title: loaded.song.title,
             artist: loaded.song.artist,
             album: loaded.song.album,
             ..PlayerOpened::default()
-        })
+        }))
+    }
+
+    /// The page broke down, or could not be loaded. The next song gets a new one. The song that was
+    /// playing goes on in it by itself, and a paused one once the listener wants it to.
+    pub fn player_page_lost(self: &Arc<Self>, provider: Provider, why: &str) {
+        let (ready, loads, resume_at, had_station) = {
+            let mut state = lock(&self.player(provider).0);
+            if state.view.take().is_none() {
+                return;
+            }
+            let ready = Arc::clone(&state.ready);
+            state.expect_ready();
+            self.shell().player_order(0, provider, &Order::Close);
+            // A load is tried again by the one waiting for it.
+            let loads: Vec<Load> = state.loads.drain().map(|(_, load)| load).collect();
+            let now = Instant::now();
+            let song = state.session.state(now);
+            let is_song = loads.is_empty() && song.has_media && !song.is_station;
+            if is_song {
+                state.session.hold(song.position);
+                state.lost_at = Some(song.position);
+            }
+            let had_station = song.is_station && state.session.failed(now);
+            let resume_at = song.position;
+            let resumes = is_song && song.is_playing;
+            (ready, loads, resumes.then_some(resume_at), had_station)
+        };
+        self.net
+            .log(format!("The {} player was lost: {why}", name(provider)));
+        ready.finish(Readiness::Lost);
+        for load in loads {
+            load.answer.finish(Loaded {
+                failure: Some(why.to_owned()),
+                ..Loaded::default()
+            });
+        }
+        if resume_at.is_some() {
+            self.resume_lost(provider);
+        }
+        self.on_error(provider, had_station, why.to_owned());
+    }
+
+    /// Opens the song that lost its page again, where it was. False when there is none.
+    fn resume_lost(self: &Arc<Self>, provider: Provider) -> bool {
+        let (path, at) = {
+            let mut state = lock(&self.player(provider).0);
+            let (Some(path), Some(at)) = (state.song.clone(), state.lost_at.take()) else {
+                return false;
+            };
+            (path, at)
+        };
+        let Some(item) = PlayerItem::parse(&path) else {
+            return false;
+        };
+        self.in_background(provider, move |client| async move {
+            let Err(Trouble(_, why)) = client.load(&path, &item, Some(at)).await else {
+                return;
+            };
+            let had_item = {
+                let mut state = lock(&client.player(provider).0);
+                // Another song may have been opened meanwhile.
+                state.song.as_deref() == Some(path.as_str()) && state.session.failed(Instant::now())
+            };
+            client.on_error(provider, had_item, why);
+        });
+        true
     }
 
     /// `None` for what has a catalogue id already or no match there, and when the lookup fails: the
@@ -760,11 +992,12 @@ impl Client {
     /// Has the player look up the song that plays next, so that it starts sooner. Does nothing
     /// while the player is not running.
     pub fn prepare_in_player(self: &Arc<Self>, path: &str) {
-        let Some(item @ PlayerItem::AppleSong(_)) = PlayerItem::parse(path) else {
+        let item = PlayerItem::parse(path);
+        let Some(item) = item.filter(|item| !matches!(item, PlayerItem::Station(_))) else {
             return;
         };
-        let provider = Provider::AppleMusic;
-        if lock(&self.player(provider).0).ready.known() != Some(true) {
+        let provider = item.provider();
+        if lock(&self.player(provider).0).ready.known() != Some(Readiness::SignedIn) {
             return;
         }
         self.in_background(provider, move |client| async move {
@@ -786,12 +1019,13 @@ impl Client {
         state.station.clone().filter(|_| is_open)
     }
 
-    pub fn toggle_player(&self, provider: Provider) {
+    pub fn toggle_player(self: &Arc<Self>, provider: Provider) {
         let toggle = lock(&self.player(provider).0)
             .session
             .toggle(Instant::now());
         match toggle {
             Toggle::Nothing => {}
+            Toggle::Play if self.resume_lost(provider) => {}
             Toggle::Play => self.tell_page(provider, "play()"),
             Toggle::Pause => self.tell_page(provider, "pause()"),
         }
@@ -809,6 +1043,8 @@ impl Client {
             let mut state = lock(&self.player(provider).0);
             state.session.close();
             state.station = None;
+            state.song = None;
+            state.lost_at = None;
             std::mem::take(&mut state.has_item)
         };
         if had_item {
@@ -818,13 +1054,17 @@ impl Client {
     }
 
     pub fn seek_player(&self, provider: Provider, position: i64) {
-        let is_open = lock(&self.player(provider).0)
-            .session
-            .seek(position, Instant::now());
-        if !is_open {
-            return;
-        }
         let position = position.max(0);
+        {
+            let mut state = lock(&self.player(provider).0);
+            if !state.session.seek(position, Instant::now()) {
+                return;
+            }
+            if state.lost_at.is_some() {
+                state.lost_at = Some(position);
+                return;
+            }
+        }
         match provider {
             Provider::AppleMusic => {
                 let (seconds, rest) = (position / 1000, position % 1000);
@@ -906,6 +1146,7 @@ impl Client {
                 ));
                 let loaded = Loaded {
                     failure: None,
+                    is_final: false,
                     duration: message.catalog_duration_ms,
                     song: apple_song(&message, String::new()),
                 };
@@ -994,6 +1235,18 @@ impl Client {
                 self.set_ready(provider, true);
                 self.net.log("Spotify player ready.");
             }
+            "signedOut" => {
+                self.net.log(format!(
+                    "Spotify's light page did not work: {}",
+                    message.message
+                ));
+                self.set_ready(provider, false);
+            }
+            "unreachable" => self.player_page_lost(provider, &message.message),
+            "note" => self.net.log(message.message),
+            "stalled" => lock(&self.player(provider).0)
+                .session
+                .hold(message.position_ms),
             "unavailable" => {
                 self.net.log(format!(
                     "Spotify can't play full tracks here: {}",
@@ -1004,7 +1257,7 @@ impl Client {
                     state.unavailable = Some(message.message);
                     Arc::clone(&state.ready)
                 };
-                ready.finish(false);
+                ready.finish(Readiness::SignedOut);
                 // Spotify in Rise is for Premium accounts only; one signed in before that was
                 // checked is signed out.
                 if message.premium_required {
@@ -1014,12 +1267,14 @@ impl Client {
             "token" => self.on_spotify_token(message),
             "loaded" => {
                 self.net.log(format!(
-                    "Spotify started a {} s track in {} ms.",
+                    "Spotify started a {} s track in {} ms. {}",
                     message.duration_ms / 1000,
-                    message.start_ms
+                    message.start_ms,
+                    message.message
                 ));
                 let loaded = Loaded {
                     failure: None,
+                    is_final: false,
                     duration: message.duration_ms,
                     song: NowPlaying {
                         title: message.title,
@@ -1030,7 +1285,14 @@ impl Client {
                 };
                 self.finish_load(provider, &message.request_id, loaded);
             }
-            "loadFailed" => self.fail_load(provider, &message.request_id, message.message),
+            "loadFailed" => {
+                let loaded = Loaded {
+                    failure: Some(message.message),
+                    is_final: message.is_final,
+                    ..Loaded::default()
+                };
+                self.finish_load(provider, &message.request_id, loaded);
+            }
             "state" => {
                 // Spotify has no preview clips to tell from a song.
                 let _ = lock(&self.player(provider).0).session.report(
@@ -1058,19 +1320,24 @@ impl Client {
         if message.access_token.trim().is_empty() {
             return;
         }
-        // Spotify's private endpoints need the client token too; without one, this waits for the
-        // next renewal.
+        // Spotify's private endpoints need the client token of its web app too; without one, this
+        // waits for the next renewal. The light page's token is good without.
+        let is_light = lock(&self.player(Provider::Spotify).0).light.is_some();
         let client_token = Some(message.client_token).filter(|t| !t.trim().is_empty());
-        let client_token =
-            client_token.or_else(|| self.session(Provider::Spotify)?.secondary_token);
-        let Some(client_token) = client_token.filter(|t| !t.trim().is_empty()) else {
-            return;
+        let client_token = if is_light {
+            None
+        } else {
+            let saved = || self.session(Provider::Spotify)?.secondary_token;
+            let Some(token) = client_token.or_else(saved).filter(|t| !t.trim().is_empty()) else {
+                return;
+            };
+            Some(token)
         };
         let expiry = message.expires_at_ms;
         self.renew(Session {
             provider: Provider::Spotify,
             access_token: message.access_token,
-            secondary_token: Some(client_token),
+            secondary_token: client_token,
             storefront: None,
             expires_at: Some(if expiry > 0 {
                 expiry
@@ -1081,7 +1348,7 @@ impl Client {
     }
 
     /// A later sign-in or sign-out inside the page replaces the answer the next item sees.
-    fn set_ready(&self, provider: Provider, is_ready: bool) {
+    fn set_ready(&self, provider: Provider, is_signed_in: bool) {
         let ready = {
             let mut state = lock(&self.player(provider).0);
             if state.ready.known().is_some() {
@@ -1089,7 +1356,11 @@ impl Client {
             }
             Arc::clone(&state.ready)
         };
-        ready.finish(is_ready);
+        ready.finish(if is_signed_in {
+            Readiness::SignedIn
+        } else {
+            Readiness::SignedOut
+        });
     }
 
     /// The item counts as open from here on, so that the reports that follow are its own.
@@ -1137,8 +1408,10 @@ impl Client {
 
 fn run_order(provider: Provider, call: &str, starts_item: bool) -> Order {
     let bridge = bridge(provider);
+    // The web app's script does not have everything the light page's does.
+    let name = call.split('(').next().unwrap_or_default();
     Order::Run {
-        script: format!("window.{bridge} && window.{bridge}.{call};"),
+        script: format!("window.{bridge} && window.{bridge}.{name} && window.{bridge}.{call};"),
         starts_item,
     }
 }

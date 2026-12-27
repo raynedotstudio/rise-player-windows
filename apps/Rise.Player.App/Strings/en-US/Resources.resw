@@ -2590,7 +2590,7 @@ Song by {1}</value>
     <value>Smart volume</value>
   </data>
   <data name="Settings_SmartVolume.Description" xml:space="preserve">
-    <value>Play my music at a similar loudness, so I don't need to adjust the volume between songs. On Apple Music, loud songs are turned down but quiet ones aren't turned up</value>
+    <value>Play my music at a similar loudness, so I don't need to adjust the volume between songs. On Apple Music and Spotify, loud songs are turned down but quiet ones aren't turned up</value>
   </data>
   <data name="Settings_SmartQueue.Header" xml:space="preserve">
     <value>Smart queue</value>

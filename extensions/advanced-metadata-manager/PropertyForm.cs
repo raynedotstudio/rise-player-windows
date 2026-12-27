@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
@@ -24,14 +25,42 @@ internal sealed class PropertyForm(IPropertiesEditor editor)
     }
 
     /// <summary>A field for more than a line, below its label.</summary>
-    public StackPanel LongField(string label, string property, string placeholder = "")
+    public StackPanel LongField(string label, string property, PropertyValues? values = null)
     {
-        var box = MakeBox(placeholder);
+        var box = MakeBox();
         box.AcceptsReturn = true;
         box.TextWrapping = TextWrapping.Wrap;
         box.MinHeight = 72;
         Bind(box, property);
-        return new StackPanel { Spacing = 6, Children = { Label(label), box } };
+        var name = values is null ? (FrameworkElement)Label(label) : WithValues(Label(label), box, label, values);
+        return new StackPanel { Spacing = 6, Children = { name, box } };
+    }
+
+    /// <summary>A field with a button that shows its separate values.</summary>
+    public (string Label, FrameworkElement Value, double Height) Field(string label, string property, PropertyValues values)
+    {
+        var field = Field(label, property);
+        return editor.IsReadOnly ? field : (label, WithValues(field.Value, (TextBox)field.Value, label, values), FieldHeight);
+    }
+
+    private static Grid WithValues(FrameworkElement content, TextBox box, string label, PropertyValues values)
+    {
+        // An empty field shows what the songs have, as long as that differs.
+        void ShowSummary() => box.PlaceholderText = values.Summary;
+        ShowSummary();
+        box.Loaded += (_, _) => values.Changed += OnChanged;
+        box.Unloaded += (_, _) => values.Changed -= OnChanged;
+        void OnChanged(object? sender, EventArgs e) => ShowSummary();
+
+        var button = UiHelpers.IconButton("\uE70D", ResourceStrings.Get("Values_Show"));
+        ((FontIcon)button.Content).FontSize = 10;
+        AutomationProperties.SetName(button, $"{ResourceStrings.Get("Values_Show")}: {label}");
+        button.Flyout = new ValuesFlyout(label, values);
+        Grid.SetColumn(button, 1);
+        var grid = new Grid { Children = { content, button } };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        return grid;
     }
 
     public static (string Label, FrameworkElement Value, double Height) Value(string label, string text) =>

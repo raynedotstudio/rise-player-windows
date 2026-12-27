@@ -110,14 +110,17 @@ public sealed class ServicePlayer : IDisposable
     /// <param name="percent">Above 100 is as loud as 100: a web player has no boost.</param>
     public void SetVolume(int percent, bool isMuted) => SetUp(new(Volume: percent, IsMuted: isMuted));
 
-    /// <summary>How long songs fade in and out; 0 turns that off. Apple Music only.</summary>
+    /// <summary>How long songs fade in and out; 0 turns that off.</summary>
     public void SetCrossfade(int seconds) => SetUp(new(CrossfadeSeconds: Math.Max(0, seconds)));
 
-    /// <summary>Whether songs louder than most are turned down. Apple Music only.</summary>
+    /// <summary>Whether songs louder than most are turned down.</summary>
     public void SetSmartVolume(bool isOn) => SetUp(new(SmartVolume: isOn));
 
     /// <summary>For the view: a page has loaded.</summary>
     public void PageLoaded(string url) => Do("player.pageLoaded", Mine().Add("url", url));
+
+    /// <summary>For the view: the page broke down or could not be loaded. The core has it closed, and a song goes on in a new one.</summary>
+    public void PageLost(string why) => Do("player.pageLost", Mine().Add("why", why));
 
     /// <summary>For the view: the page at <paramref name="source"/> posted a message.</summary>
     public void PageSaid(string source, string messageJson)

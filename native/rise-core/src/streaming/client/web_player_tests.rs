@@ -14,6 +14,8 @@ const SONG: &str = "applemusic://song/1440";
 const TRACK: &str = "spotify:track:0123456789012345678901";
 const IDLE_MS: u64 = 180_000;
 
+const SPOTIFY_LIGHT: &str = "start https://open.spotify.com/robots.txt";
+
 type Answer = Arc<Mutex<Option<PlayerOpened>>>;
 
 impl Stage {
@@ -96,6 +98,31 @@ impl Stage {
         assert_eq!(answer(&opened).problem, None);
         stage
     }
+
+    /// A Spotify song, playing at one minute.
+    fn spotify_playing() -> Self {
+        let stage = Self::spotify().with_players();
+        let opened = stage.open(TRACK);
+        stage.orders();
+        stage.say(SPOTIFY, &json!({ "type": "ready" }));
+        stage.orders();
+        stage.say(SPOTIFY, &loaded("1"));
+        assert_eq!(answer(&opened).problem, None);
+        let report = json!({ "type": "state", "playing": true, "positionMs": 60_000,
+            "durationMs": 200_000 });
+        stage.say(SPOTIFY, &report);
+        stage
+    }
+}
+
+/// What starts a song in Spotify's page.
+fn spotify_load(number: u64, start_at: &str) -> [String; 4] {
+    [
+        "setVolume(1)".into(),
+        "setCrossfade(0)".into(),
+        "setSmartVolume(false)".into(),
+        format!(r#"load("{number}", "0123456789012345678901"{start_at})"#),
+    ]
 }
 
 fn answer(answer: &Answer) -> PlayerOpened {
@@ -407,10 +434,9 @@ fn a_sign_in_warms_the_player_up_and_reaches_an_open_page() {
 fn spotify_plays_until_it_says_that_it_cannot() {
     let stage = Stage::spotify().with_players();
     let opened = stage.open(TRACK);
-    assert_eq!(stage.orders(), ["start https://open.spotify.com/"]);
+    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
-    let load = r#"load("1", "0123456789012345678901")"#;
-    assert_eq!(stage.orders(), ["setVolume(1)", load]);
+    assert_eq!(stage.orders(), spotify_load(1, ""));
     stage.say(SPOTIFY, &loaded("1"));
     assert_eq!(answer(&opened).artist, "Band");
     stage.client.seek_player(SPOTIFY, 1_500);
@@ -442,7 +468,10 @@ fn spotify_is_opened_to_renew_its_sign_in() {
     stage.say(SPOTIFY, &token);
     let saved = stage.client.session(SPOTIFY).expect("a session");
     assert_eq!(saved.access_token, "fresh");
-    assert_eq!(saved.secondary_token.as_deref(), Some("client"));
+    assert_eq!(
+        saved.secondary_token, None,
+        "this page's token needs no other"
+    );
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
     stage.orders();
     stage.say(SPOTIFY, &loaded("1"));
@@ -457,7 +486,170 @@ fn spotify_is_opened_to_renew_its_sign_in() {
     assert!((470_000..=480_000).contains(&ms), "{ms}");
     stage.finish(id, 0, "");
     stage.pass(4_000);
-    assert_eq!(stage.orders(), ["start https://open.spotify.com/"]);
+    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    assert!(stage.orders().is_empty(), "only the sign-in was wanted");
+}
+
+#[test]
+fn spotify_falls_back_to_its_web_app() {
+    // Whether the small player does not open at all, or does not play a song.
+    let signed_out = json!({ "type": "signedOut", "message": "No player." });
+    let failed = json!({ "type": "loadFailed", "requestId": "1", "message": "Too long." });
+    for (is_ready, trouble) in [(false, signed_out), (true, failed)] {
+        let stage = Stage::spotify().with_players();
+        let opened = stage.open(TRACK);
+        stage.orders();
+        if is_ready {
+            stage.say(SPOTIFY, &json!({ "type": "ready" }));
+            stage.orders();
+        }
+        stage.say(SPOTIFY, &trouble);
+        assert_eq!(stage.orders(), ["go https://open.spotify.com/"]);
+        stage.say(SPOTIFY, &json!({ "type": "ready" }));
+        let number = if is_ready { 2 } else { 1 };
+        assert_eq!(stage.orders(), spotify_load(number, ""));
+        // Its own failure is not tried again.
+        let request = number.to_string();
+        stage.say(
+            SPOTIFY,
+            &json!({ "type": "loadFailed", "requestId": request, "message": "No." }),
+        );
+        let refused = answer(&opened);
+        assert_eq!(refused.problem, Some(PlayerProblem::SongFailed));
+        assert_eq!(refused.detail, "No.");
+    }
+}
+
+#[test]
+fn a_song_spotify_does_not_have_is_not_tried_again() {
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    stage.orders();
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    stage.orders();
+    let failed =
+        json!({ "type": "loadFailed", "requestId": "1", "message": "Gone.", "final": true });
+    stage.say(SPOTIFY, &failed);
+    assert_eq!(answer(&opened).detail, "Gone.");
+    assert!(stage.orders().is_empty());
+}
+
+#[test]
+fn a_song_goes_on_when_its_page_is_lost() {
+    let stage = Stage::spotify_playing();
+    stage.client.player_page_lost(SPOTIFY, "Gone.");
+    let held = stage.client.player_state(SPOTIFY);
+    assert!(held.is_playing && held.has_media && held.position >= 60_000);
+    assert_eq!(stage.orders(), ["close", SPOTIFY_LIGHT]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    let orders = stage.orders();
+    let load = orders.last().expect("a load");
+    assert!(
+        load.starts_with(r#"load("2", "0123456789012345678901", 60"#),
+        "{load}"
+    );
+    stage.say(SPOTIFY, &loaded("2"));
+    assert!(stage.client.player_state(SPOTIFY).is_playing);
+    assert!(stage.events().is_empty());
+    // Said again after the view is gone, it is no news.
+    stage.client.attach_player(SPOTIFY, false);
+    stage.client.player_page_lost(SPOTIFY, "Gone.");
+    assert!(stage.orders().is_empty());
+}
+
+#[test]
+fn a_paused_song_whose_page_is_lost_waits_for_the_listener() {
+    let stage = Stage::spotify_playing();
+    stage.client.toggle_player(SPOTIFY);
+    stage.client.player_page_lost(SPOTIFY, "Gone.");
+    assert_eq!(stage.orders(), ["pause()", "close"]);
+    stage.client.seek_player(SPOTIFY, 90_000);
+    assert!(stage.orders().is_empty());
+    stage.client.toggle_player(SPOTIFY);
+    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    assert_eq!(stage.orders(), spotify_load(2, ", 90000"));
+    // Its last page fails too, and there is nothing else to try.
+    let failed = json!({ "type": "loadFailed", "requestId": "2", "message": "No.", "final": true });
+    stage.say(SPOTIFY, &failed);
+    let detail = "No.".to_owned();
+    assert_eq!(stage.events(), [PlayerEvent::Failed { detail }]);
+}
+
+#[test]
+fn a_load_whose_page_is_lost_is_tried_again() {
+    for provider in [APPLE, SPOTIFY] {
+        let (stage, path) = match provider {
+            APPLE => (Stage::apple(), SONG),
+            SPOTIFY => (Stage::spotify(), TRACK),
+        };
+        let stage = stage.with_players();
+        let ready = json!({ "type": "ready", "authorized": true });
+        let opened = stage.open(path);
+        stage.orders();
+        stage.say(provider, &ready);
+        stage.orders();
+        stage.client.player_page_lost(provider, "Gone.");
+        assert!(lock(&opened).is_none());
+        let orders = stage.orders();
+        assert!(
+            orders[0] == "close" && orders[1].starts_with("start "),
+            "{orders:?}"
+        );
+        stage.say(provider, &ready);
+        assert_eq!(stage.orders().len(), 4);
+        stage.say(provider, &loaded("2"));
+        assert_eq!(answer(&opened).problem, None);
+    }
+}
+
+#[test]
+fn a_page_that_is_late_twice_is_given_up() {
+    let stage = Stage::spotify().with_players();
+    for expected in [&[][..], &["close".to_owned()]] {
+        let opened = stage.open(TRACK);
+        stage.orders();
+        stage.pass(45_000);
+        assert_eq!(answer(&opened).problem, Some(PlayerProblem::NotStarted));
+        assert_eq!(stage.orders(), expected);
+    }
+}
+
+#[test]
+fn a_page_that_cannot_be_reached_says_so_at_once() {
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    stage.orders();
+    stage.say(
+        SPOTIFY,
+        &json!({ "type": "unreachable", "message": "Offline." }),
+    );
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::NotStarted));
+    // The next song tries anew, also with the light page.
+    assert_eq!(stage.orders(), ["close"]);
+    stage.open(TRACK);
+    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+}
+
+#[test]
+fn the_clock_waits_for_a_song_that_stands_still() {
+    let stage = Stage::spotify_playing();
+    stage.say(SPOTIFY, &json!({ "type": "stalled", "positionMs": 59_000 }));
+    let state = stage.client.player_state(SPOTIFY);
+    assert!(state.is_playing);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(stage.client.player_state(SPOTIFY).position, 59_000);
+}
+
+#[test]
+fn spotify_opens_the_next_song_early() {
+    let stage = Stage::spotify().with_players();
+    stage.client.prepare_in_player(TRACK);
+    assert!(stage.orders().is_empty(), "there is no page yet");
+    let stage = Stage::spotify_playing();
+    stage.client.prepare_in_player(TRACK);
+    assert_eq!(stage.orders(), [r#"prepare("0123456789012345678901")"#]);
 }
 
 #[test]

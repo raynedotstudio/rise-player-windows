@@ -1,4 +1,5 @@
-// Connects Spotify's own web player (open.spotify.com) to Rise Media Player.
+// Connects Spotify's own web player (open.spotify.com) to Rise Media Player. It takes far more memory than the player
+// for other sites (see light.js), so it is only used when that one does not work.
 // Injected before the page's scripts run. Spotify's player streams and decrypts the audio through the browser's
 // licensed DRM module, exactly as it does in a browser tab; the app only sends commands and listens for state.
 // Everything stays inside the page: a track is started with the play button of its own page, play, pause and seek go
@@ -7,7 +8,7 @@
 // page does not start a track. The page's button controls whichever device is playing, so playback is moved here first.
 (() => {
     'use strict';
-    if (window.top !== window || window.__riseSpotify) return;
+    if (window.top !== window || location.pathname === '/robots.txt' || window.__riseSpotify) return;
 
     // Windows' web view, or the message handler of WebKit's on macOS and Linux.
     const app = window.chrome && window.chrome.webview ? window.chrome.webview : window.webkit.messageHandlers.rise;
@@ -479,7 +480,8 @@
             setTimeout(() => {
                 if (current !== now || !isPlaying()) return;
                 if (playButton()) pauseLabel = labelOf(playButton());
-                if (positionMs() > 4000) seekInPage(0);
+                if (started.startAt > 0) seekInPage(started.startAt);
+                else if (positionMs() > 4000) seekInPage(0);
             }, 1000);
             return;
         }
@@ -593,8 +595,8 @@
 
     // A page can say that a track plays when nothing does. It then ignores its button, and is loaded again. The new one carries on with the request.
     const reloadPage = () => {
-        const { requestId, trackId } = starting;
-        sessionStorage.setItem(ReloadKey, JSON.stringify({ requestId, trackId, volume }));
+        const { requestId, trackId, startAt } = starting;
+        sessionStorage.setItem(ReloadKey, JSON.stringify({ requestId, trackId, startAt, volume }));
         location.reload();
         return new Promise(() => { });
     };
@@ -656,7 +658,7 @@
     };
 
     window.__riseSpotify = {
-        async load(requestId, trackId, isReloaded = false) {
+        async load(requestId, trackId, startAt = 0, isReloaded = false) {
             const requested = performance.now();
             current = null;
             clearInterval(stateTimer);
@@ -664,7 +666,7 @@
                 await whenReady();
                 const previous = nowPlaying();
                 const previousKey = previous ? previous.key : '';
-                starting = { requestId, trackId, requested, since: Infinity, previousKey, isReloaded, startsItself: false, isRepeat: last.trackId === trackId && last.key === previousKey };
+                starting = { requestId, trackId, startAt, requested, since: Infinity, previousKey, isReloaded, startsItself: false, isRepeat: last.trackId === trackId && last.key === previousKey };
                 const mine = starting;
                 const isWanted = () => starting === mine;
                 const hasStarted = (timeoutMs) => until(() => {
@@ -729,8 +731,8 @@
     const reloaded = sessionStorage.getItem(ReloadKey);
     if (reloaded) {
         sessionStorage.removeItem(ReloadKey);
-        const { requestId, trackId, volume: before } = JSON.parse(reloaded);
+        const { requestId, trackId, startAt, volume: before } = JSON.parse(reloaded);
         volume = before;
-        window.__riseSpotify.load(requestId, trackId, true);
+        window.__riseSpotify.load(requestId, trackId, startAt, true);
     }
 })();
