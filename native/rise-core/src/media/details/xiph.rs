@@ -31,6 +31,15 @@ fn names(field: Text) -> &'static [&'static str] {
         Text::Grouping => &["GROUPING"],
         Text::Copyright => &["COPYRIGHT"],
         Text::Lyrics => &["LYRICS", "UNSYNCEDLYRICS"],
+        Text::Directors => &["DIRECTOR"],
+        Text::Producers => &["PRODUCER"],
+        Text::Writers => &["WRITER"],
+        Text::Publisher => &["PUBLISHER", "ORGANIZATION", "LABEL"],
+        Text::EncodedBy => &["ENCODED-BY", "ENCODEDBY"],
+        Text::AgeRating => &["CONTENTRATING"],
+        Text::Keywords => &["KEYWORDS"],
+        Text::Show => &["SHOW"],
+        Text::Network => &["NETWORK"],
     }
 }
 
@@ -42,6 +51,8 @@ fn number_names(field: Number) -> &'static [&'static str] {
         Number::Disc => &["DISCNUMBER"],
         Number::DiscCount => &["DISCTOTAL", "TOTALDISCS"],
         Number::Tempo => &["TEMPO", "BPM"],
+        Number::Season => &["SEASON", "SEASON_NUMBER"],
+        Number::Episode => &["EPISODE", "EPISODE_SORT"],
     }
 }
 

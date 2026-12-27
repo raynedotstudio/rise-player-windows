@@ -238,12 +238,16 @@ const TRACK: &str = "WM/TrackNumber";
 const TRACK_COUNT: &str = "TrackTotal";
 const DISC: &str = "WM/PartOfSet";
 const TEMPO: &str = "WM/BeatsPerMinute";
+const SEASON: &str = "WM/SeasonNumber";
+const EPISODE: &str = "WM/EpisodeNumber";
 const RATING: &str = "WM/SharedUserRating";
 const PICTURE: &str = "WM/Picture";
 
 fn name(field: Text) -> Option<&'static str> {
     match field {
         Text::Subtitle => Some("WM/SubTitle"),
+        // The plain one is the comment.
+        Text::Description => Some("WM/SubTitleDescription"),
         Text::AlbumArtists => Some("WM/AlbumArtist"),
         Text::Composers => Some("WM/Composer"),
         Text::Conductor => Some("WM/Conductor"),
@@ -251,10 +255,17 @@ fn name(field: Text) -> Option<&'static str> {
         Text::Genres => Some("WM/Genre"),
         Text::Grouping => Some("WM/ContentGroupDescription"),
         Text::Lyrics => Some("WM/Lyrics"),
+        Text::Directors => Some("WM/Director"),
+        Text::Producers => Some("WM/Producer"),
+        Text::Writers => Some("WM/Writer"),
+        Text::Publisher => Some("WM/Publisher"),
+        Text::EncodedBy => Some("WM/EncodedBy"),
+        Text::AgeRating => Some("WM/ParentalRating"),
+        Text::Keywords => Some("WM/Category"),
+        Text::Show => Some("WM/SeriesTitle"),
+        Text::Network => Some("WM/MediaStationName"),
         // The description is what programs show as the comment.
-        Text::Title | Text::Performers | Text::Copyright | Text::Comment | Text::Description => {
-            None
-        }
+        Text::Title | Text::Performers | Text::Copyright | Text::Comment => None,
     }
 }
 
@@ -446,6 +457,8 @@ impl Fields for Asf {
         match field {
             Number::Year => self.first(YEAR).map_or(0, |year| leading_number(&year)),
             Number::Tempo => of(TEMPO).0,
+            Number::Season => of(SEASON).0,
+            Number::Episode => of(EPISODE).0,
             Number::Track => of(TRACK).0,
             Number::TrackCount => match of(TRACK).1 {
                 0 => of(TRACK_COUNT).0,
@@ -467,6 +480,8 @@ impl Fields for Asf {
                 self.set_words(YEAR, &pair_text(value, 0).unwrap_or_default());
             }
             Number::Tempo => self.set_words(TEMPO, &pair_text(value, 0).unwrap_or_default()),
+            Number::Season => self.set_words(SEASON, &pair_text(value, 0).unwrap_or_default()),
+            Number::Episode => self.set_words(EPISODE, &pair_text(value, 0).unwrap_or_default()),
             Number::Track => {
                 let count = self.number(Number::TrackCount);
                 self.set_value(TRACK, value);

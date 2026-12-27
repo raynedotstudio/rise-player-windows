@@ -29,6 +29,15 @@ fn name(field: Text) -> &'static str {
         Text::Grouping => "Grouping",
         Text::Copyright => "Copyright",
         Text::Lyrics => "Lyrics",
+        Text::Directors => "Director",
+        Text::Producers => "Producer",
+        Text::Writers => "Writer",
+        Text::Publisher => "Publisher",
+        Text::EncodedBy => "EncodedBy",
+        Text::AgeRating => "ContentRating",
+        Text::Keywords => "Keywords",
+        Text::Show => "Show",
+        Text::Network => "Network",
     }
 }
 
@@ -38,6 +47,8 @@ fn number_name(field: Number) -> &'static str {
         Number::Track | Number::TrackCount => "Track",
         Number::Disc | Number::DiscCount => "Disc",
         Number::Tempo => "BPM",
+        Number::Season => "Season",
+        Number::Episode => "Episode",
     }
 }
 
@@ -82,7 +93,7 @@ impl Fields for Ape {
     fn number(&self, field: Number) -> u32 {
         let name = number_name(field);
         match field {
-            Number::Year | Number::Tempo => {
+            Number::Year | Number::Tempo | Number::Season | Number::Episode => {
                 let values = self.values(name);
                 values.first().map_or(0, |text| leading_number(text))
             }
@@ -95,7 +106,9 @@ impl Fields for Ape {
         let name = number_name(field);
         let (number, count) = self.pair(name);
         let text = match field {
-            Number::Year | Number::Tempo => (value > 0).then(|| value.to_string()),
+            Number::Year | Number::Tempo | Number::Season | Number::Episode => {
+                (value > 0).then(|| value.to_string())
+            }
             Number::Track | Number::Disc => pair_text(value, count),
             Number::TrackCount | Number::DiscCount => pair_text(number, value),
         };

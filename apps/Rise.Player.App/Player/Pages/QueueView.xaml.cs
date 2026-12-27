@@ -504,7 +504,7 @@ public sealed partial class QueueView : UserControl
 
     private void SaveAsPlaylist() => ViewModel.Run(async () =>
     {
-        var playlist = await NewPlaylistDialog.ShowAsync(XamlRoot, ViewModel, Strings.Get("Queue_SaveTitle"), Strings.Get("Queue_SaveButton"));
+        var playlist = await NewPlaylistDialog.AskAsync(XamlRoot, ViewModel, Strings.Get("Queue_SaveTitle"), Strings.Get("Queue_SaveButton"));
         if (playlist is not null) await ViewModel.SaveQueueAsPlaylistAsync(playlist);
     });
 

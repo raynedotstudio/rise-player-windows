@@ -45,6 +45,8 @@ public interface IContentHubHost : INotifyPropertyChanged
     bool CanOpenProperties { get; }
     IntPtr OwnerWindowHandle { get; set; }
     Task OpenPropertiesAsync(string path);
+    bool CanOpenAlbumProperties { get; }
+    Task OpenAlbumPropertiesAsync(IReadOnlyList<string> paths);
     Task ShareFilesAsync(IReadOnlyList<string> paths, string title);
     Task ShareTextAsync(string text, string title);
     Task<string?> FindAppleMusicArtistUrlAsync(string artistName);

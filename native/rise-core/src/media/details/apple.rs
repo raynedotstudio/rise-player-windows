@@ -17,6 +17,8 @@ use super::{leading_number, movie, stars_of, Fields, Number, Text, BETWEEN};
 const SMALL: u64 = 64 << 20;
 
 const TEMPO: AtomIdent<'static> = AtomIdent::Fourcc(*b"tmpo");
+const SEASON: AtomIdent<'static> = AtomIdent::Fourcc(*b"tvsn");
+const EPISODE: AtomIdent<'static> = AtomIdent::Fourcc(*b"tves");
 const YEAR: AtomIdent<'static> = AtomIdent::Fourcc(*b"\xA9day");
 const TRACK: AtomIdent<'static> = AtomIdent::Fourcc(*b"trkn");
 const DISC: AtomIdent<'static> = AtomIdent::Fourcc(*b"disk");
@@ -38,6 +40,15 @@ fn name(field: Text) -> AtomIdent<'static> {
         Text::Grouping => b"\xA9grp",
         Text::Copyright => b"cprt",
         Text::Lyrics => b"\xA9lyr",
+        Text::EncodedBy => b"\xA9enc",
+        Text::Publisher => b"\xA9pub",
+        Text::Keywords => b"keyw",
+        Text::Show => b"tvsh",
+        Text::Network => b"tvnn",
+        Text::Directors => return named("DIRECTOR"),
+        Text::Producers => return named("PRODUCER"),
+        Text::Writers => return named("WRITER"),
+        Text::AgeRating => return named("CONTENTRATING"),
     })
 }
 
@@ -49,11 +60,17 @@ fn named(name: &'static str) -> AtomIdent<'static> {
     }
 }
 
+/// iTunes keeps the system, the rating and a number: `mpaa|PG-13|300|`.
+const ITUNES_RATING: &str = "iTunEXTC";
+
 /// The name some programs use where this one uses another.
 fn other_name(field: Text) -> Option<AtomIdent<'static>> {
     match field {
         Text::Subtitle => Some(named("SUBTITLE")),
         Text::Conductor => Some(named("CONDUCTOR")),
+        Text::Publisher => Some(named("PUBLISHER")),
+        Text::Writers => Some(named("SCREENWRITER")),
+        Text::AgeRating => Some(named(ITUNES_RATING)),
         _ => None,
     }
 }
@@ -73,6 +90,25 @@ impl Apple {
         if let Some(value) = value {
             self.0.insert(Atom::new(name, value));
         }
+    }
+
+    fn whole(&self, name: &AtomIdent<'_>) -> u32 {
+        match self.0.get(name).and_then(|atom| atom.data().next()) {
+            Some(AtomData::SignedInteger(number)) => u32::try_from(*number).unwrap_or(0),
+            Some(AtomData::UnsignedInteger(number)) => *number,
+            Some(AtomData::Unknown { data, .. }) if data.len() <= 4 => data
+                .iter()
+                .fold(0, |number, byte| number << 8 | u32::from(*byte)),
+            _ => 0,
+        }
+    }
+
+    fn set_whole(&mut self, name: AtomIdent<'static>, value: u32) {
+        let number = i32::try_from(value).unwrap_or(0);
+        self.set(
+            name,
+            (number > 0).then_some(AtomData::SignedInteger(number)),
+        );
     }
 
     /// Two numbers that are kept as one: the third and fourth byte, and the fifth and sixth.
@@ -106,6 +142,13 @@ impl Fields for Apple {
         let mut values = self.values(&name(field));
         if values.is_empty() {
             values = other_name(field).map_or(values, |name| self.values(&name));
+            if field == Text::AgeRating {
+                for value in &mut values {
+                    if let Some(rating) = value.split('|').nth(1) {
+                        *value = rating.to_owned();
+                    }
+                }
+            }
         }
         if !field.is_list() {
             return values;
@@ -133,14 +176,9 @@ impl Fields for Apple {
             Number::TrackCount => self.pair(&TRACK).1.into(),
             Number::Disc => self.pair(&DISC).0.into(),
             Number::DiscCount => self.pair(&DISC).1.into(),
-            Number::Tempo => match self.0.get(&TEMPO).and_then(|atom| atom.data().next()) {
-                Some(AtomData::SignedInteger(tempo)) => u32::try_from(*tempo).unwrap_or(0),
-                Some(AtomData::UnsignedInteger(tempo)) => *tempo,
-                Some(AtomData::Unknown { data, .. }) if data.len() <= 4 => data
-                    .iter()
-                    .fold(0, |number, byte| number << 8 | u32::from(*byte)),
-                _ => 0,
-            },
+            Number::Tempo => self.whole(&TEMPO),
+            Number::Season => self.whole(&SEASON),
+            Number::Episode => self.whole(&EPISODE),
         }
     }
 
@@ -155,6 +193,8 @@ impl Fields for Apple {
             Number::TrackCount => self.set_pair(TRACK, (self.pair(&TRACK).0, short)),
             Number::Disc => self.set_pair(DISC, (short, self.pair(&DISC).1)),
             Number::DiscCount => self.set_pair(DISC, (self.pair(&DISC).0, short)),
+            Number::Season => self.set_whole(SEASON, value),
+            Number::Episode => self.set_whole(EPISODE, value),
             Number::Tempo => {
                 // Always two bytes, as iTunes wants.
                 let tempo = AtomData::Unknown {

@@ -12,7 +12,7 @@ namespace Rise.Amm;
 
 public sealed record FormattedLyricLine(string TooltipText, string Text);
 
-public sealed partial class SongPropertiesViewModel : ObservableObject
+public sealed partial class SongPropertiesViewModel : ObservableObject, IPropertiesEditor
 {
     private static readonly Regex LrcTimestampRegex = new(
         @"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]",
@@ -84,8 +84,21 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
 
         Resolution = data.Resolution;
         DurationText = data.DurationText;
-        AudioSummary = data.AudioSummary;
-        SubtitleSummary = data.SubtitleSummary;
+        SizeInBytes = data.SizeInBytes;
+
+        var video = data.Video ?? new VideoTags();
+        Description = video.Description;
+        Directors = video.Directors;
+        Producers = video.Producers;
+        Writers = video.Writers;
+        Publisher = video.Publisher;
+        EncodedBy = video.EncodedBy;
+        AgeRating = video.AgeRating;
+        Keywords = video.Keywords;
+        Show = video.Show;
+        Season = video.Season;
+        Episode = video.Episode;
+        Network = video.Network;
 
         RefreshLyricsState();
     }
@@ -104,7 +117,10 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
     public bool CanSave => IsLocal && !IsSaving;
 
     [ObservableProperty] public partial string Title { get; set; }
-    [ObservableProperty] public partial string Artist { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderSubtitle))]
+    public partial string Artist { get; set; }
+
     [ObservableProperty] public partial string Album { get; set; }
     [ObservableProperty] public partial string Track { get; set; }
     [ObservableProperty] public partial string Genres { get; set; }
@@ -113,7 +129,13 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
     [ObservableProperty] public partial string Disc { get; set; }
     [ObservableProperty] public partial int Bitrate { get; set; }
     [ObservableProperty] public partial double Rating { get; set; }
-    [ObservableProperty] public partial byte[]? Artwork { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasArtwork))]
+    public partial byte[]? Artwork { get; set; }
+
+    public bool HasArtwork => Artwork is { Length: > 0 };
+    public bool CanEditArtwork => IsLocal;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLyrics))]
@@ -157,12 +179,52 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
     public string Created => IsLocal ? CreatedDate.LocalDateTime.ToString("g", CultureInfo.CurrentCulture) : "—";
     public string Modified => IsLocal ? ModifiedDate.LocalDateTime.ToString("g", CultureInfo.CurrentCulture) : "—";
 
-    [ObservableProperty] public partial string Resolution { get; set; }
-    [ObservableProperty] public partial string DurationText { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderSubtitle))]
+    public partial string Resolution { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderSubtitle))]
+    public partial string DurationText { get; set; }
 
     [ObservableProperty] public partial string OnlineLyricsSource { get; set; } = "";
-    [ObservableProperty] public partial string AudioSummary { get; set; }
-    [ObservableProperty] public partial string SubtitleSummary { get; set; }
+
+    [ObservableProperty] public partial string Description { get; set; }
+    [ObservableProperty] public partial string Directors { get; set; }
+    [ObservableProperty] public partial string Producers { get; set; }
+    [ObservableProperty] public partial string Writers { get; set; }
+    [ObservableProperty] public partial string Publisher { get; set; }
+    [ObservableProperty] public partial string EncodedBy { get; set; }
+    [ObservableProperty] public partial string AgeRating { get; set; }
+    [ObservableProperty] public partial string Keywords { get; set; }
+    [ObservableProperty] public partial string Show { get; set; }
+    [ObservableProperty] public partial string Season { get; set; }
+    [ObservableProperty] public partial string Episode { get; set; }
+    [ObservableProperty] public partial string Network { get; set; }
+
+    public long SizeInBytes { get; }
+
+    /// <summary>A frame of the video, shown while it has no picture of its own.</summary>
+    [ObservableProperty] public partial byte[]? Still { get; set; }
+
+    /// <summary>Whether the player is still looking into the file.</summary>
+    [ObservableProperty] public partial bool IsInspecting { get; set; }
+
+    /// <summary>What is inside the file. Null until it is known, and when it cannot be.</summary>
+    public MediaInspection? Inspection { get; private set; }
+
+    /// <summary>Looks into a video. It opens the file again, so the window does not wait for it.</summary>
+    public async Task InspectAsync()
+    {
+        if (!IsLocal) return;
+        IsInspecting = true;
+        var still = HasArtwork ? null : host.GetVideoStillAsync(PathLocation);
+        Inspection = await host.InspectAsync(PathLocation);
+        if (Inspection?.Video is [var picture, ..] && picture.Width > 0) Resolution = $"{picture.Width} × {picture.Height}";
+        if (Inspection is { DurationMs: > 0 } media) DurationText = MediaText.Time(media.DurationMs);
+        IsInspecting = false;
+        if (still is not null) Still = await still;
+    }
 
     private IReadOnlyList<FormattedLyricLine> parsedLrcLines = Array.Empty<FormattedLyricLine>();
 
@@ -197,18 +259,29 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task PickArtworkAsync()
     {
-        if (!IsLocal || IsVideo) return;
+        if (!IsLocal) return;
         var bytes = await host.PickArtworkAsync();
         if (bytes == null || bytes.Length == 0) return;
         Artwork = bytes;
         artworkChanged = true;
     }
 
+    [RelayCommand]
+    private void RemoveArtwork()
+    {
+        if (!IsLocal) return;
+        Artwork = null;
+        artworkChanged = true;
+        if (IsVideo && Still is null) _ = ShowStillAsync();
+    }
+
+    private async Task ShowStillAsync() => Still = await host.GetVideoStillAsync(PathLocation);
+
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
     private async Task ExportArtworkAsync()
     {
         if (Artwork == null || Artwork.Length == 0) return;
-        var suggested = string.IsNullOrWhiteSpace(Album) ? Title : Album;
+        var suggested = IsVideo || string.IsNullOrWhiteSpace(Album) ? Title : Album;
         await host.ExportArtworkAsync(Artwork, string.IsNullOrWhiteSpace(suggested) ? ResourceStrings.Get("Properties_Default_Cover_Name") : suggested);
     }
 
@@ -318,7 +391,8 @@ public sealed partial class SongPropertiesViewModel : ObservableObject
                 Rating, Artwork, artworkChanged, Lyrics, lyricsChanged,
                 Subtitle, Composers, Conductor, Grouping, BeatsPerMinute,
                 TrackCount, DiscCount, Copyright, Comment,
-                CreatedDate, ModifiedDate, datesChanged);
+                CreatedDate, ModifiedDate, datesChanged,
+                IsVideo ? new VideoTags(Description, Directors, Producers, Writers, Publisher, EncodedBy, AgeRating, Keywords, Show, Season, Episode, Network) : null);
             var (success, error) = await saveAsync(update);
             if (success)
             {

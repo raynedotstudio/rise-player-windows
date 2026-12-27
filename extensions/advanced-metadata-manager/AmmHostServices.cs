@@ -40,6 +40,35 @@ public sealed class AmmHostServices
         return result is { ValueKind: JsonValueKind.String } element ? Convert.FromBase64String(element.GetString()!) : null;
     }
 
+    /// <summary>What is inside a file. Null when the player cannot open it.</summary>
+    public async Task<MediaInspection?> InspectAsync(string path)
+    {
+        try
+        {
+            return Deserialize<MediaInspection>(await host.Request("player.inspectMedia", Payload(new { path })));
+        }
+        catch (Exception ex)
+        {
+            // The request runs player code, so any type can arrive. The window shows what the tags say instead.
+            System.Diagnostics.Debug.WriteLine($"'{path}' could not be looked into: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>A frame of a video, as a picture. Null when Windows has none.</summary>
+    public async Task<byte[]?> GetVideoStillAsync(string path)
+    {
+        try
+        {
+            return AsString(await host.Request("player.videoThumbnail", Payload(new { path }))) is { Length: > 0 } picture ? Convert.FromBase64String(picture) : null;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"'{path}' has no thumbnail: {ex.Message}");
+            return null;
+        }
+    }
+
     public Task ExportArtworkAsync(byte[] artwork, string suggestedName) =>
         host.Request("host.exportArtwork", Payload(new { artwork = Convert.ToBase64String(artwork), suggestedName }));
 

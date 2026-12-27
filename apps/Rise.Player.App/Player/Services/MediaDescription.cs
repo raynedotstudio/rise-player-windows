@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
@@ -16,7 +17,8 @@ internal static class MediaDescription
                 path,
                 Path.GetFileNameWithoutExtension(path),
                 fileInfo.Length,
-                artwork.IsVideo ?? false,
+                // Its name still tells when its tags cannot be read.
+                artwork.IsVideo ?? RiseMedia.Formats.Video.Contains(Path.GetExtension(path)),
                 artwork.Data),
             AppJsonContext.Default.MediaDescriptionPayload);
     }

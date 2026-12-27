@@ -500,6 +500,15 @@ fn names(field: Text) -> &'static [&'static str] {
         Text::Grouping => &["GROUPING"],
         Text::Copyright => &["COPYRIGHT"],
         Text::Lyrics => &["LYRICS"],
+        Text::Directors => &["DIRECTOR"],
+        Text::Producers => &["PRODUCER"],
+        Text::Writers => &["WRITTEN_BY", "SCREENPLAY_BY", "WRITER"],
+        Text::Publisher => &["PUBLISHER", "PRODUCTION_STUDIO", "LABEL"],
+        Text::EncodedBy => &["ENCODED_BY"],
+        Text::AgeRating => &["LAW_RATING", "CONTENT_RATING"],
+        Text::Keywords => &["KEYWORDS"],
+        Text::Show => &["SHOW", "TVSHOW"],
+        Text::Network => &["NETWORK"],
         // These depend on what else there is.
         Text::Performers | Text::AlbumArtists | Text::Album => PEOPLE_AND_ALBUM,
     }
@@ -507,6 +516,8 @@ fn names(field: Text) -> &'static [&'static str] {
 
 const YEAR: &[&str] = &["DATE_RECORDED", "DATE_RELEASED", "DATE", "YEAR"];
 const TEMPO: &[&str] = &["BPM"];
+const SEASON: &[&str] = &["SEASON_NUMBER", "SEASON"];
+const EPISODE: &[&str] = &["EPISODE_SORT", "EPISODE"];
 
 #[derive(Default)]
 pub(super) struct Matroska {
@@ -819,6 +830,10 @@ impl Fields for Matroska {
                     own
                 }
             }
+            // A series is a level of its own to some programs.
+            Text::Show if self.place_of(names(field)).is_none() => {
+                self.get(self.at_level(COLLECTION), TITLE)
+            }
             _ => self.get(self.place_of(names(field)), names(field)),
         };
         if !field.is_list() {
@@ -859,6 +874,10 @@ impl Fields for Matroska {
                     self.main_mut().set(ALBUM_TITLE, &text);
                 }
             }
+            Text::Show => {
+                self.remove(COLLECTION, TITLE);
+                self.set_plain(names(field), &text);
+            }
             _ => self.set_plain(names(field), &text),
         }
     }
@@ -868,6 +887,8 @@ impl Fields for Matroska {
         match field {
             Number::Year => of(YEAR).map_or(0, |year| leading_number(&year)),
             Number::Tempo => of(TEMPO).map_or(0, |tempo| leading_number(&tempo)),
+            Number::Season => of(SEASON).map_or(0, |season| leading_number(&season)),
+            Number::Episode => of(EPISODE).map_or(0, |episode| leading_number(&episode)),
             Number::Track => self.track().0,
             Number::TrackCount => self.track().1,
             Number::Disc => self.disc().0,
@@ -880,6 +901,8 @@ impl Fields for Matroska {
         match field {
             Number::Year => self.set_plain(YEAR, &shown(value)),
             Number::Tempo => self.set_plain(TEMPO, &shown(value)),
+            Number::Season => self.set_plain(SEASON, &shown(value)),
+            Number::Episode => self.set_plain(EPISODE, &shown(value)),
             Number::Track => self.set_track(value, track.1),
             Number::TrackCount => self.set_track(track.0, value),
             Number::Disc => self.set_disc(value, disc.1),

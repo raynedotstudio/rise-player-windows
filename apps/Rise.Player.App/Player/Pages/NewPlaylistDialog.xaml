@@ -1,0 +1,50 @@
+<ContentDialog
+    x:Class="Rise.App.Player.NewPlaylistDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}"
+    DefaultButton="Primary">
+
+    <ContentDialog.Resources>
+        <!-- The text is typed straight onto the card, as it will look on the playlist's page. -->
+        <Style x:Key="CardTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+    </ContentDialog.Resources>
+
+    <StackPanel Width="452" Spacing="16">
+        <TextBlock x:Name="TitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
+
+        <Grid Padding="16" ColumnSpacing="12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="CoverButton" Width="144" Height="144" Padding="0" CornerRadius="6" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="OnCoverClick" PointerEntered="OnCoverPointerEntered" PointerExited="OnCoverPointerExited">
+                <Grid>
+                    <StackPanel x:Name="CoverHint" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <FontIcon x:Name="HintIcon" FontSize="32" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="HintText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                    </StackPanel>
+                    <Image x:Name="Cover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <!-- Over a picture, so it is dark in either theme. -->
+                    <Grid x:Name="EditHint" Background="#80000000" Visibility="Collapsed">
+                        <FontIcon Glyph="&#xE70F;" FontSize="24" Foreground="White" />
+                    </Grid>
+                </Grid>
+            </Button>
+
+            <Grid Grid.Column="1" RowSpacing="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBox x:Name="NameBox" x:Uid="Playlists_NewName" Style="{StaticResource CardTextBoxStyle}" FontSize="20" FontWeight="SemiBold" TextChanged="OnNameChanged" />
+                <TextBox x:Name="DescriptionBox" Grid.Row="1" Style="{StaticResource CardTextBoxStyle}" Height="100" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="600" />
+            </Grid>
+        </Grid>
+    </StackPanel>
+</ContentDialog>

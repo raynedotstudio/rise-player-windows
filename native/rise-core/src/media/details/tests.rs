@@ -51,7 +51,7 @@ pub(super) fn survives_damage(name: &str, data: &[u8]) {
     }
 }
 
-fn mp3() -> Vec<u8> {
+pub(super) fn mp3() -> Vec<u8> {
     let mut frame = [0_u8; 417];
     frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
     frame.repeat(20)
@@ -105,6 +105,18 @@ pub(super) fn full() -> Edit {
         copyright: some("Someone"),
         comment: some("Comment"),
         lyrics: some("First\nSecond"),
+        description: some("Description"),
+        directors: some("Director; Other"),
+        producers: some("Producer"),
+        writers: some("Writer"),
+        publisher: some("Studio"),
+        encoded_by: some("Encoder"),
+        age_rating: some("PG-13"),
+        keywords: some("One; Two"),
+        show: some("Show"),
+        network: some("Network"),
+        season: some("2"),
+        episode: some("5"),
         year: some("1997"),
         track: some("3"),
         track_count: some("12"),
@@ -130,6 +142,13 @@ fn an_edit_is_read_back_and_can_be_removed() {
         assert_eq!((details.disc, details.disc_count), (1, 2));
         assert_eq!(details.rating, Some(4.0));
         assert_eq!(details.artwork, full().artwork);
+        assert_eq!(details.description, "Description");
+        assert_eq!(details.directors, "Director; Other");
+        assert_eq!(details.writers, "Writer");
+        assert_eq!(details.publisher, "Studio");
+        assert_eq!(details.age_rating, "PG-13");
+        assert_eq!(details.keywords, "One; Two");
+        assert_eq!((details.season, details.episode), (2, 5));
         let nothing = Edit {
             title: Some(String::new()),
             track: Some("no number".to_owned()),

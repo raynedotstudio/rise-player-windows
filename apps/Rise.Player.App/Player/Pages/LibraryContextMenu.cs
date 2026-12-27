@@ -124,7 +124,8 @@ public static class LibraryContextMenu
         // Properties come from RiseMM, so they are offered only while it is installed.
         if (isSingle && Allows(MediaActions.Properties) && viewModel.CanOpenProperties)
             flyout.Items.Add(Item(Strings.Get(isSong ? "Menu_SongProperties.Text" : "Menu_VideoProperties.Text"), Icons.Properties, () => viewModel.Run(() => viewModel.OpenPropertiesAsync(entry.Paths[0]))));
-        if (isAlbum && Allows(MediaActions.Properties)) flyout.Items.Add(Disabled(Strings.Get("Menu_AlbumProperties.Text"), Icons.Properties));
+        if (isAlbum && Allows(MediaActions.Properties) && viewModel.CanOpenAlbumProperties)
+            flyout.Items.Add(Item(Strings.Get("Menu_AlbumProperties.Text"), Icons.Properties, () => viewModel.Run(() => viewModel.OpenAlbumPropertiesAsync(entry.Paths))));
         if (isArtist && Allows(MediaActions.Details))
         {
             flyout.Items.Add(showArtist is not null

@@ -245,7 +245,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             mpvOverlap.VideoSizeChanged += OnVideoSizeChanged;
         }
         ExtensionHost.Services["player.writeWithPlaybackPaused"] = payload =>
-            WriteWithPlaybackPausedAsync(PathOf(payload), () => ExtensionRegistry.InvokeFirst(ExtensionRegistry.SaveRequest, payload));
+            WriteWithPlaybackPausedAsync(PathsOf(payload) ?? [PathOf(payload)], () => ExtensionRegistry.InvokeFirst(ExtensionRegistry.SaveRequest, payload));
         ExtensionHost.Services[PlayerEvents.OpenMediaService] = _ => InvokeOnUiAsync(() => OpenFilesCommand.Execute(null));
         ExtensionHost.Services[PlayerEvents.AddMediaFoldersService] = _ => InvokeOnUiAsync(() => OpenFolderCommand.Execute(null));
         ExtensionHost.Services[PlayerEvents.OpenSettingsService] = payload => InvokeOnUiAsync(() =>
@@ -1766,15 +1766,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private static JsonElement? Failure(string error) => JsonSerializer.SerializeToElement(new OperationResultPayload(false, error), AppJsonContext.Default.OperationResultPayload);
 
-    // Lets an extension write a file that may be the one playing. Playback is stopped for the write and
+    // Lets an extension write files, of which one may be playing. Playback is stopped for the write and
     // reopened at the same position afterwards, so the file is not locked while it is saved.
-    public async Task<JsonElement?> WriteWithPlaybackPausedAsync(string path, Func<Task<JsonElement?>> write)
+    public async Task<JsonElement?> WriteWithPlaybackPausedAsync(IReadOnlyList<string> paths, Func<Task<JsonElement?>> write)
     {
-        var isPlayingFile = Properties != null && string.Equals(Properties.Path, path, StringComparison.OrdinalIgnoreCase);
-        if (!isPlayingFile)
+        var playing = Properties is { } properties ? paths.FirstOrDefault(path => string.Equals(properties.Path, path, StringComparison.OrdinalIgnoreCase)) : null;
+        if (playing is null)
         {
             var written = await RunWriteAsync(write);
-            _ = ShowEditAsync(path);
+            _ = ShowEditsAsync(paths);
             return written;
         }
 
@@ -1786,12 +1786,17 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
         finally
         {
-            await ReopenAfterWriteAsync(path, state);
-            _ = ShowEditAsync(path);
+            await ReopenAfterWriteAsync(playing, state);
+            _ = ShowEditsAsync(paths);
         }
     }
 
     public event Action<string>? MediaFileEdited;
+
+    private async Task ShowEditsAsync(IReadOnlyList<string> paths)
+    {
+        foreach (var path in paths) await ShowEditAsync(path);
+    }
 
     // Everything that keeps a file's details reads them again. The library would only notice the edit after a while, and
     // not at all in a folder that cannot be watched, such as some network drives.
@@ -2616,6 +2621,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool CanOpenProperties => ExtensionRegistry.CanOpenProperties;
 
     public async Task OpenPropertiesAsync(string path) => await ExtensionRegistry.OpenPropertiesForPathAsync(path);
+
+    public bool CanOpenAlbumProperties => ExtensionRegistry.CanOpenAlbumProperties;
+
+    public async Task OpenAlbumPropertiesAsync(IReadOnlyList<string> paths) => await ExtensionRegistry.OpenAlbumPropertiesAsync(paths);
 
     public Task ShareFilesAsync(IReadOnlyList<string> paths, string title) => ShareService.ShareFilesAsync(OwnerWindowHandle, paths, title);
 

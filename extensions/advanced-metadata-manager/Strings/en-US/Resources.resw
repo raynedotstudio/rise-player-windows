@@ -367,4 +367,169 @@
   <data name="File_Time_Modified" xml:space="preserve">
 	<value>Time modified</value>
   </data>
+  <data name="Common_Remove_Thumbnail" xml:space="preserve">
+    <value>Remove thumbnail</value>
+  </data>
+  <data name="Properties_Tab_Media" xml:space="preserve">
+    <value>Media</value>
+  </data>
+  <data name="Details_Age_Rating" xml:space="preserve">
+    <value>Age rating</value>
+  </data>
+  <data name="Details_Description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="Details_Cast" xml:space="preserve">
+    <value>Cast</value>
+  </data>
+  <data name="Details_Show" xml:space="preserve">
+    <value>TV show</value>
+  </data>
+  <data name="Details_Season" xml:space="preserve">
+    <value>Season</value>
+  </data>
+  <data name="Details_Episode" xml:space="preserve">
+    <value>Episode</value>
+  </data>
+  <data name="Details_Network" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="Details_Studio" xml:space="preserve">
+    <value>Studio</value>
+  </data>
+  <data name="Details_Tags" xml:space="preserve">
+    <value>Tags</value>
+  </data>
+  <data name="Details_Encoded_By" xml:space="preserve">
+    <value>Encoded by</value>
+  </data>
+  <data name="Media_General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Media_Video" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="Media_Audio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="Media_Chapters" xml:space="preserve">
+    <value>Chapters</value>
+  </data>
+  <data name="Media_Container" xml:space="preserve">
+    <value>Container</value>
+  </data>
+  <data name="Media_Total_Bitrate" xml:space="preserve">
+    <value>Total bitrate</value>
+  </data>
+  <data name="Media_Projection" xml:space="preserve">
+    <value>Projection</value>
+  </data>
+  <data name="Media_Recorded" xml:space="preserve">
+    <value>Recorded</value>
+  </data>
+  <data name="Media_Encoder" xml:space="preserve">
+    <value>Encoder</value>
+  </data>
+  <data name="Media_Language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Media_Codec" xml:space="preserve">
+    <value>Codec</value>
+  </data>
+  <data name="Media_Profile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Media_Aspect" xml:space="preserve">
+    <value>Aspect ratio</value>
+  </data>
+  <data name="Media_Frame_Rate" xml:space="preserve">
+    <value>Frame rate</value>
+  </data>
+  <data name="Media_Bit_Depth" xml:space="preserve">
+    <value>Bit depth</value>
+  </data>
+  <data name="Media_Bits" xml:space="preserve">
+    <value>{0}-bit</value>
+  </data>
+  <data name="Media_Chroma" xml:space="preserve">
+    <value>Chroma</value>
+  </data>
+  <data name="Media_Range" xml:space="preserve">
+    <value>Dynamic range</value>
+  </data>
+  <data name="Media_Peak" xml:space="preserve">
+    <value>Peak brightness</value>
+  </data>
+  <data name="Media_Primaries" xml:space="preserve">
+    <value>Color primaries</value>
+  </data>
+  <data name="Media_Transfer" xml:space="preserve">
+    <value>Transfer</value>
+  </data>
+  <data name="Media_Matrix" xml:space="preserve">
+    <value>Matrix</value>
+  </data>
+  <data name="Media_Levels" xml:space="preserve">
+    <value>Levels</value>
+  </data>
+  <data name="Media_Levels_Limited" xml:space="preserve">
+    <value>Limited</value>
+  </data>
+  <data name="Media_Levels_Full" xml:space="preserve">
+    <value>Full</value>
+  </data>
+  <data name="Media_Rotation" xml:space="preserve">
+    <value>Rotation</value>
+  </data>
+  <data name="Media_Channels" xml:space="preserve">
+    <value>Channels</value>
+  </data>
+  <data name="Media_Sample_Rate" xml:space="preserve">
+    <value>Sample rate</value>
+  </data>
+  <data name="Media_Track" xml:space="preserve">
+    <value>Track {0}</value>
+  </data>
+  <data name="Media_Forced" xml:space="preserve">
+    <value>Forced</value>
+  </data>
+  <data name="Media_Chapter" xml:space="preserve">
+    <value>Chapter {0}</value>
+  </data>
+  <data name="Album_Properties_Title" xml:space="preserve">
+    <value>Album properties</value>
+  </data>
+  <data name="Album_Tab_Songs" xml:space="preserve">
+    <value>Songs</value>
+  </data>
+  <data name="Album_Tab_Files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="Album_Mixed" xml:space="preserve">
+    <value>Multiple values</value>
+  </data>
+  <data name="Album_Label" xml:space="preserve">
+    <value>Label</value>
+  </data>
+  <data name="Album_Number_Songs" xml:space="preserve">
+    <value>Number songs in this order</value>
+  </data>
+  <data name="Album_No_Disc" xml:space="preserve">
+    <value>No disc number</value>
+  </data>
+  <data name="Album_Contains" xml:space="preserve">
+    <value>Contains</value>
+  </data>
+  <data name="Album_OneSong" xml:space="preserve">
+    <value>1 song</value>
+  </data>
+  <data name="Album_Songs" xml:space="preserve">
+    <value>{0} songs</value>
+  </data>
+  <data name="Album_Several_Folders" xml:space="preserve">
+    <value>Several folders</value>
+  </data>
+  <data name="Album_Some_Not_Saved" xml:space="preserve">
+    <value>{0} of {1} songs could not be saved, starting with {2}.</value>
+  </data>
 </root>

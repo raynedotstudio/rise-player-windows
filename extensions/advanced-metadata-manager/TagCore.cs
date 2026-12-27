@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
@@ -29,7 +31,19 @@ public sealed record TagDetails(
     long DurationMs,
     int Kbps,
     int Width,
-    int Height);
+    int Height,
+    string Description = "",
+    string Directors = "",
+    string Producers = "",
+    string Writers = "",
+    string Publisher = "",
+    string EncodedBy = "",
+    string AgeRating = "",
+    string Keywords = "",
+    string Show = "",
+    string Network = "",
+    uint Season = 0,
+    uint Episode = 0);
 
 /// <summary>
 /// The editing of tags the player shares with its macOS and Linux versions (<c>native/rise-core/src/media/details</c>).
@@ -54,7 +68,7 @@ public sealed class TagCore(IExtensionHost host)
             update.Subtitle,
             update.Artist,
             Album = update.IsVideo ? null : update.Album,
-            update.AlbumArtist,
+            AlbumArtist = update.IsVideo ? null : update.AlbumArtist,
             update.Composers,
             Conductor = update.IsVideo ? null : update.Conductor,
             update.Genres,
@@ -68,10 +82,31 @@ public sealed class TagCore(IExtensionHost host)
             Disc = update.IsVideo ? null : update.Disc,
             DiscCount = update.IsVideo ? null : update.DiscCount,
             BeatsPerMinute = update.IsVideo ? null : update.BeatsPerMinute,
-            Rating = update.IsVideo ? null : (double?)update.Rating,
-            Artwork = update.ArtworkChanged && !update.IsVideo ? update.Artwork : null,
+            update.Rating,
+            // No bytes take the picture away.
+            Artwork = update.ArtworkChanged ? update.Artwork ?? [] : null,
+            update.Video?.Description,
+            update.Video?.Directors,
+            update.Video?.Producers,
+            update.Video?.Writers,
+            update.Video?.Publisher,
+            update.Video?.EncodedBy,
+            update.Video?.AgeRating,
+            update.Video?.Keywords,
+            update.Video?.Show,
+            update.Video?.Season,
+            update.Video?.Episode,
+            update.Video?.Network,
         },
     }).ConfigureAwait(false));
+
+    public async Task<AlbumTags> ReadAlbumAsync(IReadOnlyList<string> paths) =>
+        (await CallAsync("tags.readAlbum", new { paths }).ConfigureAwait(false))?.Deserialize<AlbumTags>(AmmJson.Options)
+        ?? throw new InvalidOperationException("The player did not read the album.");
+
+    /// <summary>Answers with the songs that could not be written.</summary>
+    public async Task<IReadOnlyList<AlbumFailure>> WriteAlbumAsync(AlbumUpdate update) =>
+        (await CallAsync("tags.writeAlbum", new { update.Paths, update.Edit, update.Songs }).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
 
     /// <summary>False, with the destination as it was, when the core cannot do this with either file.</summary>
     public async Task<bool> CopyAsync(string source, string destination) =>

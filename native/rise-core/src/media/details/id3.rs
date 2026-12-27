@@ -17,11 +17,10 @@ use lofty::tag::items::Timestamp;
 use lofty::tag::TagExt;
 use lofty::TextEncoding;
 
-use super::{leading_number, pair_of, pair_text, Fields, Number, Text};
+use super::{leading_number, pair_of, pair_text, Fields, Number, Text, BETWEEN};
 
 /// Whose ratings are written. The rating of a file is one of each program's.
 const PLAYER: &str = "Windows Media Player 9 Series";
-const DESCRIPTION: &str = "Description";
 /// Of a comment and of lyrics, which have to have one.
 const LANGUAGE: [u8; 3] = *b"eng";
 /// What iTunes keeps for itself in comments.
@@ -53,7 +52,32 @@ fn name(field: Text) -> Option<&'static str> {
         Text::Genres => Some("TCON"),
         Text::Grouping => Some("TIT1"),
         Text::Copyright => Some("TCOP"),
-        Text::Description | Text::Comment | Text::Lyrics => None,
+        Text::Writers => Some("TEXT"),
+        Text::Publisher => Some("TPUB"),
+        Text::EncodedBy => Some("TENC"),
+        _ => None,
+    }
+}
+
+/// What has no frame of its own is a text with this description.
+fn user_name(field: Text) -> Option<&'static str> {
+    match field {
+        Text::Description => Some("Description"),
+        Text::Directors => Some("DIRECTOR"),
+        Text::Producers => Some("PRODUCER"),
+        Text::AgeRating => Some("CONTENTRATING"),
+        Text::Keywords => Some("KEYWORDS"),
+        Text::Show => Some("SHOW"),
+        Text::Network => Some("NETWORK"),
+        _ => None,
+    }
+}
+
+fn user_number(field: Number) -> Option<&'static str> {
+    match field {
+        Number::Season => Some("SEASON"),
+        Number::Episode => Some("EPISODE"),
+        _ => None,
     }
 }
 
@@ -63,6 +87,8 @@ fn number_name(field: Number) -> &'static str {
         Number::Track | Number::TrackCount => "TRCK",
         Number::Disc | Number::DiscCount => "TPOS",
         Number::Tempo => "TBPM",
+        // They are texts of their own. See `user_number`.
+        Number::Season | Number::Episode => "",
     }
 }
 
@@ -141,6 +167,13 @@ impl Id3 {
         }
     }
 
+    fn set_user(&mut self, name: &str, value: Option<String>) {
+        self.tag.remove_user_text(name);
+        if let Some(value) = value {
+            self.tag.insert_user_text(name.to_owned(), value);
+        }
+    }
+
     fn pair(&self, name: &'static str) -> (u32, u32) {
         self.tag.get_text(&id(name)).map_or((0, 0), pair_of)
     }
@@ -173,10 +206,19 @@ impl Fields for Id3 {
                 let parts = genres.flat_map(|genre| genre.split(';'));
                 parts.map(|part| part.trim().to_owned()).collect()
             }
-            Text::Description => one(self.tag.get_user_text(DESCRIPTION)),
             Text::Comment => one(self.described(comment_of).map(|(_, text)| text)),
             Text::Lyrics => one(self.described(lyrics_of).map(|(_, text)| text)),
-            _ => name(field).map_or_else(Vec::new, |name| self.values(name)),
+            _ => match (name(field), user_name(field)) {
+                (Some(name), _) => self.values(name),
+                (None, Some(name)) => {
+                    let text = self.tag.get_user_text(name).unwrap_or_default();
+                    text.split(['\0', ';'])
+                        .filter(|part| !part.trim().is_empty())
+                        .map(|part| part.trim().to_owned())
+                        .collect()
+                }
+                (None, None) => Vec::new(),
+            },
         }
     }
 
@@ -189,12 +231,6 @@ impl Fields for Id3 {
         let value = (!values.is_empty()).then(|| values.join(between));
         let encoding = TextEncoding::UTF8;
         match field {
-            Text::Description => {
-                self.tag.remove_user_text(DESCRIPTION);
-                if let Some(value) = value {
-                    self.tag.insert_user_text(DESCRIPTION.to_owned(), value);
-                }
-            }
             Text::Comment => {
                 let frame = value.map(|v| CommentFrame::new(encoding, LANGUAGE, "", v));
                 self.replace_described(comment_of, frame.map(Frame::Comment));
@@ -206,12 +242,17 @@ impl Fields for Id3 {
             _ => {
                 if let Some(name) = name(field) {
                     self.set(name, value);
+                } else if let Some(name) = user_name(field) {
+                    self.set_user(name, (!values.is_empty()).then(|| values.join(BETWEEN)));
                 }
             }
         }
     }
 
     fn number(&self, field: Number) -> u32 {
+        if let Some(name) = user_number(field) {
+            return self.tag.get_user_text(name).map_or(0, leading_number);
+        }
         let name = number_name(field);
         match field {
             Number::Year => match self.tag.get(&id(name)) {
@@ -227,10 +268,15 @@ impl Fields for Id3 {
                     .and_then(|t| t.trim().parse().ok());
                 tempo.map_or(0, |tempo: f64| tempo.round_ties_even() as u32)
             }
+            Number::Season | Number::Episode => 0,
         }
     }
 
     fn set_number(&mut self, field: Number, value: u32) {
+        if let Some(name) = user_number(field) {
+            self.set_user(name, (value > 0).then(|| value.to_string()));
+            return;
+        }
         let name = number_name(field);
         let (number, count) = self.pair(name);
         let text = match field {
@@ -248,7 +294,9 @@ impl Fields for Id3 {
             }
             Number::Track | Number::Disc => pair_text(value, count),
             Number::TrackCount | Number::DiscCount => pair_text(number, value),
-            Number::Tempo => (value > 0).then(|| value.to_string()),
+            Number::Tempo | Number::Season | Number::Episode => {
+                (value > 0).then(|| value.to_string())
+            }
         };
         self.set(name, text);
     }

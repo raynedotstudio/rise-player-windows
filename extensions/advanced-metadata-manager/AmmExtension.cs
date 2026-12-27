@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
@@ -11,7 +12,7 @@ namespace Rise.Amm;
 // Named requests the player can make. Payloads and results are the JSON DTOs in MediaTagModels.cs.
 public sealed class AmmExtension : IRiseExtension
 {
-    private PropertiesWindow? propertiesWindow;
+    private PropertiesShell? propertiesWindow;
     private ConvertWindow? convertWindow;
     private AmmHostServices? hostServices;
     private DispatcherQueue? uiQueue;
@@ -48,6 +49,7 @@ public sealed class AmmExtension : IRiseExtension
             return Task.CompletedTask;
         }));
         host.Handle("amm.openForPath", payload => OnUiAsync(async () => await OpenProperties(Deserialize<PathRequest>(payload).Path, host)));
+        host.Handle("amm.openAlbum", payload => OnUiAsync(async () => await OpenAlbumProperties(Deserialize<PathsRequest>(payload).Paths, host)));
         host.Handle("launch.file", payload => OnLaunch(payload, host));
         host.Handle("amm.saveRequest", payload => SaveFromPlayerAsync(payload));
 
@@ -76,8 +78,19 @@ public sealed class AmmExtension : IRiseExtension
         var input = await DescribeAsync(path, host);
         var data = await hostServices!.Tags.ReadAsync(input);
         var lyricsAvailable = await hostServices.IsLyricsExtensionAvailableAsync();
+        ShowProperties(() => new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable));
+    }
+
+    private async Task OpenAlbumProperties(IReadOnlyList<string> paths, IExtensionHost host)
+    {
+        var album = await hostServices!.Tags.ReadAlbumAsync(paths);
+        ShowProperties(() => new AlbumPropertiesWindow(album, hostServices, update => SaveThroughPlayerAsync(update, host)));
+    }
+
+    private void ShowProperties(Func<PropertiesShell> create)
+    {
         propertiesWindow?.Close();
-        var window = new PropertiesWindow(data, hostServices, update => SaveThroughPlayerAsync(update, host), lyricsAvailable);
+        var window = create();
         propertiesWindow = window;
         // Closed can arrive after a replacement window has been stored, and must not clear that one.
         window.Closed += (_, _) => { if (ReferenceEquals(propertiesWindow, window)) propertiesWindow = null; };
@@ -97,7 +110,7 @@ public sealed class AmmExtension : IRiseExtension
     }
 
     // The player owns the playback stop and reopen around a write. The extension only supplies the write.
-    private static async Task<(bool Success, string? Error)> SaveThroughPlayerAsync(MediaTagUpdate update, IExtensionHost host)
+    private static async Task<(bool Success, string? Error)> SaveThroughPlayerAsync<T>(T update, IExtensionHost host)
     {
         var response = await host.Request("player.writeWithPlaybackPaused", Serialize(update));
         if (response is not { ValueKind: JsonValueKind.Object } r) return (false, ResourceStrings.Get("Errors_Player_No_Response"));
@@ -108,7 +121,11 @@ public sealed class AmmExtension : IRiseExtension
 
     private async Task<JsonElement?> SaveFromPlayerAsync(JsonElement? payload)
     {
-        await hostServices!.Tags.SaveAsync(Deserialize<MediaTagUpdate>(payload));
+        // The songs of an album come together.
+        if (payload is { ValueKind: JsonValueKind.Object } update && update.TryGetProperty("paths", out _))
+            await hostServices!.Tags.SaveAlbumAsync(Deserialize<AlbumUpdate>(payload));
+        else
+            await hostServices!.Tags.SaveAsync(Deserialize<MediaTagUpdate>(payload));
         return Serialize(new { success = true });
     }
 
@@ -160,6 +177,8 @@ public sealed class AmmExtension : IRiseExtension
 }
 
 public sealed record PathRequest(string Path);
+
+public sealed record PathsRequest(IReadOnlyList<string> Paths);
 
 public sealed record CurrentMediaInfo(string Path, string Title, string Artist, string Album, bool IsVideo);
 

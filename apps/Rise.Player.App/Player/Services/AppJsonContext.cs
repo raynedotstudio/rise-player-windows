@@ -11,6 +11,8 @@ internal sealed record IdPayload([property: JsonPropertyName("id")] string Id);
 
 internal sealed record PathPayload([property: JsonPropertyName("path")] string Path);
 
+internal sealed record PathsPayload([property: JsonPropertyName("paths")] string[] Paths);
+
 internal sealed record FamilyPayload([property: JsonPropertyName("family")] string Family);
 
 internal sealed record OpenStatePayload([property: JsonPropertyName("open")] bool Open);
@@ -54,6 +56,7 @@ internal sealed record OperationResultPayload(
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(IdPayload))]
 [JsonSerializable(typeof(PathPayload))]
+[JsonSerializable(typeof(PathsPayload))]
 [JsonSerializable(typeof(FamilyPayload))]
 [JsonSerializable(typeof(OpenStatePayload))]
 [JsonSerializable(typeof(PinnedStatePayload))]

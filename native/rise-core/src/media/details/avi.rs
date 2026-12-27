@@ -252,6 +252,10 @@ const ALBUM: [Name; 1] = [*b"IPRD"];
 const GENRE: [Name; 1] = [*b"IGNR"];
 const COPYRIGHT: [Name; 1] = [*b"ICOP"];
 const COMMENT: [Name; 1] = [*b"ICMT"];
+const PRODUCER: [Name; 1] = [*b"IPRO"];
+const STUDIO: [Name; 1] = [*b"ISTD"];
+const ENCODED_BY: [Name; 1] = [*b"ITCH"];
+const KEYWORDS: [Name; 1] = [*b"IKEY"];
 
 /// The first is the one to write when there is none.
 fn names(field: Text) -> &'static [Name] {
@@ -262,6 +266,10 @@ fn names(field: Text) -> &'static [Name] {
         Text::Genres => &GENRE,
         Text::Copyright => &COPYRIGHT,
         Text::Comment => &COMMENT,
+        Text::Producers => &PRODUCER,
+        Text::Publisher => &STUDIO,
+        Text::EncodedBy => &ENCODED_BY,
+        Text::Keywords => &KEYWORDS,
         _ => &[],
     }
 }

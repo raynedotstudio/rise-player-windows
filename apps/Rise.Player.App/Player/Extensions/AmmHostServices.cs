@@ -27,6 +27,22 @@ internal static class PlayerHostServices
             return Task.FromResult<JsonElement?>(MediaDescription.Exists(path) ? MediaDescription.For(path) : null);
         };
 
+        // The streams, chapters and container of a file. Reading them opens it, which can take a while on a slow drive.
+        services["player.inspectMedia"] = payload =>
+        {
+            var path = Str(payload, "path");
+            if (!MediaDescription.Exists(path)) return Task.FromResult<JsonElement?>(null);
+            return Task.Run<JsonElement?>(() => RiseCall.Invoke("media.inspect",
+                new RiseArguments().Add("library", MpvNative.RuntimePath).Add("path", path), "", AppJsonContext.Default.JsonElement));
+        };
+
+        // A frame of a video, for one that has no picture of its own.
+        services["player.videoThumbnail"] = async payload =>
+        {
+            var picture = await VideoThumbnailArtwork.LoadAsync(Str(payload, "path"), PlayerSettingsStore.Instance.CacheAlbumArt);
+            return picture is null ? null : Json(Convert.ToBase64String(await File.ReadAllBytesAsync(picture.LocalPath)));
+        };
+
         services["host.pickArtwork"] = async _ =>
         {
             var artwork = await Shell().PickArtworkAsync();

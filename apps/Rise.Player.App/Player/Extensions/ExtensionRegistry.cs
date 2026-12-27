@@ -11,6 +11,7 @@ namespace Rise.App.Player.Extensions;
 internal static class ExtensionRegistry
 {
     internal const string OpenPropertiesRequest = "amm.openForPath";
+    internal const string OpenAlbumPropertiesRequest = "amm.openAlbum";
     internal const string FeedbackUriRequest = "github.feedbackUri";
     internal const string SaveRequest = "amm.saveRequest";
     internal const string DevicesExtensionId = "risems-ex-device-support";
@@ -74,6 +75,11 @@ internal static class ExtensionRegistry
 
     internal static Task<JsonElement?> OpenPropertiesForPathAsync(string path) =>
         InvokeFirst(OpenPropertiesRequest, JsonSerializer.SerializeToElement(new PathPayload(path), AppJsonContext.Default.PathPayload));
+
+    internal static bool CanOpenAlbumProperties => Handles(OpenAlbumPropertiesRequest);
+
+    internal static Task<JsonElement?> OpenAlbumPropertiesAsync(IReadOnlyList<string> paths) =>
+        InvokeFirst(OpenAlbumPropertiesRequest, JsonSerializer.SerializeToElement(new PathsPayload([.. paths]), AppJsonContext.Default.PathsPayload));
 
     // Asks an extension for a link (for example the feedback page) and opens it. Returns false when none is provided.
     internal static async Task<bool> OpenLinkAsync(string request)

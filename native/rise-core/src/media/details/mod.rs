@@ -5,6 +5,7 @@
 //! including what is not known here, so these work on each format's own tag rather than on
 //! `lofty`'s common one, which cannot hold everything.
 
+pub mod album;
 mod ape;
 mod apple;
 mod asf;
@@ -60,10 +61,21 @@ enum Text {
     Grouping,
     Copyright,
     Lyrics,
+    Directors,
+    Producers,
+    Writers,
+    Publisher,
+    EncodedBy,
+    /// For whom it is suitable.
+    AgeRating,
+    Keywords,
+    /// The series an episode is of.
+    Show,
+    Network,
 }
 
 impl Text {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 22] = [
         Self::Title,
         Self::Subtitle,
         Self::Description,
@@ -77,13 +89,29 @@ impl Text {
         Self::Grouping,
         Self::Copyright,
         Self::Lyrics,
+        Self::Directors,
+        Self::Producers,
+        Self::Writers,
+        Self::Publisher,
+        Self::EncodedBy,
+        Self::AgeRating,
+        Self::Keywords,
+        Self::Show,
+        Self::Network,
     ];
 
     /// Whether it is a list, of which each is written on its own.
     fn is_list(self) -> bool {
         matches!(
             self,
-            Self::Performers | Self::AlbumArtists | Self::Composers | Self::Genres
+            Self::Performers
+                | Self::AlbumArtists
+                | Self::Composers
+                | Self::Genres
+                | Self::Directors
+                | Self::Producers
+                | Self::Writers
+                | Self::Keywords
         )
     }
 }
@@ -96,16 +124,20 @@ enum Number {
     Disc,
     DiscCount,
     Tempo,
+    Season,
+    Episode,
 }
 
 impl Number {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Year,
         Self::Track,
         Self::TrackCount,
         Self::Disc,
         Self::DiscCount,
         Self::Tempo,
+        Self::Season,
+        Self::Episode,
     ];
 }
 
@@ -528,6 +560,18 @@ pub struct Details {
     pub copyright: String,
     pub comment: String,
     pub lyrics: String,
+    pub description: String,
+    pub directors: String,
+    pub producers: String,
+    pub writers: String,
+    pub publisher: String,
+    pub encoded_by: String,
+    pub age_rating: String,
+    pub keywords: String,
+    pub show: String,
+    pub network: String,
+    pub season: u32,
+    pub episode: u32,
     pub year: u32,
     pub track: u32,
     pub track_count: u32,
@@ -550,10 +594,18 @@ pub struct Details {
 /// # Errors
 /// [`CoreError::Unsupported`] for a file whose tags are not known here.
 pub fn read(path: &Path) -> CoreResult<Details> {
+    details_of(path, true)
+}
+
+fn details_of(path: &Path, with_artwork: bool) -> CoreResult<Details> {
     let tagged = Tagged::read(path, &mut open(path, false)?, false)?;
     let text = |field| tagged.text(field).join(BETWEEN);
     let number = |field| tagged.number(field);
-    let pictures = tagged.pictures();
+    let pictures = if with_artwork {
+        tagged.pictures()
+    } else {
+        Vec::new()
+    };
     let artwork = pictures
         .iter()
         .find(|p| p.pic_type() == PictureType::CoverFront && !p.data().is_empty())
@@ -572,6 +624,18 @@ pub fn read(path: &Path) -> CoreResult<Details> {
         copyright: text(Text::Copyright),
         comment: text(Text::Comment),
         lyrics: text(Text::Lyrics),
+        description: text(Text::Description),
+        directors: text(Text::Directors),
+        producers: text(Text::Producers),
+        writers: text(Text::Writers),
+        publisher: text(Text::Publisher),
+        encoded_by: text(Text::EncodedBy),
+        age_rating: text(Text::AgeRating),
+        keywords: text(Text::Keywords),
+        show: text(Text::Show),
+        network: text(Text::Network),
+        season: number(Number::Season),
+        episode: number(Number::Episode),
         year: number(Number::Year),
         track: number(Number::Track),
         track_count: number(Number::TrackCount),
@@ -603,6 +667,18 @@ pub struct Edit {
     pub copyright: Option<String>,
     pub comment: Option<String>,
     pub lyrics: Option<String>,
+    pub description: Option<String>,
+    pub directors: Option<String>,
+    pub producers: Option<String>,
+    pub writers: Option<String>,
+    pub publisher: Option<String>,
+    pub encoded_by: Option<String>,
+    pub age_rating: Option<String>,
+    pub keywords: Option<String>,
+    pub show: Option<String>,
+    pub network: Option<String>,
+    pub season: Option<String>,
+    pub episode: Option<String>,
     pub year: Option<String>,
     pub track: Option<String>,
     pub track_count: Option<String>,
@@ -651,6 +727,16 @@ fn change(path: &Path, file: &mut File, edit: &Edit) -> CoreResult<()> {
         (Text::Copyright, &edit.copyright),
         (Text::Comment, &edit.comment),
         (Text::Lyrics, &edit.lyrics),
+        (Text::Description, &edit.description),
+        (Text::Directors, &edit.directors),
+        (Text::Producers, &edit.producers),
+        (Text::Writers, &edit.writers),
+        (Text::Publisher, &edit.publisher),
+        (Text::EncodedBy, &edit.encoded_by),
+        (Text::AgeRating, &edit.age_rating),
+        (Text::Keywords, &edit.keywords),
+        (Text::Show, &edit.show),
+        (Text::Network, &edit.network),
     ];
     for (field, value) in texts {
         let Some(value) = value else { continue };
@@ -671,6 +757,8 @@ fn change(path: &Path, file: &mut File, edit: &Edit) -> CoreResult<()> {
         (Number::Disc, &edit.disc),
         (Number::DiscCount, &edit.disc_count),
         (Number::Tempo, &edit.beats_per_minute),
+        (Number::Season, &edit.season),
+        (Number::Episode, &edit.episode),
     ];
     for (field, value) in numbers {
         if let Some(value) = value {

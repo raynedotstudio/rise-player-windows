@@ -332,6 +332,12 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             rise_mpv::use_library(Path::new(a.text("path")?));
             json_buffer(&())
         }
+        // The streams, chapters and container of a file.
+        "media.inspect" => {
+            let library = Path::new(a.text("library")?);
+            let found = rise_mpv::inspect::inspect(library, a.text("path")?);
+            json_buffer(&found.map_err(|e| CoreError::Unsupported(e.to_string()))?)
+        }
         "midi.useSoundFont" => {
             rise_mpv::use_sound_font(Path::new(a.text("path")?));
             json_buffer(&())
@@ -366,6 +372,14 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             let written = details::write(Path::new(a.text("path")?), &a.get("edit")?);
             json_buffer(&known(written)?.is_some())
         }
+        // The songs of an album, and what they have alike.
+        "tags.readAlbum" => json_buffer(&details::album::read(&a.get::<Vec<_>>("paths")?)),
+        // Answers with those it could not write.
+        "tags.writeAlbum" => json_buffer(&details::album::write_all(
+            &a.get::<Vec<_>>("paths")?,
+            &a.get("edit")?,
+            &a.get::<Vec<_>>("songs")?,
+        )),
         "tags.copy" => {
             let source = Path::new(a.text("source")?);
             let copied = details::copy(source, Path::new(a.text("destination")?));

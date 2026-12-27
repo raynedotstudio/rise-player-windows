@@ -14,7 +14,20 @@ public static class AmmJson
     };
 }
 
-public sealed record MediaTrackSummary(string Kind, string Label, int Width = 0, int Height = 0);
+/// <summary>What only the window of a video shows. Lists are joined with "; ".</summary>
+public sealed record VideoTags(
+    string Description = "",
+    string Directors = "",
+    string Producers = "",
+    string Writers = "",
+    string Publisher = "",
+    string EncodedBy = "",
+    string AgeRating = "",
+    string Keywords = "",
+    string Show = "",
+    string Season = "",
+    string Episode = "",
+    string Network = "");
 
 // The host sends only a subset of these fields for files it is not playing, so every optional field is normalised here.
 public sealed record MediaTagInput(
@@ -27,8 +40,7 @@ public sealed record MediaTagInput(
     bool IsStream,
     byte[]? AlbumArt,
     string? SizeText,
-    string? FallbackLyrics,
-    IReadOnlyList<MediaTrackSummary>? Tracks)
+    string? FallbackLyrics)
 {
     public string PathOrEmpty => Path ?? string.Empty;
     public string TitleOrEmpty => Title ?? string.Empty;
@@ -36,7 +48,6 @@ public sealed record MediaTagInput(
     public string AlbumOrEmpty => Album ?? string.Empty;
     public string SizeTextOrEmpty => SizeText ?? string.Empty;
     public string FallbackLyricsOrEmpty => FallbackLyrics ?? string.Empty;
-    public IReadOnlyList<MediaTrackSummary> TrackList => Tracks ?? [];
 }
 
 public sealed record MediaTagData(
@@ -74,8 +85,8 @@ public sealed record MediaTagData(
     DateTimeOffset ModifiedDate,
     string Resolution,
     string DurationText,
-    string AudioSummary,
-    string SubtitleSummary);
+    long SizeInBytes,
+    VideoTags? Video = null);
 
 public sealed record MediaTagUpdate(
     string Path,
@@ -104,7 +115,8 @@ public sealed record MediaTagUpdate(
     string Comment,
     DateTimeOffset? CreatedDate,
     DateTimeOffset? ModifiedDate,
-    bool DatesChanged);
+    bool DatesChanged,
+    VideoTags? Video = null);
 
 public sealed record ConvertProfile(
     string Name,

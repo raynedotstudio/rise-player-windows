@@ -9,6 +9,7 @@
 
 mod convert;
 mod disc;
+pub mod inspect;
 mod meter;
 mod player;
 mod stream;

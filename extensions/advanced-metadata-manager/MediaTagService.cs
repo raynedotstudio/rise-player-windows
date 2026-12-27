@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace Rise.Amm;
@@ -52,6 +51,8 @@ public sealed class MediaTagService(TagCore core)
         var opensWith = string.IsNullOrWhiteSpace(defaultAppName) ? "Rise Media Player" : defaultAppName;
         var location = input.IsStream ? path : (Path.GetDirectoryName(path) ?? path);
         var size = input.SizeTextOrEmpty;
+        var sizeInBytes = input.Size;
+        VideoTags? video = null;
         var createdDate = DateTimeOffset.Now;
         var modifiedDate = DateTimeOffset.Now;
         var resolution = "—";
@@ -64,6 +65,7 @@ public sealed class MediaTagService(TagCore core)
             {
                 var info = new FileInfo(path);
                 size = FormatFileSize(info.Length);
+                sizeInBytes = info.Length;
                 createdDate = new DateTimeOffset(info.CreationTime);
                 modifiedDate = new DateTimeOffset(info.LastWriteTime);
             }
@@ -108,20 +110,15 @@ public sealed class MediaTagService(TagCore core)
                 comment = details.Comment;
                 if (details.DurationMs > 0) durationText = FormatDuration(TimeSpan.FromMilliseconds(details.DurationMs));
                 if (details.Width > 0 && details.Height > 0) resolution = $"{details.Width} × {details.Height}";
-                if (!input.IsVideo && artwork is not { Length: > 0 }) artwork = details.Artwork ?? artwork;
+                if (input.IsVideo)
+                {
+                    video = new VideoTags(
+                        details.Description, details.Directors, details.Producers, details.Writers, details.Publisher, details.EncodedBy,
+                        details.AgeRating, details.Keywords, details.Show, NumberText(details.Season), NumberText(details.Episode), details.Network);
+                }
+                if (artwork is not { Length: > 0 }) artwork = details.Artwork ?? artwork;
             }
         }
-
-        if (resolution == "—" && input.IsVideo)
-        {
-            var videoTrack = input.TrackList.FirstOrDefault(t => t.Kind == "Video" && t.Width > 0 && t.Height > 0);
-            if (videoTrack != null) resolution = $"{videoTrack.Width} × {videoTrack.Height}";
-        }
-
-        var audioTracks = input.TrackList.Where(t => t.Kind == "Audio").Select(t => t.Label).ToArray();
-        var subTracks = input.TrackList.Where(t => t.Kind == "Subtitle").Select(t => t.Label).ToArray();
-        var audioSummary = audioTracks.Length > 0 ? string.Join(", ", audioTracks) : ResourceStrings.Get("Common_None_Value");
-        var subtitleSummary = subTracks.Length > 0 ? string.Join(", ", subTracks) : ResourceStrings.Get("Common_None_Value");
 
         return new MediaTagData(
             path, isLocal, input.IsVideo, supportsLyrics,
@@ -129,7 +126,7 @@ public sealed class MediaTagService(TagCore core)
             bitrate, rating, artwork, lyrics,
             subtitle, composers, conductor, grouping, bpm, trackCount, discCount, copyright, comment,
             filename, ext, opensWith, location, size, createdDate, modifiedDate,
-            resolution, durationText, audioSummary, subtitleSummary);
+            resolution, durationText, sizeInBytes, video ?? (input.IsVideo ? new VideoTags() : null));
     }
 
     private static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
@@ -141,6 +138,16 @@ public sealed class MediaTagService(TagCore core)
         if (!update.DatesChanged) return;
         if (update.CreatedDate.HasValue) File.SetCreationTime(update.Path, update.CreatedDate.Value.LocalDateTime);
         if (update.ModifiedDate.HasValue) File.SetLastWriteTime(update.Path, update.ModifiedDate.Value.LocalDateTime);
+    }
+
+    public Task<AlbumTags> ReadAlbumAsync(IReadOnlyList<string> paths) => core.ReadAlbumAsync(paths);
+
+    /// <summary>Writes what the user changed. Throws when some of the songs cannot be written; the others are.</summary>
+    public async Task SaveAlbumAsync(AlbumUpdate update)
+    {
+        var failures = await core.WriteAlbumAsync(update).ConfigureAwait(false);
+        if (failures.Count == 0) return;
+        throw new IOException(ResourceStrings.Format("Album_Some_Not_Saved", failures.Count, update.Paths.Count, Path.GetFileName(failures[0].Path)));
     }
 
     /// <summary>Copies the metadata of a file to its conversion. Failing to is not an error, as the conversion itself succeeded.</summary>
@@ -163,7 +170,7 @@ public sealed class MediaTagService(TagCore core)
         path.StartsWith("dvd://", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("dvdnav://", StringComparison.OrdinalIgnoreCase);
 
-    private static string FormatFileSize(long bytes)
+    internal static string FormatFileSize(long bytes)
     {
         string[] units = { "B", "KB", "MB", "GB" };
         double value = bytes;
