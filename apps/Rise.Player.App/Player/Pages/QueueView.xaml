@@ -19,7 +19,7 @@
         </StackPanel>
 
         <!-- The song playing stays in sight above the list, however far the list is scrolled. -->
-        <Border x:Name="NowPlayingCard" Grid.Row="1" Margin="0,0,12,12" Padding="10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="{x:Bind player:QueueView.VisibleWhenSet(ViewModel.CurrentQueueItem), Mode=OneWay}" PointerEntered="OnNowPlayingPointerEntered" PointerExited="OnNowPlayingPointerExited" RightTapped="OnNowPlayingRightTapped">
+        <Border x:Name="NowPlayingCard" Grid.Row="1" Margin="0,0,12,12" Padding="10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="{x:Bind NowPlayingVisibility(ViewModel.CurrentQueueItem), Mode=OneWay}" PointerEntered="OnNowPlayingPointerEntered" PointerExited="OnNowPlayingPointerExited" RightTapped="OnNowPlayingRightTapped">
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -152,7 +152,7 @@
                 </StackPanel>
             </Grid>
 
-            <Grid ColumnSpacing="12" Padding="12,8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid x:Name="SmartQueueCard" ColumnSpacing="12" Padding="12,8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -191,7 +191,7 @@
                 <Button x:Name="MoreButton" Style="{StaticResource SidebarToolButtonStyle}" Click="OnMoreClick" x:Uid="Queue_More">
                     <FontIcon Glyph="&#xE712;" FontSize="15" />
                 </Button>
-                <ToggleButton Style="{StaticResource SidebarToolToggleButtonStyle}" Command="{x:Bind ViewModel.ToggleSidebarPinCommand}" IsChecked="{x:Bind ViewModel.IsSidebarPinned, Mode=OneWay}" x:Uid="Sidebar_Pin">
+                <ToggleButton x:Name="PinButton" Style="{StaticResource SidebarToolToggleButtonStyle}" Command="{x:Bind ViewModel.ToggleSidebarPinCommand}" IsChecked="{x:Bind ViewModel.IsSidebarPinned, Mode=OneWay}" x:Uid="Sidebar_Pin">
                     <FontIcon Glyph="&#xE718;" FontSize="15" />
                 </ToggleButton>
                 <Button Style="{StaticResource SidebarToolButtonStyle}" Command="{x:Bind ViewModel.ToggleQueueCommand}" x:Uid="Queue_Close">

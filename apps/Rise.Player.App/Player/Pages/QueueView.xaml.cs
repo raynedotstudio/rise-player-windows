@@ -45,14 +45,18 @@ public sealed partial class QueueView : UserControl
     // While one song gives way to the next, the album has no other songs for a moment, which is no reason to take its tab.
     private readonly DispatcherTimer albumTabTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Func<QueueNavigation> navigation;
+    private readonly bool isUnderPlayer;
     private readonly Dictionary<QueueTab, QueueTabItem> tabs;
 
-    internal QueueView(PlayerViewModel viewModel, Func<QueueNavigation> navigation)
+    /// <param name="isUnderPlayer">In a compact overlay, where the song playing is right above and there is less room.</param>
+    internal QueueView(PlayerViewModel viewModel, Func<QueueNavigation> navigation, bool isUnderPlayer = false)
     {
         ViewModel = viewModel;
+        this.isUnderPlayer = isUnderPlayer;
         this.navigation = navigation;
         tabs = PlayerSettingsStore.Instance.QueueTabs.ToDictionary(tab => tab, tab => new QueueTabItem(tab, Strings.Get($"Queue_Tab{tab}.Text")));
         InitializeComponent();
+        PinButton.Visibility = SmartQueueCard.Visibility = (!isUnderPlayer).ToVisibility();
         ShowTabCounts();
         ShowTabs();
         SidebarPanelLook.Apply(Root, QueueTools);
@@ -74,7 +78,7 @@ public sealed partial class QueueView : UserControl
 
     private bool IsSelecting => QueueList.SelectionMode == ListViewSelectionMode.Multiple;
 
-    public static Visibility VisibleWhenSet(object? value) => (value is not null).ToVisibility();
+    public Visibility NowPlayingVisibility(object? song) => (song is not null && !isUnderPlayer).ToVisibility();
 
     /// <summary>Runs the bars on the song playing, only while they can be seen moving.</summary>
     internal void SetWaveformRunning(bool isRunning) => animator.SetWaveformRunning(isRunning);

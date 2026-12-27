@@ -118,6 +118,7 @@ public sealed partial class ShortcutRow : ObservableObject
             "lookWider" => ("\uE71F", false),
             "resetView" => ("\uE72C", false),
             "fullScreen" => ("\uE740", false),
+            "compactOverlay" => (Icons.CompactOverlay, false),
             "queue" => ("\uE90B", false),
             "lyrics" => (Icons.Lyrics, false),
             "cast" => (Icons.Cast, false),

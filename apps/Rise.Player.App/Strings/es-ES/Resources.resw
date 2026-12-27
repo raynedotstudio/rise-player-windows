@@ -3088,6 +3088,9 @@ n del dispositivo</value>
   <data name="Controls_Name_Fit" xml:space="preserve">
     <value>Zoom</value>
   </data>
+  <data name="Controls_Name_CompactOverlay" xml:space="preserve">
+    <value>Ventana compacta</value>
+  </data>
   <data name="Controls_Name_FullScreen" xml:space="preserve">
     <value>Pantalla completa</value>
   </data>
@@ -3573,6 +3576,12 @@ n del dispositivo</value>
   </data>
   <data name="Shortcuts_Name_fullScreen" xml:space="preserve">
     <value>Pantalla completa</value>
+  </data>
+  <data name="Shortcuts_Name_compactOverlay" xml:space="preserve">
+    <value>Ventana compacta</value>
+  </data>
+  <data name="CompactOverlay_Return" xml:space="preserve">
+    <value>Volver a la ventana completa</value>
   </data>
   <data name="Shortcuts_Name_queue" xml:space="preserve">
     <value>Cola</value>

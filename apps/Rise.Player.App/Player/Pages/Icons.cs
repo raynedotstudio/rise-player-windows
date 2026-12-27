@@ -46,6 +46,7 @@ public static class Icons
     public const string Quality = "\uE7F4";
     public const string Tracks = "\uED1E";
     public const string Lyrics = "\uF12E";
+    public const string CompactOverlay = "\uEE49";
     public const string Cover = "\uE91B";
     public const string Filter = "\uE71C";
     public const string Favourite = "\uEB51";

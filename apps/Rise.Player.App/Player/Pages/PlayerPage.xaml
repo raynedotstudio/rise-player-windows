@@ -1,4 +1,16 @@
 <UserControl x:Class="Rise.App.Player.PlayerPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:player="using:Rise.App.Player" xmlns:playerctl="using:Rise.App.Player.Controls" xmlns:controls="using:CommunityToolkit.WinUI.Controls" FontFamily="{ThemeResource ContentControlThemeFontFamily}">
+    <Grid>
+    <!-- The queue or lyrics of a compact overlay, under the player. -->
+    <Grid x:Name="CompactPanelHost" VerticalAlignment="Bottom" Visibility="Collapsed">
+        <!-- Has its material from the start, like the pinned sidebar, and for the same reason. -->
+        <SystemBackdropElement IsHitTestVisible="False">
+            <SystemBackdropElement.SystemBackdrop>
+                <DesktopAcrylicBackdrop />
+            </SystemBackdropElement.SystemBackdrop>
+        </SystemBackdropElement>
+        <Rectangle x:Name="CompactPanelTint" IsHitTestVisible="False" />
+        <Grid x:Name="CompactPanelContent" />
+    </Grid>
     <Grid x:Name="WindowLayout" Background="Transparent">
         <Grid.Resources>
             <Flyout x:Name="OpenFilesFlyout" Opening="OnOpenFilesFlyoutOpening">
@@ -100,7 +112,7 @@
                 <AcrylicBrush x:Name="VisualiserAcrylicBrush" TintColor="#B31A1A1A" TintOpacity="0" TintLuminosityOpacity="0.00" FallbackColor="#B31A1A1A" />
             </Border.Background>
         </Border>
-        <Grid x:Name="MusicNowPlaying" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="28" Margin="24" Visibility="{x:Bind ViewModel.ArtworkVisibility, Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
+        <Grid x:Name="MusicNowPlaying" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="28" Margin="24" Visibility="{x:Bind player:PlayerPage.FullArtwork(ViewModel.ArtworkVisibility, ViewModel.IsCompactOverlay), Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
             <Grid.RenderTransform>
                 <CompositeTransform x:Name="MusicNowPlayingTransform" ScaleX="1" ScaleY="1" TranslateX="0" />
             </Grid.RenderTransform>
@@ -153,6 +165,7 @@
                 </StackPanel>
             </Grid>
         </Border>
+        <Grid x:Name="CompactOverlayHost" Grid.RowSpan="2" Grid.ColumnSpan="2" />
         <Grid x:Name="PlayerOverlays" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0">
             <Border x:Name="PlayPauseOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">
                 <Border.RenderTransform>
@@ -272,5 +285,6 @@
                 </StackPanel>
             </Border>
         </Canvas>
+    </Grid>
     </Grid>
 </UserControl>

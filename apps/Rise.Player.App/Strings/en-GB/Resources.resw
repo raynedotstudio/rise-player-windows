@@ -3085,6 +3085,9 @@ Song by {1}</value>
   <data name="Controls_Name_Fit" xml:space="preserve">
     <value>Zoom</value>
   </data>
+  <data name="Controls_Name_CompactOverlay" xml:space="preserve">
+    <value>Compact overlay</value>
+  </data>
   <data name="Controls_Name_FullScreen" xml:space="preserve">
     <value>Full screen</value>
   </data>
@@ -3570,6 +3573,12 @@ Song by {1}</value>
   </data>
   <data name="Shortcuts_Name_fullScreen" xml:space="preserve">
     <value>Full screen</value>
+  </data>
+  <data name="Shortcuts_Name_compactOverlay" xml:space="preserve">
+    <value>Compact overlay</value>
+  </data>
+  <data name="CompactOverlay_Return" xml:space="preserve">
+    <value>Back to full window</value>
   </data>
   <data name="Shortcuts_Name_queue" xml:space="preserve">
     <value>Queue</value>

@@ -245,7 +245,7 @@ public sealed partial class PlaybackTransport : UserControl
         if (isVideo && model.CanShowTracks) allowed |= TransportControl.Tracks;
         if (isVideo && model.CanChooseQuality) allowed |= TransportControl.Quality;
         if (model.CanSetVideoFit) allowed |= TransportControl.Fit;
-        if (model.CanFullScreen) allowed |= TransportControl.FullScreen;
+        if (model.CanFullScreen) allowed |= TransportControl.FullScreen | TransportControl.CompactOverlay;
         if (model.CanUseAdvanced) allowed |= TransportControl.Speed;
         if (model.CanShareCurrent) allowed |= TransportControl.Share;
         if (model.CanOpenFileLocation) allowed |= TransportControl.OpenFileLocation;
@@ -357,9 +357,9 @@ public sealed partial class PlaybackTransport : UserControl
         chaptersFlyout.Hide();
     }
 
-    public void ShowVolumeFlyout() => volumeFlyout.ShowAt(volumeButton);
+    public void ShowVolumeFlyout(FrameworkElement? anchor = null) => volumeFlyout.ShowAt(anchor ?? volumeButton);
 
-    public void ShowChaptersFlyout() => chaptersFlyout.ShowAt(chaptersButton);
+    public void ShowChaptersFlyout(FrameworkElement? anchor = null) => chaptersFlyout.ShowAt(anchor ?? chaptersButton);
 
     public void ShowVideoFitMenu(FlyoutBase flyout)
     {

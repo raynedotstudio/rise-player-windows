@@ -32,6 +32,7 @@ const CONTROLS: &[(&str, Section)] = &[
     ("Lyrics", Section::Right),
     ("Queue", Section::Right),
     ("Fit", Section::Right),
+    ("CompactOverlay", Section::Right),
     ("FullScreen", Section::Right),
     ("Settings", Section::Right),
     ("Speed", Section::Overflow),

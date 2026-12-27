@@ -70,6 +70,8 @@ public sealed partial class ShellWindow : Window
         playerPage = new PlayerPage(ViewModel, handle);
         WindowBackdropService.Apply(this, WindowBackground);
         playerPage.PinnedBackdropChanged += MakeRoomForSidebar;
+        playerPage.CompactPanelArranged += MakeRoomForCompactPanel;
+        DialogTheme.Showing += LeaveCompactOverlay;
         playerPage.HubPanelRequested += page => contentHub?.ToggleSidebar(page);
         playerPage.Menus.SetHubNavigation(
             () => contentHubOpen && !inShellSettingsOpen,
@@ -90,6 +92,7 @@ public sealed partial class ShellWindow : Window
         playerPage.AttachRenderer(playback);
         playerPage.ControlsRevealedChanged += OnControlsRevealedChanged;
         ViewModel.FullScreenRequested += OnFullScreenRequested;
+        ViewModel.CompactOverlayRequested += OnCompactOverlayRequested;
         ViewModel.StreamRequested += OnStreamRequested;
         ViewModel.WaitForDiscRequested += async (_, dvd) => await playerPage.ShowWaitForDiscDialogAsync(dvd, WindowLayout.XamlRoot);
         ViewModel.AudioCdOpening += OnAudioCdOpening;
@@ -109,6 +112,7 @@ public sealed partial class ShellWindow : Window
         WindowLayout.ActualThemeChanged += OnWindowActualThemeChanged;
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnAppWindowClosing;
+        limitOverlaySize = LimitOverlaySize;
         PlayerTitleBar.Window = this;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -224,6 +228,7 @@ public sealed partial class ShellWindow : Window
             UpdateMediaControls();
             UpdateWindowTitle();
         }
+        if (args.PropertyName is nameof(PlayerViewModel.Properties) or nameof(PlayerViewModel.VideoAspect)) FitCompactOverlay();
 
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsImmersive)
             or nameof(PlayerViewModel.IsVisualising) or nameof(PlayerViewModel.Properties)
@@ -369,6 +374,11 @@ public sealed partial class ShellWindow : Window
         noticeAtBottom = atBottom;
         if (NotificationList is null) return;
         NotificationList.VerticalAlignment = atBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        if (ViewModel?.IsCompactOverlay == true)
+        {
+            NotificationList.Margin = new Thickness(8, 40, 8, 8);
+            return;
+        }
         NotificationList.Margin = atBottom ? new Thickness(48, 0, 48, 56) : new Thickness(48, 56, 48, 0);
     }
 
@@ -717,6 +727,8 @@ public sealed partial class ShellWindow : Window
     private void HideNowPlaying()
     {
         if (!nowPlayingOpen) return;
+        overlayAfterOpening = false;
+        SetCompactOverlay(false);
         nowPlayingOpen = false;
         nowPlayingFromHub = false;
         // The hub comes into view as the player slides away, so its lists are filled before that starts.
@@ -789,6 +801,9 @@ public sealed partial class ShellWindow : Window
             if (nowPlayingStoryboard != storyboard) return;
             nowPlayingStoryboard = null;
             ResetNowPlayingVisual();
+            if (!overlayAfterOpening) return;
+            overlayAfterOpening = false;
+            SetCompactOverlay(true);
         };
         storyboard.Play();
     }
@@ -809,7 +824,7 @@ public sealed partial class ShellWindow : Window
     // A pinned sidebar is always on acrylic. The window's background ends where it starts, so the two never overlap.
     private void MakeRoomForSidebar(double width)
     {
-        var margin = new Thickness(0, 0, width, 0);
+        var margin = new Thickness(0, 0, width, WindowBackground.Margin.Bottom);
         WindowBackground.Margin = margin;
         NowPlayingBackdrop.Margin = margin;
     }
@@ -837,6 +852,7 @@ public sealed partial class ShellWindow : Window
 
     private void OpenShellSettings()
     {
+        SetCompactOverlay(false);
         if (inShellSettingsView is null || inShellSettingsHost is null)
         {
             inShellSettingsView = new SettingsView(ViewModel, theme => WindowLayout.RequestedTheme = theme);
@@ -856,6 +872,7 @@ public sealed partial class ShellWindow : Window
     private void ShowPage()
     {
         if (ViewModel.IsFullScreen && !ViewModel.HasMedia) SetFullScreen(false);
+        if (ViewModel.IsCompactOverlay && !ViewModel.HasMedia) SetCompactOverlay(false);
         var musicAcrylic = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true
             && !ViewModel.IsVisualising;
         var black = ViewModel.IsFullScreen && !musicAcrylic;
@@ -882,9 +899,10 @@ public sealed partial class ShellWindow : Window
             homeExiting = true;
             HoverAnimation.FadeOut(homePage, FinishHomeExit);
         }
-        else if (!nowPlayingOpen && !ReferenceEquals(PageHost.Content, targetPage))
+        else if (!nowPlayingOpen && NowPlayingHost.Content is null && !ReferenceEquals(PageHost.Content, targetPage))
         {
-            // While now playing is open, playerPage belongs to NowPlayingHost and must not be parented into PageHost.
+            // While now playing is open or still sliding away, playerPage belongs to NowPlayingHost and must not be
+            // parented into PageHost. This runs again once it has gone.
             SwapPage(targetPage);
         }
 
@@ -1018,8 +1036,20 @@ public sealed partial class ShellWindow : Window
 
     private void UpdateTitleBarVisibility()
     {
+        if (ViewModel.IsCompactOverlay)
+        {
+            HideCompactOverlayTitleBar();
+            return;
+        }
         if (ViewModel.IsFullScreen || !nowPlayingOpen)
         {
+            // The player can be left while its controls, and the title bar with them, are hidden.
+            if (titleHidden)
+            {
+                PlayerTitleBarHost.Visibility = Visibility.Visible;
+                PlayerTitleBarHost.IsHitTestVisible = true;
+                if (!ViewModel.IsFullScreen) AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            }
             titleHidden = false;
             return;
         }
@@ -1127,6 +1157,7 @@ public sealed partial class ShellWindow : Window
     private void SetFullScreen(bool fullScreen)
     {
         if (fullScreen && !ViewModel.HasMedia) return;
+        if (fullScreen) SetCompactOverlay(false);
         if (fullScreen == (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)) return;
         if (fullScreen)
         {
@@ -1270,6 +1301,12 @@ public sealed partial class ShellWindow : Window
     {
         if (args.Key == Windows.System.VirtualKey.Escape)
         {
+            if (ViewModel.IsCompactOverlay)
+            {
+                SetCompactOverlay(false);
+                args.Handled = true;
+                return;
+            }
             if (ViewModel.IsFullScreen)
             {
                 SetFullScreen(false);
@@ -1339,13 +1376,16 @@ public sealed partial class ShellWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
-        // A maximised window keeps the size it had before.
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
+        DialogTheme.Showing -= LeaveCompactOverlay;
+        // A maximised window keeps the size it had before, and so does one that is a compact overlay.
+        if (ViewModel.IsCompactOverlay) PlayerSettingsStore.Instance.SaveWindowSize(fullPlace.Width, fullPlace.Height);
+        else if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
             PlayerSettingsStore.Instance.SaveWindowSize(AppWindow.Size.Width, AppWindow.Size.Height);
         ViewModel.PropertyChanged -= OnPlayerChanged;
         mediaControls?.Dispose();
         playerPage.ControlsRevealedChanged -= OnControlsRevealedChanged;
         ViewModel.FullScreenRequested -= OnFullScreenRequested;
+        ViewModel.CompactOverlayRequested -= OnCompactOverlayRequested;
         ViewModel.StreamRequested -= OnStreamRequested;
         ViewModel.AudioCdOpening -= OnAudioCdOpening;
         ViewModel.AudioCdOpened -= OnAudioCdOpened;

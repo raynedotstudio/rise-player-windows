@@ -35,7 +35,7 @@ public sealed partial class SettingsView
         {
             ComboBoxTagHelper.SelectByTag(p.ThemeCombo, "Light");
             await Task.Delay(50);
-            Check("AppTheme=Light", preferences.Theme == ElementTheme.Light && RootGrid.RequestedTheme == ElementTheme.Light);
+            Check("AppTheme=Light", preferences.Theme == ElementTheme.Light && RootGrid.ActualTheme == ElementTheme.Light);
 
             ComboBoxTagHelper.SelectByTag(p.WindowBackgroundCombo, "Mica");
             await Task.Delay(50);

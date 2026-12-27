@@ -10,12 +10,16 @@ internal static class DialogTheme
 {
     private const string Acrylic = "AcrylicBackgroundFillColorDefaultBrush";
 
+    /// <summary>Called before a dialog shows, for a window that is too small for one to make room.</summary>
+    internal static event Action? Showing;
+
     /// <summary>
     /// Shows a dialog in the theme of the window it opens in. Left to itself, a dialog has the theme of Windows, which the
     /// app's need not be.
     /// </summary>
     internal static async Task<ContentDialogResult> ShowInAppThemeAsync(this ContentDialog dialog)
     {
+        Showing?.Invoke();
         if (dialog.XamlRoot?.Content is FrameworkElement window)
         {
             var theme = window.ActualTheme;

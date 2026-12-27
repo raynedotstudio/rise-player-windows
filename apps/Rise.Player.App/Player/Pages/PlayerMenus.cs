@@ -34,7 +34,8 @@ internal sealed class PlayerMenus : IDisposable
     internal MenuFlyout Tracks { get; } = new();
     internal MenuFlyout Speed { get; } = new();
     internal MenuFlyout Quality { get; } = new();
-    internal Flyout Subtitles { get; } = new();
+    // It can be taller than a compact overlay, so it may reach over the edges of the window.
+    internal Flyout Subtitles { get; } = new() { ShouldConstrainToRootBounds = false };
 
     private readonly IntPtr owner;
     private readonly Action showVideoPanel;
@@ -153,6 +154,9 @@ internal sealed class PlayerMenus : IDisposable
         var fullScreen = AddBarOverflow(items, Strings.Get("Vm_Fullscreen.Text"), "\uE740", model.ToggleFullScreenCommand,
             () => model.CanFullScreen, TransportControl.FullScreen, context: context);
         updates.Add(() => fullScreen.KeyboardAcceleratorTextOverride = ShortcutStore.TextOf("fullScreen"));
+        var compactOverlay = AddBarOverflow(items, Strings.Get("Controls_Name_CompactOverlay"), Icons.CompactOverlay, model.ToggleCompactOverlayCommand,
+            () => model.CanFullScreen, TransportControl.CompactOverlay, context: context);
+        updates.Add(() => compactOverlay.KeyboardAcceleratorTextOverride = ShortcutStore.TextOf("compactOverlay"));
         AddBarOverflow(items, Strings.Get("Menu_Settings.Text"), "\uE713", null,
             () => true, TransportControl.Settings, showSettingsPanel, context);
         AddBarOverflow(items, Strings.Get("Menu_Subtitles.Text"), "\uED1E", null,
@@ -275,7 +279,7 @@ internal sealed class PlayerMenus : IDisposable
             () => model.CanShareCurrent, TransportControl.Share, ShareCurrentMedia, context);
         ComposeEmbedCode(items);
         AddBarOverflow(items, Strings.Get("Menu_Cast.Text"), Icons.Cast, null,
-            () => model.HasMedia, TransportControl.Cast, () => CastFlyoutHelper.ShowCastFlyout(Options.Target ?? Context.Target, model), context);
+            () => model.HasMedia, TransportControl.Cast, () => CastFlyoutHelper.ShowCastFlyout((context ? Context : Options).Target, model), context);
         ComposeTaste(items, context ? Context : Options);
 
         AddSeparator(items);

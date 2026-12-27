@@ -101,6 +101,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     // Raised once per opened video with its native (rotation-corrected) pixel size, for auto resize.
     public event EventHandler<VideoSize>? VideoSizeReady;
     public event EventHandler? FullScreenRequested;
+    public event EventHandler? CompactOverlayRequested;
     public event EventHandler? AdvancedConsoleRequested;
     public event EventHandler? VisualisationChanging;
     public event EventHandler? VisualisationChanged;
@@ -342,6 +343,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
+    [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(NoMediaVisibility))]
     [NotifyPropertyChangedFor(nameof(CanVisualise))]
     [NotifyPropertyChangedFor(nameof(CanControl))]
@@ -350,6 +352,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
     [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
+    [NotifyPropertyChangedFor(nameof(CanShowSidebar))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(HasPrevious))]
     [NotifyPropertyChangedFor(nameof(HasNext))]
@@ -369,6 +372,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
     [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
+    [NotifyPropertyChangedFor(nameof(CanShowSidebar))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(HasPrevious))]
     [NotifyPropertyChangedFor(nameof(HasNext))]
@@ -487,6 +491,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
+    [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(NoMediaVisibility))]
     [NotifyPropertyChangedFor(nameof(CanVisualise))]
     [NotifyPropertyChangedFor(nameof(CanSetVideoFit))]
@@ -494,6 +499,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanOpenFileLocation))]
     [NotifyPropertyChangedFor(nameof(CanShareCurrent))]
     [NotifyPropertyChangedFor(nameof(IsMusic))]
+    [NotifyPropertyChangedFor(nameof(CanShowSidebar))]
     [NotifyPropertyChangedFor(nameof(CanShowTracks))]
     [NotifyPropertyChangedFor(nameof(TrackArtistAlbum))]
     [NotifyPropertyChangedFor(nameof(FullTrackInfoSummary))]
@@ -598,6 +604,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(FullScreenText))]
     [NotifyPropertyChangedFor(nameof(FullScreenGlyph))]
     public partial bool IsFullScreen { get; set; }
+    /// <summary>The window is a small one that stays on top of the others.</summary>
+    [ObservableProperty] public partial bool IsCompactOverlay { get; set; }
     [ObservableProperty] public partial string StreamAddress { get; set; } = "";
     [ObservableProperty] public partial string StreamError { get; set; } = "";
     [ObservableProperty] public partial string AdvancedCommand { get; set; } = "";
@@ -710,6 +718,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void ToggleFullScreen()
     {
         if (CanFullScreen) FullScreenRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void ToggleCompactOverlay()
+    {
+        if (HasMedia) CompactOverlayRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
@@ -1165,6 +1179,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     public Visibility VideoControlsVisibility => (HasMedia && Properties?.IsVideo == true).ToVisibility();
+    public Visibility MusicControlsVisibility => IsMusic.ToVisibility();
     public bool VisualiserExtensionLoaded => ExtensionRegistry.Handles(VisualiserRequests.Draw);
 
     public bool CanVisualise => CanControl && SupportsVisualisation && VisualiserExtensionLoaded;

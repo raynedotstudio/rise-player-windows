@@ -46,6 +46,7 @@ static ACTIONS: &[Action] = &[
     ("lookWider", "video", &["Minus", "Subtract"]),
     ("resetView", "video", &["R", "NumPad5"]),
     ("fullScreen", "view", &["F", "F11"]),
+    ("compactOverlay", "view", &["Ctrl+M"]),
     ("queue", "view", &["Q", "Ctrl+Q"]),
     ("lyrics", "view", &[]),
     ("cast", "view", &["Ctrl+K"]),

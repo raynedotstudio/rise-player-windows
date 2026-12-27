@@ -161,6 +161,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         SubtitleStyling.ApplyText(SubtitleOverlayText, SubtitleShadowText, SubtitleShadowOffset, style);
         SubtitleStyling.ApplyDropShadow(SubtitleOverlayText, style);
+        SubtitleOverlayText.FontSize *= SubtitleScale;
+        SubtitleShadowText.FontSize *= SubtitleScale;
         SecondarySubtitleOverlayText.FontSize = SubtitleOverlayText.FontSize;
         SecondarySubtitleOverlayText.FontFamily = SubtitleOverlayText.FontFamily;
         SecondarySubtitleOverlayText.Foreground = SubtitleOverlayText.Foreground;
@@ -173,7 +175,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void UpdateSubtitleOverlayMargin(SubtitleStyle style)
     {
         var side = hasAppliedMetrics ? pageMetrics.SubtitleSideMargin : 24;
-        SubtitleOverlay.Margin = new Thickness(side, 0, side, style.BottomMargin);
+        SubtitleOverlay.Margin = new Thickness(side, 0, side, style.BottomMargin * SubtitleScale);
     }
 
     // Keeps the player chrome, artwork and overlays inside the content column at every window size.
@@ -243,6 +245,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             UpdateVideoBounds();
         }
         if (args.PropertyName is nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics)) UpdateControls();
+        if (args.PropertyName is nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics) or nameof(PlayerViewModel.IsMusic)
+            or nameof(PlayerViewModel.SidebarElement)) ShowCompactPanel();
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.ShowProperties)
             or nameof(PlayerViewModel.ArtworkVisibility) or nameof(PlayerViewModel.Properties)
             or nameof(PlayerViewModel.UsesDarkVisualiserOverlay)
@@ -399,7 +403,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         sidebar.RequestedTheme = cardTheme;
         var sidebarTint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, darkCards ? ElementTheme.Dark : WindowLayout.ActualTheme);
-        sidebar.SetTint(sidebarTint, PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0);
+        var sidebarTintOpacity = PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0;
+        sidebar.SetTint(sidebarTint, sidebarTintOpacity);
+        // The panel of the compact overlay lies under a video and not over it, so it keeps the theme of the app.
+        var panelTint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        CompactPanelTint.Fill = panelTint is { } colour ? new SolidColorBrush(colour) : null;
+        CompactPanelTint.Opacity = sidebarTintOpacity;
     }
 
     private void UpdateVideoBounds()
@@ -468,7 +477,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     // Moves bottom-anchored video overlays up by the controls' height while the controls are shown, so they stay above them.
     private void LiftAboveControls(FrameworkElement element, bool controlsShown)
     {
-        var target = ControlsLiftOffsets.CompactCard(controlsShown, ControlsHeight, ControlsLiftGap);
+        var target = ControlsLiftOffsets.CompactCard(controlsShown, compactOverlay?.BottomHeight ?? ControlsHeight, compactOverlay is null ? ControlsLiftGap : 0);
         if (element.RenderTransform is not TranslateTransform transform)
         {
             transform = new TranslateTransform();
@@ -531,13 +540,19 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             TouchControls: touchControls,
             KeyboardFocus: keyboardControls && FocusedElement() is Control { FocusState: FocusState.Keyboard },
             OpenFlyouts: openFlyouts,
-            Scrubbing: SeekBar.IsScrubbing,
+            Scrubbing: SeekBar.IsScrubbing || compactOverlay?.IsScrubbing == true,
             ShowProperties: ViewModel.ShowProperties,
             IsBusy: ViewModel.IsBusy,
             HasError: ViewModel.Error.Length > 0));
         var visible = ViewModel.HasMedia && reveal;
         LiftAboveControls(SubtitleOverlay, visible);
         LiftAboveControls(SkipIntroButton, visible);
+        if (compactOverlay is not null)
+        {
+            compactOverlay.ShowControls(visible);
+            SetControlsRevealed(reveal);
+            return;
+        }
         switch (ControlsSurfaceRules.Decide(ViewModel.HasMedia, reveal, ControlsSurface.Visibility == Visibility.Visible, controlsHiding))
         {
             case ControlsSurfaceAction.Reveal:
@@ -588,11 +603,14 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         {
             lastMusicShiftY = double.NaN;
         }
-        if (ControlsRevealed != reveal)
-        {
-            ControlsRevealed = reveal;
-            ControlsRevealedChanged?.Invoke(this, EventArgs.Empty);
-        }
+        SetControlsRevealed(reveal);
+    }
+
+    private void SetControlsRevealed(bool reveal)
+    {
+        if (ControlsRevealed == reveal) return;
+        ControlsRevealed = reveal;
+        ControlsRevealedChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Does what the user gave a pressed key to do. The window passes on every key that nothing else took.</summary>
@@ -620,12 +638,13 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             }
             if (args.Key == VirtualKey.Tab && focused is not Control)
             {
-                Transport.FocusPlayPause();
+                if (compactOverlay is not null) compactOverlay.FocusPlayPause();
+                else Transport.FocusPlayPause();
                 args.Handled = true;
                 return;
             }
         }
-        if (shortcut is null || focused is Slider && MovesSlider(args.Key)) return;
+        if (shortcut is null || !HasRoomFor(shortcut) || focused is Slider && MovesSlider(args.Key)) return;
         args.Handled = RunShortcut(shortcut.Id);
     }
 
@@ -888,7 +907,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     // Shows one transport overlay with a zoom-in animation and restarts the auto-hide timer.
     private void ShowTransportOverlay(UIElement overlay)
     {
-        if (!Look.Current.ActionSymbols) return;
+        // They would cover the buttons of a compact overlay.
+        if (!Look.Current.ActionSymbols || compactOverlay is not null) return;
         HideTransportOverlays(except: overlay);
         if (overlayAnimations.TryGetValue(overlay, out var existing))
         {
@@ -1330,7 +1350,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         if (isOnScreen == onScreen) return;
         isOnScreen = onScreen;
-        sidebar.SetActive(onScreen);
+        sidebar.SetActive(onScreen && compactOverlay is null);
         SyncTimers();
         if (!onScreen) return;
         if (ViewModel.HasMedia) UpdateHover();
@@ -1363,7 +1383,13 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void TogglePanel(HubPlayerAction page)
     {
-        if (isOnScreen) sidebar.Toggle(page);
+        if (compactOverlay is not null)
+        {
+            // These need the full window, and open once the page has its size back.
+            ViewModel.ToggleCompactOverlayCommand.Execute(null);
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => sidebar.Toggle(page));
+        }
+        else if (isOnScreen) sidebar.Toggle(page);
         else HubPanelRequested?.Invoke(page);
     }
 
@@ -1372,10 +1398,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     // Opens a bar control's flyout when its control is dropped into the options menu.
     private void ShowBarFlyoutFromMenu(TransportControl control)
     {
-        if (control == TransportControl.Volume) Transport.ShowVolumeFlyout();
-        else if (control == TransportControl.Chapters) Transport.ShowChaptersFlyout();
+        // The bar is not there in a compact overlay, so they open at the button of the menu.
+        var anchor = compactOverlay?.MenuAnchor;
+        if (control == TransportControl.Volume) Transport.ShowVolumeFlyout(anchor);
+        else if (control == TransportControl.Chapters) Transport.ShowChaptersFlyout(anchor);
         else if (control == TransportControl.Fit) Transport.ShowVideoFitMenu(menus.Aspect);
-        else if (control == TransportControl.Tracks) menus.Subtitles.ShowAt(Transport.TracksAnchor);
+        else if (control == TransportControl.Tracks) menus.Subtitles.ShowAt(anchor ?? Transport.TracksAnchor);
     }
 
     private void OnSettingsPanelRequested(object? sender, EventArgs e) => sidebar.Toggle(HubPlayerAction.Settings);

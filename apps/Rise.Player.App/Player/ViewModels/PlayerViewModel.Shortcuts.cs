@@ -51,6 +51,7 @@ public sealed partial class PlayerViewModel
             case "resetView" when IsSphericalVideo: ResetView(); return true;
             // Also while something is loading, unlike the button.
             case "fullScreen" when HasMedia: FullScreenRequested?.Invoke(this, EventArgs.Empty); return true;
+            case "compactOverlay" when HasMedia: ToggleCompactOverlayCommand.Execute(null); return true;
             case "queue" when HasMedia: ToggleQueueCommand.Execute(null); return true;
             case "lyrics" when CanShowSidebar: ToggleSidebarCommand.Execute(null); return true;
             case "openFiles" when CanOpenSource: OpenFilesCommand.Execute(null); return true;

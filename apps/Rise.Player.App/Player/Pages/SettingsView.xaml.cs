@@ -54,17 +54,13 @@ public sealed partial class SettingsView : UserControl
 
         settings = new SettingsViewModel(viewModel, preferences);
         catalog = new ExtensionCatalogViewModel(viewModel);
-        settings.ThemeChanged += theme =>
-        {
-            RootGrid.RequestedTheme = theme;
-            onThemeChanged(theme);
-        };
+        // It takes its theme from where it is shown: over a video the sidebar is dark whatever the theme of the app.
+        settings.ThemeChanged += onThemeChanged;
         SettingsTokenView.ItemsSource = segments;
 
         ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
         Unloaded += (_, _) => ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
 
-        RootGrid.RequestedTheme = settings.Theme;
         isReady = true;
         SettingsTokenView.SelectedItem = segments[0];
         ShowPage(segments[0].Page);
@@ -102,11 +98,7 @@ public sealed partial class SettingsView : UserControl
                     page.SyncFromState();
                     page.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
                 });
-            personalisePage.ThemeChanged += theme =>
-            {
-                RootGrid.RequestedTheme = theme;
-                onThemeChanged(theme);
-            };
+            personalisePage.ThemeChanged += onThemeChanged;
             return personalisePage;
         }
     }

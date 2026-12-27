@@ -270,7 +270,8 @@ public sealed partial class PlaybackTransport
         Grid.SetRow(chaptersList, 1);
         chaptersGrid.Children.Add(chaptersHeader);
         chaptersGrid.Children.Add(chaptersList);
-        chaptersFlyout = new Flyout { Content = chaptersGrid, FlyoutPresenterStyle = presenterStyle };
+        // It can be taller than a compact overlay, so it may reach over the edges of the window.
+        chaptersFlyout = new Flyout { Content = chaptersGrid, FlyoutPresenterStyle = presenterStyle, ShouldConstrainToRootBounds = false };
         chaptersButton.Flyout = chaptersFlyout;
     }
 

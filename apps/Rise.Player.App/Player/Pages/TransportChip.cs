@@ -38,6 +38,7 @@ public sealed class TransportChip(TransportControl control, string glyph, FontFa
             TransportControl.Lyrics => (Icons.Lyrics, false),
             TransportControl.Queue => ("\uE90B", false),
             TransportControl.Fit => ("\uE799", false),
+            TransportControl.CompactOverlay => (Icons.CompactOverlay, false),
             TransportControl.FullScreen => ("\uE740", false),
             TransportControl.Quality => (Icons.Quality, false),
             TransportControl.Speed => (Icons.Speed, false),

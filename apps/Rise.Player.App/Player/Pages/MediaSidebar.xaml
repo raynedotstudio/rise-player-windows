@@ -7,7 +7,9 @@
     MaxWidth="560"
     HorizontalAlignment="Right"
     VerticalAlignment="Stretch"
+    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
     Visibility="Collapsed">
+    <!-- Its own text colour: headings would otherwise take that of the window, whose theme is not the same over a video. -->
     <UserControl.RenderTransform>
         <TranslateTransform x:Name="Slide" />
     </UserControl.RenderTransform>

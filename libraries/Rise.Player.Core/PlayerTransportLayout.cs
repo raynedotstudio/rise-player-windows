@@ -9,7 +9,8 @@ public enum TransportControl
     None = 0, Play = 1, Previous = 2, Next = 4, Time = 8, Mute = 16,
     Volume = 32, Repeat = 64, Tracks = 128, Fit = 256, FullScreen = 512,
     SkipBack = 1024, SkipForward = 2048, Shuffle = 4096, Queue = 8192, Lyrics = 16384, Chapters = 32768, Settings = 65536,
-    Speed = 131072, Share = 262144, Cast = 524288, Open = 1048576, OpenFileLocation = 2097152, Quality = 4194304
+    Speed = 131072, Share = 262144, Cast = 524288, Open = 1048576, OpenFileLocation = 2097152, Quality = 4194304,
+    CompactOverlay = 8388608
 }
 
 // Decides which now-playing bar controls are shown, from their measured widths. Previous and next are never dropped;
@@ -24,7 +25,7 @@ public static class PlayerTransportLayout
     private static readonly TransportControl[] OverflowOrder =
     {
         TransportControl.Queue, TransportControl.Lyrics, TransportControl.Tracks, TransportControl.Quality,
-        TransportControl.Chapters, TransportControl.Fit, TransportControl.SkipBack, TransportControl.SkipForward,
+        TransportControl.Chapters, TransportControl.Fit, TransportControl.CompactOverlay, TransportControl.SkipBack, TransportControl.SkipForward,
         TransportControl.Volume, TransportControl.Time, TransportControl.FullScreen, TransportControl.Settings
     };
 
@@ -40,7 +41,7 @@ public static class PlayerTransportLayout
         double fixedRightWidth, bool video, TransportLayoutModel layout, bool timeOnSeekBar, bool shuffleRepeatInQueue,
         TransportControl pinned = TransportControl.None)
     {
-        var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.FullScreen | TransportControl.Settings;
+        var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.CompactOverlay | TransportControl.FullScreen | TransportControl.Settings;
         if (!shuffleRepeatInQueue) controls |= ShuffleAndRepeat;
         if (!timeOnSeekBar) controls |= TransportControl.Time;
         controls |= video
