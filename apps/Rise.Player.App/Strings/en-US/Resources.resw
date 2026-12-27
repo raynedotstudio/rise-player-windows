@@ -2622,6 +2622,18 @@ Song by {1}</value>
   <data name="SourcePill_PlaysFrom.Text" xml:space="preserve">
     <value>Plays from {0}</value>
   </data>
+  <data name="MediaRow_MoveUp.AutomationProperties.Name" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="MediaRow_MoveUp.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="MediaRow_MoveDown.AutomationProperties.Name" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="MediaRow_MoveDown.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Move down</value>
+  </data>
   <data name="MediaRow_Play.AutomationProperties.Name" xml:space="preserve">
     <value>Play</value>
   </data>

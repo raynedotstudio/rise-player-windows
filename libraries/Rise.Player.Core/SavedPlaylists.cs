@@ -103,6 +103,13 @@ public sealed class SavedPlaylists(RiseSettings settings, string folder)
     public int AddFavourites(PlaylistSong[] songs) =>
         settings.Playlists(folder, "addFavourites", With("songs", songs, Json.PlaylistSongArray), Json.Int32);
 
+    /// <summary>
+    /// Makes the favourites have the songs a streaming service has as liked, besides the user's own. One the user takes
+    /// out stays out, and one the service no longer has goes. Gives whether anything changed.
+    /// </summary>
+    public bool FollowFavourites(PlaylistSong[] songs) =>
+        settings.Playlists(folder, "followFavourites", With("songs", songs, Json.PlaylistSongArray), Json.Boolean);
+
     public void RemoveFavourites(string[] paths) => Do("removeFavourites", With("paths", paths, Json.StringArray));
 
     private string? Do(string method, RiseArguments arguments) => settings.Playlists(folder, method, arguments, Json.String);

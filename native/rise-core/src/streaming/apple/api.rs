@@ -72,6 +72,19 @@ fn plain_text(html: &str) -> String {
         .to_owned()
 }
 
+/// The library playlist in which Apple Music keeps the listener's favourite songs, from a page of
+/// them read with their tags; `None` when it is not on the page. Also says how many there are.
+pub fn parse_favourites_playlist(json: &[u8]) -> (Option<String>, usize) {
+    read_or_default(json, |root| {
+        let found = root.list("data").find(|playlist| {
+            let mut tags = playlist.object("attributes").list("tags");
+            tags.any(|tag| tag.as_text() == Some("favorited"))
+        });
+        let id = found.and_then(|playlist| owned(playlist.text("id")));
+        (id, root.list("data").count())
+    })
+}
+
 /// A radio station, as the single endless item that plays it.
 pub fn parse_station(json: &[u8]) -> Option<Track> {
     read_or_default(json, |root| {

@@ -627,6 +627,17 @@ impl Client {
         trouble(PlayerProblem::SignIn, "")
     }
 
+    /// The session, renewed first when it has run out. A Spotify sign-in lasts an hour, and only its
+    /// page can renew it.
+    pub(super) async fn renewed_session(self: &Arc<Self>, provider: Provider) -> Option<Session> {
+        if let Some(session) = self.usable(provider) {
+            return Some(session);
+        }
+        let _use = self.use_player(provider);
+        self.ready(provider).await.ok()?;
+        self.usable(provider)
+    }
+
     fn check_available(&self, provider: Provider) -> Tried<()> {
         match lock(&self.player(provider).0).unavailable.clone() {
             Some(why) => trouble(PlayerProblem::Unavailable, why),

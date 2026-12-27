@@ -14,6 +14,7 @@
             <ColumnDefinition x:Name="AlbumColumn" Width="0" />
             <ColumnDefinition x:Name="GenreColumn" Width="0" />
             <ColumnDefinition x:Name="YearColumn" Width="0" />
+            <ColumnDefinition x:Name="MoveColumn" Width="0" />
             <ColumnDefinition x:Name="LengthColumn" Width="Auto" MinWidth="54" />
         </Grid.ColumnDefinitions>
         <Grid.RenderTransform>
@@ -21,7 +22,7 @@
         </Grid.RenderTransform>
 
         <!--  Transparent surface so the whole row, including its padding, receives hover.  -->
-        <Border Grid.ColumnSpan="8" Background="Transparent" />
+        <Border Grid.ColumnSpan="9" Background="Transparent" />
 
         <Border x:Name="ArtSlot" Grid.Column="0" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" CornerRadius="{StaticResource MediaItemCornerRadius}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
             <Grid>
@@ -57,7 +58,7 @@
             Style="{StaticResource MediaRowPlayButtonStyle}"
             Click="OnPlayClick">
             <Button.RenderTransform>
-                <ScaleTransform x:Name="RowPlayScale" ScaleX="0.5" ScaleY="0.5" />
+                <ScaleTransform ScaleX="0.5" ScaleY="0.5" />
             </Button.RenderTransform>
             <FontIcon FontSize="12" Glyph="&#xE768;" />
         </Button>
@@ -121,9 +122,50 @@
             TextTrimming="CharacterEllipsis"
             Visibility="Collapsed" />
 
+        <!--  Move this song in a list that can be reordered. They come in with the play button, and are made only then.  -->
+        <StackPanel
+            x:Name="MoveButtons"
+            x:Load="False"
+            Grid.Column="7"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Orientation="Horizontal"
+            Spacing="4">
+            <Button
+                x:Name="MoveUpButton"
+                x:Uid="MediaRow_MoveUp"
+                Width="28"
+                Height="28"
+                Opacity="0"
+                RenderTransformOrigin="0.5,0.5"
+                CornerRadius="{StaticResource MediaItemCornerRadius}"
+                Style="{StaticResource MediaRowPlayButtonStyle}"
+                Click="OnMoveUpClick">
+                <Button.RenderTransform>
+                    <ScaleTransform ScaleX="0.5" ScaleY="0.5" />
+                </Button.RenderTransform>
+                <FontIcon FontSize="12" Glyph="&#xE70E;" />
+            </Button>
+            <Button
+                x:Name="MoveDownButton"
+                x:Uid="MediaRow_MoveDown"
+                Width="28"
+                Height="28"
+                Opacity="0"
+                RenderTransformOrigin="0.5,0.5"
+                CornerRadius="{StaticResource MediaItemCornerRadius}"
+                Style="{StaticResource MediaRowPlayButtonStyle}"
+                Click="OnMoveDownClick">
+                <Button.RenderTransform>
+                    <ScaleTransform ScaleX="0.5" ScaleY="0.5" />
+                </Button.RenderTransform>
+                <FontIcon FontSize="12" Glyph="&#xE70D;" />
+            </Button>
+        </StackPanel>
+
         <TextBlock
             x:Name="DurationText"
-            Grid.Column="7"
+            Grid.Column="8"
             Margin="0,0,12,0"
             HorizontalAlignment="Right"
             VerticalAlignment="Center"

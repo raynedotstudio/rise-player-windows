@@ -2632,6 +2632,18 @@ n del dispositivo</value>
   <data name="SourcePill_PlaysFrom.Text" xml:space="preserve">
     <value>Se reproduce desde {0}</value>
   </data>
+  <data name="MediaRow_MoveUp.AutomationProperties.Name" xml:space="preserve">
+    <value>Subir</value>
+  </data>
+  <data name="MediaRow_MoveUp.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Subir</value>
+  </data>
+  <data name="MediaRow_MoveDown.AutomationProperties.Name" xml:space="preserve">
+    <value>Bajar</value>
+  </data>
+  <data name="MediaRow_MoveDown.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Bajar</value>
+  </data>
   <data name="MediaRow_Play.AutomationProperties.Name" xml:space="preserve">
     <value>Reproducir</value>
   </data>

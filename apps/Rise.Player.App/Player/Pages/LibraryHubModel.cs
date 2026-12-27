@@ -63,6 +63,8 @@ public sealed class LibraryHubEntry
     // Set by the hosting page. Play starts the entry; Open navigates to its details page.
     public ICommand? PlayCommand { get; set; }
     public ICommand? OpenCommand { get; set; }
+    // Only in a list the user can reorder. Its parameter is how many places to move by, -1 being up.
+    public ICommand? MoveCommand { get; set; }
 
     private static string FormatDate(DateTimeOffset date) => date == default ? string.Empty : date.ToLocalTime().ToString("g");
 }

@@ -147,7 +147,8 @@ public static class ListViewExtensions
         ApplyAlternatingToRealizedRows(listViewBase);
     }
 
-    private static void ApplyAlternatingToRealizedRows(ListViewBase listViewBase)
+    // Also for a list whose rows were moved: those between keep the look of their old places.
+    internal static void ApplyAlternatingToRealizedRows(ListViewBase listViewBase)
     {
         if (GetAlternateBackground(listViewBase) is not { } evenBackground) return;
         // The theme-bound brush is re-read from the current theme so the new values apply to rows already on screen.

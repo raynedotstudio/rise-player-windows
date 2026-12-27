@@ -2,8 +2,6 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
-
 use super::entity::{self, read_track};
 use super::{id_of, TRACK_PREFIX};
 use crate::error::CoreResult;
@@ -16,12 +14,12 @@ use crate::text::{is_blank, owned, time_ms, year_of};
 
 const MOST_SECTIONS: usize = 12;
 
-/// The listener's library, by kind.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct Library {
+/// A page of the playlists in the listener's library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlaylistPage {
     pub playlists: Vec<Item>,
-    pub albums: Vec<Item>,
-    pub artists: Vec<Item>,
+    /// How many entries the page had, with those that could not be read.
+    pub count: usize,
 }
 
 fn first_image(element: Node<'_>) -> Option<String> {
@@ -157,6 +155,25 @@ pub fn parse_library_tracks(json: &[u8]) -> CoreResult<Vec<Item>> {
 
 fn library_tracks(root: Node<'_>) -> Node<'_> {
     root.path(&["data", "me", "library", "tracks"])
+}
+
+/// A page of the library's playlists; `None` when the answer has no library in it.
+pub fn parse_playlists(json: &[u8]) -> Option<PlaylistPage> {
+    let root = parse(json).ok()?;
+    let library = Node::of(&root)
+        .path(&["data", "me", "libraryV3"])
+        .present()?;
+    if !library.has("items") {
+        return None;
+    }
+    Some(PlaylistPage {
+        playlists: library
+            .list("items")
+            .filter_map(|entry| read_wrapped(entry.object("item")))
+            .filter(|item| item.kind == ItemKind::Playlist)
+            .collect(),
+        count: library.list("items").count(),
+    })
 }
 
 // Home and library lists wrap each item in an object that says what it is.

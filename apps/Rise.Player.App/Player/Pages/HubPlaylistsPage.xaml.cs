@@ -146,7 +146,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         ShowCards();
     }
 
-    // The playlists in the listener's Apple Music library are shown among their own.
+    // The playlists in the listener's library on a streaming service are shown among their own.
     private async Task RefreshStreamedAsync()
     {
         streamedCts?.Cancel();
@@ -154,7 +154,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         try
         {
             // Both the question and the sign-in are answered from disk.
-            var wanted = await Task.Run(() => StreamingLibraryStore.HasAppleMusic);
+            var wanted = await Task.Run(() => StreamingLibraryStore.HasService);
             var playlists = wanted ? await StreamingShell.Client.LibraryPlaylistsAsync(cts.Token) : [];
             if (cts.IsCancellationRequested) return;
             // Without an answer the ones already shown stay.

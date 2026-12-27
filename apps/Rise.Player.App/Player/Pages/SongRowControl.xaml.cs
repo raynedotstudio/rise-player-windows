@@ -103,7 +103,10 @@ public sealed partial class SongRowControl : UserControl
         get => entry;
         set
         {
+            // A row that is given another song may have moved away from under the pointer.
+            if (isHovered && !ReferenceEquals(entry, value)) SetHovered(false);
             entry = value;
+            MoveColumn.Width = value?.MoveCommand is null ? new GridLength(0) : MoveWidth;
             UpdateText();
         }
     }
@@ -124,6 +127,7 @@ public sealed partial class SongRowControl : UserControl
         row.TitleText.Foreground = brush;
         row.TrackNumberText.Foreground = brush;
         row.RowPlayButton.Foreground = brush;
+        row.ColourMoveButtons();
         row.DurationText.Foreground = brush;
         row.GenreText.Foreground = brush;
         row.YearText.Foreground = brush;
@@ -177,13 +181,17 @@ public sealed partial class SongRowControl : UserControl
 
     private void OnRowPointerReleased(object sender, PointerRoutedEventArgs e) => RootGridTranslateTransform.Y = 0;
 
-    // Hovering animates in the play button (zoom + fade), replacing either the art or the track number.
-    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => ShowPlayButton(true);
+    private bool isHovered;
 
-    private void OnRowPointerExited(object sender, PointerRoutedEventArgs e) => ShowPlayButton(false);
+    // Hovering animates in the play button (zoom + fade), replacing either the art or the track number, and the move
+    // buttons of a list that can be reordered.
+    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => SetHovered(true);
 
-    private void ShowPlayButton(bool show)
+    private void OnRowPointerExited(object sender, PointerRoutedEventArgs e) => SetHovered(false);
+
+    private void SetHovered(bool show)
     {
+        isHovered = show;
         if (HasArt)
         {
             ArtImage.Opacity = show ? 0 : 1;
@@ -193,13 +201,45 @@ public sealed partial class SongRowControl : UserControl
         {
             TrackNumberText.Opacity = show ? 0 : 0.7;
         }
-        AnimatePlayButton(show);
+        if (show && entry?.MoveCommand is not null && MoveButtons is null)
+        {
+            FindName(nameof(MoveButtons));
+            ColourMoveButtons();
+        }
+        ShowWhatCanMove();
+        AnimateButtons(show);
+    }
+
+    private void ColourMoveButtons()
+    {
+        if (MoveButtons is null || TextBrush is not { } brush) return;
+        MoveUpButton.Foreground = brush;
+        MoveDownButton.Foreground = brush;
+    }
+
+    // The first song cannot go up, nor the last one down.
+    private void ShowWhatCanMove()
+    {
+        if (MoveButtons is null) return;
+        MoveButtons.IsHitTestVisible = isHovered;
+        MoveUpButton.IsEnabled = entry?.MoveCommand?.CanExecute(-1) == true;
+        MoveDownButton.IsEnabled = entry?.MoveCommand?.CanExecute(1) == true;
+    }
+
+    private void OnMoveUpClick(object sender, RoutedEventArgs e) => Move(-1);
+
+    private void OnMoveDownClick(object sender, RoutedEventArgs e) => Move(1);
+
+    private void Move(int places)
+    {
+        entry?.MoveCommand?.Execute(places);
+        ShowWhatCanMove();
     }
 
     // The page that built the list decides what playing a song means, through the entry's command.
     private void OnPlayClick(object sender, RoutedEventArgs e) => entry?.PlayCommand?.Execute(null);
 
-    private void AnimatePlayButton(bool show)
+    private void AnimateButtons(bool show)
     {
         var duration = new Duration(TimeSpan.FromMilliseconds(140));
         var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase
@@ -212,9 +252,13 @@ public sealed partial class SongRowControl : UserControl
         var targetOpacity = show ? 1.0 : 0.0;
 
         var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        AddAnimation(sb, RowPlayButton, "Opacity", targetOpacity, duration, ease);
-        AddAnimation(sb, RowPlayScale, "ScaleX", targetScale, duration, ease);
-        AddAnimation(sb, RowPlayScale, "ScaleY", targetScale, duration, ease);
+        Button[] buttons = MoveButtons is null ? [RowPlayButton] : [RowPlayButton, MoveUpButton, MoveDownButton];
+        foreach (var button in buttons)
+        {
+            AddAnimation(sb, button, "Opacity", targetOpacity, duration, ease);
+            AddAnimation(sb, button.RenderTransform, "ScaleX", targetScale, duration, ease);
+            AddAnimation(sb, button.RenderTransform, "ScaleY", targetScale, duration, ease);
+        }
         sb.Play();
     }
 
@@ -271,6 +315,7 @@ public sealed partial class SongRowControl : UserControl
     }
 
     private const double LeastLengthWidth = 54;
+    private static readonly GridLength MoveWidth = new(76);
     private static readonly GridLength Shared = new(1, GridUnitType.Star);
     private static readonly GridLength YearWidth = new(56);
 

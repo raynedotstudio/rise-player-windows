@@ -449,6 +449,72 @@ fn signed_out_links_say_what_to_do() {
 }
 
 #[test]
+fn spotify_playlists_are_read_page_by_page() {
+    let stage = Stage::spotify();
+    stage.reply_with(|request| {
+        let body: Value = serde_json::from_slice(&request.body).ok()?;
+        if body["operationName"] != "libraryV3" {
+            return None;
+        }
+        let offset = body["variables"]["offset"].as_u64()?;
+        let ids = if offset == 0 { 0..50 } else { 50..53 };
+        let items: Vec<Value> = ids
+            .map(|id| {
+                json!({ "item": {
+                    "__typename": "PlaylistResponseWrapper",
+                    "_uri": format!("spotify:playlist:{id:022}"),
+                    "data": { "name": format!("Mix {id}"), "ownerV2": { "data": { "name": "Me" } } },
+                } })
+            })
+            .collect();
+        Some((200, json!({ "data": { "me": { "libraryV3": { "items": items } } } }).to_string()))
+    });
+    let client = Arc::clone(&stage.client);
+    let playlists = stage
+        .run(async move { client.library_playlists().await })
+        .expect("an answer");
+    assert_eq!(playlists.len(), 53);
+    assert_eq!(playlists[52].title, "Mix 52");
+}
+
+#[test]
+fn apples_favourites_are_read_from_their_playlist() {
+    let stage = Stage::apple();
+    let playlists = json!({ "data": [
+        { "id": "p.one", "attributes": { "name": "Mine" } },
+        { "id": "p.two", "attributes": { "name": "Any name", "tags": ["favorited"] } },
+    ] });
+    let songs = json!({ "data": [{ "id": "i.1", "type": "library-songs", "attributes": {
+        "name": "Loved", "artistName": "Sky", "albumName": "Blue", "durationInMillis": 1000,
+        "playParams": { "id": "i.1", "kind": "song", "catalogId": "123" },
+    } }] });
+    stage.reply("tags", 200, playlists);
+    stage.reply("p.two/tracks", 200, songs);
+    let client = Arc::clone(&stage.client);
+    let liked = stage
+        .run(async move { client.liked_on_service().await })
+        .expect("an answer");
+    assert_eq!(liked.len(), 1);
+    assert_eq!(
+        (liked[0].path.as_str(), liked[0].title.as_str()),
+        ("applemusic://song/123", "Loved")
+    );
+
+    // Without an answer nothing is known, which is not the same as no favourites.
+    stage.reply("p.two/tracks", 500, "");
+    let client = Arc::clone(&stage.client);
+    assert!(stage
+        .run(async move { client.liked_on_service().await })
+        .is_none());
+    let nobody = Stage::new();
+    let client = Arc::clone(&nobody.client);
+    assert_eq!(
+        nobody.run(async move { client.liked_on_service().await }),
+        Some(Vec::new())
+    );
+}
+
+#[test]
 fn a_dropped_question_abandons_its_request() {
     let stage = Stage::apple();
     let client = Arc::clone(&stage.client);

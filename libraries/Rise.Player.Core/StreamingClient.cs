@@ -399,7 +399,14 @@ public sealed class StreamingClient : IDisposable
     /// <summary>The cover of a song that is or was in the fused library.</summary>
     public string? LibraryCover(string path) => client.Call("libraryCover", At(path), Json.String);
 
-    /// <summary>The playlists in the listener's Apple Music library, in Apple's order.</summary>
+    /// <summary>
+    /// The songs the listener has liked on the service they are signed in to: Spotify's Liked Songs, or Apple Music's
+    /// favourites. Empty when signed out, and null when that is not known for now.
+    /// </summary>
+    public async Task<PlaylistSong[]?> LikedSongsAsync(CancellationToken cancellationToken = default) =>
+        await AskAsync("likedSongs", null, Json.PlaylistSongArray, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The playlists in the listener's library on the service they are signed in to, in its order.</summary>
     public async Task<IReadOnlyList<StreamingHomeItem>?> LibraryPlaylistsAsync(CancellationToken cancellationToken = default) =>
         await AskAsync("libraryPlaylists", null, Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false);
 

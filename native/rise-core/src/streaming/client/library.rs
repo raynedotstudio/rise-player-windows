@@ -9,9 +9,11 @@ use serde_json::json;
 use super::net::Request;
 use super::{Answer, Client, Failure, SearchCategory};
 use crate::cd_metadata::{parse_disc_lookup, LookupRelease};
+use crate::playlists::service::PlaylistSong;
 use crate::streaming::apple::library as apple;
+use crate::streaming::apple::link::queue_path;
 use crate::streaming::covers::{self, CoverSource};
-use crate::streaming::model::{LibrarySong, Provider};
+use crate::streaming::model::{Item, LibrarySong, Provider, Track};
 use crate::streaming::quality::single_file_of;
 use crate::streaming::spotify::home as spotify;
 use crate::text::encode_component;
@@ -19,6 +21,7 @@ use crate::text::encode_component;
 const MOST_SONGS: usize = 20_000;
 const APPLE_PAGE: usize = 100;
 const SPOTIFY_PAGE: usize = 50;
+const MOST_PLAYLISTS: usize = 1000;
 /// Spotify limits how fast the web player's token may ask; this keeps well inside it.
 const SPOTIFY_PAUSE_MS: u64 = 250;
 
@@ -28,6 +31,28 @@ pub struct CoverAnswer {
     /// Whether the service could be asked at all.
     pub answered: bool,
     pub cover: Option<String>,
+}
+
+fn as_liked(song: &LibrarySong) -> PlaylistSong {
+    PlaylistSong {
+        path: song.path.clone(),
+        title: song.title.clone(),
+        artist: song.artist.clone(),
+        album: song.album.clone(),
+        artwork_url: song.artwork_url.clone(),
+        duration_ms: song.duration_ms,
+    }
+}
+
+fn as_favourite(song: Track) -> Option<PlaylistSong> {
+    Some(PlaylistSong {
+        path: queue_path(song.apple_music_id.as_deref()?)?,
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        artwork_url: song.artwork_url,
+        duration_ms: song.duration,
+    })
 }
 
 impl Client {
@@ -81,6 +106,69 @@ impl Client {
         songs.retain(|song| known.insert(song.path.clone()));
         songs.truncate(MOST_SONGS);
         Ok(Some(songs))
+    }
+
+    /// Every playlist in the library of the service the listener is signed in to; `None` when there
+    /// was no answer.
+    pub async fn library_playlists(self: &Arc<Self>) -> Option<Vec<Item>> {
+        match self.signed_in_provider()? {
+            Provider::AppleMusic => self.apple_library_playlists().await,
+            Provider::Spotify => self.spotify_library_playlists().await,
+        }
+    }
+
+    /// The songs the listener has marked as liked on the service they are signed in to: Spotify's
+    /// Liked Songs, or Apple Music's favourites. None of them once signed out; `None` when that is not
+    /// known for now.
+    pub async fn liked_on_service(self: &Arc<Self>) -> Option<Vec<PlaylistSong>> {
+        match self.signed_in_provider() {
+            None => Some(Vec::new()),
+            // Spotify's library is its Liked Songs, which are here already.
+            Some(Provider::Spotify) => {
+                let songs = self.fused_songs()?;
+                Some(songs.songs.iter().map(as_liked).collect())
+            }
+            Some(Provider::AppleMusic) => {
+                let songs = self.apple_favourites().await?;
+                Some(songs.into_iter().filter_map(as_favourite).collect())
+            }
+        }
+    }
+
+    async fn spotify_library_playlists(self: &Arc<Self>) -> Option<Vec<Item>> {
+        let session = self.renewed_session(Provider::Spotify).await?;
+        let mut playlists: Vec<Item> = Vec::new();
+        for offset in (0..MOST_PLAYLISTS).step_by(SPOTIFY_PAGE) {
+            if offset > 0 {
+                self.net.pause(SPOTIFY_PAUSE_MS).await;
+            }
+            // The playlists inside folders are listed with the rest. The folders are too, and skipped.
+            let variables = json!({
+                "filters": ["Playlists"],
+                "order": null,
+                "textFilter": "",
+                "features": [],
+                "limit": SPOTIFY_PAGE,
+                "offset": offset,
+                "flatten": true,
+                "expandedFolders": [],
+                "folderUri": null,
+                "includeFoldersWhenFlattening": true,
+            });
+            let answer = self.spotify_or_none(&session, "libraryV3", variables).await;
+            let page = answer.and_then(|json| spotify::parse_playlists(&json));
+            let Some(page) = page else {
+                self.net.log("Could not read the Spotify playlists.");
+                return None;
+            };
+            playlists.extend(page.playlists);
+            if page.count < SPOTIFY_PAGE {
+                break;
+            }
+        }
+        let mut known = HashSet::new();
+        playlists.retain(|playlist| known.insert(playlist.id.clone()));
+        Some(playlists)
     }
 
     /// Looks up an album's cover in Apple Music's catalogue, for a song whose service gave none that

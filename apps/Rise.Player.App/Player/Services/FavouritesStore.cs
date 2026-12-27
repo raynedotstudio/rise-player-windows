@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Rise.Library.Native;
 
@@ -11,6 +12,7 @@ namespace Rise.App.Player.Services;
 internal static class FavouritesStore
 {
     private static IUiDispatcher? dispatcher;
+    private static CancellationTokenSource? following;
     private static volatile IReadOnlySet<string> paths = new HashSet<string>();
 
     /// <summary>Raised on the UI thread after a song was added, moved or removed.</summary>
@@ -33,6 +35,38 @@ internal static class FavouritesStore
             catch (Exception ex)
             {
                 AppLog.Append("settings.log", $"Could not open the favourites: {ex}");
+            }
+            uiDispatcher.Enqueue(() =>
+            {
+                StreamingLibraryStore.Changed += (_, _) => Follow();
+                StreamingSessionStore.SessionChanged += (_, _) => uiDispatcher.Enqueue(Follow);
+                Follow();
+            });
+        });
+    }
+
+    // The songs liked on the streaming service are among the favourites. Call on the UI thread.
+    private static void Follow()
+    {
+        // With streaming off they stay as they are.
+        if (!PlayerSettingsStore.Instance.StreamingEnabled) return;
+        following?.Cancel();
+        var cts = following = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var liked = await StreamingShell.Client.LikedSongsAsync(cts.Token);
+                if (liked is null || cts.IsCancellationRequested) return;
+                if (PlaylistStore.Instance.FollowFavourites(liked)) Reload();
+            }
+            catch (OperationCanceledException)
+            {
+                // A later change is being followed.
+            }
+            catch (Exception ex)
+            {
+                AppLog.Append("streaming.log", $"Could not add the liked songs to the favourites: {ex.Message}");
             }
         });
     }

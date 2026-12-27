@@ -204,7 +204,8 @@ public sealed partial class CollectionDetailsPage : UserControl
         tracks = entries;
         // The play button on each row starts the song the same way a click on the row does.
         foreach (var track in tracks) track.PlayCommand = new RelayCommand(() => PlaySong(track));
-        ItemList.ItemsSource = tracks;
+        if (savedPlaylist is null) ItemList.ItemsSource = tracks;
+        else ShowMovableTracks();
         ShowPlaylistEmpty(isPlaylist && tracks.Length == 0);
         StatsText.Text = Stats();
     }

@@ -48,6 +48,7 @@ public sealed partial class CollectionDetailsPage
         OptionsButton.Flyout = BuildSavedOptionsMenu();
         OptionsButton.Visibility = Visibility.Visible;
         ItemList.RightTapped += OnSavedItemRightTapped;
+        LetTracksMove();
         isFavourites = PlaylistStore.Instance.IsFavourites(playlist);
         if (!isFavourites) return;
         Loaded += (_, _) => FavouritesStore.Changed += OnFavouritesChanged;
@@ -75,7 +76,8 @@ public sealed partial class CollectionDetailsPage
         ItemList.RightTapped += OnStreamingItemRightTapped;
     }
 
-    private void OnFavouritesChanged(object? sender, EventArgs e) => Reload();
+    // Moving a song here changes them too, which this page shows already.
+    private void OnFavouritesChanged(object? sender, EventArgs e) => viewModel.Run(ReloadIfChangedAsync);
 
     // A saved playlist only; every edit and share of a playlist file goes through this.
     private SavedPlaylist Saved => savedPlaylist ?? throw new InvalidOperationException("Only a saved playlist can be edited.");
@@ -145,8 +147,13 @@ public sealed partial class CollectionDetailsPage
     {
         var paths = playPaths;
         var rows = await PlaylistRowsAsync(paths);
-        // The playlist itself was changed meanwhile, which shows its songs again too.
-        if (!IsLoaded || !ReferenceEquals(paths, playPaths) || loadCts is not { IsCancellationRequested: false } load) return;
+        if (!IsLoaded || loadCts is not { IsCancellationRequested: false } load) return;
+        // The playlist itself was changed meanwhile.
+        if (!ReferenceEquals(paths, playPaths))
+        {
+            ShowChangesSoon();
+            return;
+        }
         ShowTracks(rows);
         PlaylistCover.Refresh();
         ShowFeaturedArtists(load.Token);
@@ -507,8 +514,8 @@ public sealed partial class CollectionDetailsPage
         if (LibraryContextMenu.FindEntry(e.OriginalSource) is not { } entry) return;
         var index = Array.IndexOf(tracks, entry);
         if (index < 0) return;
-        var up = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, -1)));
-        var down = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => EditSaved(() => viewModel.MovePlaylistEntryAsync(Saved, index, 1)));
+        var up = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemUp.Text"), Icons.MoveUp, index > 0, () => MoveTrack(entry, -1));
+        var down = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_MovePlaylistItemDown.Text"), Icons.MoveDown, index < tracks.Length - 1, () => MoveTrack(entry, 1));
         var remove = LibraryContextMenu.PlaylistItem(Strings.Get("Menu_RemoveFromPlaylist.Text"), Icons.Delete, enabled: true, () => EditSaved(() => viewModel.RemovePlaylistEntryAsync(Saved, index)));
         // Every song of the favourites has Remove from favourites already.
         LibraryContextMenu.Show(e, ItemList, LibraryHubKind.Songs, viewModel, RaiseShowAlbum, RaiseShowArtist, removeFromRecent: null,
@@ -522,6 +529,8 @@ public sealed partial class CollectionDetailsPage
     // Applies a playlist edit, then reloads so the list, counts and covers match the file on disk.
     private void EditSaved(Func<Task> edit) => viewModel.Run(async () =>
     {
+        // The edit names a song by its place, which moves still being saved would change.
+        await savingMoves;
         await edit();
         // The favourites say so themselves.
         if (!isFavourites) Reload();

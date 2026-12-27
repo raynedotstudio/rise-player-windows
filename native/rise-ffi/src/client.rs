@@ -859,6 +859,8 @@ impl Question<'_> {
                 self.run(async move { c.account(provider).await })
             }
             "libraryPlaylists" => self.run(async move { c.library_playlists().await }),
+            // What the service has as liked, or as favourites. Null while that is not known.
+            "likedSongs" => self.run(async move { c.liked_on_service().await }),
             "spotifyPlan" => {
                 let session: Session = a.get("session")?;
                 self.run(async move { c.spotify_plan(&session).await })

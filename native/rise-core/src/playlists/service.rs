@@ -1,6 +1,6 @@
 //! The listener's playlists: the list of them in the settings, and what is done with their files.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -62,6 +62,8 @@ const FAVOURITES: &str = "Favourites.m3u8";
 /// What the streamed songs in the playlists are called, as a playlist's file holds only paths. The
 /// favourites were the first to have it, which its name is from.
 const SONG_DETAILS: &str = ".favourites.json";
+/// Which of the favourites are there because a streaming service has them as liked.
+const FOLLOWED: &str = ".followed-favourites.json";
 
 /// A song to keep in a playlist. The details matter only for one without a file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +75,16 @@ pub struct PlaylistSong {
     pub album: String,
     pub artwork_url: Option<String>,
     pub duration_ms: i64,
+}
+
+/// The liked songs of a streaming service, among the favourites. Paths are in lower case.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Followed {
+    /// Those that were added for the service, and go when it no longer has them.
+    added: BTreeSet<String>,
+    /// Those the listener took out again, which do not come back.
+    removed: BTreeSet<String>,
 }
 
 /// Reads a playlist's file, with reasons a listener can be shown.
@@ -316,6 +328,65 @@ impl<'a> Playlists<'a> {
         self.save_favourites(&kept, Vec::new())
     }
 
+    /// Makes the favourites have the songs a streaming service has as liked, besides the listener's
+    /// own. A liked song the listener takes out stays out. Gives whether anything changed.
+    pub fn follow_favourites(&self, liked: Vec<PlaylistSong>) -> CoreResult<bool> {
+        let _changing = lock(&CHANGING);
+        let file = self.folder.join(FOLLOWED);
+        let before: Followed =
+            serde_json::from_slice(&std::fs::read(&file).unwrap_or_default()).unwrap_or_default();
+        let mut paths = self.favourite_paths()?;
+        let mut here: HashSet<String> = paths.iter().map(|path| path.to_lowercase()).collect();
+
+        let mut now = Followed::default();
+        // One that was added for the service and is gone was taken out by the listener. One that they
+        // added themselves later is theirs.
+        let taken_out = before.added.iter().filter(|path| !here.contains(*path));
+        now.removed.extend(taken_out.cloned());
+        let still_out = before.removed.iter().filter(|path| !here.contains(*path));
+        now.removed.extend(still_out.cloned());
+
+        let wanted: HashSet<String> = liked.iter().map(|song| song.path.to_lowercase()).collect();
+        let is_stale = |path: &str| before.added.contains(path) && !wanted.contains(path);
+        let count = paths.len();
+        paths.retain(|path| !is_stale(&path.to_lowercase()));
+        let mut has_changed = paths.len() != count;
+        now.added = before
+            .added
+            .iter()
+            .filter(|path| here.contains(*path))
+            .cloned()
+            .collect();
+        now.added.retain(|path| wanted.contains(path));
+
+        // Services list the newest first, so new ones go before the others.
+        let place = paths
+            .iter()
+            .position(|path| now.added.contains(&path.to_lowercase()))
+            .unwrap_or(paths.len());
+        let new: Vec<PlaylistSong> = liked
+            .into_iter()
+            .filter(|song| {
+                let path = song.path.to_lowercase();
+                !path.trim().is_empty() && !now.removed.contains(&path) && here.insert(path)
+            })
+            .collect();
+        now.added
+            .extend(new.iter().map(|song| song.path.to_lowercase()));
+        has_changed |= !new.is_empty();
+        paths.splice(place..place, new.iter().map(|song| song.path.clone()));
+
+        if has_changed {
+            self.save_favourites(&paths, new)?;
+        }
+        if now != before {
+            let json = serde_json::to_vec(&now).unwrap_or_default();
+            std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
+            write_atomic(&file, &json)?;
+        }
+        Ok(has_changed)
+    }
+
     fn save_favourites(&self, paths: &[String], new: Vec<PlaylistSong>) -> CoreResult<()> {
         std::fs::create_dir_all(&self.folder).map_err(|e| CoreError::io(&self.folder, e))?;
         save(&self.favourites_file().to_string_lossy(), paths, None)?;
@@ -458,12 +529,13 @@ fn append(playlist: &SavedPlaylist, tracks: Vec<String>) -> CoreResult<()> {
     })
 }
 
-/// Changes a track's place with the one `offset` places on; nothing when there is none.
+/// Moves a track `offset` places on, the ones between closing up; nothing when there is no such place.
 pub fn move_entry(playlist: &SavedPlaylist, index: usize, offset: isize) -> CoreResult<()> {
     edit(playlist, |entries| {
         if let Some(target) = index.checked_add_signed(offset) {
             if index < entries.len() && target < entries.len() {
-                entries.swap(index, target);
+                let entry = entries.remove(index);
+                entries.insert(target, entry);
             }
         }
     })
@@ -598,6 +670,10 @@ mod tests {
         move_entry(&mine, 0, -1).expect("nowhere to go");
         move_entry(&mine, 2, 1).expect("nowhere to go");
         assert_eq!(entries(&mine).expect("read"), [&*b, &*a, &*c]);
+        move_entry(&mine, 0, 2).expect("moved");
+        assert_eq!(entries(&mine).expect("read"), [&*a, &*c, &*b]);
+        move_entry(&mine, 2, -2).expect("moved");
+        assert_eq!(entries(&mine).expect("read"), [&*b, &*a, &*c]);
         remove_entry(&mine, 1).expect("removed");
         remove_entry(&mine, 9).expect("not there");
         assert_eq!(entries(&mine).expect("read"), [b, c]);
@@ -697,6 +773,50 @@ mod tests {
             (summaries[0].track_count, summaries[0].duration_ms),
             (2, 1000)
         );
+    }
+
+    #[test]
+    fn favourites_follow_what_a_service_has_as_liked() {
+        let stage = Stage::new("followed");
+        let playlists = stage.playlists();
+        let song = |id: &str| PlaylistSong {
+            path: format!("spotify:track:{id:a<22}"),
+            title: id.to_owned(),
+            ..PlaylistSong::default()
+        };
+        let follow = |ids: &[&str]| {
+            let songs = ids.iter().map(|id| song(id)).collect();
+            playlists.follow_favourites(songs).expect("followed")
+        };
+        let now = || {
+            let paths = playlists.favourite_paths().expect("paths");
+            let ids = paths
+                .iter()
+                .map(|path| path[14..].trim_end_matches('a').to_owned());
+            ids.collect::<Vec<_>>().join(" ")
+        };
+        playlists
+            .add_favourites(vec![song("own"), song("both")])
+            .expect("added");
+        assert!(follow(&["x", "both", "y"]));
+        assert_eq!(now(), "own both x y");
+        assert!(!follow(&["x", "both", "y"]));
+        // A new one goes before the ones the service had. One it no longer has goes.
+        assert!(follow(&["z", "x"]));
+        assert_eq!(now(), "own both z x");
+        // The listener's say is final.
+        playlists
+            .remove_favourites(&[song("x").path])
+            .expect("removed");
+        assert!(!follow(&["z", "x"]));
+        assert_eq!(now(), "own both z");
+        // Signing out takes the service's along, but for one the listener added again themselves.
+        playlists.add_favourites(vec![song("x")]).expect("added");
+        assert!(follow(&[]));
+        assert_eq!(now(), "own both x");
+        assert!(follow(&["z", "x"]));
+        assert!(follow(&[]));
+        assert_eq!(now(), "own both x");
     }
 
     #[test]

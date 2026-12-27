@@ -2807,7 +2807,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public Task ExportPlaylistAsync(SavedPlaylist playlist, string destinationPath) =>
         WithPlaylistsAsync(playlists => playlists.Export(playlist, destinationPath), "Vm_Playlist_Export_Failed.Text");
 
-    // Moves one entry by offset (-1 up, +1 down). Out-of-range moves are ignored.
+    // Moves one entry by offset places (-1 up, +1 down). Out-of-range moves are ignored.
     public Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset) =>
         EditEntriesAsync(playlist, playlists => playlists.MoveEntry(playlist, index, offset), "Vm_Playlist_Edit_Failed.Text");
 

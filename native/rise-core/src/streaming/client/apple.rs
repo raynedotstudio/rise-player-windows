@@ -29,6 +29,7 @@ const MOST_ALBUM_VIDEOS: usize = 24;
 const MOST_KNOWN_VIDEOS: usize = 2048;
 const PLAYLISTS_PER_PAGE: usize = 100;
 const MOST_PLAYLISTS: usize = 1000;
+const MOST_FAVOURITES: usize = 10_000;
 
 /// The country's catalogue to ask: the account's, since that is what it can play. Without one,
 /// `fallback` (what a link names, say) or the default.
@@ -356,7 +357,7 @@ impl Client {
     }
 
     /// Every playlist in the listener's library, in Apple's order; `None` when there was no answer.
-    pub async fn library_playlists(&self) -> Option<Vec<Item>> {
+    pub(super) async fn apple_library_playlists(&self) -> Option<Vec<Item>> {
         let session = self.usable(Provider::AppleMusic)?;
         let storefront = storefront_of(Some(&session), None);
         let mut playlists = Vec::new();
@@ -382,6 +383,41 @@ impl Client {
             }
         }
         Some(playlists)
+    }
+
+    /// The songs the listener has made favourites, in Apple's order; `None` when there was no
+    /// complete answer.
+    pub(super) async fn apple_favourites(&self) -> Option<Vec<Track>> {
+        let session = self.usable(Provider::AppleMusic)?;
+        let mut playlist = None;
+        for offset in (0..MOST_PLAYLISTS).step_by(PLAYLISTS_PER_PAGE) {
+            let path = format!(
+                "me/library/playlists?limit={PLAYLISTS_PER_PAGE}&offset={offset}&extend%5Blibrary-playlists%5D=tags"
+            );
+            let json = match self.apple(&session, &path).await {
+                Ok(Some(json)) => json,
+                // Asking past the last playlist fails.
+                Ok(None) if offset > 0 => break,
+                _ => return None,
+            };
+            let (found, count) = api::parse_favourites_playlist(&json);
+            playlist = found;
+            if playlist.is_some() || count < PLAYLISTS_PER_PAGE {
+                break;
+            }
+        }
+        // There is no such playlist before the first favourite.
+        let Some(playlist) = playlist else {
+            return Some(Vec::new());
+        };
+        let mut songs = Vec::new();
+        let mut next = Some(format!("me/library/playlists/{playlist}/tracks?limit=100"));
+        while let Some(path) = next.filter(|_| songs.len() < MOST_FAVOURITES) {
+            let page = api::parse_tracks(&self.apple(&session, &path).await.ok()??);
+            songs.extend(page.tracks);
+            next = page.next;
+        }
+        Some(songs)
     }
 
     /// The catalogue id of a song in the listener's library: the one Apple names, or else the same

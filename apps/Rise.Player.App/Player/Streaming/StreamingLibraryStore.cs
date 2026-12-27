@@ -73,8 +73,8 @@ internal static class StreamingLibraryStore
 
     private static bool IsOn => PlayerSettingsStore.Instance.StreamingEnabled;
 
-    /// <summary>True while the library has Apple Music's songs, and so its playlists, in it.</summary>
-    internal static bool HasAppleMusic => IsOn && StreamingSessionStore.SignedInProvider == StreamingProvider.AppleMusic;
+    /// <summary>True while the library has a service's songs, and so its playlists, in it.</summary>
+    internal static bool HasService => IsOn && StreamingSessionStore.SignedInProvider is not null;
 
     private static void OnLibraryChanged(object? sender, EventArgs e)
     {
