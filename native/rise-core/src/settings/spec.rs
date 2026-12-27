@@ -101,7 +101,8 @@ static SPECS: &[(&str, Spec)] = &[
     ("Player.StartInContentHub", Spec::Bool(true)),
     ("Player.NoticeTimeoutSeconds", int(5, 0, 60)),
     ("Player.Controls.ShowWhenPaused", Spec::Bool(true)),
-    ("Player.Controls.DismissSeconds", int(3, 0, 60)),
+    // 0 is never, and -1 as soon as the pointer leaves the window.
+    ("Player.Controls.DismissSeconds", int(3, -1, 60)),
     ("Player.TimeOnSeekBar", Spec::Bool(false)),
     ("Player.ShuffleRepeatInQueue", Spec::Bool(true)),
     ("Player.AudioDevice", Spec::Text("")),

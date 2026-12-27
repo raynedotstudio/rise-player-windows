@@ -488,7 +488,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     private const double ControlsLiftGap = 12;
-    private static readonly TimeSpan LeaveGrace = TimeSpan.FromSeconds(2);
 
     private double ControlsHeight => ControlsSurface.ActualHeight > 0 ? ControlsSurface.ActualHeight : 116;
 
@@ -534,8 +533,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             IsPlaying: ViewModel.IsPlaying,
             ControlsShowWhenPaused: PlayerSettingsStore.Instance.ControlsShowWhenPaused,
             PointerInside: pointerInside,
-            Leaving: !pointerInside && leftTimestamp != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(leftTimestamp) < LeaveGrace,
-            Active: dismissSeconds == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(lastInteraction) < TimeSpan.FromSeconds(dismissSeconds),
+            Leaving: !pointerInside && leftTimestamp != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(leftTimestamp) < ControlsRevealPolicy.LeaveGrace(dismissSeconds),
+            Active: ControlsRevealPolicy.StaysFor(dismissSeconds) is not { } stay || System.Diagnostics.Stopwatch.GetElapsedTime(lastInteraction) < stay,
             KeyboardControls: keyboardControls,
             TouchControls: touchControls,
             KeyboardFocus: keyboardControls && FocusedElement() is Control { FocusState: FocusState.Keyboard },

@@ -2295,10 +2295,19 @@ Song by {1}</value>
     <value>Dismiss controls after</value>
   </data>
   <data name="Settings_DismissControlsAfter.Description" xml:space="preserve">
-    <value>How long the on-screen controls stay up after your last interaction</value>
+    <value>How long the on-screen controls stay up after your last interaction. At 0 seconds they go as soon as the mouse leaves the window</value>
   </data>
   <data name="Settings_DismissNever.Content" xml:space="preserve">
     <value>Never</value>
+  </data>
+  <data name="Settings_Dismiss0s.Content" xml:space="preserve">
+    <value>0 seconds</value>
+  </data>
+  <data name="Settings_Dismiss1s.Content" xml:space="preserve">
+    <value>1 second</value>
+  </data>
+  <data name="Settings_Dismiss2s.Content" xml:space="preserve">
+    <value>2 seconds</value>
   </data>
   <data name="Settings_Dismiss3s.Content" xml:space="preserve">
     <value>3 seconds</value>

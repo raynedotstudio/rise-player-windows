@@ -2203,10 +2203,19 @@ n del dispositivo</value>
     <value>Ocultar controles después de</value>
   </data>
   <data name="Settings_DismissControlsAfter.Description" xml:space="preserve">
-    <value>Tiempo que los controles en pantalla permanecen visibles tras tu última interacción</value>
+    <value>Tiempo que los controles en pantalla permanecen visibles tras tu última interacción. Con 0 segundos desaparecen en cuanto el ratón sale de la ventana</value>
   </data>
   <data name="Settings_DismissNever.Content" xml:space="preserve">
     <value>Nunca</value>
+  </data>
+  <data name="Settings_Dismiss0s.Content" xml:space="preserve">
+    <value>0 segundos</value>
+  </data>
+  <data name="Settings_Dismiss1s.Content" xml:space="preserve">
+    <value>1 segundo</value>
+  </data>
+  <data name="Settings_Dismiss2s.Content" xml:space="preserve">
+    <value>2 segundos</value>
   </data>
   <data name="Settings_Dismiss3s.Content" xml:space="preserve">
     <value>3 segundos</value>

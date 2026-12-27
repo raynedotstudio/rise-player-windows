@@ -261,6 +261,9 @@
                     <controls:SettingsCard x:Uid="Settings_DismissControlsAfter">
                         <ComboBox x:Name="DismissControlsCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnDismissControlsSelectionChanged">
                             <ComboBoxItem Tag="0" x:Uid="Settings_DismissNever" />
+                            <ComboBoxItem Tag="-1" x:Uid="Settings_Dismiss0s" />
+                            <ComboBoxItem Tag="1" x:Uid="Settings_Dismiss1s" />
+                            <ComboBoxItem Tag="2" x:Uid="Settings_Dismiss2s" />
                             <ComboBoxItem Tag="3" x:Uid="Settings_Dismiss3s" />
                             <ComboBoxItem Tag="5" x:Uid="Settings_Dismiss5s" />
                             <ComboBoxItem Tag="10" x:Uid="Settings_Dismiss10s" />

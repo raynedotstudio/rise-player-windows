@@ -28,8 +28,10 @@
     <BuildRiseCore Condition="'$(DesignTimeBuild)' == 'true' Or '$(NoBuild)' == 'true'">false</BuildRiseCore>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Visual Studio skips a project whose inputs are unchanged, and does not know of these. -->
-    <UpToDateCheckInput Include="$(RiseNative)Cargo.*;$(RiseNative)rise-*\**\*.rs;$(RiseNative)rise-*\**\*.toml" />
+    <!-- Visual Studio skips a project whose inputs are unchanged, and does not know of these. The scripts, key and shader -->
+    <!-- are compiled into the library. -->
+    <UpToDateCheckInput Include="$(RiseNative)Cargo.*;$(RiseNative)rise-*\**\*.rs;$(RiseNative)rise-*\**\*.toml;$(RiseNative)rise-*\**\*.js;$(RiseNative)rise-*\**\*.der" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)..\..\apps\Rise.Player.App\Player\Assets\Shaders\*.glsl" />
   </ItemGroup>
 
   <Target Name="BuildRiseCore" BeforeTargets="AssignTargetPaths" Condition="'$(BuildRiseCore)' == 'true'">

@@ -1,3 +1,4 @@
+using System;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.App.Player;
 
@@ -27,6 +28,24 @@ public sealed class ControlsRevealPolicyTests
     public void ShouldReveal_IsFalse_ForIdlePlayback()
     {
         Assert.IsFalse(ControlsRevealPolicy.ShouldReveal(Idle()));
+    }
+
+    [TestMethod]
+    [DataRow(ControlsRevealPolicy.OnPointerLeave, 3, 0)]
+    [DataRow(1, 1, 1)]
+    [DataRow(2, 2, 2)]
+    [DataRow(10, 10, 2)]
+    public void Times_FollowTheSetting(int setting, int stays, int grace)
+    {
+        Assert.AreEqual(TimeSpan.FromSeconds(stays), ControlsRevealPolicy.StaysFor(setting));
+        Assert.AreEqual(TimeSpan.FromSeconds(grace), ControlsRevealPolicy.LeaveGrace(setting));
+    }
+
+    [TestMethod]
+    public void StaysFor_IsNull_ForNever()
+    {
+        Assert.IsNull(ControlsRevealPolicy.StaysFor(0));
+        Assert.AreEqual(TimeSpan.FromSeconds(2), ControlsRevealPolicy.LeaveGrace(0));
     }
 
     [TestMethod]
