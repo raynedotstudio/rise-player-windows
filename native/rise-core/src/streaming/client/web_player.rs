@@ -249,6 +249,9 @@ struct State {
     rejected: Option<Session>,
     /// Until when Spotify's web app is used, as its light page did not work.
     web_app_until: Option<Instant>,
+    /// The last song did not start on the light page. It can be a moment's trouble, such as another
+    /// device taking over, so a new one is tried before the web app, which takes far more memory.
+    is_light_in_doubt: bool,
     /// Set once the page has not been ready in time.
     is_late: bool,
     /// Why no song can play here, as the page last said.
@@ -291,6 +294,7 @@ impl Player {
             light: None,
             rejected: None,
             web_app_until: None,
+            is_light_in_doubt: false,
             is_late: false,
             unavailable: None,
             loads: HashMap::new(),
@@ -437,6 +441,7 @@ impl Client {
             // Another account may have Premium.
             state.unavailable = None;
             state.web_app_until = None;
+            state.is_light_in_doubt = false;
         }
         self.warm_up(provider, true, true);
     }
@@ -876,7 +881,9 @@ impl Client {
                 let mut state = lock(&self.player(provider).0);
                 let is_at_fault = state.light.is_some() && state.last_load == number && !is_lost;
                 if is_at_fault {
-                    state.leave_light_page();
+                    if std::mem::replace(&mut state.is_light_in_doubt, true) {
+                        state.leave_light_page();
+                    }
                     state.expect_ready();
                 }
                 is_at_fault
@@ -891,6 +898,7 @@ impl Client {
             };
             return failed(problem, why, is_lost || is_light_page_at_fault);
         }
+        lock(&self.player(provider).0).is_light_in_doubt = false;
         if let Some(at) = start_at.filter(|_| provider == Provider::AppleMusic) {
             self.seek_player(provider, at);
         }

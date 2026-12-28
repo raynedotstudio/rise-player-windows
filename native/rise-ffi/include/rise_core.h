@@ -25,6 +25,11 @@
 // come. On Linux and macOS the key is in the user's keyring or keychain.
 #define RISE_CORE_SECRETS 2
 
+// For `rise_client_open`: the core opens the web views of the services' players itself, so
+// `PlayerOrder` does not come. Not on Linux, whose web view has no DRM module. On macOS the app
+// has to run its main loop.
+#define RISE_CORE_BROWSER 4
+
 // What the client tells the shell, or asks of it.
 enum RiseClientEvent
 #ifdef __cplusplus
@@ -382,7 +387,7 @@ RiseStatus rise_call(const char *method,
 // Opens a client whose sign-ins and library are kept in `folder`, and what can be found again in
 // `cache_folder`, and writes its handle to `out`. There should be one for the whole program: it
 // remembers what the services said. `core_does` is what the shell leaves to the core: a sum of
-// `RISE_CORE_NETWORK` and `RISE_CORE_SECRETS`, or 0.
+// `RISE_CORE_NETWORK`, `RISE_CORE_SECRETS` and `RISE_CORE_BROWSER`, or 0.
 //
 // # Safety
 // The folders must be valid string arguments and `out` writable. `events` must be callable from any

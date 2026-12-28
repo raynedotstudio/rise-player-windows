@@ -21,6 +21,7 @@ mod playing_tests;
 mod recommend;
 mod saved_library;
 mod sessions;
+mod sign_in;
 mod spotify;
 #[cfg(test)]
 mod tests;
@@ -48,6 +49,7 @@ pub use pages::Picture;
 pub use playback::{DirectStream, OpenedStream, StreamFailure, StreamInfo, YtDlpInfo};
 pub use recommend::Seed;
 pub use sessions::Session;
+pub use sign_in::{SignInLook, SignInPage, SignInStage, SignInStep};
 pub use updates::Release;
 pub use web_player::{NowPlaying, Order, PlayerEvent, PlayerOpened, PlayerProblem, PlayerSettings};
 
@@ -193,6 +195,7 @@ pub struct Client {
     track_covers: Cache<Arc<Vec<u8>>>,
     apple_player: web_player::Player,
     spotify_player: web_player::Player,
+    signing_in: Mutex<sign_in::SignIn>,
     folder: PathBuf,
     cache_folder: PathBuf,
 }
@@ -252,6 +255,7 @@ impl Client {
             track_covers: Lookups::new(24),
             apple_player: web_player::Player::new(Provider::AppleMusic),
             spotify_player: web_player::Player::new(Provider::Spotify),
+            signing_in: Mutex::default(),
             folder,
             cache_folder,
         })

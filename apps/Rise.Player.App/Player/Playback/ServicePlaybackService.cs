@@ -1,33 +1,29 @@
 using System;
 using System.Threading.Tasks;
-using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
 /// <summary>
 /// Plays a streaming service's songs in full, for a signed-in listener, through the service's own web player running
-/// out of sight. The player itself is driven by the shared core (see <see cref="ServicePlayer"/>); this gives it a web
-/// view and has the words for what goes wrong. The sound is protected inside the browser, out of reach of the app
+/// out of sight. The shared core has the player and what it runs in (see <see cref="ServicePlayer"/>); this has the words
+/// for what goes wrong. The sound is protected inside the browser, out of reach of the app
 /// (Windows also silences it in loopback capture), so visualisers and the equaliser cannot work with it.
 /// </summary>
 internal abstract class ServicePlaybackService :
     IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, ICrossfadePlayback, INextItemPlayback, ISmartVolumePlayback
 {
     private readonly string service;
-    private readonly ServiceWebView view;
     private int volume = 100;
     private bool isMuted;
     private int crossfadeSeconds;
     private bool smartVolume;
     private bool disposed;
 
-    protected ServicePlaybackService(StreamingProvider provider, Panel container)
+    protected ServicePlaybackService(StreamingProvider provider)
     {
         service = StreamingProviderNames.Of(provider);
-        view = new ServiceWebView(service, container);
-        Player = StreamingShell.Client.OpenPlayer(provider, view);
-        view.Attach(Player);
+        Player = StreamingShell.Client.OpenPlayer(provider);
         Player.Completed += (_, _) => Completed?.Invoke(this, EventArgs.Empty);
         Player.Stopped += (_, stop) => Failed?.Invoke(this, stop.IsPreview
             ? $"{service} only offered a short preview. Check that your {service} subscription is active, then sign in again in Settings > Streaming services."
@@ -129,7 +125,6 @@ internal abstract class ServicePlaybackService :
         if (disposed) return;
         disposed = true;
         Player.Dispose();
-        view.Dispose();
     }
 }
 
@@ -139,7 +134,7 @@ internal abstract class ServicePlaybackService :
 /// </summary>
 internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback
 {
-    internal AppleMusicPlaybackService(Panel container) : base(StreamingProvider.AppleMusic, container) =>
+    internal AppleMusicPlaybackService() : base(StreamingProvider.AppleMusic) =>
         Player.StationSongChanged += (_, song) => NowPlayingChanged?.Invoke(this, ChangeTo(song));
 
     public event EventHandler<NowPlayingChange>? NowPlayingChanged;
@@ -159,7 +154,7 @@ internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IConti
 /// Spotify tracks (<c>spotify:track:{id}</c>), for a Premium listener. They start on the page's own player only; the
 /// listener's other Spotify apps and devices are never controlled.
 /// </summary>
-internal sealed class SpotifyPlaybackService(Panel container) : ServicePlaybackService(StreamingProvider.Spotify, container)
+internal sealed class SpotifyPlaybackService() : ServicePlaybackService(StreamingProvider.Spotify)
 {
     public override bool Plays(string path) => MediaSource.IsSpotify(path);
 

@@ -5,6 +5,7 @@ use rise_http::ProxyScript;
 use rise_system::proxy;
 
 pub use rise_system::secrets::{protect, unprotect, IS_SUPPORTED as KEEPS_SECRETS};
+pub use rise_system::web::{Browser, Happened, IS_SUPPORTED as HAS_BROWSER};
 
 /// Set when the system's settings leave the choice of a proxy to a script. The other settings are
 /// known to the HTTP client.

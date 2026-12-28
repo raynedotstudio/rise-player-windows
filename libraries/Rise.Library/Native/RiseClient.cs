@@ -45,6 +45,8 @@ public enum RiseCoreTasks : uint
     Network = 1,
     /// <summary>Encrypting the sign-ins for this user on this computer.</summary>
     Secrets = 2,
+    /// <summary>The web views the services' players run in.</summary>
+    Browser = 4,
 }
 
 /// <summary>What <see cref="RiseClient"/> needs of the platform. Called on any thread, from several at a time.</summary>
@@ -105,7 +107,7 @@ public sealed class RiseClient : IDisposable
     public event Action? LibraryStatusChanged;
 
     /// <summary>
-    /// Raised to have something done with the web view of a service's player, which <c>PlayerOrder</c> in
+    /// Raised, unless that is left to the core, to have something done with the web view of a service's player, which <c>PlayerOrder</c> in
     /// <c>rise_core.h</c> describes. A handler gives null for an order that is not its own, and otherwise a task that
     /// ends when it is done; it must not do it, or call the client, before it returns.
     /// </summary>

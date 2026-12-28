@@ -93,16 +93,17 @@
         }
     };
 
-    // Full tracks need Premium, and the browser's Widevine module.
+    // Full tracks need Premium, and the browser's DRM module: Widevine, or FairPlay in WebKit.
     const checkAccount = async (token) => {
+        const isWebKit = !(window.chrome && window.chrome.webview);
         const configurations = [{
-            initDataTypes: ['cenc'],
+            initDataTypes: [isWebKit ? 'sinf' : 'cenc'],
             audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
         }];
         try {
-            await navigator.requestMediaKeySystemAccess('com.widevine.alpha', configurations);
+            await navigator.requestMediaKeySystemAccess(isWebKit ? 'com.apple.fps' : 'com.widevine.alpha', configurations);
         } catch {
-            post({ type: 'unavailable', message: "This PC's web runtime can't play Spotify's protected audio.", premiumRequired: false });
+            post({ type: 'unavailable', message: "This computer's web runtime can't play Spotify's protected audio.", premiumRequired: false });
             return;
         }
         try {

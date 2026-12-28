@@ -24,9 +24,21 @@ chacha20poly1305 = "0.10"
 keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "crypto-rust", "tokio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "std"] }
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSJSONSerialization", "NSObject", "NSString", "NSURL", "NSURLRequest",
+] }
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+    "std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "WKScriptMessage",
+    "WKScriptMessageHandler", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration",
+] }
 
 [target.'cfg(windows)'.dependencies]
+# This version goes with the workspace's `windows`.
+webview2-com = "0.33"
 windows.workspace = true
 
 [lints]

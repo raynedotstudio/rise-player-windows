@@ -36,24 +36,3 @@ public static class SpotifyTrackUri
     /// <summary>The track's page on open.spotify.com, which anyone can open.</summary>
     public static string WebUrl(string trackId) => $"https://open.spotify.com/track/{trackId}";
 }
-
-/// <summary>The Spotify plan an account is on, as far as Rise Media Player needs to know.</summary>
-public enum SpotifyPlan
-{
-    /// <summary>Spotify did not say (a failed or refused request).</summary>
-    Unknown,
-    /// <summary>Spotify Free, or any other plan without on-demand playback through Spotify's player API.</summary>
-    Free,
-    /// <summary>Spotify Premium, which Rise needs to play Spotify songs.</summary>
-    Premium
-}
-
-/// <summary>Reads an account's plan. No I/O.</summary>
-public static class SpotifyAccountParser
-{
-    /// <summary>
-    /// The plan named by a Spotify product string, as Spotify's own clients see it (<c>premium</c>, <c>PREMIUM</c>,
-    /// <c>free</c>, <c>open</c>). Unknown when empty.
-    /// </summary>
-    public static SpotifyPlan PlanFromProduct(string? product) => Ask("spotify.planOf", With("product", product ?? ""), Json.SpotifyPlan);
-}

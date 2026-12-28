@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rise_core::extensions::store::Store;
@@ -16,8 +16,8 @@ use rise_core::lyrics::services::Service;
 use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
-    Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Session,
-    Shell,
+    Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Shell,
+    SignInLook,
 };
 use rise_core::streaming::model::Provider;
 use rise_core::tasks::Task;
@@ -31,6 +31,7 @@ use crate::abi::{
 };
 use crate::call::Args;
 use crate::system;
+use crate::system::{Browser, Happened};
 
 /// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
 /// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
@@ -39,6 +40,10 @@ pub const RISE_CORE_NETWORK: u32 = 1;
 /// For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
 /// come. On Linux and macOS the key is in the user's keyring or keychain.
 pub const RISE_CORE_SECRETS: u32 = 2;
+/// For `rise_client_open`: the core opens the web views of the services' players itself, so
+/// `PlayerOrder` does not come. Not on Linux, whose web view has no DRM module. On macOS the app
+/// has to run its main loop.
+pub const RISE_CORE_BROWSER: u32 = 4;
 
 /// What the client tells the shell, or asks of it.
 #[repr(i32)]
@@ -159,6 +164,8 @@ struct Platform {
     listener: Listener,
     http: Option<Arc<Http>>,
     keeps_secrets: bool,
+    browser: Option<Browser>,
+    client: Arc<OnceLock<Weak<Client>>>,
 }
 
 impl std::ops::Deref for Platform {
@@ -218,6 +225,26 @@ impl Shell for Platform {
     }
 
     fn player_order(&self, id: u64, provider: Provider, order: &Order) {
+        if let Some(browser) = &self.browser {
+            let place = Arc::clone(&self.client);
+            let done = Box::new(move |result: Result<(), String>| {
+                // Only an order with an id wants to know how it went.
+                let client = place.get().and_then(Weak::upgrade).filter(|_| id != 0);
+                if let Some(client) = client {
+                    let (status, body) = match result {
+                        Ok(()) => (200, Vec::new()),
+                        Err(why) => (0, why.into_bytes()),
+                    };
+                    let response = Response {
+                        status,
+                        body,
+                        ..Response::default()
+                    };
+                    client.answer(id, response);
+                }
+            });
+            return browser.order(provider, order.clone(), done);
+        }
         let text = to_json(&OfPlayer {
             provider,
             what: order,
@@ -282,10 +309,32 @@ impl Drop for Ending {
     }
 }
 
+/// Where the browser of the services' players keeps who is signed in to their pages.
+fn browser_folder(folder: &Path) -> PathBuf {
+    folder.join("StreamingWebView")
+}
+
+fn follow_browser(
+    client: &Arc<Client>,
+    listener: Listener,
+    provider: Provider,
+    happened: Happened,
+) {
+    match happened {
+        Happened::Loaded { url } => client.player_page_loaded(provider, &url),
+        Happened::Lost { why } => client.player_page_lost(provider, &why),
+        Happened::Said { source, message } => client.player_message(provider, &source, &message),
+        Happened::Noted { line } => {
+            let line = format!("{}: {line}", to_json(&provider));
+            listener.tell(RiseClientEvent::Log, 0, &line, &[]);
+        }
+    }
+}
+
 /// Opens a client whose sign-ins and library are kept in `folder`, and what can be found again in
 /// `cache_folder`, and writes its handle to `out`. There should be one for the whole program: it
 /// remembers what the services said. `core_does` is what the shell leaves to the core: a sum of
-/// `RISE_CORE_NETWORK` and `RISE_CORE_SECRETS`, or 0.
+/// `RISE_CORE_NETWORK`, `RISE_CORE_SECRETS` and `RISE_CORE_BROWSER`, or 0.
 ///
 /// # Safety
 /// The folders must be valid string arguments and `out` writable. `events` must be callable from any
@@ -313,8 +362,10 @@ pub unsafe extern "C" fn rise_client_open(
             context,
         };
         let keeps_secrets = core_does & RISE_CORE_SECRETS != 0;
-        if core_does & !(RISE_CORE_NETWORK | RISE_CORE_SECRETS) != 0
+        let has_browser = core_does & RISE_CORE_BROWSER != 0;
+        if core_does & !(RISE_CORE_NETWORK | RISE_CORE_SECRETS | RISE_CORE_BROWSER) != 0
             || (keeps_secrets && !system::KEEPS_SECRETS)
+            || (has_browser && !system::HAS_BROWSER)
         {
             return Err(FfiError::invalid(
                 "`core_does` has what this core cannot do",
@@ -330,10 +381,21 @@ pub unsafe extern "C" fn rise_client_open(
                 }
             }))
         });
+        let browser = has_browser.then(|| {
+            let place = Arc::clone(&place);
+            let tell = move |provider, happened| {
+                if let Some(client) = place.get().and_then(Weak::upgrade) {
+                    follow_browser(&client, listener, provider, happened);
+                }
+            };
+            Browser::new(&browser_folder(&folder), Arc::new(tell))
+        });
         let platform = Platform {
             listener,
             http: http.clone(),
             keeps_secrets,
+            browser,
+            client: Arc::clone(&place),
         };
         let shared = Client::new(folder, cache_folder, Box::new(platform));
         let _ = place.set(Arc::downgrade(&shared));
@@ -470,6 +532,9 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "hasSignedIn" => return json_buffer(&client.has_signed_in(a.get("provider")?)),
         "signedInProvider" => return json_buffer(&client.signed_in_provider()),
         "signIn" => client.sign_in(a.get("session")?),
+        // A sign-in on the service's own page, which the shell shows. `lookAtSignIn` goes with it.
+        "beginSignIn" => return json_buffer(&client.begin_sign_in(a.get("provider")?)),
+        "leaveSignInPage" => client.leave_sign_in_page(),
         "renew" => client.renew(a.get("session")?),
         "signOut" => client.sign_out(a.get("provider")?),
         "keepOneService" => client.keep_one_service(),
@@ -862,9 +927,9 @@ impl Question<'_> {
             "libraryPlaylists" => self.run(async move { c.library_playlists().await }),
             // What the service has as liked, or as favourites. Null while that is not known.
             "likedSongs" => self.run(async move { c.liked_on_service().await }),
-            "spotifyPlan" => {
-                let session: Session = a.get("session")?;
-                self.run(async move { c.spotify_plan(&session).await })
+            "lookAtSignIn" => {
+                let (provider, look): (Provider, SignInLook) = (a.get("provider")?, a.get("look")?);
+                self.run(async move { c.look_at_sign_in(provider, &look).await })
             }
             _ => Err(FfiError::invalid(format!("unknown method `{method}`"))),
         }

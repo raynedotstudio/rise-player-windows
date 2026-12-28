@@ -491,33 +491,62 @@ fn spotify_is_opened_to_renew_its_sign_in() {
     assert!(stage.orders().is_empty(), "only the sign-in was wanted");
 }
 
+/// The song of `number` does not start.
+fn does_not_start(stage: &Stage, number: u32) {
+    let request = number.to_string();
+    let failed = json!({ "type": "loadFailed", "requestId": request, "message": "Too long." });
+    stage.say(SPOTIFY, &failed);
+}
+
 #[test]
-fn spotify_falls_back_to_its_web_app() {
-    // Whether the small player does not open at all, or does not play a song.
-    let signed_out = json!({ "type": "signedOut", "message": "No player." });
-    let failed = json!({ "type": "loadFailed", "requestId": "1", "message": "Too long." });
-    for (is_ready, trouble) in [(false, signed_out), (true, failed)] {
-        let stage = Stage::spotify().with_players();
-        let opened = stage.open(TRACK);
+fn spotify_falls_back_to_its_web_app_when_the_small_player_does_not_open() {
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    stage.orders();
+    stage.say(
+        SPOTIFY,
+        &json!({ "type": "signedOut", "message": "No player." }),
+    );
+    assert_eq!(stage.orders(), ["go https://open.spotify.com/"]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    assert_eq!(stage.orders(), spotify_load(1, ""));
+    // Its own failure is not tried again.
+    does_not_start(&stage, 1);
+    let refused = answer(&opened);
+    assert_eq!(refused.problem, Some(PlayerProblem::SongFailed));
+    assert_eq!(refused.detail, "Too long.");
+}
+
+#[test]
+fn a_song_that_does_not_start_gets_a_new_small_player_before_the_web_app() {
+    let light = "go https://open.spotify.com/robots.txt";
+    let stage = Stage::spotify().with_players();
+    let opened = stage.open(TRACK);
+    stage.orders();
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    stage.orders();
+    does_not_start(&stage, 1);
+    assert_eq!(stage.orders(), [light]);
+    stage.say(SPOTIFY, &json!({ "type": "ready" }));
+    assert_eq!(stage.orders(), spotify_load(2, ""));
+    // The web app takes over once that has not worked either.
+    does_not_start(&stage, 2);
+    assert_eq!(stage.orders(), ["go https://open.spotify.com/"]);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::SongFailed));
+
+    // A song that plays on the new page clears it of all doubt.
+    let stage = Stage::spotify().with_players();
+    stage.open(TRACK);
+    for number in [1, 3] {
         stage.orders();
-        if is_ready {
-            stage.say(SPOTIFY, &json!({ "type": "ready" }));
-            stage.orders();
-        }
-        stage.say(SPOTIFY, &trouble);
-        assert_eq!(stage.orders(), ["go https://open.spotify.com/"]);
         stage.say(SPOTIFY, &json!({ "type": "ready" }));
-        let number = if is_ready { 2 } else { 1 };
-        assert_eq!(stage.orders(), spotify_load(number, ""));
-        // Its own failure is not tried again.
-        let request = number.to_string();
-        stage.say(
-            SPOTIFY,
-            &json!({ "type": "loadFailed", "requestId": request, "message": "No." }),
-        );
-        let refused = answer(&opened);
-        assert_eq!(refused.problem, Some(PlayerProblem::SongFailed));
-        assert_eq!(refused.detail, "No.");
+        stage.orders();
+        does_not_start(&stage, number);
+        assert_eq!(stage.orders(), [light]);
+        stage.say(SPOTIFY, &json!({ "type": "ready" }));
+        stage.orders();
+        stage.say(SPOTIFY, &loaded(&(number + 1).to_string()));
+        stage.open(TRACK);
     }
 }
 

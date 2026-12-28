@@ -25,12 +25,4 @@ public sealed class SpotifyPlaybackTests
         Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:track:4uLU6hMCjMI75M1A2tKU/C"));
         Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack(@"C:\Music\song.mp3"));
     }
-
-    [TestMethod]
-    public void Plan_FromProductString()
-    {
-        Assert.AreEqual(SpotifyPlan.Premium, SpotifyAccountParser.PlanFromProduct("PREMIUM"));
-        Assert.AreEqual(SpotifyPlan.Free, SpotifyAccountParser.PlanFromProduct("open"));
-        Assert.AreEqual(SpotifyPlan.Unknown, SpotifyAccountParser.PlanFromProduct(null));
-    }
 }

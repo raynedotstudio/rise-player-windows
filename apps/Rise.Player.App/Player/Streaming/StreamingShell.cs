@@ -19,7 +19,7 @@ internal sealed class StreamingShell : IRiseClientShell
     private static StreamingClient Open()
     {
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RiseMediaPlayer");
-        var client = new StreamingClient(folder, CacheFolder(), new StreamingShell(), RiseCoreTasks.Network | RiseCoreTasks.Secrets);
+        var client = new StreamingClient(folder, CacheFolder(), new StreamingShell(), RiseCoreTasks.Network | RiseCoreTasks.Secrets | RiseCoreTasks.Browser);
         NetworkStatus.Follow(client.SetOnline);
         return client;
     }

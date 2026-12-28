@@ -52,8 +52,8 @@ public sealed partial class ShellWindow : Window
         var playback = new MpvPlaybackService(streaming);
         IStreamingPlayback[] streamingPlayback =
         [
-            new AppleMusicPlaybackService(ServicePlayers),
-            new SpotifyPlaybackService(ServicePlayers),
+            new AppleMusicPlaybackService(),
+            new SpotifyPlaybackService(),
         ];
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
@@ -139,7 +139,7 @@ public sealed partial class ShellWindow : Window
         ShowPage();
         VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
         Closed += OnClosed;
-        IdleMemory.Start();
+        AppMemory.LookAfter(isPlayingVideo: false);
     }
 
     private void OnSettingChanged(string key)
@@ -213,7 +213,7 @@ public sealed partial class ShellWindow : Window
         // The last song's cover, or the last video's frames, can go.
         if (args.PropertyName == nameof(PlayerViewModel.Properties)) MemoryTrimmer.TrimSoon();
         if (args.PropertyName is nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.Properties))
-            IdleMemory.IsPlayingVideo = ViewModel.IsPlaying && ViewModel.Properties?.IsVideo == true;
+            AppMemory.LookAfter(ViewModel.IsPlaying && ViewModel.Properties?.IsVideo == true);
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia) && ViewModel.HasMedia)
             inShellSettingsOpen = false;
         // The menu of a disc needs the whole window, so the player comes up as soon as the disc is found.

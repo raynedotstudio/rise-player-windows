@@ -1,12 +1,14 @@
-//! What the player needs of the computer itself: CD drives, connected devices, a place for secrets
-//! and the proxy settings. The rules for what is read are in `rise-core`; only the talking to
+//! What the player needs of the computer itself: CD drives, connected devices, a place for secrets,
+//! the proxy settings, and the web views and memory of the app. The rules for what is read are in `rise-core`; only the talking to
 //! Windows, Linux and macOS is here.
 
 pub mod cd;
 pub mod devices;
 pub mod folders;
+pub mod memory;
 pub mod proxy;
 pub mod secrets;
+pub mod web;
 
 #[cfg(unix)]
 mod unix;

@@ -5,7 +5,7 @@ using static Rise.App.Player.CoreCall;
 namespace Rise.App.Player;
 
 /// <summary>
-/// The web view a streaming service's own player runs in. Each call comes on any thread and must return at once: the
+/// The web view a streaming service's own player runs in, for a shell that opens it itself. Each call comes on any thread and must return at once: the
 /// view does what it was asked later, on its own thread, in the order it was asked. A task ends when that is done.
 /// </summary>
 public interface IServiceWebView
@@ -60,21 +60,21 @@ internal sealed record PlayerSettingsDto(int? Volume = null, bool? IsMuted = nul
 
 /// <summary>
 /// A streaming service's own player. When its page is opened, reloaded and closed, who is signed in to it, and where
-/// its song is, is decided in the shared core; the app only gives it a web view. Get it from
+/// its song is, is decided in the shared core; as is its web view unless the app gives it one. Get it from
 /// <see cref="StreamingClient.OpenPlayer"/>. Its calls may be made from any thread, and its events come on any.
 /// </summary>
 public sealed class ServicePlayer : IDisposable
 {
     private readonly RiseClient client;
     private readonly StreamingProvider provider;
-    private readonly IServiceWebView view;
+    private readonly IServiceWebView? view;
 
-    internal ServicePlayer(RiseClient client, StreamingProvider provider, IServiceWebView view)
+    internal ServicePlayer(RiseClient client, StreamingProvider provider, IServiceWebView? view)
     {
         this.client = client;
         this.provider = provider;
         this.view = view;
-        client.PlayerOrdered += OnOrder;
+        if (view is not null) client.PlayerOrdered += OnOrder;
         client.PlayerHappened += OnEvent;
         Attach(true);
     }
@@ -142,10 +142,10 @@ public sealed class ServicePlayer : IDisposable
         if (order.Provider != provider) return null;
         return order.Kind switch
         {
-            "start" => view.StartAsync(order.Url!, order.Script!),
-            "go" => view.GoAsync(order.Url!),
-            "run" => view.RunAsync(order.Script!, order.StartsItem),
-            "close" => view.CloseAsync(),
+            "start" => view!.StartAsync(order.Url!, order.Script!),
+            "go" => view!.GoAsync(order.Url!),
+            "run" => view!.RunAsync(order.Script!, order.StartsItem),
+            "close" => view!.CloseAsync(),
             _ => null,
         };
     }

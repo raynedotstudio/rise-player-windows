@@ -117,10 +117,10 @@ public sealed class StreamingClient : IDisposable
     public void SetOnline(bool isOnline) => Do("setOnline", With("isOnline", isOnline, Json.Boolean));
 
     /// <summary>
-    /// The service's own player, running in <paramref name="view"/>. There is one of each service at a time; it closes
-    /// when it is disposed.
+    /// The service's own player. There is one of each service at a time; it closes when it is disposed.
     /// </summary>
-    public ServicePlayer OpenPlayer(StreamingProvider provider, IServiceWebView view) => new(client, provider, view);
+    /// <param name="view">What it runs in; null when the core has the web views.</param>
+    public ServicePlayer OpenPlayer(StreamingProvider provider, IServiceWebView? view = null) => new(client, provider, view);
 
     // The sign-ins. These read a file and decrypt it when it has changed.
 
@@ -414,9 +414,20 @@ public sealed class StreamingClient : IDisposable
     public Task<StreamingAccountProfile?> AccountAsync(StreamingProvider provider, CancellationToken cancellationToken = default) =>
         AskAsync("account", With("provider", provider, Json.StreamingProvider), Json.StreamingAccountProfile, cancellationToken);
 
-    /// <summary>The plan of an account that is signing in.</summary>
-    public Task<SpotifyPlan> SpotifyPlanAsync(StreamingSession session, CancellationToken cancellationToken = default) =>
-        AskAsync("spotifyPlan", With("session", session, Json.StreamingSession), Json.SpotifyPlan, cancellationToken);
+    // Signing in on a service's own page. The app shows the page, and what is found there is read by the core.
+
+    /// <summary>What a browser that keeps its data in the players' folder has to be started with.</summary>
+    public static string BrowserArguments => Ask("browser.arguments", new(), Json.String)!;
+
+    /// <summary>Starts a sign-in, one at a time.</summary>
+    public StreamingSignInPage BeginSignIn(StreamingProvider provider) => client.Call("beginSignIn", Of(provider), Json.StreamingSignInPage)!;
+
+    /// <summary>Says that the page is opened anew, perhaps for another account.</summary>
+    public void LeaveSignInPage() => Do("leaveSignInPage", null);
+
+    /// <summary>What to do next, by what the page has now.</summary>
+    public async Task<StreamingSignInStep> LookAtSignInAsync(StreamingProvider provider, StreamingSignInLook look, CancellationToken cancellationToken = default) =>
+        (await AskAsync("lookAtSignIn", Of(provider).Add("look", look, Json.StreamingSignInLook), Json.StreamingSignInStep, cancellationToken).ConfigureAwait(false))!;
 
     /// <summary>
     /// Asks for something by the name it has in <c>native/rise-ffi/src/client.rs</c>, for an extension that knows what

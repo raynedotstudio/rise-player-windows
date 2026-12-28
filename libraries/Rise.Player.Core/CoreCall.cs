@@ -80,7 +80,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ServicePlayerProblem>),
         typeof(NamedConverter<SidebarEdit>),
         typeof(NamedConverter<SphereLayout>),
-        typeof(NamedConverter<SpotifyPlan>),
         typeof(NamedConverter<OpenRefusal>),
         typeof(NamedConverter<RequestPriority>),
         typeof(NamedConverter<RiseMediaKind>),
@@ -92,6 +91,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<StreamingProvider>),
         typeof(NamedConverter<StreamingRefKind>),
         typeof(NamedConverter<StreamingSectionLayout>),
+        typeof(NamedConverter<StreamingSignInStep.StageName>),
     ])]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
@@ -172,7 +172,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(SphereLayout?))]
 [JsonSerializable(typeof(SphericalView))]
 [JsonSerializable(typeof(StationSong))]
-[JsonSerializable(typeof(SpotifyPlan))]
 [JsonSerializable(typeof(StreamAddressDto))]
 [JsonSerializable(typeof(StreamingAlbumSongs[]))]
 [JsonSerializable(typeof(StreamingArtistCatalog))]
@@ -190,6 +189,9 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(StreamingResolution))]
 [JsonSerializable(typeof(StreamingSearchResults))]
 [JsonSerializable(typeof(StreamingSession))]
+[JsonSerializable(typeof(StreamingSignInLook))]
+[JsonSerializable(typeof(StreamingSignInPage))]
+[JsonSerializable(typeof(StreamingSignInStep))]
 [JsonSerializable(typeof(StyledText[]))]
 [JsonSerializable(typeof(SubtitleStyle))]
 [JsonSerializable(typeof(TransportLayoutDto))]

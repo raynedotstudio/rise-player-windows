@@ -20,12 +20,13 @@ use rise_core::playback::{
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
 use rise_core::streaming::client::Tab;
-use rise_core::streaming::{albums, deezer, discography, item_ref, quality, spotify};
+use rise_core::streaming::{albums, deezer, discography, item_ref, quality};
 use rise_core::transport::TransportLayout;
 use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
 use rise_system::devices as connected;
 use rise_system::devices::apple::{self, documents};
 use rise_system::devices::files as portable;
+use rise_system::{memory, web};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -159,8 +160,13 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "apple.parseLink" => json_buffer(&link::Link::parse(a.text("url")?)),
         "itunes.songOf" => json_buffer(&itunes::song_of(a.text("path")?)),
 
-        // Spotify.
-        "spotify.planOf" => json_buffer(&spotify::account::plan_of(a.text("product")?)),
+        // The app's own memory. Called again whenever a video starts or stops.
+        "memory.lookAfter" => {
+            memory::look_after(a.get("isPlayingVideo")?);
+            json_buffer(&Value::Null)
+        }
+        // What a browser that shares the players' folder has to be started with.
+        "browser.arguments" => json_buffer(&web::arguments()),
 
         // Any service.
         "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?)),
