@@ -33,8 +33,11 @@ public sealed partial class ShellWindow
     private static readonly TimeSpan LongestStep = TimeSpan.FromMilliseconds(24);
 
     // How often the small window is given a moment to be drawn, at least and at most.
-    private const int OverlayMorphWaits = 3;
-    private const int MostMorphWaits = 14;
+    private const int OverlayMorphWaits = 7;
+    private const int MostMorphWaits = 35;
+    // The same for a window that only gets another size, and for the full one that gets its whole content back.
+    private const int ResizeWaits = 3;
+    private const int FullMorphWaits = 5;
     // The first pictures of a video in a new size can still be the ones from before.
     private const int NewVideoFrames = 4;
 
@@ -88,10 +91,18 @@ public sealed partial class ShellWindow
             return;
         }
         if (isCompact && !ViewModel.HasMedia) return;
+        // Leaving full screen comes with a movement of its own, which this one takes the place of.
+        if (isCompact) SetFullScreen(false);
         EndMorph();
+        changesOwnState = true;
+        try { SwitchCompactOverlay(isCompact, animate); }
+        finally { changesOwnState = false; }
+    }
+
+    private void SwitchCompactOverlay(bool isCompact, bool animate)
+    {
         if (isCompact)
         {
-            SetFullScreen(false);
             if (AppWindow.Presenter is not OverlappedPresenter window) return;
             if (animate) BeginMorph(FullHero);
             overlayStart = Place;
@@ -113,7 +124,7 @@ public sealed partial class ShellWindow
             playerPage.EnterCompactOverlay(ShowDragArea, OnCompactPanelToggled);
             FitCompactOverlay();
             if (!animate) FinishWindowMove();
-            GoMorph(() => OverlayHero);
+            GoMorph(() => OverlayHero, OverlayMorphWaits);
         }
         else
         {
@@ -137,7 +148,7 @@ public sealed partial class ShellWindow
             PlayerTitleBarHost.IsHitTestVisible = true;
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             titleHidden = false;
-            GoMorph(() => FullHero);
+            GoMorph(() => FullHero, FullMorphWaits);
         }
         SetNoticeAtBottom(noticeAtBottom);
         ShowPage();
@@ -164,22 +175,21 @@ public sealed partial class ShellWindow
         IsMorphing = Motion.IsOn && WindowMorph.Begin(WinRT.Interop.WindowNative.GetWindowHandle(this), hero);
 
     // The window has its new size. Its content is on the screen a moment later.
-    private void GoMorph(Func<PixelArea> hero)
+    private void GoMorph(Func<PixelArea> hero, int leastWaits)
     {
         if (!IsMorphing) return;
         WindowMorph.Go(hero());
         morphWaits = 0;
         var frames = playerPage.ShownVideoFrames;
         morphTimer = DispatcherQueue.CreateTimer();
-        morphTimer.Interval = TimeSpan.FromMilliseconds(40);
+        morphTimer.Interval = TimeSpan.FromMilliseconds(16);
         morphTimer.Tick += (timer, _) =>
         {
             // The first can come before the content is drawn, as this was busy until now.
-            if (++morphWaits < 2) return;
+            if (++morphWaits < leastWaits) return;
             // The small window is on its way already, so there is time for its cover, its list or the video to be drawn.
             // A video that is paused has no new pictures to wait for.
-            if (ViewModel.IsCompactOverlay && morphWaits < MostMorphWaits
-                && (morphWaits < OverlayMorphWaits || !IsOverlayDrawn(frames))) return;
+            if (ViewModel.IsCompactOverlay && morphWaits < MostMorphWaits && !IsOverlayDrawn(frames)) return;
             timer.Stop();
             IsMorphing = false;
             WindowMorph.Arrive(hero());
@@ -193,8 +203,9 @@ public sealed partial class ShellWindow
 
     private void EndMorph()
     {
-        if (morphTimer is null) return;
-        morphTimer.Stop();
+        growsOrShrinks = false;
+        if (!IsMorphing && morphTimer is null) return;
+        morphTimer?.Stop();
         morphTimer = null;
         IsMorphing = false;
         WindowMorph.Finish();

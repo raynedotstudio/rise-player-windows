@@ -49,6 +49,8 @@ use super::Area;
 
 /// Windows 11 rounds the corners of a window by this much, at the usual scale.
 const CORNER: f64 = 8.0;
+/// How thick the line around a window can be, in pixels.
+const BORDER: usize = 2;
 /// Whatever goes wrong, the window is back by then.
 const LONGEST_WAIT: Duration = Duration::from_millis(1500);
 
@@ -274,11 +276,36 @@ fn picture_of(window: HWND) -> Result<Picture> {
             )
         });
     }
+    // SAFETY: only asks about the window.
+    if !unsafe { IsZoomed(window).as_bool() } {
+        without_border(&mut pixels, width, height);
+    }
     Ok(Picture {
         pixels,
         width: width as u32,
         height: height as u32,
     })
+}
+
+/// The line that Windows draws around a window would lie across the picture of a larger one. The
+/// pixels next to it take its place.
+fn without_border(pixels: &mut [u8], width: usize, height: usize) {
+    if width <= 2 * BORDER || height <= 2 * BORDER {
+        return;
+    }
+    let row = width * 4;
+    for line in pixels.chunks_exact_mut(row) {
+        let (left, right) = (BORDER * 4, row - BORDER * 4);
+        for at in (0..BORDER * 4).step_by(4) {
+            line.copy_within(left..left + 4, at);
+            line.copy_within(right - 4..right, right + at);
+        }
+    }
+    for at in 0..BORDER {
+        pixels.copy_within(BORDER * row..(BORDER + 1) * row, at * row);
+        let last = height - BORDER;
+        pixels.copy_within((last - 1) * row..last * row, (last + at) * row);
+    }
 }
 
 fn set_flag(window: isize, flag: DWMWINDOWATTRIBUTE, on: bool) {
@@ -394,7 +421,7 @@ impl Stage {
         let Ok(Order::Go(mut end)) = orders.recv_timeout(LONGEST_WAIT) else {
             return Ok(());
         };
-        let shrinks = end.window.width < self.start.window.width;
+        let shrinks = end.window.size() < self.start.window.size();
         let deadline = Instant::now() + LONGEST_WAIT;
         // The full window can only be shown once there is a picture of it.
         let mut began = shrinks.then(Instant::now);

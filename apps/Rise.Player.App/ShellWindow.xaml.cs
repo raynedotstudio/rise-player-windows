@@ -114,6 +114,7 @@ public sealed partial class ShellWindow : Window
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnAppWindowClosing;
         limitOverlaySize = LimitOverlaySize;
+        FollowWindowState(handle);
         PlayerTitleBar.Window = this;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -1163,6 +1164,8 @@ public sealed partial class ShellWindow : Window
         if (fullScreen && !ViewModel.HasMedia) return;
         if (fullScreen) SetCompactOverlay(false);
         if (fullScreen == (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)) return;
+        changesOwnState = true;
+        BeginResize();
         if (fullScreen)
         {
             windowedPresenter = AppWindow.Presenter;
@@ -1180,6 +1183,8 @@ public sealed partial class ShellWindow : Window
         }
         ViewModel.IsFullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
         ShowPage();
+        changesOwnState = false;
+        GoResize();
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)

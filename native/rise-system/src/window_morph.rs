@@ -75,6 +75,10 @@ mod path {
             }
         }
 
+        pub fn size(self) -> f64 {
+            self.width * self.height
+        }
+
         pub fn moved(self, x: f64, y: f64) -> Area {
             Area {
                 x: self.x + x,
