@@ -2229,6 +2229,17 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         });
     }
 
+    /// <summary>
+    /// Has a streaming service get ready for a song the listener seems about to play. Only while nothing is playing: after
+    /// that, the song that comes next is the one that is prepared.
+    /// </summary>
+    internal void PrepareFirst(string path)
+    {
+        if (disposed || HasMedia || IsBusy || !StreamingItemRef.TryParse(path, out var song) || song.QueuePath is not { } queued) return;
+        foreach (var engine in streamingPlayback)
+            if (engine is INextItemPlayback preparing && engine.Plays(queued)) preparing.PrepareNext(queued);
+    }
+
     private void UpdateNextPath()
     {
         var (nextPath, previousPath, laterPath) = queue.Upcoming(RepeatMode, IsShuffling, StopAfterCurrent);

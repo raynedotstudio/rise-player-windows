@@ -343,6 +343,35 @@ static SPECS: &[(&str, Spec)] = &[
         choice("Last", &["Last", "Default", "Maximised"]),
     ),
     ("Window.SongInTitle", Spec::Bool(true)),
+    // The small player that stays on top
+    (
+        "PopOut.Size",
+        choice("Medium", &["Small", "Medium", "Large"]),
+    ),
+    (
+        "PopOut.Place",
+        choice(
+            "Last",
+            &["Last", "TopLeft", "TopRight", "BottomLeft", "BottomRight"],
+        ),
+    ),
+    // Where it was last, in pixels. It has not been open yet while the width is 0.
+    ("PopOut.X", int(0, -1_000_000, 1_000_000)),
+    ("PopOut.Y", int(0, -1_000_000, 1_000_000)),
+    ("PopOut.Width", int(0, 0, 100_000)),
+    ("PopOut.OnTop", Spec::Bool(true)),
+    ("PopOut.KeepControls", Spec::Bool(false)),
+    (
+        "PopOut.Shade",
+        choice("Normal", &["Light", "Normal", "Dark"]),
+    ),
+    ("PopOut.TrackText", Spec::Bool(true)),
+    ("PopOut.SeekBar", Spec::Bool(true)),
+    ("PopOut.SkipButtons", Spec::Bool(true)),
+    ("PopOut.Shuffle", Spec::Bool(false)),
+    ("PopOut.Repeat", Spec::Bool(false)),
+    ("PopOut.Lyrics", Spec::Bool(true)),
+    ("PopOut.Queue", Spec::Bool(true)),
     // The library window
     (
         "Hub.StartPage",

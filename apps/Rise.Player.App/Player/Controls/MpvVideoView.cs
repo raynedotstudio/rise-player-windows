@@ -52,6 +52,9 @@ public partial class MpvVideoView : UserControl, IDisposable
     private int classicOutputHeight;
 
     internal long PresentedFrames { get; private set; }
+    private long gpuFrames;
+    /// <summary>Counts the pictures shown, whichever way they are drawn.</summary>
+    internal long ShownFrames => PresentedFrames + Interlocked.Read(ref gpuFrames);
     internal double RenderMilliseconds { get; private set; }
 
     public static readonly DependencyProperty FillWindowProperty = DependencyProperty.Register(
@@ -205,7 +208,12 @@ public partial class MpvVideoView : UserControl, IDisposable
             }
             try
             {
-                surface.TryPresent((texture, force) => service.RenderToTexture(surface.Owner, texture, force));
+                surface.TryPresent((texture, force) =>
+                {
+                    var isDrawn = service.RenderToTexture(surface.Owner, texture, force);
+                    if (isDrawn) Interlocked.Increment(ref gpuFrames);
+                    return isDrawn;
+                });
             }
             catch (Exception ex)
             {

@@ -223,6 +223,9 @@ internal sealed partial class SettingsViewModel : ObservableObject
         SettingKey.LookSeekBar, SettingKey.LookActionSymbols, SettingKey.AppFont, SettingKey.WindowOnTop,
         SettingKey.WindowOpenAs, SettingKey.WindowSongInTitle, SettingKey.HubStartPage, SettingKey.HubPane,
         SettingKey.HubPlaylistsInPane, SettingKey.HubDoubleClickPlays, SettingKey.HubRememberViews,
+        SettingKey.PopOutSize, SettingKey.PopOutPlace, SettingKey.PopOutOnTop, SettingKey.PopOutKeepControls, SettingKey.PopOutShade,
+        SettingKey.PopOutTrackText, SettingKey.PopOutSeekBar, SettingKey.PopOutSkipButtons, SettingKey.PopOutShuffle,
+        SettingKey.PopOutRepeat, SettingKey.PopOutLyrics, SettingKey.PopOutQueue,
     ];
 
     /// <summary>Restores the appearance preferences to their defaults. The view applies the theme to its root.</summary>

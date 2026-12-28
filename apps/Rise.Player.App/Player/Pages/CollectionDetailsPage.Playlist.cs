@@ -93,7 +93,7 @@ public sealed partial class CollectionDetailsPage
         ShowTracks(rows);
         ShowDescription(playlist.Description);
         ShowPlaylistCover(playlist);
-        ShowFeaturedArtists(ct);
+        ShowPlaylistArtists(ct);
         // The user's own cover is never replaced by animated art borrowed from an album.
         var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
         await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
@@ -156,7 +156,7 @@ public sealed partial class CollectionDetailsPage
         }
         ShowTracks(rows);
         PlaylistCover.Refresh();
-        ShowFeaturedArtists(load.Token);
+        ShowPlaylistArtists(load.Token);
     }
 
     // The songs, the playlist's details (full description, larger artwork) and its animated art load together, and each
@@ -190,7 +190,7 @@ public sealed partial class CollectionDetailsPage
             EmptyView.IsOpen = false;
             StatsText.Text = collection.Error;
         }
-        ShowFeaturedArtists(ct);
+        ShowPlaylistArtists(ct);
 
         await LoadPlaylistHeroAsync(animatedArt, AlbumArtImage, await cover, ct);
     }
@@ -222,10 +222,12 @@ public sealed partial class CollectionDetailsPage
 
     // A credit such as "Anne-Marie & Little Mix" counts for each of its artists. The library helps tell those apart
     // from bands with an "&" in their name.
-    private void ShowFeaturedArtists(CancellationToken ct)
+    private void ShowPlaylistArtists(CancellationToken ct) => ShowFeaturedArtists(
+        viewModel.HubCatalog?.ArtistsIn(tracks.Where(t => !string.IsNullOrWhiteSpace(t.Artist)).Select(t => t.Artist)) ?? [], ct);
+
+    private void ShowFeaturedArtists(IEnumerable<string> names, CancellationToken ct)
     {
         var catalog = viewModel.HubCatalog;
-        var names = catalog?.ArtistsIn(tracks.Where(t => !string.IsNullOrWhiteSpace(t.Artist)).Select(t => t.Artist)) ?? [];
         var inLibrary = LibraryHubEntries.Build(catalog, LibraryHubKind.Artists)
             .GroupBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Paths, StringComparer.OrdinalIgnoreCase);

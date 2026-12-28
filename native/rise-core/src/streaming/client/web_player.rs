@@ -26,6 +26,8 @@ use crate::tasks::{both, lock, Shared, Task};
 const START_PATIENCE_MS: u64 = 45_000;
 const LOAD_PATIENCE_MS: u64 = 30_000;
 const LOOKUP_PATIENCE_MS: u64 = 10_000;
+/// The app's window gets to come up first. After that, a listener can pick a song at any moment.
+const WARM_UP_AFTER_MS: u64 = 700;
 /// The view takes a few hundred megabytes, so it is closed once nothing has used it for a while.
 /// The queue may soon come back to the service, and opening takes seconds, so not at once.
 const IDLE_MS: u64 = 180_000;
@@ -448,13 +450,8 @@ impl Client {
 
     /// `for_song` also has the player get ready for the first song, not only the sign-in.
     fn warm_up(self: &Arc<Self>, provider: Provider, reload: bool, for_song: bool) {
-        // The app gets to finish starting first.
-        let delay = match provider {
-            Provider::AppleMusic => 3_000,
-            Provider::Spotify => 4_000,
-        };
         self.in_background(provider, move |client| async move {
-            client.net.pause(delay).await;
+            client.net.pause(WARM_UP_AFTER_MS).await;
             let _use = client.use_player(provider);
             // The first item opens the view itself when this does not.
             if let Err(Trouble(problem, detail)) =
@@ -588,7 +585,7 @@ impl Client {
             let (client, order) = (
                 Arc::clone(self),
                 Order::Start {
-                    url: self.start_url(provider),
+                    url: self.first_url(provider),
                     script: page_script(provider),
                 },
             );
@@ -602,6 +599,22 @@ impl Client {
             self.shell().player_order(0, provider, &Order::Go { url });
         }
         Ok(())
+    }
+
+    /// As [`Self::start_url`], for a view that is only now opened. Spotify's light page is told which
+    /// song waits for it, to open that while it signs in.
+    fn first_url(&self, provider: Provider) -> String {
+        let url = self.start_url(provider);
+        match self.waiting_song(provider) {
+            Some(PlayerItem::SpotifyTrack(id)) if url == SPOTIFY_LIGHT_PAGE => {
+                format!("{url}#{id}")
+            }
+            _ => url,
+        }
+    }
+
+    fn waiting_song(&self, provider: Provider) -> Option<PlayerItem> {
+        PlayerItem::parse(lock(&self.player(provider).0).song.as_deref()?)
     }
 
     fn start_url(&self, provider: Provider) -> String {
@@ -658,7 +671,15 @@ impl Client {
         if let Some(session) = light.filter(|_| url == LIGHT_PAGE) {
             let user = session.secondary_token.unwrap_or_default();
             let tokens = (quoted(&session.access_token), quoted(&user));
-            self.tell_page(provider, &format!("configure({}, {})", tokens.0, tokens.1));
+            // The song that waits is looked up while the player starts.
+            let song = match (self.waiting_song(provider), session.storefront) {
+                (Some(PlayerItem::AppleSong(id)), Some(storefront)) if !is_library_id(&id) => {
+                    format!(", {}, {}", quoted(&storefront), quoted(&id))
+                }
+                _ => String::new(),
+            };
+            let call = format!("configure({}, {}{song})", tokens.0, tokens.1);
+            self.tell_page(provider, &call);
         }
     }
 

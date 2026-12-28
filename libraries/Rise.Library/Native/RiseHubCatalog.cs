@@ -136,6 +136,15 @@ public sealed class RiseHubCatalog : IDisposable
         return TakeJson(json, RiseJsonContext.Default.StringArray);
     }
 
+    /// <summary>
+    /// The artists who appear on an album by <paramref name="albumArtist"/> without it being theirs, the most credited
+    /// first. A guest is named by a song's artist or in its title, such as "Hall of Fame (feat. will.i.am)".
+    /// </summary>
+    public string[] FeaturedOn(string albumArtist, IEnumerable<string> titles, IEnumerable<string> credits) =>
+        Ask("featuredOn", new RiseArguments().Add("albumArtist", albumArtist)
+            .Add("titles", titles.ToArray(), RiseJsonContext.Default.StringArray)
+            .Add("credits", credits.ToArray(), RiseJsonContext.Default.StringArray), RiseJsonContext.Default.StringArray) ?? [];
+
     /// <summary>The album that holds any of these songs, or else the one of this name.</summary>
     public HubEntry? FindAlbum(IEnumerable<string> songs, string title, string artist) =>
         Ask("findAlbum", Songs(songs).Add("title", title).Add("artist", artist), RiseJsonContext.Default.HubEntry);

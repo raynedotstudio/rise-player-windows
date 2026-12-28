@@ -13,8 +13,11 @@ const SPOTIFY: Provider = Provider::Spotify;
 const SONG: &str = "applemusic://song/1440";
 const TRACK: &str = "spotify:track:0123456789012345678901";
 const IDLE_MS: u64 = 180_000;
+const WARM_UP_AFTER_MS: u64 = 700;
 
 const SPOTIFY_LIGHT: &str = "start https://open.spotify.com/robots.txt";
+/// The same, for a view that is opened with a song waiting for it.
+const SPOTIFY_FOR_TRACK: &str = "start https://open.spotify.com/robots.txt#0123456789012345678901";
 
 type Answer = Arc<Mutex<Option<PlayerOpened>>>;
 
@@ -159,7 +162,10 @@ fn a_song_waits_for_the_view_the_page_and_the_load() {
         .client
         .player_page_loaded(APPLE, "https://music.apple.com/other");
     stage.client.player_page_loaded(APPLE, light);
-    assert_eq!(stage.orders(), [r#"configure("dev", "user")"#]);
+    assert_eq!(
+        stage.orders(),
+        [r#"configure("dev", "user", "gb", "1440")"#]
+    );
 
     // Another site's page is not listened to.
     let ready = json!({ "type": "ready", "authorized": true });
@@ -404,15 +410,15 @@ fn a_sign_in_warms_the_player_up_and_reaches_an_open_page() {
     stage.client.warm_up_player(SPOTIFY);
     stage.client.warm_up_player(APPLE);
     assert!(stage.orders().is_empty(), "the app starts first");
-    assert_eq!(stage.pass(4_000), 0, "nobody is signed in to Spotify");
-    assert_eq!(stage.pass(3_000), 1);
+    // Nobody is signed in to Spotify.
+    assert_eq!(stage.pass(WARM_UP_AFTER_MS), 1);
     assert_eq!(stage.orders().len(), 1);
     stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
     assert_eq!(stage.orders(), ["warmUp()"]);
 
     // Signing in again with the same sign-in does not mean that the light page failed with it.
     stage.client.sign_in(apple_session());
-    stage.pass(3_000);
+    stage.pass(WARM_UP_AFTER_MS);
     assert_eq!(stage.orders(), ["go https://music.apple.com/robots.txt"]);
     stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
     assert_eq!(stage.orders(), ["warmUp()"]);
@@ -420,7 +426,7 @@ fn a_sign_in_warms_the_player_up_and_reaches_an_open_page() {
     let mut other = apple_session();
     other.secondary_token = Some("other".into());
     stage.client.sign_in(other);
-    stage.pass(3_000);
+    stage.pass(WARM_UP_AFTER_MS);
     // Only a sign-in that the light page failed with is kept from it.
     assert_eq!(stage.orders(), ["go https://music.apple.com/robots.txt"]);
     let opened = stage.open(SONG);
@@ -434,7 +440,7 @@ fn a_sign_in_warms_the_player_up_and_reaches_an_open_page() {
 fn spotify_plays_until_it_says_that_it_cannot() {
     let stage = Stage::spotify().with_players();
     let opened = stage.open(TRACK);
-    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+    assert_eq!(stage.orders(), [SPOTIFY_FOR_TRACK]);
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
     assert_eq!(stage.orders(), spotify_load(1, ""));
     stage.say(SPOTIFY, &loaded("1"));
@@ -485,7 +491,7 @@ fn spotify_is_opened_to_renew_its_sign_in() {
     let (id, ms) = *waits.last().expect("a wait");
     assert!((470_000..=480_000).contains(&ms), "{ms}");
     stage.finish(id, 0, "");
-    stage.pass(4_000);
+    stage.pass(WARM_UP_AFTER_MS);
     assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
     assert!(stage.orders().is_empty(), "only the sign-in was wanted");
@@ -570,7 +576,7 @@ fn a_song_goes_on_when_its_page_is_lost() {
     stage.client.player_page_lost(SPOTIFY, "Gone.");
     let held = stage.client.player_state(SPOTIFY);
     assert!(held.is_playing && held.has_media && held.position >= 60_000);
-    assert_eq!(stage.orders(), ["close", SPOTIFY_LIGHT]);
+    assert_eq!(stage.orders(), ["close", SPOTIFY_FOR_TRACK]);
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
     let orders = stage.orders();
     let load = orders.last().expect("a load");
@@ -596,7 +602,7 @@ fn a_paused_song_whose_page_is_lost_waits_for_the_listener() {
     stage.client.seek_player(SPOTIFY, 90_000);
     assert!(stage.orders().is_empty());
     stage.client.toggle_player(SPOTIFY);
-    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+    assert_eq!(stage.orders(), [SPOTIFY_FOR_TRACK]);
     stage.say(SPOTIFY, &json!({ "type": "ready" }));
     assert_eq!(stage.orders(), spotify_load(2, ", 90000"));
     // Its last page fails too, and there is nothing else to try.
@@ -658,7 +664,7 @@ fn a_page_that_cannot_be_reached_says_so_at_once() {
     // The next song tries anew, also with the light page.
     assert_eq!(stage.orders(), ["close"]);
     stage.open(TRACK);
-    assert_eq!(stage.orders(), [SPOTIFY_LIGHT]);
+    assert_eq!(stage.orders(), [SPOTIFY_FOR_TRACK]);
 }
 
 #[test]

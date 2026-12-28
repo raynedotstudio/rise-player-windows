@@ -240,7 +240,7 @@ public sealed partial class PlaybackTransport : UserControl
         if (model.CanSeek) allowed |= TransportControl.SkipBack | TransportControl.SkipForward;
         if (model.HasChapters) allowed |= TransportControl.Chapters;
         if (model.CanSetVolume) allowed |= TransportControl.Volume;
-        if (model.HasMultipleFiles) allowed |= TransportControl.Queue;
+        if (model.HasMedia) allowed |= TransportControl.Queue;
         if (!isVideo && model.CanShowSidebar) allowed |= TransportControl.Lyrics;
         if (isVideo && model.CanShowTracks) allowed |= TransportControl.Tracks;
         if (isVideo && model.CanChooseQuality) allowed |= TransportControl.Quality;

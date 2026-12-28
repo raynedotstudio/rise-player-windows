@@ -86,7 +86,7 @@ public sealed class ServicePlayerTests
         Assert.AreEqual(new ServicePlayerOpened("Söng", "Band", "Record", null, ""), await opening.WaitAsync(TimeSpan.FromSeconds(10)));
         CollectionAssert.AreEqual(new[]
         {
-            $"start {Page} True", "configure(\"dev\", \"us\\\"er\");", "setVolume(1);", "setCrossfade(0);", "setSmartVolume(false);", "load(\"1\", 'song', \"1440\"); starts",
+            $"start {Page} True", "configure(\"dev\", \"us\\\"er\", \"gb\", \"1440\");", "setVolume(1);", "setCrossfade(0);", "setSmartVolume(false);", "load(\"1\", 'song', \"1440\"); starts",
         }, view.Orders.ToArray());
         await Until(() => player.State.PositionMs >= 5000);
         Assert.IsTrue(player.State is { IsPlaying: true, HasMedia: true, IsStation: false, DurationMs: 200_000 });

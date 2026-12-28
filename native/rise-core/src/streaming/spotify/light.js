@@ -553,6 +553,10 @@
         // Opens the next song's frame once this one has settled. Best effort: load() opens what is not here.
         prepare(trackId) {
             nextId = trackId;
+            // Nothing plays yet, so there is nothing to wait for.
+            if (active || opening || (standby && standby.trackId === trackId && isFresh(standby))) return;
+            close(standby);
+            standby = open(trackId);
         },
         // The first song would wait for the browser's DRM module and Spotify's code. This opens the song that was played
         // last, without playing it.
@@ -601,6 +605,9 @@
 
     (async () => {
         await until(() => document.body, OpenMs);
+        // The song that waits for this page is opened while the sign-in is renewed.
+        const first = location.hash.slice(1);
+        if (/^[A-Za-z0-9]{22}$/.test(first) && !standby) standby = open(first);
         try {
             const token = await renewSession();
             post({ type: 'ready' });

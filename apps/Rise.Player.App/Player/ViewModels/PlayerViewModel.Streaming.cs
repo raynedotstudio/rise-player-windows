@@ -235,15 +235,26 @@ public sealed partial class PlayerViewModel
         }
         try
         {
-            await UsePlaybackForAsync(path);
+            var switching = UsePlaybackForAsync(path);
+            ShowOpening(path);
+            await switching;
             Task<byte[]?>? artworkTask = null;
             if (MediaSource.IsStream(path))
             {
                 if (streaming.Find(path) is not null)
+                {
                     artworkTask = GetArtworkSafeAsync(path);
+                    _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
+                }
                 // A station's player says which song is on; its link only names the station.
                 else if (!AppleMusicTrackUri.TryGetStationId(path, out _))
                     StartStreamMetadataResolution(path, openVersion);
+            }
+            else if (streaming.Find(path) is not null)
+            {
+                // Apple Music's and Spotify's songs: the cover comes long before the player has started them.
+                artworkTask = GetArtworkSafeAsync(path);
+                _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
             }
             var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
             var openStarted = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -274,6 +285,9 @@ public sealed partial class PlayerViewModel
             }
             if (artworkTask is not null)
                 _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
+            // The cover that was shown while the song opened stays.
+            if (props.AlbumArt is null && Properties is { AlbumArt: { Length: > 0 } shown } opening && opening.Path == path)
+                props = props with { AlbumArt = shown };
             Properties = props;
             HasMedia = true;
             var recordedProps = Properties;
@@ -320,12 +334,16 @@ public sealed partial class PlayerViewModel
         }
         catch (StreamingPlaybackUnavailableException ex) when (!disposed && openVersion == currentOpenVersion)
         {
-            // The service cannot play full songs here at all; the same song is played from another source instead.
-            HasMedia = false;
-            Properties = null;
+            // The service cannot play full songs here at all; the same song is played from another source instead. It
+            // stays on screen while that is found.
             fallbackReason = ex.Message;
             fallbackPath = await ResolveFallbackSafeAsync(path);
-            if (fallbackPath is null) Report(ex);
+            if (fallbackPath is null && !disposed && openVersion == currentOpenVersion)
+            {
+                HasMedia = false;
+                Properties = null;
+                Report(ex);
+            }
         }
         catch (Exception ex) when (disposed || openVersion != currentOpenVersion)
         {
@@ -341,6 +359,7 @@ public sealed partial class PlayerViewModel
         if (disposed || openVersion != currentOpenVersion) return;
 
         IsBusy = false;
+        VideoPoster = null;
         SyncCurrentQueueItem();
         NotifyNavigation();
         UpdateNextPath();
@@ -353,6 +372,65 @@ public sealed partial class PlayerViewModel
         if (fallbackPath is not null && !disposed && openVersion == currentOpenVersion &&
             string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase))
             await PlayFallbackAsync(path, fallbackPath, fallbackReason);
+    }
+
+    /// <summary>The picture of a video that is opening. Null once it has been opened.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] public partial Uri? VideoPoster { get; set; }
+
+    // Shows what is opening before the player has it, as a stream takes seconds to start: its title and cover, or a
+    // video's thumbnail, in place of the last item's.
+    private void ShowOpening(string path)
+    {
+        VideoPoster = null;
+        // Opened again, such as on repeat.
+        if (HasMedia && string.Equals(Properties?.Path, path, StringComparison.OrdinalIgnoreCase)) return;
+        if (DetailsBeforeOpening(path) is not { } opening) return;
+        Properties = opening;
+        HasMedia = true;
+        Position = 0;
+        lastFormattedPosSec = -1;
+        CurrentTimeText = LeftTimeText = PlaybackTiming.FormatTime(0);
+        var length = streaming.Find(path)?.Duration ?? TimeSpan.Zero;
+        Duration = Math.Max(1, length.TotalMilliseconds);
+        TotalTimeText = PlaybackTiming.FormatTime((long)length.TotalMilliseconds);
+        RemainingTimeText = "-" + TotalTimeText;
+        if (opening.IsVideo) _ = ShowPosterAsync(path, currentOpenVersion);
+    }
+
+    // Null for what opens at once, or says itself what it is.
+    private MediaProperties? DetailsBeforeOpening(string path)
+    {
+        if (MediaSource.IsDisc(path)) return null;
+        var isOnline = MediaSource.IsOnline(path);
+        if (streaming.Find(path) is { } remote)
+        {
+            return new MediaProperties(path, remote.Title, remote.Artist, remote.Album, 0, "")
+            {
+                IsStream = isOnline,
+                IsVideo = LooksLikeVideo(path),
+                AlbumArt = streaming.GetCachedArtwork(path),
+            };
+        }
+        if (isOnline) return new MediaProperties(path, MediaSource.DisplayName(path), "", "", 0, "") { IsStream = true, IsVideo = LooksLikeVideo(path) };
+        if (PlaybackPlan.ItemOf(path).IsVideo) return new MediaProperties(path, MediaSource.DisplayName(path), "", "", 0, "") { IsVideo = true };
+        return MediaTagReader.TryGetCached(path, out var tags)
+            ? new MediaProperties(path, tags.Title, tags.Artist, tags.Album, 0, "") { AlbumArt = tags.Artwork }
+            : null;
+    }
+
+    // Only opening another kind of stream tells whether it has a picture.
+    private static bool LooksLikeVideo(string path) => MediaSource.IsYouTube(path) && !MediaSource.IsYouTubeMusic(path);
+
+    private async Task ShowPosterAsync(string path, int openVersion)
+    {
+        var poster = MediaSource.IsOnline(path)
+            ? Uri.TryCreate(streaming.Find(path)?.ArtworkUrl, UriKind.Absolute, out var url) ? url : null
+            : await VideoThumbnailArtwork.LoadAsync(path, PlayerSettingsStore.Instance.CacheVideoThumbnails);
+        if (poster is null) return;
+        dispatcher.Enqueue(() =>
+        {
+            if (!disposed && IsBusy && openVersion == currentOpenVersion) VideoPoster = poster;
+        });
     }
 
     private async Task<string?> ResolveFallbackSafeAsync(string path)
@@ -426,7 +504,7 @@ public sealed partial class PlayerViewModel
         if (disposed || openVersion != currentOpenVersion || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var item in QueueItems.Where(item => item.Path == path))
             item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
-        if (Properties is null) return;
+        if (Properties is null || Properties.Path != path) return;
         var updated = Properties with { Title = info.Title, Artist = info.Artist, Album = info.Album };
         if (streaming.GetCachedArtwork(path) is { Length: > 0 } art) updated = updated with { AlbumArt = art };
         Properties = updated;
@@ -437,7 +515,8 @@ public sealed partial class PlayerViewModel
         if (disposed || openVersion != currentOpenVersion || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var item in QueueItems.Where(item => item.Path == path))
             item.UpdateMetadata(item.Title, item.Artist, item.Album, artwork);
-        if (Properties is not null) Properties = Properties with { AlbumArt = artwork };
+        if (Properties is { } shown && shown.Path == path) Properties = shown with { AlbumArt = artwork };
+        if (VideoPoster is null && IsBusy && Properties is { IsVideo: true }) _ = ShowPosterAsync(path, openVersion);
     }
 
     // A station has moved on to another song: it is shown, and told to extensions (lyrics), as the current track.

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -32,6 +33,7 @@ public sealed partial class CompactOverlayView : UserControl
         }
         foreach (var (button, key) in new (FrameworkElement, string)[]
         {
+            (ShuffleButton, "Transport_Shuffle.AutomationProperties.Name"),
             (LyricsButton, "Transport_Lyrics.AutomationProperties.Name"), (QueueButton, "Transport_Queue.AutomationProperties.Name"),
             (MoreButton, "Transport_NowPlayingOptions.AutomationProperties.Name"),
             (ReturnButton, "CompactOverlay_Return"), (PreviousButton, "Transport_Previous.AutomationProperties.Name"),
@@ -43,7 +45,18 @@ public sealed partial class CompactOverlayView : UserControl
             AutomationProperties.SetName(button, label);
             ToolTipService.SetToolTip(button, label);
         }
+        ShowShade();
+        PlayerSettingsStore.Instance.Changed += OnSettingChanged;
     }
+
+    /// <summary>Whether the user wants a control here.</summary>
+    public Visibility Shows(string setting) => PlayerSettingsStore.Instance.IsOn(setting).ToVisibility();
+
+    /// <summary>For a control that is not always there: it also has to be wanted by the user.</summary>
+    public Visibility When(Visibility usual, string setting) => usual == Visibility.Visible ? Shows(setting) : usual;
+
+    /// <inheritdoc cref="When" />
+    public Visibility WhenTrue(bool usual, string setting) => usual ? Shows(setting) : Visibility.Collapsed;
 
     /// <summary>The size of each button along the top. They lie in the part the window is dragged by.</summary>
     internal static Windows.Foundation.Size TopButtonSize => new(40, 32);
@@ -75,7 +88,29 @@ public sealed partial class CompactOverlayView : UserControl
         HoverAnimation.FadeOut(Chrome, () => { if (!isShown) Chrome.Visibility = Visibility.Collapsed; });
     }
 
-    internal void Close() => Bindings.StopTracking();
+    internal void Close()
+    {
+        PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
+        Bindings.StopTracking();
+    }
+
+    private void OnSettingChanged(string key)
+    {
+        if (!key.StartsWith("PopOut.", StringComparison.Ordinal)) return;
+        Bindings.Update();
+        ShowShade();
+        ShowTrackText(ActualHeight);
+    }
+
+    private void ShowShade()
+    {
+        var shade = PlayerSettingsStore.Instance.Choice(SettingKey.PopOutShade);
+        Shade.Opacity = shade == "Light" ? 0.6 : 1;
+        DarkShade.Visibility = (shade == "Dark").ToVisibility();
+    }
+
+    private void ShowTrackText(double height) =>
+        TrackText.Visibility = height >= MinimumTextHeight ? Shows(SettingKey.PopOutTrackText) : Visibility.Collapsed;
 
     private void OnMoreClick(object sender, RoutedEventArgs args) => showMenu();
 
@@ -83,6 +118,6 @@ public sealed partial class CompactOverlayView : UserControl
     {
         // The window is square for music. Rounded to whole pixels it can be off by one, which the cover fills.
         Cover.Width = Cover.Height = Math.Max(args.NewSize.Width, args.NewSize.Height);
-        TrackText.Visibility = (args.NewSize.Height >= MinimumTextHeight).ToVisibility();
+        ShowTrackText(args.NewSize.Height);
     }
 }

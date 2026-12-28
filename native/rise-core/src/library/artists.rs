@@ -6,6 +6,9 @@
 //! (several songs by the pair, and none by either alone).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use super::hub::fold_case;
 
@@ -209,6 +212,17 @@ impl ArtistNames {
     }
 }
 
+/// What follows "feat." in a title, up to the bracket that closes it or a version such as "- Live".
+static GUESTS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)[\s(\[](?:feat\.?|ft\.?|featuring)\s+(.+?)\s*(?:\s-\s|[()\[\]]|$)")
+        .expect("a valid pattern")
+});
+
+/// The credit in the title of a song: "Hall of Fame (feat. will.i.am)" gives "will.i.am".
+pub fn guests_in_title(title: &str) -> Option<&str> {
+    Some(GUESTS.captures(title)?.get(1)?.as_str())
+}
+
 /// "Simon and Garfunkel" and "Simon & Garfunkel" are the same band.
 fn band_key(name: &str) -> String {
     fold_case(name).replace(" AND ", " & ")
@@ -287,6 +301,22 @@ mod tests {
             ("", vec![]),
         ] {
             assert_eq!(split(&[], credit), expected, "{credit}");
+        }
+    }
+
+    #[test]
+    fn a_title_names_its_guests() {
+        for (title, expected) in [
+            ("Hall of Fame (feat. will.i.am)", Some("will.i.am")),
+            ("Song [Ft. A & B] [Remastered]", Some("A & B")),
+            ("Song featuring A, B - Radio Edit", Some("A, B")),
+            ("Song feat. Jay-Z", Some("Jay-Z")),
+            ("Song (Live) (feat. A)", Some("A")),
+            ("Featuring", None),
+            ("Defeat the Odds", None),
+            ("Soft Landing", None),
+        ] {
+            assert_eq!(guests_in_title(title), expected, "{title}");
         }
     }
 

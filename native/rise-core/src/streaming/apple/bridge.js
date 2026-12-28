@@ -334,8 +334,34 @@
         document.head.appendChild(script);
     });
 
-    const startMusicKit = async (developerToken, userToken) => {
-        await loadMusicKit();
+    // Begun as the page opens, not once the app has given it the sign-in.
+    let musicKitScript = null;
+    const musicKitLoaded = () => {
+        musicKitScript = musicKitScript || loadMusicKit();
+        return musicKitScript;
+    };
+    if (lightPage) document.addEventListener('DOMContentLoaded', () => { musicKitLoaded().catch(() => { }); }, { once: true });
+
+    // Asks Apple directly, which can be done while MusicKit is still starting.
+    const askApple = async (path, developerToken, userToken) => {
+        const headers = { Authorization: `Bearer ${developerToken}`, 'Media-User-Token': userToken };
+        const response = await fetch(`https://amp-api.music.apple.com${path}`, { headers, signal: AbortSignal.timeout(LightStartMs) });
+        if (!response.ok) throw new Error(`Apple Music answered ${response.status}.`);
+        return ((await response.json()).data || [])[0] || null;
+    };
+
+    const startMusicKit = async (developerToken, savedToken, storefront, songId) => {
+        // The web app renews this cookie, so it can be newer than the token the app saved.
+        const cookie = document.cookie.match(/(?:^|; )media-user-token=([^;]+)/);
+        const userToken = cookie ? decodeURIComponent(cookie[1]) : savedToken;
+        const homeAsked = askApple('/v1/me/storefront', developerToken, userToken).catch(() => null);
+        if (songId) {
+            askApple(`/v1/catalog/${storefront}/songs/${songId}`, developerToken, userToken)
+                .then((item) => { if (item) prepared.set(songId, { item, at: performance.now() }); })
+                .catch(() => { /* Looked up again when it is played. */ });
+        }
+        warmDrm();
+        await musicKitLoaded();
         const instance = await window.MusicKit.configure({
             developerToken,
             app: { name: 'Rise Media Player', build: '1' },
@@ -343,11 +369,11 @@
             bitrate: window.MusicKit.PlaybackBitrate.HIGH,
             suppressErrorDialog: true,
         });
-        // The web app renews this cookie, so it can be newer than the token the app saved.
-        const cookie = document.cookie.match(/(?:^|; )media-user-token=([^;]+)/);
-        instance.musicUserToken = cookie ? decodeURIComponent(cookie[1]) : userToken;
+        instance.musicUserToken = userToken;
         // MusicKit counts any token as signed in; only a request shows whether Apple still accepts it.
-        await findHome(instance);
+        const found = await homeAsked;
+        if (found && /^[a-z]{2}$/.test(found.id)) home = found.id;
+        else await findHome(instance);
         return instance;
     };
 
@@ -382,8 +408,12 @@
     };
 
     // Starts the browser's DRM module, which takes several seconds the first time it is needed.
-    const warmDrm = async () => {
-        if (warmMediaKeys) return;
+    let drmStart = null;
+    const warmDrm = () => {
+        drmStart = drmStart || startDrm();
+        return drmStart;
+    };
+    const startDrm = async () => {
         const configurations = [{
             initDataTypes: ['cenc'],
             audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
@@ -527,13 +557,14 @@
 
     window.__riseAppleMusic = {
         // Starts MusicKit on the light page. Any failure is reported as not signed in, and the app then uses the web app.
-        async configure(developerToken, userToken) {
+        // `songId` is a song that already waits to be played, from the catalog of `storefront`.
+        async configure(developerToken, userToken, storefront, songId) {
             if (!lightPage || configuring) return;
             configuring = true;
             try {
                 const timeout = new Promise((_, reject) =>
                     setTimeout(() => reject(new Error('MusicKit took too long to start.')), LightStartMs));
-                attach(await Promise.race([startMusicKit(developerToken, userToken), timeout]));
+                attach(await Promise.race([startMusicKit(developerToken, userToken, storefront, songId), timeout]));
             } catch (error) {
                 post({ type: 'ready', authorized: false, message: describe(error) });
             }

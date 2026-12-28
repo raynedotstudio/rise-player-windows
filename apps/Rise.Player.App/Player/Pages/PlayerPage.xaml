@@ -106,6 +106,8 @@
                 <CompositeTransform x:Name="VideoAreaScale" ScaleX="1" ScaleY="1" />
             </playerctl:CursorGrid.RenderTransform>
             <player:MpvVideoView x:Name="VideoView" FillWindow="{x:Bind ViewModel.IsVisualisationActive, Mode=OneWay}" FitMode="{x:Bind ViewModel.FitMode, Mode=OneWay}" />
+            <!-- The video's thumbnail while it opens. -->
+            <Image x:Name="VideoPosterImage" Stretch="Uniform" IsHitTestVisible="False" Visibility="Collapsed" />
         </playerctl:CursorGrid>
         <Border x:Name="VisualiserAcrylicBackdrop" Grid.RowSpan="2" Grid.ColumnSpan="1" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.VisualiserBackdropVisibility, Mode=OneWay}">
             <Border.Background>

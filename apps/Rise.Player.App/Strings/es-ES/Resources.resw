@@ -3110,7 +3110,7 @@ n del dispositivo</value>
     <value>Zoom</value>
   </data>
   <data name="Controls_Name_CompactOverlay" xml:space="preserve">
-    <value>Ventana compacta</value>
+    <value>Reproductor emergente</value>
   </data>
   <data name="Controls_Name_FullScreen" xml:space="preserve">
     <value>Pantalla completa</value>
@@ -3599,7 +3599,7 @@ n del dispositivo</value>
     <value>Pantalla completa</value>
   </data>
   <data name="Shortcuts_Name_compactOverlay" xml:space="preserve">
-    <value>Ventana compacta</value>
+    <value>Reproductor emergente</value>
   </data>
   <data name="CompactOverlay_Return" xml:space="preserve">
     <value>Volver a la ventana completa</value>
@@ -4054,4 +4054,79 @@ n del dispositivo</value>
   <data name="Explore_SignOutText.Text" xml:space="preserve"><value>Cerrar sesión</value></data>
   <data name="Explore_Account.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Cuenta</value></data>
   <data name="Explore_Account.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Cuenta</value></data>
+  <data name="Settings_SectionPopOut.Text" xml:space="preserve">
+    <value>Reproductor emergente</value>
+  </data>
+  <data name="Settings_PopOutSize.Header" xml:space="preserve">
+    <value>Tamaño</value>
+  </data>
+  <data name="Settings_PopOutSize_Small.Content" xml:space="preserve">
+    <value>Pequeño</value>
+  </data>
+  <data name="Settings_PopOutSize_Medium.Content" xml:space="preserve">
+    <value>Mediano</value>
+  </data>
+  <data name="Settings_PopOutSize_Large.Content" xml:space="preserve">
+    <value>Grande</value>
+  </data>
+  <data name="Settings_PopOutPlace.Header" xml:space="preserve">
+    <value>Se abre en</value>
+  </data>
+  <data name="Settings_PopOutPlace_Last.Content" xml:space="preserve">
+    <value>Última posición</value>
+  </data>
+  <data name="Settings_PopOutPlace_TopLeft.Content" xml:space="preserve">
+    <value>Arriba a la izquierda</value>
+  </data>
+  <data name="Settings_PopOutPlace_TopRight.Content" xml:space="preserve">
+    <value>Arriba a la derecha</value>
+  </data>
+  <data name="Settings_PopOutPlace_BottomLeft.Content" xml:space="preserve">
+    <value>Abajo a la izquierda</value>
+  </data>
+  <data name="Settings_PopOutPlace_BottomRight.Content" xml:space="preserve">
+    <value>Abajo a la derecha</value>
+  </data>
+  <data name="Settings_PopOutOnTop.Header" xml:space="preserve">
+    <value>Siempre visible</value>
+  </data>
+  <data name="Settings_PopOutControls.Header" xml:space="preserve">
+    <value>Controles</value>
+  </data>
+  <data name="Settings_PopOutKeepControls.Header" xml:space="preserve">
+    <value>Mostrar siempre los controles</value>
+  </data>
+  <data name="Settings_PopOutShade.Header" xml:space="preserve">
+    <value>Sombreado detrás de los controles</value>
+  </data>
+  <data name="Settings_PopOutShade_Light.Content" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="Settings_PopOutShade_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_PopOutShade_Dark.Content" xml:space="preserve">
+    <value>Oscuro</value>
+  </data>
+  <data name="Settings_PopOutTrackText.Header" xml:space="preserve">
+    <value>Título y artista</value>
+  </data>
+  <data name="Settings_PopOutSeekBar.Header" xml:space="preserve">
+    <value>Barra de progreso</value>
+  </data>
+  <data name="Settings_PopOutSkipButtons.Header" xml:space="preserve">
+    <value>Botones anterior, siguiente y saltar</value>
+  </data>
+  <data name="Settings_PopOutShuffle.Header" xml:space="preserve">
+    <value>Botón de aleatorio</value>
+  </data>
+  <data name="Settings_PopOutRepeat.Header" xml:space="preserve">
+    <value>Botón de repetir</value>
+  </data>
+  <data name="Settings_PopOutLyrics.Header" xml:space="preserve">
+    <value>Botón de letras</value>
+  </data>
+  <data name="Settings_PopOutQueue.Header" xml:space="preserve">
+    <value>Botón de cola</value>
+  </data>
 </root>

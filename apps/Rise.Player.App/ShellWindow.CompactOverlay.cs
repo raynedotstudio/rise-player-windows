@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.Graphics;
 
 namespace Rise.App;
@@ -10,15 +12,15 @@ namespace Rise.App;
 // The window as a compact overlay: small, always on top, with only the player in it.
 public sealed partial class ShellWindow
 {
-    private const double OverlayWidth = 360;
-    // How much smaller or bigger than that the user can make it.
+    private static double OverlayWidth => PlayerSettingsStore.Instance.Choice(SettingKey.PopOutSize) switch { "Small" => 300, "Large" => 460, _ => 360 };
+    // How much smaller or bigger than that the user can make it by its edges.
     private const double SmallestOverlay = 0.85;
     private const double BiggestOverlay = 1.25;
     private const double TallestCompactPanel = 480;
     private const double TallestOverlayPart = 0.6;
+    // The room between it and the edges of the screen when it opens in a corner.
+    private const double CornerGap = 16;
 
-    // Where the user last had it, while the app runs.
-    private RectInt32? overlayPlace;
     private double overlayAspect;
     private bool overlayAfterOpening;
     // Where the full window goes back to.
@@ -66,7 +68,7 @@ public sealed partial class ShellWindow
             var window = (OverlappedPresenter)AppWindow.Presenter;
             // Minimised, it has no place of its own.
             if (window.State != OverlappedPresenterState.Restored) window.Restore();
-            overlayPlace = Place;
+            KeepOverlayPlace();
             ViewModel.IsCompactOverlay = false;
             playerPage.LeaveCompactOverlay();
             SetOverlayWindow(window, false);
@@ -107,11 +109,39 @@ public sealed partial class ShellWindow
 
     private static void SetOverlayWindow(OverlappedPresenter window, bool isOverlay)
     {
-        window.IsAlwaysOnTop = isOverlay;
+        window.IsAlwaysOnTop = PlayerSettingsStore.Instance.IsOn(isOverlay ? SettingKey.PopOutOnTop : SettingKey.WindowOnTop);
         window.IsMaximizable = window.IsMinimizable = !isOverlay;
     }
 
     private RectInt32 Place => new(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+
+    private void KeepOverlayPlace()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
+        var store = PlayerSettingsStore.Instance;
+        store.Put(SettingKey.PopOutX, AppWindow.Position.X);
+        store.Put(SettingKey.PopOutY, AppWindow.Position.Y);
+        store.Put(SettingKey.PopOutWidth, AppWindow.ClientSize.Width);
+    }
+
+    // A setting was changed while it is open.
+    private void ChangeCompactOverlay(string key)
+    {
+        if (key == SettingKey.PopOutOnTop) KeepOnTop();
+        else if (key == SettingKey.PopOutKeepControls) ViewModel.NotifyControlsVisibilityChanged();
+        else if (overlayAspect != 0) OpenCompactOverlayAt(UsualOverlayWidth, AppWindow.Position, WorkArea);
+    }
+
+    private void OpenCompactOverlayAt(double width, PointInt32 last, RectInt32 work)
+    {
+        SizeCompactOverlay(width, last, work);
+        var place = PlayerSettingsStore.Instance.Choice(SettingKey.PopOutPlace);
+        if (place == "Last") return;
+        var gap = (int)Math.Round(CornerGap * WindowScale);
+        AppWindow.Move(new PointInt32(
+            place.EndsWith("Left", StringComparison.Ordinal) ? work.X + gap : work.X + work.Width - AppWindow.Size.Width - gap,
+            place.StartsWith("Top", StringComparison.Ordinal) ? work.Y + gap : Math.Max(work.Y, work.Y + work.Height - AppWindow.Size.Height - gap)));
+    }
 
     private void LeaveCompactOverlay() => SetCompactOverlay(false);
 
@@ -134,15 +164,35 @@ public sealed partial class ShellWindow
         overlayAspect = aspect;
         playerPage.CompactShape = aspect;
 
-        var width = isOpening ? overlayPlace?.Width - BorderSize.Width ?? UsualOverlayWidth : AppWindow.ClientSize.Width;
-        SizeCompactOverlay(width, isOpening && overlayPlace is { } last ? new PointInt32(last.X, last.Y) : AppWindow.Position);
+        if (!isOpening)
+        {
+            SizeCompactOverlay(AppWindow.ClientSize.Width, AppWindow.Position, WorkArea);
+            return;
+        }
+        var store = PlayerSettingsStore.Instance;
+        var lastWidth = store.Number(SettingKey.PopOutWidth);
+        if (lastWidth == 0 || store.Choice(SettingKey.PopOutPlace) != "Last")
+        {
+            OpenCompactOverlayAt(lastWidth == 0 ? UsualOverlayWidth : lastWidth, AppWindow.Position, WorkArea);
+            return;
+        }
+        // It may have been on another screen, or on one that is gone.
+        var last = new PointInt32(store.Number(SettingKey.PopOutX), store.Number(SettingKey.PopOutY));
+        var middle = new PointInt32(last.X + (lastWidth / 2), last.Y + (lastWidth / 2));
+        OpenCompactOverlayAt(lastWidth, last, DisplayArea.GetFromPoint(middle, DisplayAreaFallback.Nearest).WorkArea);
     }
 
     // The queue or lyrics opened or closed: the window grows or shrinks by them, and the player stays as it is.
     private void OnCompactPanelToggled()
     {
         // Still opening, which sizes the window for them as well.
-        if (overlayAspect != 0) SizeCompactOverlay(AppWindow.ClientSize.Width, AppWindow.Position);
+        if (overlayAspect == 0) return;
+        var work = WorkArea;
+        var bottom = AppWindow.Position.Y + AppWindow.Size.Height;
+        var atBottom = bottom >= work.Y + work.Height - (CornerGap * 2 * WindowScale);
+        SizeCompactOverlay(AppWindow.ClientSize.Width, AppWindow.Position, work);
+        // At the bottom of the screen it grows upwards, and comes back down again.
+        if (atBottom) AppWindow.Move(new PointInt32(AppWindow.Position.X, Math.Max(work.Y, Math.Min(bottom, work.Y + work.Height) - AppWindow.Size.Height)));
     }
 
     private double WindowScale => WindowLayout.XamlRoot?.RasterizationScale ?? 1;
@@ -158,12 +208,11 @@ public sealed partial class ShellWindow
 
     private double LimitWidth(double width) => Math.Clamp(width, UsualOverlayWidth * SmallestOverlay, UsualOverlayWidth * BiggestOverlay);
 
-    private void SizeCompactOverlay(double width, PointInt32 at)
+    private void SizeCompactOverlay(double width, PointInt32 at, RectInt32 work)
     {
         var aspect = playerPage.CompactShape;
         width = LimitWidth(width);
         var height = (width / aspect) + (playerPage.CompactPanelHeight * WindowScale);
-        var work = WorkArea;
         var border = BorderSize;
         var size = new SizeInt32((int)Math.Round(width) + border.Width, Math.Min(work.Height, (int)Math.Round(height) + border.Height));
         AppWindow.MoveAndResize(new RectInt32(

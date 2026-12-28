@@ -57,6 +57,15 @@ public sealed partial class QueueView : UserControl
         tabs = PlayerSettingsStore.Instance.QueueTabs.ToDictionary(tab => tab, tab => new QueueTabItem(tab, Strings.Get($"Queue_Tab{tab}.Text")));
         InitializeComponent();
         PinButton.Visibility = SmartQueueCard.Visibility = (!isUnderPlayer).ToVisibility();
+        if (isUnderPlayer)
+        {
+            TitleArea.Visibility = AddButton.Visibility = Visibility.Collapsed;
+            // Without the title the buttons are beside the tabs, which keep clear of them.
+            Grid.SetRow(QueueTools, Grid.GetRow(Tabs));
+            QueueTools.Margin = new Thickness(0, -5, 4, 0);
+            QueueTools.VerticalAlignment = VerticalAlignment.Top;
+            QueueTools.SizeChanged += (_, e) => Tabs.Margin = new Thickness(0, 0, e.NewSize.Width + 8, 8);
+        }
         ShowTabCounts();
         ShowTabs();
         SidebarPanelLook.Apply(Root, QueueTools);
@@ -79,6 +88,9 @@ public sealed partial class QueueView : UserControl
     private bool IsSelecting => QueueList.SelectionMode == ListViewSelectionMode.Multiple;
 
     public Visibility NowPlayingVisibility(object? song) => (song is not null && !isUnderPlayer).ToVisibility();
+
+    /// <summary>Shuffle and repeat are only in the menu where there is less room.</summary>
+    public Visibility ShuffleRepeatVisibility(bool isWanted) => (isWanted && !isUnderPlayer).ToVisibility();
 
     /// <summary>Runs the bars on the song playing, only while they can be seen moving.</summary>
     internal void SetWaveformRunning(bool isRunning) => animator.SetWaveformRunning(isRunning);
@@ -330,10 +342,10 @@ public sealed partial class QueueView : UserControl
 
     private void OnListRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (!e.Handled) QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist).ShowAt(QueueList, e.GetPosition(QueueList));
+        if (!e.Handled) QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist, canAdd: isUnderPlayer).ShowAt(QueueList, e.GetPosition(QueueList));
     }
 
-    private void OnMoreClick(object sender, RoutedEventArgs e) => QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist).ShowAt(MoreButton);
+    private void OnMoreClick(object sender, RoutedEventArgs e) => QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist, canAdd: isUnderPlayer).ShowAt(MoreButton);
 
     private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => SetRowHovered(sender, true);
 

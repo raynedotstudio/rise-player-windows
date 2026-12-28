@@ -107,6 +107,7 @@ public sealed partial class CollectionDetailsPage
         SubtitleText.Text = album.Artist;
         BuildAlbumMenus(album);
         ShowTracks(InAlbumOrder(BuildLibraryTracks(catalog, album)));
+        if (loadCts is { IsCancellationRequested: false } load) ShowAlbumGuests(load.Token);
 
         var cover = await AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
         if (!IsLoaded || !ReferenceEquals(Album, album) || cover is null || (AlbumArtImage.Source as BitmapImage)?.UriSource == cover) return;
@@ -131,6 +132,7 @@ public sealed partial class CollectionDetailsPage
         // Each part of the page comes from somewhere else, so they load together and each shows as soon as it arrives.
         // A disc's page shows only what is on the disc.
         var album = ShownAlbum;
+        ShowAlbumGuests(ct);
         await Task.WhenAll(
             isRemoteAlbum && tracks.Length == 0 ? LoadRemoteAlbumTracksAsync(ct) : Task.CompletedTask,
             LoadAlbumHeroAsync(ct),
@@ -139,6 +141,13 @@ public sealed partial class CollectionDetailsPage
             isDisc
                 ? Task.CompletedTask
                 : MusicVideos.LoadAsync(token => StreamingCatalog.GetAlbumVideosAsync(album.Title, album.Artist, album.Paths, token), ct));
+    }
+
+    // Everyone on the album but the artist it is by, as its songs' artists and titles name them.
+    private void ShowAlbumGuests(CancellationToken ct)
+    {
+        if (isDisc) return;
+        ShowFeaturedArtists(viewModel.HubCatalog?.FeaturedOn(ShownAlbum.Artist, tracks.Select(t => t.Title), tracks.Select(t => t.Artist)) ?? [], ct);
     }
 
     private async Task LoadRemoteAlbumTracksAsync(CancellationToken ct)
@@ -170,6 +179,7 @@ public sealed partial class CollectionDetailsPage
         {
             remoteTracks = collection.Tracks;
             ShowTracks(mapped);
+            ShowAlbumGuests(ct);
             if (AlbumArtImage.Source is null &&
                 collection.Tracks.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.ArtworkUrl))?.ArtworkUrl is { } trackArt &&
                 Uri.TryCreate(trackArt, UriKind.Absolute, out var artUri))

@@ -102,7 +102,12 @@ internal sealed partial class HubMediaBar : UserControl
 
     private void OnTransportQueueRequested(object? sender, EventArgs e) => PlayerActionRequested?.Invoke(this, HubPlayerAction.Queue);
 
-    internal static double ArtOpacity(bool isBusy) => isBusy ? 0.3 : 1.0;
+    // The picture of what is opening can be made out behind the ring.
+    internal static double ArtOpacity(bool isBusy) => isBusy ? 0.6 : 1.0;
+
+    // A video shows its thumbnail.
+    internal static Visibility PictureVisibility(MediaProperties? shown) =>
+        (shown is { IsVideo: true } or { AlbumArt.Length: > 0 }).ToVisibility();
 
     // Slides the bar up from the bottom edge while fading it in.
     internal void PlayEnterAnimation(int beginMs = 0, bool forceReset = false)

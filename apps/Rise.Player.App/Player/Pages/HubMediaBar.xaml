@@ -57,7 +57,7 @@
                         BorderThickness="0"
                         Translation="0,0,28"
                         Opacity="{x:Bind player:HubMediaBar.ArtOpacity(ViewModel.IsBusy), Mode=OneWay}"
-                        Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+                        Visibility="{x:Bind player:HubMediaBar.PictureVisibility(ViewModel.Properties), Mode=OneWay}">
                         <Border.Shadow>
                             <ThemeShadow />
                         </Border.Shadow>

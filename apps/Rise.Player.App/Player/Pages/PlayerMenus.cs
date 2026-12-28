@@ -164,7 +164,7 @@ internal sealed class PlayerMenus : IDisposable
         AddToggle(items, Strings.Get("Menu_Lyrics.Text"), "\uF12E", model.ToggleSidebarCommand, () => model.ShowLyrics,
             () => model.CanShowSidebar, () => ExtensionRegistry.HasSidebar, control: TransportControl.Lyrics, context: context);
         AddToggle(items, Strings.Get("Menu_Queue.Text"), "\uE90B", model.ToggleQueueCommand, () => model.ShowQueue,
-            () => model.HasMultipleFiles, () => true, control: TransportControl.Queue, shortcut: "queue", context: context);
+            () => model.HasMedia, () => true, control: TransportControl.Queue, shortcut: "queue", context: context);
         AddSeparator(items);
 
         var qualityMenu = Submenu(items, Strings.Get("Menu_Quality.Text"), Icons.Quality, () => model.CanChooseQuality,

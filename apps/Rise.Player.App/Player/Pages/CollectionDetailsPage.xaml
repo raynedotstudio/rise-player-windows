@@ -209,7 +209,7 @@
                         ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
                 </StackPanel>
 
-                <!-- The artists of a playlist's songs, those with the most songs first. -->
+                <!-- The artists of a playlist's songs, or an album's guests, those with the most songs first. -->
                 <StackPanel x:Name="FeaturedArtistsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
                     <TextBlock x:Uid="Hub_FeaturedArtists" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
                     <GridView

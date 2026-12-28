@@ -313,6 +313,78 @@
             </controls:SettingsCard>
         </StackPanel>
 
+        <!-- The small player that stays on top. -->
+        <StackPanel x:Name="PopOutSection" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPopOut" />
+
+            <controls:SettingsCard x:Uid="Settings_PopOutSize">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE740;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Size">
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Small" Tag="Small" />
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Medium" Tag="Medium" />
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Large" Tag="Large" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutPlace">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE707;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Place">
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_Last" Tag="Last" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_TopLeft" Tag="TopLeft" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_TopRight" Tag="TopRight" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_BottomLeft" Tag="BottomLeft" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_BottomRight" Tag="BottomRight" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutOnTop">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE718;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="PopOut.OnTop" />
+            </controls:SettingsCard>
+            <controls:SettingsExpander x:Uid="Settings_PopOutControls">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xEE49;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_PopOutKeepControls">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.KeepControls" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutShade">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Shade">
+                            <ComboBoxItem x:Uid="Settings_PopOutShade_Light" Tag="Light" />
+                            <ComboBoxItem x:Uid="Settings_PopOutShade_Normal" Tag="Normal" />
+                            <ComboBoxItem x:Uid="Settings_PopOutShade_Dark" Tag="Dark" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutTrackText">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.TrackText" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutSeekBar">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.SeekBar" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutSkipButtons">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.SkipButtons" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutShuffle">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.Shuffle" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutRepeat">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.Repeat" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutLyrics">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.Lyrics" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutQueue">
+                        <ToggleSwitch playerctl:Setting.Key="PopOut.Queue" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+        </StackPanel>
+
         <!-- Sidebar items: one expander per section, with a toggle for the section and each item. -->
         <StackPanel x:Name="SidebarItemsSection" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionSidebar" />

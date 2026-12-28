@@ -57,6 +57,7 @@ public sealed partial class ShellWindow : Window
         ];
         ViewModel = new PlayerViewModel(playback, new WindowsFilePicker(handle), new WindowsFolderPicker(handle), new UiDispatcher(DispatcherQueue), new WindowsClipboardImage(),
             streaming, streamingPlayback);
+        SongRowControl.Considered += song => { if (song.Paths.Count > 0) ViewModel.PrepareFirst(song.Paths[0]); };
         StreamingSessionStore.EnforceSingleProvider();
         StreamingLibraryStore.StatusChanged += OnStreamingLibraryStatusChanged;
         StreamingLibraryStore.Start(new UiDispatcher(DispatcherQueue));
@@ -155,6 +156,9 @@ public sealed partial class ShellWindow : Window
             case SettingKey.LibraryReadingNotice:
                 OnStreamingLibraryStatusChanged(null, EventArgs.Empty);
                 break;
+            case SettingKey.PopOutOnTop or SettingKey.PopOutSize or SettingKey.PopOutPlace or SettingKey.PopOutKeepControls when ViewModel.IsCompactOverlay:
+                ChangeCompactOverlay(key);
+                break;
         }
     }
 
@@ -162,7 +166,7 @@ public sealed partial class ShellWindow : Window
     private void KeepOnTop()
     {
         if ((windowedPresenter ?? AppWindow.Presenter) is OverlappedPresenter presenter)
-            presenter.IsAlwaysOnTop = PlayerSettingsStore.Instance.IsOn(SettingKey.WindowOnTop);
+            presenter.IsAlwaysOnTop = PlayerSettingsStore.Instance.IsOn(ViewModel.IsCompactOverlay ? SettingKey.PopOutOnTop : SettingKey.WindowOnTop);
     }
 
     // The name on the taskbar and in Alt+Tab.
@@ -1378,7 +1382,11 @@ public sealed partial class ShellWindow : Window
         PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
         DialogTheme.Showing -= LeaveCompactOverlay;
         // A maximised window keeps the size it had before, and so does one that is a compact overlay.
-        if (ViewModel.IsCompactOverlay) PlayerSettingsStore.Instance.SaveWindowSize(fullPlace.Width, fullPlace.Height);
+        if (ViewModel.IsCompactOverlay)
+        {
+            KeepOverlayPlace();
+            PlayerSettingsStore.Instance.SaveWindowSize(fullPlace.Width, fullPlace.Height);
+        }
         else if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
             PlayerSettingsStore.Instance.SaveWindowSize(AppWindow.Size.Width, AppWindow.Size.Height);
         ViewModel.PropertyChanged -= OnPlayerChanged;

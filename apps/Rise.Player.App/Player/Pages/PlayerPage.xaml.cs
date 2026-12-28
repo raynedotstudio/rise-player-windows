@@ -214,6 +214,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (args.PropertyName == nameof(PlayerViewModel.IsSkipIntroOffered)) OfferSkipIntro(ViewModel.IsSkipIntroOffered);
         if (args.PropertyName == nameof(PlayerViewModel.Preview)) ForgetPreview();
         if (args.PropertyName == nameof(PlayerViewModel.IsSphericalVideo)) ShowHand();
+        if (args.PropertyName == nameof(PlayerViewModel.VideoPoster)) ShowVideoPoster();
         if (args.PropertyName == nameof(PlayerViewModel.ArtworkColour)) ShowArtworkTint();
         if (args.PropertyName == nameof(PlayerViewModel.CurrentSubtitleStyle)) ApplySubtitleOverlayStyle(ViewModel.CurrentSubtitleStyle);
         if (args.PropertyName == nameof(PlayerViewModel.IsFullScreen))
@@ -263,6 +264,26 @@ public sealed partial class PlayerPage : UserControl, IDisposable
                 AnimateTrackChange(ViewModel.Properties);
         }
         }
+
+    // The thumbnail gives way once the video's own first picture is there, so nothing black shows in between.
+    private async void ShowVideoPoster()
+    {
+        if (ViewModel.VideoPoster is { } poster)
+        {
+            VideoPosterImage.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(poster);
+            VideoPosterImage.Visibility = Visibility.Visible;
+            // The last video's picture may have another shape, and would show beside the thumbnail.
+            VideoView.Opacity = 0;
+            return;
+        }
+        if (VideoPosterImage.Visibility == Visibility.Collapsed) return;
+        var shown = VideoView.ShownFrames;
+        for (var i = 0; i < 40 && VideoView.ShownFrames == shown && isOnScreen; i++) await System.Threading.Tasks.Task.Delay(25);
+        if (ViewModel.VideoPoster is not null) return;
+        VideoView.Opacity = 1;
+        VideoPosterImage.Visibility = Visibility.Collapsed;
+        VideoPosterImage.Source = null;
+    }
 
     private void RecordInteraction() => lastInteraction = System.Diagnostics.Stopwatch.GetTimestamp();
 
@@ -543,7 +564,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             ShowProperties: ViewModel.ShowProperties,
             IsBusy: ViewModel.IsBusy,
             HasError: ViewModel.Error.Length > 0));
-        var visible = ViewModel.HasMedia && reveal;
+        var visible = ViewModel.HasMedia && (reveal || compactOverlay is not null && PlayerSettingsStore.Instance.IsOn(Rise.Library.Native.SettingKey.PopOutKeepControls));
         LiftAboveControls(SubtitleOverlay, visible);
         LiftAboveControls(SkipIntroButton, visible);
         if (compactOverlay is not null)

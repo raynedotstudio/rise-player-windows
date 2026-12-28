@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::artists::ArtistNames;
+use super::artists::{guests_in_title, ArtistNames};
 use super::search::{normalize_for_search, score_search_entry};
 use super::IndexedItem;
 use crate::playback::smart::{self, SongTraits};
@@ -467,18 +467,31 @@ impl HubCatalog {
     /// first appear. The songs need not be in the library; it only decides which joined credits are
     /// one name.
     pub fn artists_in(&self, credits: &[String]) -> Vec<String> {
-        let mut found: Vec<(&str, usize)> = Vec::new();
-        let mut positions: HashMap<String, usize> = HashMap::new();
-        for name in credits.iter().flat_map(|credit| self.names.split(credit)) {
-            let next = found.len();
-            let at = *positions.entry(fold_case(name)).or_insert(next);
-            if at == next {
-                found.push((name, 0));
+        most_named(credits.iter().flat_map(|credit| self.names.split(credit)))
+    }
+
+    /// The artists who appear on an album by `album_artist` without it being theirs, in the order of
+    /// [`Self::artists_in`]. A song names its guests in its credit, its title, or both.
+    pub fn featured_on(
+        &self,
+        album_artist: &str,
+        titles: &[String],
+        credits: &[String],
+    ) -> Vec<String> {
+        let mut own: Vec<String> = vec![fold_case(album_artist.trim())];
+        own.extend(self.names.split(album_artist).into_iter().map(fold_case));
+        let songs = titles.iter().zip(credits);
+        most_named(songs.flat_map(|(title, credit)| {
+            let mut guests = self.names.split(credit);
+            let titled = guests_in_title(title).map(|guests| self.names.split(guests));
+            for name in titled.unwrap_or_default() {
+                if !guests.iter().any(|n| fold_case(n) == fold_case(name)) {
+                    guests.push(name);
+                }
             }
-            found[at].1 += 1;
-        }
-        found.sort_by_key(|&(_, songs)| std::cmp::Reverse(songs));
-        found.into_iter().map(|(name, _)| name.to_owned()).collect()
+            guests.retain(|name| !own.contains(&fold_case(name)));
+            guests
+        }))
     }
 
     /// Records a song's lyrics for search. Blank text forgets them.
@@ -816,6 +829,22 @@ fn strip_lrc_timestamps(raw: &str) -> String {
     out
 }
 
+/// Each name once, the most frequent first and otherwise in the order they first appear.
+fn most_named<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut found: Vec<(&str, usize)> = Vec::new();
+    let mut positions: HashMap<String, usize> = HashMap::new();
+    for name in names {
+        let next = found.len();
+        let at = *positions.entry(fold_case(name)).or_insert(next);
+        if at == next {
+            found.push((name, 0));
+        }
+        found[at].1 += 1;
+    }
+    found.sort_by_key(|&(_, songs)| std::cmp::Reverse(songs));
+    found.into_iter().map(|(name, _)| name.to_owned()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -990,6 +1019,27 @@ mod tests {
         );
         catalog.set_lyrics("C:\\m\\d.mp3", "");
         assert!(catalog.available_filters("moonlight").is_empty());
+    }
+
+    #[test]
+    fn an_album_features_everyone_but_its_own_artist() {
+        let catalog = HubCatalog::new(library(), &[]);
+        let songs = [
+            ("Hall of Fame (feat. will.i.am)", "The Script"),
+            ("Six Degrees", "the script"),
+            ("Bright", "The Script & Kat"),
+            ("Again [Ft. Kat & Dua] - Live", "The Script feat. Kat"),
+        ];
+        let titles = songs.map(|(title, _)| title.to_owned());
+        let credits = songs.map(|(_, credit)| credit.to_owned());
+        assert_eq!(
+            catalog.featured_on("The Script", &titles, &credits),
+            ["Kat", "will.i.am", "Dua"]
+        );
+        // An album by two artists features neither.
+        assert!(catalog
+            .featured_on("Kit & Dua", &["One".into()], &["Dua".into()])
+            .is_empty());
     }
 
     #[test]

@@ -23,6 +23,10 @@ public sealed partial class SongRowControl : UserControl
     // Shared by every list that shows song rows. The hub window subscribes once and opens the artist or album.
     public static event EventHandler<LibraryHubEntry>? ArtistRequested;
     public static event EventHandler<LibraryHubEntry>? AlbumRequested;
+    /// <summary>The pointer has come to rest on a song, which may be about to be played.</summary>
+    internal static event Action<LibraryHubEntry>? Considered;
+    // Longer than it takes to move across a row.
+    private static readonly TimeSpan RestTime = TimeSpan.FromMilliseconds(200);
 
     public SongRowControl()
     {
@@ -185,7 +189,13 @@ public sealed partial class SongRowControl : UserControl
 
     // Hovering animates in the play button (zoom + fade), replacing either the art or the track number, and the move
     // buttons of a list that can be reordered.
-    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => SetHovered(true);
+    private async void OnRowPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        SetHovered(true);
+        var considered = entry;
+        await System.Threading.Tasks.Task.Delay(RestTime);
+        if (isHovered && considered is not null && ReferenceEquals(entry, considered)) Considered?.Invoke(considered);
+    }
 
     private void OnRowPointerExited(object sender, PointerRoutedEventArgs e) => SetHovered(false);
 
