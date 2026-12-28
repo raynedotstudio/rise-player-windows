@@ -41,6 +41,9 @@ public sealed partial class MediaSidebar : UserControl
     // Settings and video settings, which only this sidebar knows are open.
     private HubPlayerAction? ownPage;
     private HubPlayerAction? shownPage;
+    // Lyrics have nothing above them, unlike the other pages.
+    private readonly ScrollEdge pageEdge;
+    private readonly ScrollEdge lyricsEdge;
     private bool isActive;
     private double pageWidth;
     private double barHeight;
@@ -69,6 +72,8 @@ public sealed partial class MediaSidebar : UserControl
         this.column = column;
         this.contentMoves = contentMoves;
         InitializeComponent();
+        pageEdge = new ScrollEdge(ScrolledAway, ScrollEdgePlace.Panel);
+        lyricsEdge = new ScrollEdge(ScrolledAway, ScrollEdgePlace.Open);
         SizeChanged += (_, _) => ArrangeInPlace();
         PinnedBackdrop.Margin = WindowTint.Margin = new Thickness(0, -TitleBarHeight, -EdgeGap, -EdgeGap);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -168,6 +173,9 @@ public sealed partial class MediaSidebar : UserControl
 
     /// <summary>The width a pinned sidebar takes from the content once it has settled.</summary>
     internal double ReservedWidth { get; private set; }
+
+    /// <summary>Raised when that has changed.</summary>
+    internal event Action? ReservedWidthChanged;
 
     /// <summary>
     /// Raised with the width of the column at the right of the window that a pinned panel fills with its own background,
@@ -278,6 +286,8 @@ public sealed partial class MediaSidebar : UserControl
         var onBackdrop = TakesColumn;
         PinnedBackdrop.Visibility = WindowTint.Visibility = onBackdrop.ToVisibility();
         Card.Visibility = (!onBackdrop).ToVisibility();
+        // Pinned, there is room up to the top of the window.
+        ScrolledAway.Margin = new Thickness(0, onBackdrop ? -TitleBarHeight : 0, 0, 0);
     }
 
     private void SetPinnedBackdropWidth(double width)
@@ -300,6 +310,7 @@ public sealed partial class MediaSidebar : UserControl
         if (Math.Abs(lost) < 0.5) return 0;
         ReservedWidth = wanted;
         column.Width = new GridLength(wanted);
+        ReservedWidthChanged?.Invoke();
         return lost;
     }
 
@@ -328,6 +339,8 @@ public sealed partial class MediaSidebar : UserControl
             case nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics):
                 if (viewModel.ShowQueue || viewModel.ShowLyrics) ownPage = null;
                 Update();
+                // Opened again where it already was, it is not loaded again.
+                if (viewModel.ShowLyrics) LyricsPlace.Settle(viewModel.SidebarElement);
                 break;
             case nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.IsMusic):
                 if (!viewModel.HasMedia && !(ShowsSettingsWithoutMedia && ownPage == HubPlayerAction.Settings)) ownPage = null;
@@ -363,7 +376,8 @@ public sealed partial class MediaSidebar : UserControl
         var previous = shownPage;
         shownPage = page;
         if (page is null) Close(animate);
-        else
+        FollowPage();
+        if (page is not null)
         {
             var content = PageFor(page.Value);
             foreach (var other in pages.Values) other.Visibility = (other == content).ToVisibility();
@@ -379,6 +393,16 @@ public sealed partial class MediaSidebar : UserControl
         RunWaveform();
         if (previous == HubPlayerAction.Settings || page == HubPlayerAction.Settings)
             SettingsShownChanged?.Invoke(page == HubPlayerAction.Settings);
+    }
+
+    private void FollowPage()
+    {
+        // One takes its picture away before the other gives its own, as they share the place it is in.
+        var isLyrics = shownPage == HubPlayerAction.Lyrics;
+        if (isLyrics) pageEdge.Follow(null);
+        else lyricsEdge.Follow(null);
+        if (isLyrics) lyricsEdge.Follow(viewModel.SidebarElement);
+        else pageEdge.Follow(shownPage is { } page ? PageFor(page) : null);
     }
 
     private void Open()
@@ -423,7 +447,7 @@ public sealed partial class MediaSidebar : UserControl
                 panel.Children.Add(queueView);
                 break;
             case HubPlayerAction.Lyrics:
-                panel.Padding = new Thickness(0, 8, 4, 0);
+                panel.Padding = new Thickness(0, 16, 4, 0);
                 break;
             case HubPlayerAction.Settings:
                 settingsView = new SettingsView(viewModel, onThemeChanged, compactSidebar: true, showTitle: false);
@@ -448,7 +472,9 @@ public sealed partial class MediaSidebar : UserControl
         if (panel.Children.Count == 1 && panel.Children[0] == element) return;
         panel.Children.Clear();
         if (element is null) return;
+        LyricsPlace.Keep(element);
         panel.Children.Add(element);
+        FollowPage();
         // It may have last been measured somewhere it could not be seen.
         element.InvalidateMeasure();
     }

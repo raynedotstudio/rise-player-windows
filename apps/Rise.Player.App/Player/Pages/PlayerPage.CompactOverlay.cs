@@ -15,6 +15,8 @@ public sealed partial class PlayerPage
     private Action? compactOverlayResized;
     private Action? compactPanelToggled;
     private QueueView? compactQueue;
+    private Controls.ScrollEdge? compactQueueEdge;
+    private Controls.ScrollEdge? compactLyricsEdge;
     private HubPlayerAction? compactPanel;
     // What was open last, for when the window is dragged open.
     private HubPlayerAction? lastCompactPanel;
@@ -98,7 +100,7 @@ public sealed partial class PlayerPage
         compactOverlay = null;
         compactOverlayResized = compactPanelToggled = null;
         // The sidebar takes the lyrics back, so they are let go of first.
-        CompactPanelContent.Children.Clear();
+        ClearCompactPanel();
         compactPanel = null;
         ArrangeCompactPanel();
         sidebar.SetActive(isOnScreen);
@@ -110,7 +112,7 @@ public sealed partial class PlayerPage
 
     private void ShowCompactMenu() => menus.Context.ShowAt(compactOverlay!.MenuAnchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
     {
-        Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
+        Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
     });
 
     private void OnCompactOverlaySizeChanged(object sender, SizeChangedEventArgs args) => ShowCompactSizes();
@@ -138,7 +140,7 @@ public sealed partial class PlayerPage
     {
         if (compactOverlay is null) return;
         compactPanelLeast = SmallestCompactPanel;
-        if (compactPanel is null) CompactPanelContent.Children.Clear();
+        if (compactPanel is null) ClearCompactPanel();
         ArrangeCompactPanel();
     }
 
@@ -179,8 +181,13 @@ public sealed partial class PlayerPage
         if (content is not null)
         {
             lastCompactPanel = wanted;
-            CompactPanelContent.Children.Clear();
+            ClearCompactPanel();
+            // Lines of the lyrics fade out above the current one, which takes some room.
+            CompactPanelContent.Padding = new Thickness(0, wanted == HubPlayerAction.Lyrics ? 16 : 0, 0, 0);
+            if (wanted == HubPlayerAction.Lyrics) Controls.LyricsPlace.Keep(content);
             CompactPanelContent.Children.Add(content);
+            if (wanted == HubPlayerAction.Lyrics) (compactLyricsEdge ??= new(CompactPanelScrolledAway, Controls.ScrollEdgePlace.Open)).Follow(content);
+            else (compactQueueEdge ??= new(CompactPanelScrolledAway, Controls.ScrollEdgePlace.Panel)).Follow(content);
             // It may have last been measured somewhere it could not be seen.
             content.InvalidateMeasure();
             if (wanted == HubPlayerAction.Queue) compactQueue?.ShowFromTop();
@@ -190,6 +197,13 @@ public sealed partial class PlayerPage
         compactPanelLeast = compactPanelHeight;
         ArrangeCompactPanel();
         compactPanelToggled?.Invoke();
+    }
+
+    private void ClearCompactPanel()
+    {
+        compactQueueEdge?.Follow(null);
+        compactLyricsEdge?.Follow(null);
+        CompactPanelContent.Children.Clear();
     }
 
     private void ShowCompactSizes()

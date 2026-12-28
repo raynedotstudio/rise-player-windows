@@ -145,7 +145,11 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
         Attach(entry);
         if (entry.Card.ArtLoaded) return;
         loadCts ??= new CancellationTokenSource();
-        viewModel.Run(() => LoadAlbumCoverAsync(entry, loadCts.Token));
+        var (container, token) = (args.ItemContainer, loadCts.Token);
+        viewModel.Run(async () =>
+        {
+            if (await LibraryHubController.StaysAsync(sender, container, entry)) await LoadAlbumCoverAsync(entry, token);
+        });
     }
 
     // Cancelled when the page unloads or the list is rebuilt, so a stale load never writes to a recycled card.

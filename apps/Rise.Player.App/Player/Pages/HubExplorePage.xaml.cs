@@ -104,6 +104,10 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         finally { showingTab = false; }
     }
 
+    // The name is in the menu of the button too, and the tabs need the room more.
+    private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs e) =>
+        AccountText.Visibility = e.NewSize.Width >= 440 ? Visibility.Visible : Visibility.Collapsed;
+
     private void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!showingTab && TabTokenView.SelectedItem is ExploreTabItem tab) ViewModel.SelectedTab = tab;

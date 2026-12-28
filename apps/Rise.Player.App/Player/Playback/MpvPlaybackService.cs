@@ -55,7 +55,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private int volumeBoostPercent;
     private int crossfadeSeconds;
     private bool smartVolume;
+    // Covers are kept whole, at up to several megabytes each: those of the songs around the one that is playing.
+    private const int MostCovers = 4;
     private readonly ConcurrentDictionary<string, EmbeddedArtwork.Result> artworkCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentQueue<string> coverOrder = new();
 
     internal MpvPlaybackService(IStreamingService? streaming = null) =>
         this.streaming = streaming ?? StreamingService.Instance;
@@ -171,8 +174,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             try
             {
                 if (!File.Exists(path)) return;
-                if (artworkCache.Count >= 12) artworkCache.Clear();
-                artworkCache[path] = EmbeddedArtwork.Read(path);
+                if (!artworkCache.TryAdd(path, EmbeddedArtwork.Read(path))) return;
+                coverOrder.Enqueue(path);
+                while (artworkCache.Count > MostCovers && coverOrder.TryDequeue(out var oldest)) artworkCache.TryRemove(oldest, out _);
             }
             catch { /* Preload is best-effort. */ }
         });
@@ -209,7 +213,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         var stream = MediaSource.IsStream(path) || MediaSource.IsDisc(path);
         var file = stream ? null : new FileInfo(path);
         var title = FirstNonEmpty(known.Title, known.MediaTitle, MediaSource.DisplayName(path));
-        var artwork = stream ? new EmbeddedArtwork.Result(null, null, "") : EmbeddedArtwork.Read(path);
+        var artwork = stream ? new EmbeddedArtwork.Result(null, null, "") : artworkCache.TryGetValue(path, out var ready) ? ready : EmbeddedArtwork.Read(path);
         return new MediaProperties(path, title, known.Artist, known.Album, file is { Exists: true } ? file.Length : 0, tracks)
         {
             IsVideo = false,

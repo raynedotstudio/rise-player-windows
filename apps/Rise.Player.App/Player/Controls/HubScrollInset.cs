@@ -50,21 +50,25 @@ internal static class HubScrollInset
         if (root is SettingsView settings)
             return settings.ContentFrame;
 
-        if (FindDescendant<ListViewBase>(root, static lv => lv.Name == "ZoomedInList") is { } list)
-        {
-            if (list.Footer is not FrameworkElement footer)
-            {
-                footer = new Border();
-                list.Footer = footer;
-            }
-            return footer;
-        }
+        if (FindDescendant<ListViewBase>(root, static lv => lv.Name is "ZoomedInList" or "ItemList") is { } list)
+            return FooterOf(list);
 
         var scroll = FindDescendant<ScrollViewer>(root, static sv =>
             sv.VerticalScrollMode != ScrollMode.Disabled &&
             sv.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled &&
             sv.Content is Panel);
-        return scroll?.Content as FrameworkElement;
+        if (scroll?.Content is FrameworkElement content) return content;
+
+        // Home and Playlists have one list that scrolls by itself.
+        return FindDescendant<ListViewBase>(root, static lv => lv is ListView or GridView) is { } only ? FooterOf(only) : null;
+    }
+
+    private static FrameworkElement FooterOf(ListViewBase list)
+    {
+        if (list.Footer is FrameworkElement footer) return footer;
+        footer = new Border();
+        list.Footer = footer;
+        return footer;
     }
 
     private static T? FindDescendant<T>(DependencyObject parent, Func<T, bool> predicate) where T : DependencyObject

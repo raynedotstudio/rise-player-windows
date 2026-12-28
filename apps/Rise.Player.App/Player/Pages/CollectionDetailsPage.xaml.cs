@@ -55,7 +55,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         MusicVideos = new MusicVideosViewModel(viewModel);
         InitializeComponent();
         motion = new PageMotionArt(Hero);
-        SectionReveal.Attach(Sections);
+        SectionReveal.Attach(BelowSongs);
         this.viewModel = viewModel;
         this.settings = settings;
         this.isPlaylist = isPlaylist;
@@ -110,8 +110,9 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     internal void PlayContentSlideIn(double offset)
     {
-        foreach (var element in new FrameworkElement[] { HeroInfoPanel, TracksSection, MusicVideosSection, MoreAlbumsSection, FeaturedArtistsSection })
+        foreach (var element in new FrameworkElement?[] { HeroInfoPanel, TracksSection, ItemList.ItemsPanelRoot, MusicVideosSection, MoreAlbumsSection, FeaturedArtistsSection })
         {
+            if (element is null) continue;
             var motion = new SettleAnimation();
             motion.Start(new[] { motion.ShiftX(element, offset), new(element, nameof(UIElement.Opacity), 0, 1) }, animate: true);
         }
@@ -387,11 +388,22 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => loadCts?.Cancel();
 
+    private ScrollViewer? pageScroll;
+
+    // The list makes its scroller when it is first shown.
+    private void OnItemListLoaded(object sender, RoutedEventArgs e)
+    {
+        if (pageScroll is not null || VisualTreeHelpers.FindDescendant<ScrollViewer>(ItemList) is not { } scroll) return;
+        pageScroll = scroll;
+        scroll.ViewChanged += OnPageScrollChanged;
+    }
+
     // Pauses the header video while the hero is off screen, so decoding does not compete with scrolling.
     private void OnPageScrollChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        HeroImageOffset.Y = -PageScroll.VerticalOffset * (1 - ParallaxFactor);
-        motion.SetInView(PageScroll.VerticalOffset < Hero.ActualHeight);
+        var offset = pageScroll?.VerticalOffset ?? 0;
+        HeroImageOffset.Y = -offset * (1 - ParallaxFactor);
+        motion.SetInView(offset < Hero.ActualHeight);
     }
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)

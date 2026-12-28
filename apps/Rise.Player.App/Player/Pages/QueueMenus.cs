@@ -78,11 +78,15 @@ internal static class QueueMenus
     }
 
     /// <summary>The whole queue.</summary>
-    /// <param name="canAdd">Where the panel has no button of its own for adding files.</param>
-    internal static MenuFlyout ForQueue(PlayerViewModel model, Action select, Action save, bool canAdd)
+    /// <param name="search">Opens the search, where the panel has no buttons of its own for that and for adding files.</param>
+    internal static MenuFlyout ForQueue(PlayerViewModel model, Action select, Action save, Action? search)
     {
         var flyout = new MenuFlyout();
-        if (canAdd) flyout.Items.Add(Item("Queue_Add.ToolTipService.ToolTip", "\uE710", model.AddToQueueCommand, enabled: model.CanOpenSource));
+        if (search is not null)
+        {
+            flyout.Items.Add(Item("Queue_Search.PlaceholderText", "\uE721", search));
+            flyout.Items.Add(Item("Queue_Add.ToolTipService.ToolTip", "\uE710", model.AddToQueueCommand, enabled: model.CanOpenSource));
+        }
         flyout.Items.Add(new ToggleMenuFlyoutItem { Text = Strings.Get("Queue_Shuffle.Text"), Icon = MenuIcons.Create(Icons.Shuffle), IsChecked = model.IsShuffling, Command = model.ToggleShuffleCommand, IsEnabled = model.CanShuffle });
         flyout.Items.Add(new ToggleMenuFlyoutItem { Text = model.RepeatText, Icon = MenuIcons.Create(model.RepeatGlyph), IsChecked = model.IsRepeating, Command = model.ToggleRepeatCommand, IsEnabled = model.CanRepeat });
         flyout.Items.Add(StopAfter(model));

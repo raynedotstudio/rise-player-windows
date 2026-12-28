@@ -514,9 +514,11 @@ public sealed partial class ShellWindow
         if (!ViewModel.IsCompactOverlay) return;
         var button = Player.CompactOverlayView.TopButtonSize;
         var width = AppWindow.ClientSize.Width;
-        var height = (int)Math.Ceiling(button.Height * WindowScale);
-        var left = (int)Math.Ceiling(button.Width * WindowScale);
-        var right = left * Player.CompactOverlayView.RightButtonCount;
+        const double gap = Player.CompactOverlayView.TopButtonGap;
+        const int count = Player.CompactOverlayView.LeftButtonCount;
+        var height = (int)Math.Ceiling((button.Height + (gap * 2)) * WindowScale);
+        var left = (int)Math.Ceiling((((button.Width + gap) * count) + gap) * WindowScale);
+        var right = (int)Math.Ceiling((button.Width + (gap * 2)) * WindowScale);
         var areas = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
         areas.SetRegionRects(NonClientRegionKind.Caption, [new RectInt32(0, 0, width, height)]);
         areas.SetRegionRects(NonClientRegionKind.Passthrough, [new RectInt32(0, 0, left, height), new RectInt32(width - right, 0, right, height)]);

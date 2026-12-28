@@ -142,6 +142,7 @@ public sealed partial class SongRowControl : UserControl
     private void UpdateText()
     {
         if (entry is null) return;
+        MemoryTrimmer.OnListMoved();
         TrackNumberText.Text = entry.TrackNumberText;
         TitleText.Text = entry.Title;
         SourceLogo.Source = entry.Source;
@@ -164,7 +165,13 @@ public sealed partial class SongRowControl : UserControl
         ArtImage.Source = null;
         ArtPlaceholderIcon.Visibility = Visibility.Visible;
         if (!HasArt) return;
-        var uri = Uri.TryCreate(source.ArtworkUrl, UriKind.Absolute, out var remoteArt)
+        var isOnline = Uri.TryCreate(source.ArtworkUrl, UriKind.Absolute, out var remoteArt);
+        if (!isOnline || !LibraryHubController.HasBitmap(remoteArt!, ArtDecodeSize))
+        {
+            await LibraryHubController.WaitForCoverAsync();
+            if (!ReferenceEquals(entry, source)) return;
+        }
+        var uri = isOnline
             ? remoteArt
             : source.Paths.Count == 0
                 ? null

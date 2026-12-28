@@ -144,7 +144,12 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
         // Art already loaded for this entry survives a template swap, so only fetch what's still missing.
         if (entry.Card.ArtLoaded) return;
         loadCts ??= new CancellationTokenSource();
-        _ = LoadArtistArtAsync(entry, loadCts.Token);
+        _ = LoadIfItStaysAsync(sender, args.ItemContainer, entry, loadCts.Token);
+    }
+
+    private async Task LoadIfItStaysAsync(ListViewBase list, DependencyObject container, LibraryHubEntry entry, CancellationToken ct)
+    {
+        if (await LibraryHubController.StaysAsync(list, container, entry)) await LoadArtistArtAsync(entry, ct);
     }
 
     private void OnInternetArtistArtChanged()

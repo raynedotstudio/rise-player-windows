@@ -32,6 +32,8 @@
             Opacity="0" />
 
         <Grid Grid.Row="1">
+            <!-- What has scrolled up out of the menu. -->
+            <Border x:Name="MenuScrolledAway" IsHitTestVisible="False" />
             <NavigationView
             x:Name="HubNav"
             IsBackButtonVisible="Collapsed"
@@ -45,6 +47,11 @@
             PaneDisplayMode="Auto"
             SelectionChanged="OnNavSelectionChanged"
             ItemInvoked="OnNavItemInvoked">
+                <NavigationView.Resources>
+                    <!-- With a border at the top the background of a pinned sidebar starts below it, and what is behind the window shows. -->
+                    <Thickness x:Key="NavigationViewContentGridBorderThickness">1,0,0,0</Thickness>
+                    <Thickness x:Key="NavigationViewMinimalContentGridBorderThickness">0</Thickness>
+                </NavigationView.Resources>
 
                 <NavigationView.FooterMenuItems>
                     <NavigationViewItem x:Uid="ContentHub_Open" Tag="open" SelectsOnInvoked="False">
@@ -99,8 +106,12 @@
 
                     <Grid x:Name="HubContentHost" Padding="{StaticResource HubContentPadding}">
 
+                        <!-- What has scrolled up under the title and buttons. First, so that it is behind them. -->
+                        <Border x:Name="ScrolledAway" IsHitTestVisible="False" />
+
                         <TextBlock
     x:Name="HubTitle"
+    IsHitTestVisible="False"
     VerticalAlignment="Top"
     FontFamily="{ThemeResource ContentControlThemeFontFamily}"
     FontSize="{StaticResource HubTitleFontSize}"

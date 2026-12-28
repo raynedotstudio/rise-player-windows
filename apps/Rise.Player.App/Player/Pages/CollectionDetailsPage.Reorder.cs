@@ -26,7 +26,6 @@ public sealed partial class CollectionDetailsPage
         ItemList.AllowDrop = true;
         ItemList.DragItemsStarting += (_, e) => draggedTrack = e.Items.FirstOrDefault() as LibraryHubEntry;
         ItemList.DragItemsCompleted += (_, _) => OnTrackDropped();
-        DragScroll.Attach(ItemList, PageScroll);
     }
 
     private void ShowMovableTracks()

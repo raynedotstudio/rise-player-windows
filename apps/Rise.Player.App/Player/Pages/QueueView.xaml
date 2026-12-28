@@ -52,10 +52,13 @@
         <controls:TokenView Grid.Row="2" x:Name="Tabs" x:Uid="Queue_Tabs" Margin="0,0,12,8" SelectionMode="Single" CanDragItems="True" AllowDrop="True" ItemsSource="{x:Bind TabItems}" SelectionChanged="OnTabChanged" DragItemsStarting="OnTabDragStarting" DragOver="OnTabDragOver" Drop="OnTabDrop" DragItemsCompleted="OnTabDragCompleted" ContextRequested="OnTabMenuRequested">
             <controls:TokenView.ItemTemplate>
                 <DataTemplate x:DataType="player:QueueTabItem">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{x:Bind Label}" />
-                        <TextBlock Text="{x:Bind Count, Mode=OneWay}" Opacity="0.7" />
-                    </StackPanel>
+                    <Grid ToolTipService.ToolTip="{x:Bind Hint, Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsIcon), Mode=OneWay}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsNamed), Mode=OneWay}">
+                            <TextBlock Text="{x:Bind Label}" />
+                            <TextBlock Text="{x:Bind Count, Mode=OneWay}" Opacity="0.7" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsCounted), Mode=OneWay}" />
+                        </StackPanel>
+                    </Grid>
                 </DataTemplate>
             </controls:TokenView.ItemTemplate>
         </controls:TokenView>
@@ -121,9 +124,10 @@
             <Button x:Name="EmptyAddButton" HorizontalAlignment="Center" Command="{x:Bind ViewModel.AddToQueueCommand}" IsEnabled="{x:Bind ViewModel.CanOpenSource, Mode=OneWay}" x:Uid="Queue_AddEmpty" />
         </StackPanel>
 
-        <StackPanel Grid.Row="5" Margin="0,0,12,12" Spacing="8">
+        <!-- The room below is each one's own, so that the list reaches the end of the panel when none of them show. -->
+        <StackPanel Grid.Row="5" Margin="0,0,12,0">
             <!-- What the last change did, with a way back, for a few seconds. -->
-            <Grid x:Name="UndoBar" Visibility="Collapsed" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
+            <Grid x:Name="UndoBar" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -132,7 +136,7 @@
                 <Button Grid.Column="1" x:Uid="Queue_Undo" Command="{x:Bind ViewModel.UndoQueueCommand}" Style="{StaticResource PlayerControlButtonStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Padding="12,6" />
             </Grid>
 
-            <Grid x:Name="SelectionBar" Visibility="Collapsed" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
+            <Grid x:Name="SelectionBar" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,4,4,4" ColumnSpacing="8" CornerRadius="8" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -152,7 +156,7 @@
                 </StackPanel>
             </Grid>
 
-            <Grid x:Name="SmartQueueCard" ColumnSpacing="12" Padding="12,8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid x:Name="SmartQueueCard" Margin="0,0,0,12" ColumnSpacing="12" Padding="12,8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />

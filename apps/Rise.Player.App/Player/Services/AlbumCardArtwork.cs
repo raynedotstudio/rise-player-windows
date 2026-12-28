@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Rise.App.Player.Services;
@@ -63,6 +64,10 @@ internal static class AlbumCardArtwork
         return null;
     }
 
+    // Reading files takes longer than there is between two frames, so it is never done on the thread that asks. A list that
+    // is scrolled fast asks for many covers at once, and reading all of those together would hold up the first ones.
+    private static readonly SemaphoreSlim Readers = new(3);
+
     private static async Task<Uri?> GetArtworkUriAsync(string mediaPath, bool cacheToDisk)
     {
         // Apple Music and Spotify songs are online without being streams.
@@ -70,6 +75,19 @@ internal static class AlbumCardArtwork
             return Uri.TryCreate(StreamingLibraryStore.CoverOf(mediaPath), UriKind.Absolute, out var cover) ? cover : null;
         if (MediaSource.IsDisc(mediaPath))
             return await AudioCdRegistry.LoadArtworkUriAsync(mediaPath, cacheToDisk).ConfigureAwait(false);
+        await Readers.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => ReadArtwork(mediaPath, cacheToDisk)).ConfigureAwait(false);
+        }
+        finally
+        {
+            Readers.Release();
+        }
+    }
+
+    private static Uri? ReadArtwork(string mediaPath, bool cacheToDisk)
+    {
         if (!File.Exists(mediaPath)) return null;
 
         try
@@ -82,7 +100,7 @@ internal static class AlbumCardArtwork
             var artwork = ReadEmbeddedArtwork(mediaPath) ?? ReadSiblingArtwork(mediaPath);
             if (artwork is null || artwork.Length == 0) return null;
 
-            return new Uri(await Task.Run(() => CoreFiles.KeepPicture(folder, key, artwork)).ConfigureAwait(false));
+            return new Uri(CoreFiles.KeepPicture(folder, key, artwork));
         }
         catch (Exception ex)
         {

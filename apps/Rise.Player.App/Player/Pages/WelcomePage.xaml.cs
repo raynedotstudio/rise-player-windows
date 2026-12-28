@@ -30,6 +30,7 @@ public sealed partial class WelcomePage : UserControl
         Settings = new SettingsViewModel(player, PlayerSettingsStore.Instance);
         Streaming = new StreamingServicesSettingsViewModel(new StreamingAuthService(() => XamlRoot), dispatcher);
         InitializeComponent();
+        new Controls.ScrollEdge(ScrolledAway, Controls.ScrollEdgePlace.Open).Follow(Root);
         var customAccent = Strings.Get("Settings_CustomAccentColour.Header");
         ToolTipService.SetToolTip(CustomAccentButton, customAccent);
         AutomationProperties.SetName(CustomAccentButton, customAccent);

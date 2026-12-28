@@ -89,7 +89,13 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         // Language names (e.g. subtitle tracks) use the app language rather than the system culture.
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(appLanguage);
         InitializeComponent();
-        UnhandledException += (_, e) => AppLog.Append(CrashLogFile, $"{e.Message}\n{e.Exception}\n");
+        UnhandledException += (_, e) =>
+        {
+            AppLog.Append(CrashLogFile, $"{e.Message}\n{e.Exception}\n");
+            // WinUI's own menu can fail to redraw an item as the window changes size, with no more than this to say.
+            // Nothing is broken by it, so the music plays on.
+            if (e.Exception is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x80004005) }) e.Handled = true;
+        };
         // A missing or out-of-date rise_core.dll fails here with a clear message, not on first use.
         Rise.Library.Native.RiseCore.EnsureCompatible();
         Rise.Library.Native.RisePlayer.UseSoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Native", "GeneralUser-GS.flac"));

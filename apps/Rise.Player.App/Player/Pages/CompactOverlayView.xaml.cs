@@ -32,6 +32,8 @@ public sealed partial class CompactOverlayView : UserControl
             button.Width = TopButtonSize.Width;
             button.Height = TopButtonSize.Height;
         }
+        TopButtons.Spacing = TopButtonGap;
+        TopButtons.Margin = ReturnButton.Margin = new Thickness(TopButtonGap);
         foreach (var (button, key) in new (FrameworkElement, string)[]
         {
             (ShuffleButton, "Transport_Shuffle.AutomationProperties.Name"),
@@ -61,10 +63,13 @@ public sealed partial class CompactOverlayView : UserControl
     public Visibility WhenTrue(bool usual, string setting) => usual ? Shows(setting) : Visibility.Collapsed;
 
     /// <summary>The size of each button along the top. They lie in the part the window is dragged by.</summary>
-    internal static Windows.Foundation.Size TopButtonSize => new(40, 32);
+    internal static Windows.Foundation.Size TopButtonSize => new(36, 36);
 
-    /// <summary>How many of them there can be at the top right.</summary>
-    internal const int RightButtonCount = 3;
+    /// <summary>The room around each of them.</summary>
+    internal const double TopButtonGap = 4;
+
+    /// <summary>How many of them there can be at the top left.</summary>
+    internal const int LeftButtonCount = 3;
 
     /// <summary>What the menu, and the flyouts opened from it, are placed at.</summary>
     internal FrameworkElement MenuAnchor => MoreButton;

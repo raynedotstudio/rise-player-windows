@@ -43,6 +43,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
         TabItems = [.. ShortcutStore.All.GroupBy(shortcut => shortcut.Group).Select(items => new ShortcutsTabItem(items.Key, Strings.Get($"Shortcuts_Group_{items.Key}"), items.Count()))];
         group = TabItems.FirstOrDefault()?.Group ?? "";
         InitializeComponent();
+        new Controls.ScrollEdge(ScrolledAway, Controls.ScrollEdgePlace.Panel).Follow(ActionList);
 
         var title = Strings.Get("Settings_Shortcuts.Header");
         TitleText.Text = title;

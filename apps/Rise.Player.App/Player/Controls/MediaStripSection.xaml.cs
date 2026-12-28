@@ -30,6 +30,11 @@ public sealed partial class MediaStripSection : UserControl
     private const double MinArrowStep = 200;
     // Scroll positions closer than this to an end count as being at it.
     private const double EdgeTolerance = 2;
+    // The room around the first and last card, which keeps their hover background whole.
+    private const double CardRoom = 12;
+    // A page's own margin is never wider than this. Further off than that there is something else beside the strip.
+    private const double WidestMargin = 72;
+    private const double ArrowInset = 8;
 
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(
         nameof(Title), typeof(string), typeof(MediaStripSection), new PropertyMetadata(string.Empty));
@@ -58,6 +63,7 @@ public sealed partial class MediaStripSection : UserControl
     {
         wheelHandler = OnStripPointerWheelChanged;
         InitializeComponent();
+        SizeChanged += (_, _) => ReachEdges();
     }
 
     public string Title
@@ -136,6 +142,7 @@ public sealed partial class MediaStripSection : UserControl
         Strip.SizeChanged += OnStripSizeChanged;
         Strip.AddHandler(PointerWheelChangedEvent, wheelHandler, true);
         Strip.PointerEntered += OnStripPointerEntered;
+        ReachEdges();
         RefreshNavigation();
     }
 
@@ -150,6 +157,21 @@ public sealed partial class MediaStripSection : UserControl
         scrollViewer.ViewChanged -= OnStripViewChanged;
         scrollViewer.SizeChanged -= OnStripSizeChanged;
         scrollViewer = null;
+    }
+
+    // The cards line up with the page, and scroll on through its margins to the edges of it.
+    private void ReachEdges()
+    {
+        if (!IsLoaded || VisualTreeHelpers.FindAncestor<ScrollViewer>(this) is not { ActualWidth: > 0 } page) return;
+        var at = TransformToVisual(page).TransformPoint(default).X;
+        var left = MarginOf(at);
+        var right = MarginOf(page.ActualWidth - at - ActualWidth);
+        Strip.Margin = new Thickness(-CardRoom - left, 0, -CardRoom - right, 0);
+        Strip.Padding = new Thickness(CardRoom + left, 0, CardRoom + right, 4);
+        BackButton.Margin = new Thickness(ArrowInset - left, 0, 0, 0);
+        ForwardButton.Margin = new Thickness(0, 0, ArrowInset - right, 0);
+
+        static double MarginOf(double distance) => distance is > CardRoom and <= WidestMargin ? distance - CardRoom : 0;
     }
 
     // The strip's ScrollViewer is part of its template, which is not applied while the strip is collapsed (a section

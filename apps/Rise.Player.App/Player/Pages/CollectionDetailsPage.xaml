@@ -18,6 +18,9 @@
         <DataTemplate x:Key="PlaylistSongRowTemplate" x:DataType="local:LibraryHubEntry">
             <local:SongRowControl Entry="{x:Bind}" ShowArt="True" TextBrush="{StaticResource TextBrush}" />
         </DataTemplate>
+        <ItemsPanelTemplate x:Key="SongRowsPanel">
+            <ItemsStackPanel Margin="56,0" CacheLength="1" />
+        </ItemsPanelTemplate>
     </UserControl.Resources>
 
     <Grid x:Name="Root" Margin="-56,-56,-56,0" SizeChanged="OnRootSizeChanged">
@@ -68,162 +71,166 @@
             </Rectangle>
         </Grid>
 
-        <ScrollViewer x:Name="PageScroll" ViewChanged="OnPageScrollChanged">
-            <StackPanel x:Name="Sections" Spacing="16">
-                <Grid x:Name="Hero" MinHeight="240">
-                    <Grid VerticalAlignment="Bottom" Margin="56,0" ColumnSpacing="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" Translation="0,0,24" CornerRadius="{x:Bind local:Look.Current.PageCoverCorners, Mode=OneWay}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
-                            <Border.Shadow>
-                                <ThemeShadow />
-                            </Border.Shadow>
-                            <Grid>
-                                <FontIcon x:Name="AlbumArtPlaceholder" Glyph="&#xE8D6;" FontSize="72" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <playerctl:PlaylistCoverView x:Name="PlaylistCover" PlaceholderSize="72" Visibility="Collapsed" />
-                                <Image x:Name="AlbumArtImage" Stretch="UniformToFill" />
-                                <Border x:Name="AlbumArtVideo" Visibility="Collapsed" />
-                                <!-- The service an album or playlist plays from, when it is not all on this device. -->
-                                <playerctl:SourcePill x:Name="SourceLogo" Margin="10" IconSize="24" />
-                            </Grid>
-                        </Border>
-                        <StackPanel x:Name="HeroInfoPanel" Grid.Column="1" VerticalAlignment="Center" Spacing="12">
-                            <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
-                                <TextBlock x:Name="TitleText" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" />
-                            </Viewbox>
-                            <!-- An album links to its artist; a playlist shows its description instead. -->
-                            <HyperlinkButton x:Name="ArtistButton" Padding="0">
-                                <TextBlock x:Name="SubtitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
-                            </HyperlinkButton>
-                            <TextBlock x:Name="DescriptionText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" Opacity="0.85" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
-                            <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
-                            <playerctl:WrapPanel x:Name="CommandBar" HorizontalSpacing="8" VerticalSpacing="8">
-                                <SplitButton x:Name="PlayButton">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE768;" />
-                                        <TextBlock x:Uid="Hub_Play" />
-                                    </StackPanel>
-                                </SplitButton>
-                                <Button x:Name="ShuffleButton">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE8B1;" />
-                                        <TextBlock x:Uid="Hub_Shuffle" />
-                                    </StackPanel>
-                                </Button>
-                                <DropDownButton x:Name="AddToButton">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xECC8;" />
-                                        <TextBlock x:Uid="Hub_AddTo" />
-                                    </StackPanel>
-                                </DropDownButton>
-                                <DropDownButton x:Name="ShareButton">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE72D;" />
-                                        <TextBlock x:Uid="Hub_Share" />
-                                    </StackPanel>
-                                </DropDownButton>
-                                <DropDownButton x:Name="OptionsButton" Visibility="Collapsed" ToolTipService.ToolTip="More options" AutomationProperties.Name="More options">
-                                    <FontIcon FontSize="16" Glyph="&#xE712;" />
-                                </DropDownButton>
-                                <Button x:Name="RipButton" Visibility="Collapsed" Click="OnRipClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE958;" />
-                                        <TextBlock x:Uid="Hub_RipCD" />
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="RipSettingsButton" x:Uid="Cd_RipSettingsLink" Visibility="Collapsed" VerticalAlignment="Center" Click="OnRipSettingsClick" />
-                                <Button x:Name="AlbumInfoButton" x:Uid="Hub_AlbumInfo" Visibility="Collapsed">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon FontSize="16" Glyph="&#xE946;" />
-                                        <TextBlock x:Uid="Hub_Info" />
-                                    </StackPanel>
-                                    <Button.Flyout>
-                                        <Flyout Placement="Bottom">
-                                            <ScrollViewer MaxWidth="420" MaxHeight="360">
-                                                <RichTextBlock x:Name="AlbumInfoText" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
-                                            </ScrollViewer>
-                                        </Flyout>
-                                    </Button.Flyout>
-                                </Button>
-                            </playerctl:WrapPanel>
-                            <StackPanel x:Name="RipStatusPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
-                                <ProgressBar x:Name="RipProgressBar" Width="180" Minimum="0" Maximum="100" VerticalAlignment="Center" />
-                                <FontIcon x:Name="RipDoneIcon" Glyph="&#xE73E;" FontSize="16" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
-                                <TextBlock x:Name="RipStatusText" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+        <!-- The songs are the page's own scroller, with everything else above and below them, so that a playlist of hundreds
+             only makes the rows that can be seen. -->
+        <ListView
+            playerctl:RestingList.IsEnabled="True"
+            x:Name="ItemList"
+            Loaded="OnItemListLoaded"
+            ItemsPanel="{StaticResource SongRowsPanel}"
+            local:ListViewExtensions.AlternateBackground="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            local:ListViewExtensions.AlternateBorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            local:ListViewExtensions.AlternateBorderThickness="1"
+            extensions:ListViewExtensions.ItemContainerStretchDirection="Horizontal"
+            IsItemClickEnabled="True"
+            SelectionMode="None"
+            Style="{StaticResource MediaListViewStyle}">
+            <ListView.Header>
+                <StackPanel x:Name="AboveSongs" Spacing="16">
+                    <Grid x:Name="Hero" MinHeight="240">
+                        <Grid VerticalAlignment="Bottom" Margin="56,0" ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="AlbumArtFrame" Grid.Column="0" Width="180" Height="180" VerticalAlignment="Bottom" Translation="0,0,24" CornerRadius="{x:Bind local:Look.Current.PageCoverCorners, Mode=OneWay}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
+                                <Border.Shadow>
+                                    <ThemeShadow />
+                                </Border.Shadow>
+                                <Grid>
+                                    <FontIcon x:Name="AlbumArtPlaceholder" Glyph="&#xE8D6;" FontSize="72" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <playerctl:PlaylistCoverView x:Name="PlaylistCover" PlaceholderSize="72" Visibility="Collapsed" />
+                                    <Image x:Name="AlbumArtImage" Stretch="UniformToFill" />
+                                    <Border x:Name="AlbumArtVideo" Visibility="Collapsed" />
+                                    <!-- The service an album or playlist plays from, when it is not all on this device. -->
+                                    <playerctl:SourcePill x:Name="SourceLogo" Margin="10" IconSize="24" />
+                                </Grid>
+                            </Border>
+                            <StackPanel x:Name="HeroInfoPanel" Grid.Column="1" VerticalAlignment="Center" Spacing="12">
+                                <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                                    <TextBlock x:Name="TitleText" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" />
+                                </Viewbox>
+                                <!-- An album links to its artist; a playlist shows its description instead. -->
+                                <HyperlinkButton x:Name="ArtistButton" Padding="0">
+                                    <TextBlock x:Name="SubtitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                                </HyperlinkButton>
+                                <TextBlock x:Name="DescriptionText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" Opacity="0.85" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                                <TextBlock x:Name="StatsText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                                <playerctl:WrapPanel x:Name="CommandBar" HorizontalSpacing="8" VerticalSpacing="8">
+                                    <SplitButton x:Name="PlayButton">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE768;" />
+                                            <TextBlock x:Uid="Hub_Play" />
+                                        </StackPanel>
+                                    </SplitButton>
+                                    <Button x:Name="ShuffleButton">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE8B1;" />
+                                            <TextBlock x:Uid="Hub_Shuffle" />
+                                        </StackPanel>
+                                    </Button>
+                                    <DropDownButton x:Name="AddToButton">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xECC8;" />
+                                            <TextBlock x:Uid="Hub_AddTo" />
+                                        </StackPanel>
+                                    </DropDownButton>
+                                    <DropDownButton x:Name="ShareButton">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE72D;" />
+                                            <TextBlock x:Uid="Hub_Share" />
+                                        </StackPanel>
+                                    </DropDownButton>
+                                    <DropDownButton x:Name="OptionsButton" Visibility="Collapsed" ToolTipService.ToolTip="More options" AutomationProperties.Name="More options">
+                                        <FontIcon FontSize="16" Glyph="&#xE712;" />
+                                    </DropDownButton>
+                                    <Button x:Name="RipButton" Visibility="Collapsed" Click="OnRipClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE958;" />
+                                            <TextBlock x:Uid="Hub_RipCD" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="RipSettingsButton" x:Uid="Cd_RipSettingsLink" Visibility="Collapsed" VerticalAlignment="Center" Click="OnRipSettingsClick" />
+                                    <Button x:Name="AlbumInfoButton" x:Uid="Hub_AlbumInfo" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="16" Glyph="&#xE946;" />
+                                            <TextBlock x:Uid="Hub_Info" />
+                                        </StackPanel>
+                                        <Button.Flyout>
+                                            <Flyout Placement="Bottom">
+                                                <ScrollViewer MaxWidth="420" MaxHeight="360">
+                                                    <RichTextBlock x:Name="AlbumInfoText" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                                                </ScrollViewer>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </playerctl:WrapPanel>
+                                <StackPanel x:Name="RipStatusPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                                    <ProgressBar x:Name="RipProgressBar" Width="180" Minimum="0" Maximum="100" VerticalAlignment="Center" />
+                                    <FontIcon x:Name="RipDoneIcon" Glyph="&#xE73E;" FontSize="16" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                                    <TextBlock x:Name="RipStatusText" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
+                        </Grid>
                     </Grid>
-                </Grid>
 
-                <!-- An album's tracks in track-number order, or a playlist's items in playlist order. -->
-                <StackPanel x:Name="TracksSection" Margin="56,32,56,0" Spacing="12">
-                    <TextBlock x:Name="TracksHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
-                    <local:ContentUnavailableView x:Name="EmptyView" x:Uid="PlaylistDetails_Empty" Offset="0,32,0,48" IsOpen="False">
-                        <local:ContentUnavailableView.Content>
-                            <FontIcon Glyph="&#xE93F;" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="72" />
-                        </local:ContentUnavailableView.Content>
-                    </local:ContentUnavailableView>
-                    <ListView
-                        playerctl:RestingList.IsEnabled="True"
-                        x:Name="ItemList"
-                        Margin="-52,0,-52,0"
-                        Padding="52,0"
-                        ScrollViewer.IsVerticalScrollChainingEnabled="False"
-                        local:ListViewExtensions.AlternateBackground="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        local:ListViewExtensions.AlternateBorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        local:ListViewExtensions.AlternateBorderThickness="1"
-                        extensions:ListViewExtensions.ItemContainerStretchDirection="Horizontal"
-                        IsItemClickEnabled="True"
-                        SelectionMode="None"
-                        Style="{StaticResource MediaListViewStyle}" />
+                    <!-- An album's tracks in track-number order, or a playlist's items in playlist order. -->
+                    <StackPanel x:Name="TracksSection" Margin="56,32,56,12" Spacing="12">
+                        <TextBlock x:Name="TracksHeading" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                        <local:ContentUnavailableView x:Name="EmptyView" x:Uid="PlaylistDetails_Empty" Offset="0,32,0,48" IsOpen="False">
+                            <local:ContentUnavailableView.Content>
+                                <FontIcon Glyph="&#xE93F;" FontFamily="{StaticResource MediaPlayerIcons}" FontSize="72" />
+                            </local:ContentUnavailableView.Content>
+                        </local:ContentUnavailableView>
+                    </StackPanel>
                 </StackPanel>
+            </ListView.Header>
+            <ListView.Footer>
+                <StackPanel x:Name="BelowSongs" Margin="0,16,0,0" Spacing="16">
+                    <!-- The album's music videos, as Apple Music lists them. The section takes no space until some are found. -->
+                    <playerctl:MediaStripSection
+                        x:Name="MusicVideosSection"
+                        x:Uid="Hub_MusicVideos"
+                        Margin="56,32,56,0"
+                        TextBrush="{StaticResource TextBrush}"
+                        ItemsSource="{x:Bind MusicVideos.Videos, Mode=OneWay}"
+                        ItemTemplate="{StaticResource SharedWideVideoCardTemplate}"
+                        Visibility="{x:Bind MusicVideos.SectionVisibility, Mode=OneWay}"
+                        RightTapped="OnMusicVideoRightTapped" />
 
-                <!-- The album's music videos, as Apple Music lists them. The section takes no space until some are found. -->
-                <playerctl:MediaStripSection
-                    x:Name="MusicVideosSection"
-                    x:Uid="Hub_MusicVideos"
-                    Margin="56,32,56,0"
-                    TextBrush="{StaticResource TextBrush}"
-                    ItemsSource="{x:Bind MusicVideos.Videos, Mode=OneWay}"
-                    ItemTemplate="{StaticResource SharedWideVideoCardTemplate}"
-                    Visibility="{x:Bind MusicVideos.SectionVisibility, Mode=OneWay}"
-                    RightTapped="OnMusicVideoRightTapped" />
+                    <!-- Other albums by the same artist, split by whether they are in the library when signed into a streaming service. -->
+                    <StackPanel x:Name="MoreAlbumsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
+                        <TextBlock x:Uid="Hub_MoreAlbumsByArtist" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                        <controls:Segmented x:Name="MoreAlbumsSwitch" SelectedIndex="0" HorizontalAlignment="Left" Foreground="{StaticResource TextBrush}" SelectionChanged="OnMoreAlbumsSwitchChanged">
+                            <controls:SegmentedItem x:Uid="Hub_InLibrary" Tag="InLibrary" Foreground="{StaticResource TextBrush}" />
+                            <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />
+                        </controls:Segmented>
+                        <GridView
+                            playerctl:RestingList.IsEnabled="True"
+                            x:Name="MoreAlbumsList"
+                            SelectionMode="None"
+                            IsItemClickEnabled="True"
+                            ItemClick="OnMoreAlbumClick"
+                            RightTapped="OnMoreAlbumRightTapped"
+                            ContainerContentChanging="OnCardContainerContentChanging"
+                            ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
+                    </StackPanel>
 
-                <!-- Other albums by the same artist, split by whether they are in the library when signed into a streaming service. -->
-                <StackPanel x:Name="MoreAlbumsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
-                    <TextBlock x:Uid="Hub_MoreAlbumsByArtist" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
-                    <controls:Segmented x:Name="MoreAlbumsSwitch" SelectedIndex="0" HorizontalAlignment="Left" Foreground="{StaticResource TextBrush}" SelectionChanged="OnMoreAlbumsSwitchChanged">
-                        <controls:SegmentedItem x:Uid="Hub_InLibrary" Tag="InLibrary" Foreground="{StaticResource TextBrush}" />
-                        <controls:SegmentedItem x:Uid="Hub_NotInLibrary" Tag="NotInLibrary" Foreground="{StaticResource TextBrush}" />
-                    </controls:Segmented>
-                    <GridView
-                        playerctl:RestingList.IsEnabled="True"
-                        x:Name="MoreAlbumsList"
-                        SelectionMode="None"
-                        IsItemClickEnabled="True"
-                        ItemClick="OnMoreAlbumClick"
-                        RightTapped="OnMoreAlbumRightTapped"
-                        ContainerContentChanging="OnCardContainerContentChanging"
-                        ItemTemplate="{StaticResource SharedAlbumCardTemplate}" />
+                    <!-- The artists of a playlist's songs, or an album's guests, those with the most songs first. -->
+                    <StackPanel x:Name="FeaturedArtistsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
+                        <TextBlock x:Uid="Hub_FeaturedArtists" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
+                        <GridView
+                            playerctl:RestingList.IsEnabled="True"
+                            x:Name="FeaturedArtistsList"
+                            SelectionMode="None"
+                            IsItemClickEnabled="True"
+                            ItemClick="OnFeaturedArtistClick"
+                            RightTapped="OnFeaturedArtistRightTapped"
+                            ContainerContentChanging="OnCardContainerContentChanging"
+                            ItemTemplate="{StaticResource SharedArtistCardTemplate}" />
+                    </StackPanel>
                 </StackPanel>
-
-                <!-- The artists of a playlist's songs, or an album's guests, those with the most songs first. -->
-                <StackPanel x:Name="FeaturedArtistsSection" Margin="56,32,56,0" Spacing="12" Visibility="Collapsed">
-                    <TextBlock x:Uid="Hub_FeaturedArtists" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" />
-                    <GridView
-                        playerctl:RestingList.IsEnabled="True"
-                        x:Name="FeaturedArtistsList"
-                        SelectionMode="None"
-                        IsItemClickEnabled="True"
-                        ItemClick="OnFeaturedArtistClick"
-                        RightTapped="OnFeaturedArtistRightTapped"
-                        ContainerContentChanging="OnCardContainerContentChanging"
-                        ItemTemplate="{StaticResource SharedArtistCardTemplate}" />
-                </StackPanel>
-
-            </StackPanel>
-        </ScrollViewer>
+            </ListView.Footer>
+        </ListView>
     </Grid>
 </UserControl>

@@ -137,7 +137,11 @@ public sealed partial class HubHomePage : UserControl
     private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
-        viewModel.Run(() => LoadCoverAsync(entry));
+        var container = args.ItemContainer;
+        viewModel.Run(async () =>
+        {
+            if (await LibraryHubController.StaysAsync(sender, container, entry)) await LoadCoverAsync(entry);
+        });
     }
 
     private async Task LoadCoverAsync(LibraryHubEntry entry)

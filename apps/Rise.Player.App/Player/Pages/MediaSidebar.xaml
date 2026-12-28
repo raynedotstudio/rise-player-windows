@@ -35,6 +35,8 @@
             BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="{ThemeResource OverlayCornerRadius}" />
+        <!-- What has scrolled past the top of the page. Behind it, so that its title and buttons stay clear. -->
+        <Border x:Name="ScrolledAway" CornerRadius="{ThemeResource OverlayCornerRadius}" IsHitTestVisible="False" />
         <Grid x:Name="Pages" Margin="8,0,0,0" CornerRadius="{ThemeResource OverlayCornerRadius}" />
         <controls:ContentSizer
             x:Name="Edge"

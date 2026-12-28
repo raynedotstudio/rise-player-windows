@@ -163,6 +163,31 @@ public static class ListViewExtensions
         }
     }
 
+    private static readonly DependencyProperty PartsProperty = DependencyProperty.RegisterAttached(
+        "Parts", typeof(object), typeof(ListViewExtensions), new PropertyMetadata(null));
+
+    // What was found inside a row and set on it. Rows are used again and again while scrolling, and looking through one
+    // each time leaves so much for .NET to tidy up that the list stops for it.
+    private sealed class RowParts(SelectorItem container)
+    {
+        private Border? border;
+        private ListViewItemPresenter? presenter;
+
+        // Not there until the row has its template.
+        internal Border? Border => border ??= VisualTreeHelpers.FindDescendant<Border>(container);
+        internal ListViewItemPresenter? Presenter => presenter ??= VisualTreeHelpers.FindDescendant<ListViewItemPresenter>(container);
+        internal Thickness? Margin { get; set; }
+        internal CornerRadius? CornerRadius { get; set; }
+    }
+
+    private static RowParts PartsOf(SelectorItem container)
+    {
+        if (container.GetValue(PartsProperty) is RowParts known) return known;
+        var parts = new RowParts(container);
+        container.SetValue(PartsProperty, parts);
+        return parts;
+    }
+
     // Even rows get the card background and a border on their inner Border; odd rows are cleared.
     private static void AlternatingOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
@@ -174,8 +199,7 @@ public static class ListViewExtensions
     {
         isEven &= Look.Current.ShadeRows;
         container.Background = isEven ? evenBackground : null;
-        var border = VisualTreeHelpers.FindDescendant<Border>(container);
-        if (border == null) return;
+        if (PartsOf(container).Border is not { } border) return;
 
         if (isEven)
         {
@@ -193,11 +217,10 @@ public static class ListViewExtensions
     private static void ItemCornerRadiusOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.Phase > 0 || args.InRecycleQueue) return;
-        var presenter = VisualTreeHelpers.FindDescendant<ListViewItemPresenter>(args.ItemContainer);
-        if (presenter != null && GetItemCornerRadius(sender) is { } cornerRadius)
-        {
-            presenter.CornerRadius = cornerRadius;
-        }
+        var parts = PartsOf(args.ItemContainer);
+        if (GetItemCornerRadius(sender) is not { } cornerRadius || parts.CornerRadius == cornerRadius || parts.Presenter is not { } presenter) return;
+        presenter.CornerRadius = cornerRadius;
+        parts.CornerRadius = cornerRadius;
     }
 
     private static void ItemMarginOnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -206,11 +229,10 @@ public static class ListViewExtensions
         // Set before the row is first measured, as the row's own part of the look comes too late to make it shorter.
         if (Look.Current.RowHeight is { } height) args.ItemContainer.MinHeight = height;
         // Windows 11 ListViewItem has an inner Border with a 4,2,4,2 margin; set that instead of the container margin.
-        var border = VisualTreeHelpers.FindDescendant<Border>(args.ItemContainer);
-        if (border != null)
-        {
-            border.Margin = margin;
-        }
+        var parts = PartsOf(args.ItemContainer);
+        if (parts.Margin == margin || parts.Border is not { } border) return;
+        border.Margin = margin;
+        parts.Margin = margin;
     }
 
     }

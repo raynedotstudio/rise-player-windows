@@ -77,6 +77,8 @@ public sealed partial class ContentHubView : UserControl
         hubMediaBar.ShowArtistRequested += OnShowArtistRequested;
         sidebar = new MediaSidebar(playerViewModel, playerMenus, onThemeChanged, SidebarColumn, MoveMediaBarAside) { PlaybackControls = hubMediaBar };
         Grid.SetColumnSpan(sidebar, 2);
+        sidebar.ReservedWidthChanged += () => DispatcherQueue.TryEnqueue(FitPane);
+        HubNav.Loaded += (_, _) => DispatcherQueue.TryEnqueue(FitPane);
         sidebar.SettingsShownChanged += hubMediaBar.SetSettingsChecked;
         sidebar.PinnedBackdropChanged += width => PinnedBackdropChanged?.Invoke(width);
         Canvas.SetZIndex(sidebar, 98);
@@ -145,6 +147,42 @@ public sealed partial class ContentHubView : UserControl
     }
 
     private const double MediaBarWidth = 800;
+    private const double CompactPaneFrom = 701;
+    private const double OpenPaneFrom = 800;
+
+    // The menu goes by the width of the window, but a pinned sidebar takes its part of that from the page.
+    private void FitPane()
+    {
+        // Off screen the menu cannot change how it shows. It is fitted again as the hub comes back.
+        if (!HubNav.IsLoaded) return;
+        var compact = CompactPaneFrom + sidebar.ReservedWidth;
+        var open = OpenPaneFrom + sidebar.ReservedWidth;
+        // The menu looks at both after each change, so the first never passes the second.
+        var fits = open <= HubNav.ExpandedModeThresholdWidth || Try(() => HubNav.ExpandedModeThresholdWidth = open);
+        fits &= Try(() => HubNav.CompactModeThresholdWidth = compact);
+        fits &= Try(() => HubNav.ExpandedModeThresholdWidth = open);
+        if (fits) return;
+
+        // It keeps the new widths, but only a change of its size makes it use them now.
+        var margin = HubNav.Margin;
+        HubNav.Margin = new Thickness(margin.Left, margin.Top, margin.Right + 1, margin.Bottom);
+        HubNav.UpdateLayout();
+        HubNav.Margin = margin;
+
+        // Changing how the menu shows in answer to a new width can fail inside WinUI.
+        static bool Try(Action change)
+        {
+            try
+            {
+                change();
+                return true;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return false;
+            }
+        }
+    }
 
     private void ApplyPaneMode()
     {
@@ -390,9 +428,39 @@ public sealed partial class ContentHubView : UserControl
     private bool rebuildingSidebar;
 
     // Rebuilds the nav menu from the layout, in section order, skipping hidden sections and items.
+    private string shownSidebar = string.Empty;
+
+    // All that the items are made from.
+    private string DescribeSidebar()
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append(viewModel.HasAudioCd).Append(viewModel.HasDvd).Append(ExtensionRegistry.HasDevices)
+            .Append(PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane));
+        foreach (var section in layout)
+        {
+            text.Append('\n').Append(section.Id).Append(section.Visible).Append(section.ShowHeader);
+            foreach (var item in section.Items) text.Append('|').Append(item.Id).Append(item.Visible);
+        }
+        foreach (var playlist in viewModel.SavedPlaylists)
+            text.Append('\n').Append(playlist.FilePath).Append('|').Append(playlist.Name).Append(PlaylistStore.Instance.IsFavourites(playlist));
+        foreach (var device in cachedSidebarDevices) text.Append('\n').Append(device);
+        return text.ToString();
+    }
+
     private void RebuildSidebar()
     {
         layout = HubSidebarStore.LoadLayout();
+        // Items that were taken out are still told how the menu shows, and can fail at it. This is also called several
+        // times as the app starts.
+        var described = DescribeSidebar();
+        if (described == shownSidebar)
+        {
+            // The same playlists can have other songs now.
+            foreach (var playlist in viewModel.SavedPlaylists)
+                if (sidebarPlaylists.ContainsKey(PlaylistTagPrefix + playlist.FilePath)) sidebarPlaylists[PlaylistTagPrefix + playlist.FilePath] = playlist;
+            return;
+        }
+        shownSidebar = described;
         var selected = HubNav.SelectedItem as NavigationViewItem;
         var selectedTag = selected?.Tag as string;
         var onFooter = selected != null && HubNav.FooterMenuItems.Contains(selected);
@@ -936,8 +1004,18 @@ public sealed partial class ContentHubView : UserControl
         PlaceSidebar();
     }
 
-    private void ApplyCurrentPageBottomInset(double inset) =>
+    private Rise.App.Player.Controls.ScrollEdge? scrollEdge;
+    private Rise.App.Player.Controls.ScrollEdge? menuEdge;
+
+    // Told of every page change, as each page has its own inset.
+    private void ApplyCurrentPageBottomInset(double inset)
+    {
         Rise.App.Player.Controls.HubScrollInset.Apply(CurrentPage(), inset);
+        scrollEdge ??= new(ScrolledAway);
+        scrollEdge.Follow(CurrentPage());
+        menuEdge ??= new(MenuScrolledAway, Rise.App.Player.Controls.ScrollEdgePlace.Open);
+        menuEdge.Follow(HubNav);
+    }
 
     // Home is shown outside HubFrame, so the page on screen is one or the other.
     private object? CurrentPage() => HomeContent.Visibility == Visibility.Visible ? HomeHost.Content : HubFrame.Content;

@@ -101,6 +101,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <Border x:Name="ScrolledAway" IsHitTestVisible="False" />
         <ScrollViewer x:Name="StepScroll" Margin="0,48,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid x:Name="StepHost" Padding="24,16,24,32">
                 <Grid.RenderTransform>

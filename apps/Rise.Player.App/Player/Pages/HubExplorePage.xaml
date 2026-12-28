@@ -16,7 +16,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid ColumnSpacing="8" Visibility="{x:Bind ViewModel.ContentVisibility, Mode=OneWay}">
+        <Grid ColumnSpacing="8" SizeChanged="OnHeaderSizeChanged" Visibility="{x:Bind ViewModel.ContentVisibility, Mode=OneWay}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -45,7 +45,7 @@
             <Button Grid.Column="1" x:Uid="Explore_Account" VerticalAlignment="Center" Padding="4,4,12,4" Background="Transparent" BorderBrush="Transparent">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <PersonPicture Width="24" Height="24" DisplayName="{x:Bind ViewModel.Profile.Name, Mode=OneWay}" ProfilePicture="{x:Bind ViewModel.ProfilePicture, Mode=OneWay}" />
-                    <TextBlock MaxWidth="160" VerticalAlignment="Center" Text="{x:Bind ViewModel.AccountName, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="AccountText" MaxWidth="160" VerticalAlignment="Center" Text="{x:Bind ViewModel.AccountName, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Button.Flyout>
                     <Flyout x:Name="AccountFlyout" Placement="BottomEdgeAlignedRight">

@@ -64,6 +64,7 @@ public sealed partial class CustomiseControlsDialog : ContentDialog
             new(TransportSection.Overflow, Strings.Get("Settings_ControlsOverflow.Text")),
         ];
         InitializeComponent();
+        new Controls.ScrollEdge(ScrolledAway, Controls.ScrollEdgePlace.Panel).Follow(ControlList);
 
         var title = Strings.Get("Settings_CustomiseControls.Header");
         TitleText.Text = title;

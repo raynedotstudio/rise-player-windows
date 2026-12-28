@@ -363,6 +363,7 @@ public sealed class LibraryHubController
     public static bool PrepareCard(ContainerContentChangingEventArgs args)
     {
         if (args.Phase != 0) return false;
+        MemoryTrimmer.OnListMoved();
         if (args.ItemContainer is { Tag: null } container)
         {
             container.Tag = true;
@@ -400,9 +401,23 @@ public sealed class LibraryHubController
 
     private static readonly TimeSpan CoverRetryDelay = TimeSpan.FromSeconds(3);
 
-    private const int MaxCachedBitmaps = 150;
+    private const int MaxCachedBitmaps = 80;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
     private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
+
+    // How long a row or card has to stay before its cover is loaded. A list scrolled fast goes past most of them sooner.
+    private static readonly TimeSpan CoverDelay = TimeSpan.FromMilliseconds(70);
+
+    /// <summary>Waits to see whether the list still shows the item there, rather than having been scrolled past it.</summary>
+    internal static async Task<bool> StaysAsync(ListViewBase list, DependencyObject container, object item)
+    {
+        await Task.Delay(CoverDelay);
+        return ReferenceEquals(list.ItemFromContainer(container), item);
+    }
+
+    internal static Task WaitForCoverAsync() => Task.Delay(CoverDelay);
+
+    internal static bool HasBitmap(Uri uri, int decodeWidth) => BitmapCache.ContainsKey((uri.AbsoluteUri, decodeWidth));
 
     public static BitmapImage ToBitmap(Uri uri, int decodeWidth = 320)
     {

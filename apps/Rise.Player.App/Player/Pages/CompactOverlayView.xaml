@@ -20,20 +20,20 @@
                 </Border.Background>
             </Border>
             <Border x:Name="DarkShade" IsHitTestVisible="False" Background="#66000000" Visibility="Collapsed" />
-            <Button x:Name="ReturnButton" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{StaticResource PlayerControlButtonStyle}" CornerRadius="0,0,6,0" Command="{x:Bind ViewModel.ToggleCompactOverlayCommand}">
-                <FontIcon Glyph="&#xEE47;" FontSize="14" />
-            </Button>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                <ToggleButton x:Name="LyricsButton" Style="{StaticResource PlayerControlToggleButtonStyle}" CornerRadius="6" Command="{x:Bind ViewModel.ToggleSidebarCommand}" IsChecked="{x:Bind ViewModel.ShowLyrics, Mode=OneWay}" Visibility="{x:Bind WhenTrue(ViewModel.CanShowSidebar, 'PopOut.Lyrics'), Mode=OneWay}">
-                    <FontIcon Glyph="&#xF12E;" FontSize="14" />
-                </ToggleButton>
+            <StackPanel x:Name="TopButtons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top">
                 <ToggleButton x:Name="QueueButton" Style="{StaticResource PlayerControlToggleButtonStyle}" CornerRadius="6" Command="{x:Bind ViewModel.ToggleQueueCommand}" IsChecked="{x:Bind ViewModel.ShowQueue, Mode=OneWay}" Visibility="{x:Bind Shows('PopOut.Queue')}">
                     <FontIcon Glyph="&#xE90B;" FontSize="14" />
+                </ToggleButton>
+                <ToggleButton x:Name="LyricsButton" Style="{StaticResource PlayerControlToggleButtonStyle}" CornerRadius="6" Command="{x:Bind ViewModel.ToggleSidebarCommand}" IsChecked="{x:Bind ViewModel.ShowLyrics, Mode=OneWay}" Visibility="{x:Bind WhenTrue(ViewModel.CanShowSidebar, 'PopOut.Lyrics'), Mode=OneWay}">
+                    <FontIcon Glyph="&#xF12E;" FontSize="14" />
                 </ToggleButton>
                 <Button x:Name="MoreButton" Style="{StaticResource PlayerControlButtonStyle}" CornerRadius="6" Click="OnMoreClick">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                 </Button>
             </StackPanel>
+            <Button x:Name="ReturnButton" HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource PlayerControlButtonStyle}" CornerRadius="6" Command="{x:Bind ViewModel.ToggleCompactOverlayCommand}">
+                <FontIcon Glyph="&#xEE47;" FontSize="14" />
+            </Button>
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ToggleButton x:Name="ShuffleButton" Width="36" Height="36" VerticalAlignment="Center" Style="{StaticResource PlayerControlToggleButtonStyle}" CornerRadius="6" Command="{x:Bind ViewModel.ToggleShuffleCommand}" IsChecked="{x:Bind ViewModel.IsShuffling, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanShuffle, Mode=OneWay}" Visibility="{x:Bind When(ViewModel.MusicControlsVisibility, 'PopOut.Shuffle'), Mode=OneWay}">
                     <Grid Width="18" Height="18">

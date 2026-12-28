@@ -19,6 +19,8 @@ using Windows.System;
 
 namespace Rise.App.Player;
 
+public enum QueueTabSize { Icon, Name, Full }
+
 /// <summary>One of the queue panel's tabs, with how many songs its list has.</summary>
 public sealed partial class QueueTabItem(QueueTab tab, string label) : ObservableObject
 {
@@ -26,7 +28,28 @@ public sealed partial class QueueTabItem(QueueTab tab, string label) : Observabl
 
     public string Label { get; } = label;
 
+    public string Glyph { get; } = tab switch
+    {
+        QueueTab.History => "\uE81C",
+        QueueTab.Album => "\uE93C",
+        _ => "\uE90B",
+    };
+
     [ObservableProperty] public partial int Count { get; set; }
+
+    /// <summary>How much of the tab there is room for.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIcon), nameof(IsNamed), nameof(IsCounted), nameof(Hint))]
+    public partial QueueTabSize Size { get; set; } = QueueTabSize.Full;
+
+    public bool IsIcon => Size == QueueTabSize.Icon;
+
+    public bool IsNamed => Size != QueueTabSize.Icon;
+
+    public bool IsCounted => Size == QueueTabSize.Full;
+
+    // An icon does not say what it stands for.
+    public string? Hint => IsIcon ? ToString() : null;
 
     // What a screen reader reads out for the tab.
     public override string ToString() => $"{Label}, {Count}";
@@ -46,6 +69,7 @@ public sealed partial class QueueView : UserControl
     private readonly DispatcherTimer albumTabTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Func<QueueNavigation> navigation;
     private readonly bool isUnderPlayer;
+    private double width;
     private readonly Dictionary<QueueTab, QueueTabItem> tabs;
 
     /// <param name="isUnderPlayer">In a compact overlay, where the song playing is right above and there is less room.</param>
@@ -59,12 +83,12 @@ public sealed partial class QueueView : UserControl
         PinButton.Visibility = SmartQueueCard.Visibility = (!isUnderPlayer).ToVisibility();
         if (isUnderPlayer)
         {
-            TitleArea.Visibility = AddButton.Visibility = Visibility.Collapsed;
-            // Without the title the buttons are beside the tabs, which keep clear of them.
+            // Search and adding files are in the menu.
+            TitleArea.Visibility = AddButton.Visibility = SearchButton.Visibility = Visibility.Collapsed;
+            // Without the title the buttons lie over the end of the tabs.
             Grid.SetRow(QueueTools, Grid.GetRow(Tabs));
             QueueTools.Margin = new Thickness(0, -5, 4, 0);
             QueueTools.VerticalAlignment = VerticalAlignment.Top;
-            QueueTools.SizeChanged += (_, e) => Tabs.Margin = new Thickness(0, 0, e.NewSize.Width + 8, 8);
         }
         ShowTabCounts();
         ShowTabs();
@@ -160,10 +184,53 @@ public sealed partial class QueueView : UserControl
         if (QueueList is null || Tabs.SelectedItem is not QueueTabItem item || item.Tab == ViewModel.QueueTab) return;
         StopSelecting();
         ViewModel.QueueTab = item.Tab;
+        FitTabs();
         if (ViewModel.ShownQueueItems.Count > 0) QueueList.ScrollIntoView(ViewModel.ShownQueueItems[0]);
     }
 
-    private void ShowTab() => Tabs.SelectedItem = TabItems.FirstOrDefault(item => item.Tab == ViewModel.QueueTab);
+    private void ShowTab()
+    {
+        FitTabs();
+        Tabs.SelectedItem = TabItems.FirstOrDefault(item => item.Tab == ViewModel.QueueTab);
+    }
+
+    // Before the tabs are laid out, as they only look once at whether they need their scroll buttons.
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size availableSize)
+    {
+        width = availableSize.Width;
+        FitTabs();
+        return base.MeasureOverride(availableSize);
+    }
+
+    // How much the chosen tab and the others show, from the most to the least.
+    private static readonly (QueueTabSize Chosen, QueueTabSize Others)[] TabFits =
+        [(QueueTabSize.Full, QueueTabSize.Full), (QueueTabSize.Full, QueueTabSize.Name), (QueueTabSize.Full, QueueTabSize.Icon), (QueueTabSize.Name, QueueTabSize.Icon), (QueueTabSize.Icon, QueueTabSize.Icon)];
+
+    // Under the player there is not always room for every name.
+    private void FitTabs()
+    {
+        if (!isUnderPlayer || double.IsInfinity(width) || width <= 0) return;
+        const double tabSides = 26, iconWidth = 16, gap = 5, countGap = 8;
+        var room = width - Root.Padding.Left - Root.Padding.Right - Tabs.Margin.Right;
+        var fit = TabFits.FirstOrDefault(fit => TabItems.Sum(item => tabSides + gap + ContentWidth(item, SizeIn(fit, item))) - gap <= room, TabFits[^1]);
+        foreach (var item in TabItems) item.Size = SizeIn(fit, item);
+
+        QueueTabSize SizeIn((QueueTabSize Chosen, QueueTabSize Others) fit, QueueTabItem item) => item.Tab == ViewModel.QueueTab ? fit.Chosen : fit.Others;
+
+        static double ContentWidth(QueueTabItem item, QueueTabSize size) => size switch
+        {
+            QueueTabSize.Icon => iconWidth,
+            QueueTabSize.Name => WidthOf(item.Label),
+            _ => WidthOf(item.Label) + countGap + WidthOf(item.Count.ToString()),
+        };
+    }
+
+    private static double WidthOf(string text)
+    {
+        var block = new TextBlock { Text = text };
+        block.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return block.DesiredSize.Width;
+    }
 
     private void ShowTabs()
     {
@@ -196,6 +263,7 @@ public sealed partial class QueueView : UserControl
                 QueueTab.Album => ViewModel.AlbumCount,
                 _ => ViewModel.UpNextCount,
             };
+        FitTabs();
     }
 
     // The tabs' own panel does not reorder by itself, so a dropped tab is put where the pointer is.
@@ -342,10 +410,12 @@ public sealed partial class QueueView : UserControl
 
     private void OnListRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        if (!e.Handled) QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist, canAdd: isUnderPlayer).ShowAt(QueueList, e.GetPosition(QueueList));
+        if (!e.Handled) QueueMenu().ShowAt(QueueList, e.GetPosition(QueueList));
     }
 
-    private void OnMoreClick(object sender, RoutedEventArgs e) => QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist, canAdd: isUnderPlayer).ShowAt(MoreButton);
+    private MenuFlyout QueueMenu() => QueueMenus.ForQueue(ViewModel, StartSelecting, SaveAsPlaylist, isUnderPlayer ? OpenSearch : null);
+
+    private void OnMoreClick(object sender, RoutedEventArgs e) => QueueMenu().ShowAt(MoreButton);
 
     private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e) => SetRowHovered(sender, true);
 
