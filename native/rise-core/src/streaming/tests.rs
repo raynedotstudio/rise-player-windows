@@ -342,6 +342,22 @@ fn cover(album: &str, artist: &str, url: Option<&str>) -> CoverSource {
 }
 
 #[test]
+fn a_cover_is_asked_for_in_the_size_it_is_shown_in() {
+    let spotify = |size: &str| format!("https://i.scdn.co/image/ab67616d0000{size}00aa");
+    assert_eq!(covers::of_size(&spotify("b273"), 32), Some(spotify("4851")));
+    assert_eq!(covers::of_size(&spotify("b273"), 280), Some(spotify("1e02")));
+    assert_eq!(covers::of_size(&spotify("4851"), 900), Some(spotify("b273")));
+    assert_eq!(covers::of_size(&spotify("b273"), 600), None);
+    let apple = "https://is1-ssl.mzstatic.com/image/thumb/a/64x64bb.jpg";
+    assert_eq!(covers::of_size(LASTING, 40).as_deref(), Some(apple));
+    // One that is small already stays, and so does one in another shape.
+    assert_eq!(covers::of_size(apple, 300), None);
+    assert_eq!(covers::of_size("https://a.mzstatic.com/a/640x360mv.jpg", 64), None);
+    assert_eq!(covers::of_size(SAVED, 64), None);
+    assert_eq!(covers::of_size("https://example.com/600x600bb.jpg", 64), None);
+}
+
+#[test]
 fn a_signed_cover_does_not_last() {
     assert!(covers::lasts(LASTING) && covers::lasts(SAVED));
     assert!(!covers::lasts(EXPIRING) && !covers::lasts(""));

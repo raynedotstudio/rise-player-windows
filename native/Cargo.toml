@@ -107,6 +107,15 @@ semicolon_if_nothing_returned = "warn"
 undocumented_unsafe_blocks = "warn"
 unwrap_used = "warn"
 
+# What a Debug build of the app uses: nearly as fast to run, and much faster to build after a change.
+[profile.quick]
+inherits = "release"
+opt-level = 2
+lto = "off"
+codegen-units = 256
+incremental = true
+strip = "none"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

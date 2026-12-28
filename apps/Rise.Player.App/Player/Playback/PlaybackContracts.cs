@@ -86,6 +86,7 @@ public sealed partial class QueueItem : CommunityToolkit.Mvvm.ComponentModel.Obs
         IsCurrent = newer.IsCurrent;
         if (newer.Duration > TimeSpan.Zero) Duration = newer.Duration;
         if (!keepDetails) UpdateMetadata(newer.Title, newer.Artist, newer.Album, newer.Artwork);
+        CoverAddress = newer.CoverAddress;
     }
 
     private string _title;
@@ -110,6 +111,15 @@ public sealed partial class QueueItem : CommunityToolkit.Mvvm.ComponentModel.Obs
             OnPropertyChanged(nameof(HasArtistAlbum));
         }
         if (artwork is not null) Artwork = artwork;
+    }
+
+    private Uri? _coverAddress;
+
+    /// <summary>Where a streamed song's cover is. A row fetches it once it is seen, as a queue can be thousands long.</summary>
+    public Uri? CoverAddress
+    {
+        get => _coverAddress;
+        set => SetProperty(ref _coverAddress, value);
     }
 
     public byte[]? Artwork

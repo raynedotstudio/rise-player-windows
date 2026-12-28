@@ -35,6 +35,51 @@ pub fn lasts(url: &str) -> bool {
     })
 }
 
+/// The same cover in the smallest size its service has that fills `pixels`. `None` when that is the
+/// one given, or when nothing is known of the sizes there are.
+pub fn of_size(url: &str, pixels: u32) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let (folder, name) = url.rsplit_once('/')?;
+    let sized = if host.ends_with(".scdn.co") {
+        SPOTIFY_SIZES.iter().find_map(|sizes| {
+            let image = sizes.iter().find_map(|(_, size)| name.strip_prefix(size))?;
+            let (_, size) = sizes
+                .iter()
+                .find(|(width, _)| *width >= pixels)
+                .or(sizes.last())?;
+            Some(format!("{size}{image}"))
+        })
+    } else if host.ends_with(".mzstatic.com") {
+        // Such as `600x600bb.jpg`. A wide picture keeps its shape.
+        let (width, rest) = name.split_once('x')?;
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let (height, format) = rest.split_at(digits);
+        let (width, height) = (width.parse::<u32>().ok()?, height.parse::<u32>().ok()?);
+        let fitting = APPLE_SIZES.iter().copied().find(|size| *size >= pixels)?;
+        (width == height && fitting < width).then(|| format!("{fitting}x{fitting}{format}"))
+    } else {
+        None
+    }?;
+    (sized != name).then(|| format!("{folder}/{sized}"))
+}
+
+/// How the names of Spotify's pictures begin in each size: those of albums, and of artists.
+const SPOTIFY_SIZES: [[(u32, &str); 3]; 2] = [
+    [
+        (64, "ab67616d00004851"),
+        (300, "ab67616d00001e02"),
+        (640, "ab67616d0000b273"),
+    ],
+    [
+        (160, "ab6761610000f178"),
+        (320, "ab67616100005174"),
+        (640, "ab6761610000e5eb"),
+    ],
+];
+/// Apple makes any size. A few are enough, so that a picture is fetched once for all that are close.
+const APPLE_SIZES: [u32; 4] = [64, 160, 300, 640];
+
 /// One text for an album, the same however its songs write it.
 pub fn album_key(title: &str, artist: &str) -> String {
     let main = albums::artist_names(artist).first().copied().unwrap_or("");

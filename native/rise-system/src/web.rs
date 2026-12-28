@@ -62,9 +62,3 @@ impl Browser {
 pub fn arguments() -> &'static str {
     sys::ARGUMENTS
 }
-
-/// The browser's processes that memory can be taken back from.
-#[cfg(windows)]
-pub(crate) fn processes() -> Vec<u32> {
-    sys::processes()
-}

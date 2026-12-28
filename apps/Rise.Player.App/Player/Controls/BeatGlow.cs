@@ -27,8 +27,8 @@ public sealed partial class BeatGlow : UserControl
     // The light's strength between beats, and at the height of one.
     private const double RestingStrength = 0.28;
     private const double BeatStrength = 0.62;
-    // The light is set this often, and glides between settings by itself.
-    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(50);
+    // Each step has Windows draw the art and all behind it again, so it is no more often than such a soft light needs.
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(33);
 
     public static readonly DependencyProperty IsPlayingProperty = DependencyProperty.Register(
         nameof(IsPlaying), typeof(bool), typeof(BeatGlow), new PropertyMetadata(false, (d, _) => ((BeatGlow)d).UpdateDrawing()));
@@ -74,12 +74,6 @@ public sealed partial class BeatGlow : UserControl
         light = compositor.CreateSpriteVisual();
         light.Shadow = shadow;
         light.Opacity = 0;
-        var glide = compositor.CreateScalarKeyFrameAnimation();
-        glide.InsertExpressionKeyFrame(1, "this.FinalValue", compositor.CreateLinearEasingFunction());
-        glide.Duration = Step * 1.6;
-        glide.Target = nameof(Visual.Opacity);
-        light.ImplicitAnimations = compositor.CreateImplicitAnimationCollection();
-        light.ImplicitAnimations[nameof(Visual.Opacity)] = glide;
         ElementCompositionPreview.SetElementChildVisual(tint, light);
 
         tint.SizeChanged += (_, _) => Reshape();

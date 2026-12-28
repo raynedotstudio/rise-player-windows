@@ -149,11 +149,6 @@ jobs:
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@stable
 
-    # The app and its tests load rise_core.dll from native/target/release.
-    - name: Build the Rust core
-      working-directory: native
-      run: cargo build --release -p rise-ffi
-
     - name: Run .NET tests
       if: env.CONFIGURATION == 'Debug'
       run: |

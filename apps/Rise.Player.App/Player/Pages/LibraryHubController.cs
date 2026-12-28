@@ -363,7 +363,6 @@ public sealed class LibraryHubController
     public static bool PrepareCard(ContainerContentChangingEventArgs args)
     {
         if (args.Phase != 0) return false;
-        MemoryTrimmer.OnListMoved();
         if (args.ItemContainer is { Tag: null } container)
         {
             container.Tag = true;
@@ -401,7 +400,10 @@ public sealed class LibraryHubController
 
     private static readonly TimeSpan CoverRetryDelay = TimeSpan.FromSeconds(3);
 
-    private const int MaxCachedBitmaps = 80;
+    // Covers that left the screen are kept for going back to them. A card's takes twenty times the memory of a row's, so
+    // what counts is how many pixels they have together. Each pixel is 4 bytes.
+    private const long MaxCachedPixels = 6_000_000;
+    private static long cachedPixels;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
     private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
 
@@ -419,6 +421,12 @@ public sealed class LibraryHubController
 
     internal static bool HasBitmap(Uri uri, int decodeWidth) => BitmapCache.ContainsKey((uri.AbsoluteUri, decodeWidth));
 
+    /// <summary>A service's cover in the size it is shown in, which takes far less to fetch and to decode than the full one.</summary>
+    internal static Uri InSize(Uri uri, int width) => CoverSizes.Fit(uri, (int)Math.Ceiling(width * GetDpiForWindow(App.CurrentWindowHandle) / 96d));
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(IntPtr window);
+
     public static BitmapImage ToBitmap(Uri uri, int decodeWidth = 320)
     {
         var key = (uri.AbsoluteUri, decodeWidth);
@@ -430,21 +438,31 @@ public sealed class LibraryHubController
         {
             DecodePixelType = DecodePixelType.Logical,
             DecodePixelWidth = decodeWidth,
-            UriSource = uri,
+            UriSource = InSize(uri, decodeWidth),
         };
         // A failed picture stays failed, so keeping it would leave the cover blank until the app is next started.
         bitmap.ImageFailed += (_, _) =>
         {
-            if (BitmapCache.TryGetValue(key, out var kept) && ReferenceEquals(kept, bitmap) && BitmapCache.Remove(key)) BitmapOrder.Remove(key);
+            if (BitmapCache.TryGetValue(key, out var kept) && ReferenceEquals(kept, bitmap)) Forget(key);
         };
         BitmapCache[key] = bitmap;
         BitmapOrder.AddLast(key);
-        if (BitmapOrder.Count > MaxCachedBitmaps && BitmapOrder.First is { } oldest)
-        {
-            BitmapOrder.RemoveFirst();
-            BitmapCache.Remove(oldest.Value);
-        }
+        cachedPixels += PixelsOf(decodeWidth);
+        while (cachedPixels > MaxCachedPixels && BitmapOrder.First is { } oldest && oldest.Value != key) Forget(oldest.Value);
         return bitmap;
+    }
+
+    private static void Forget((string Uri, int Width) key)
+    {
+        if (!BitmapCache.Remove(key)) return;
+        BitmapOrder.Remove(key);
+        cachedPixels -= PixelsOf(key.Width);
+    }
+
+    private static long PixelsOf(int width)
+    {
+        var side = width * (long)GetDpiForWindow(App.CurrentWindowHandle) / 96;
+        return side * side;
     }
 
     // Fades a card's play button in while the pointer is over the card.

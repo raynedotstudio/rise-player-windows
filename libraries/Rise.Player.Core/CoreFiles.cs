@@ -13,6 +13,10 @@ public static class CoreFiles
     public static string KeepPicture(string folder, string key, ReadOnlySpan<byte> picture) =>
         RiseCall.Invoke("files.keepPicture", With("folder", folder).Add("key", key), picture, Json.String)!;
 
+    /// <summary>Deletes the pictures used longest ago until those left take up no more than so many bytes.</summary>
+    public static long TrimPictures(string folder, long most) =>
+        Ask("files.trimPictures", With("folder", folder).Add("most", most, Json.Int64), Json.Int64);
+
     /// <summary>The scripts and libraries in a folder that mpv can load, by name.</summary>
     public static string[] Plugins(string folder) => Ask("files.plugins", With("folder", folder), Json.StringArray)!;
 

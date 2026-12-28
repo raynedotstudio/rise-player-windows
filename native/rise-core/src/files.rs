@@ -62,6 +62,38 @@ pub fn keep_picture(folder: &Path, key: &str, picture: &[u8]) -> CoreResult<Path
     Ok(path)
 }
 
+/// Deletes the pictures used longest ago until those left take up no more than `most` bytes. Each is
+/// fetched or read again when it is next needed. Gives how many bytes were freed.
+pub fn trim_pictures(folder: &Path, most: u64) -> u64 {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return 0;
+    };
+    let mut pictures: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "img"))
+        .filter_map(|entry| {
+            let about = entry.metadata().ok()?;
+            // Some systems do not note when a file was last read.
+            let used = about.accessed().ok().max(about.modified().ok());
+            Some((used, about.len(), entry.path()))
+        })
+        .collect();
+    let total: u64 = pictures.iter().map(|picture| picture.1).sum();
+    let mut over = total.saturating_sub(most);
+    let mut freed = 0;
+    pictures.sort_unstable();
+    for (_, size, path) in pictures {
+        if over == 0 {
+            break;
+        }
+        if fs::remove_file(path).is_ok() {
+            freed += size;
+            over = over.saturating_sub(size);
+        }
+    }
+    freed
+}
+
 /// The two to four numbers of a version; `None` for any other text.
 pub(crate) fn version_numbers(version: &str) -> Option<[u32; 4]> {
     let mut numbers = [0; 4];
@@ -93,6 +125,28 @@ mod tests {
         write_whole(&file, b"two").expect("write");
         assert_eq!(fs::read(&file).expect("read"), b"two");
         assert_eq!(fs::read_dir(folder.join("inner")).expect("list").count(), 1);
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_oldest_pictures_go_first() {
+        let folder = std::env::temp_dir().join(format!("rise-trim-{}", std::process::id()));
+        for (age, name) in ["new.img", "middle.img", "old.img", "other.json"]
+            .iter()
+            .enumerate()
+        {
+            write_whole(&folder.join(name), &[0; 100]).expect("write");
+            let when = std::time::SystemTime::now()
+                - std::time::Duration::from_secs(1000 * (age as u64 + 1));
+            let times = fs::FileTimes::new().set_accessed(when).set_modified(when);
+            let file = fs::File::options().write(true).open(folder.join(name));
+            file.expect("open").set_times(times).expect("times");
+        }
+        assert_eq!(trim_pictures(&folder, 300), 0);
+        assert_eq!(trim_pictures(&folder, 250), 100);
+        assert!(!folder.join("old.img").exists());
+        assert!(folder.join("middle.img").exists() && folder.join("other.json").exists());
+        assert_eq!(trim_pictures(&folder.join("none"), 0), 0);
         let _ = fs::remove_dir_all(&folder);
     }
 

@@ -2181,7 +2181,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             CancelQueueTagLoading();
             CancelCollectionResolution();
             queue.Clear();
-            remoteArtworkRequested.Clear();
             IsShuffling = false;
             HasMedia = false;
             Properties = null;
@@ -2237,7 +2236,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (disposed || HasMedia || IsBusy || !StreamingItemRef.TryParse(path, out var song) || song.QueuePath is not { } queued) return;
         foreach (var engine in streamingPlayback)
-            if (engine is INextItemPlayback preparing && engine.Plays(queued)) preparing.PrepareNext(queued);
+        {
+            if (!engine.Plays(queued)) continue;
+            // Its player may have been closed while it was not needed, or never have been opened.
+            (engine as IPlaybackWarmUp)?.WarmUp();
+            (engine as INextItemPlayback)?.PrepareNext(queued);
+        }
     }
 
     private void UpdateNextPath()
@@ -2571,13 +2575,23 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Windows.UI.Color? colour = null;
         if (media is { IsVideo: false })
             (colour, _) = await ArtistArtColor.ExtractMediaAccentAsync(media, cacheVideoThumbnails: false, PlayerSettingsStore.Instance.CacheAlbumArt);
-        dispatcher.Enqueue(() => { if (ReferenceEquals(Properties, media)) ArtworkColour = colour; });
+        dispatcher.Enqueue(() => { if (HasSamePicture(Properties, media)) ArtworkColour = colour; });
+    }
+
+    private static bool HasSamePicture(MediaProperties? one, MediaProperties? other) =>
+        one?.Path == other?.Path && one?.IsVideo == other?.IsVideo && ReferenceEquals(one?.AlbumArt, other?.AlbumArt);
+
+    partial void OnPropertiesChanged(MediaProperties? oldValue, MediaProperties? newValue)
+    {
+        // A streamed song's details come in one by one.
+        if (HasSamePicture(oldValue, newValue)) return;
+        AccentColourService.UpdateFromMedia(newValue);
+        Run(() => UpdateArtworkColourAsync(newValue));
+        VisualiserPalette.Apply(newValue?.AlbumArt);
     }
 
     partial void OnPropertiesChanged(MediaProperties? value)
     {
-        AccentColourService.UpdateFromMedia(value);
-        Run(() => UpdateArtworkColourAsync(value));
         UpdateAnimatedArtwork(value);
         // The last song's pictures and lyrics have just been let go.
         MemoryTrimmer.TrimSoon();
@@ -2599,7 +2613,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             sphereSource = (value?.Path, value?.SphereLayout);
             SelectSphereLayout(value?.SphereLayout);
         }
-        VisualiserPalette.Apply(value?.AlbumArt);
         OnPropertyChanged(nameof(AlbumArtVisibility));
         OnPropertyChanged(nameof(NowPlayingService));
     }

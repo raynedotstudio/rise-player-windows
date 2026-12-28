@@ -75,16 +75,17 @@ internal sealed class PlayerMenus : IDisposable
         Compose(Context.Items, context: true);
         AddAspectItems(Aspect.Items);
         model.PropertyChanged += OnChanged;
-        Options.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); Refresh(); };
-        Context.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); Refresh(); };
-        Refresh();
+        Options.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
+        Context.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
+        // Closed menus are not kept up to date: each song would mean hundreds of items to go through many times over.
+        foreach (var flyout in flyouts) flyout.Opening += (_, _) => Refresh();
     }
 
     internal void SetVisibleControls(TransportControl controls)
     {
         if (visibleControls == controls) return;
         visibleControls = controls;
-        Refresh();
+        RefreshSoon();
     }
 
     internal void Hide()
@@ -369,7 +370,7 @@ internal sealed class PlayerMenus : IDisposable
         extensionItems.Clear();
         ComposeExtensionItems(Options.Items);
         ComposeExtensionItems(Context.Items);
-        Refresh();
+        RefreshSoon();
     }
 
     private void ComposeExtensionItems(IList<MenuFlyoutItemBase> items)
@@ -719,12 +720,24 @@ internal sealed class PlayerMenus : IDisposable
 
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (!Options.IsOpen && !Context.IsOpen && !Tracks.IsOpen && !Subtitles.IsOpen &&
-            args.PropertyName is nameof(PlayerViewModel.Position) or nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.Elapsed)
-                or nameof(PlayerViewModel.LoadedFraction))
+        if (args.PropertyName is nameof(PlayerViewModel.Position) or nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.Elapsed)
+            or nameof(PlayerViewModel.LoadedFraction))
             return;
-        Refresh();
+        RefreshSoon();
     }
+
+    private bool isRefreshQueued;
+
+    private void RefreshSoon()
+    {
+        if (isRefreshQueued || !flyouts.Exists(flyout => flyout.IsOpen)) return;
+        isRefreshQueued = Options.DispatcherQueue.TryEnqueue(() =>
+        {
+            isRefreshQueued = false;
+            Refresh();
+        });
+    }
+
     private void Refresh()
     {
         foreach (var update in updates) update();

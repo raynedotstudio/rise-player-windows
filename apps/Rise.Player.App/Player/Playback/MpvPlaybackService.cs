@@ -89,7 +89,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             lock (gate)
             {
                 ThrowIfDisposed();
-                volume = Math.Clamp(value, 0, 100 + volumeBoostPercent);
+                var wanted = Math.Clamp(value, 0, 100 + volumeBoostPercent);
+                // Set again with every song. The player keeps it, and asking it costs a wait.
+                if (wanted == volume) return;
+                volume = wanted;
                 player?.SetVolume(volume);
             }
         }
@@ -140,7 +143,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             lock (gate)
             {
-                volumeBoostPercent = Math.Clamp(value, 0, 100);
+                var wanted = Math.Clamp(value, 0, 100);
+                if (wanted == volumeBoostPercent) return;
+                volumeBoostPercent = wanted;
                 volume = Math.Clamp(volume, 0, 100 + volumeBoostPercent);
                 if (!disposed) player?.SetVolumeBoost(volumeBoostPercent);
             }
@@ -152,9 +157,24 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         PreloadTrack(path);
         var next = string.IsNullOrEmpty(path) ? null : path;
         var direct = next is not null && MediaSource.IsYouTubeMusic(next) ? streaming.CachedDirectAudio(next) : null;
-        lock (gate)
-            if (!disposed) player?.SetNext(next, ToRise(direct));
+        var opened = Volatile.Read(ref openRequest);
+        var change = Interlocked.Increment(ref nextChange);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                lock (gate)
+                {
+                    // Another song was opened, or another put next, before this had its turn.
+                    if (disposed || opened != Volatile.Read(ref openRequest) || change != Volatile.Read(ref nextChange)) return;
+                    player?.SetNext(next, ToRise(direct));
+                }
+            }
+            catch (RiseCoreException ex) { Debug.WriteLine(ex); }
+        });
     }
+
+    private int nextChange;
 
     private static RiseDirectStream? ToRise(DirectStream? direct) => direct is null ? null : new(direct.Url, direct.UserAgent);
 
@@ -235,6 +255,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
                 RaiseCompleted();
                 break;
             case RisePlayerEventKind.Advanced:
+                // Not here: this is the thread that mpv is heard on.
+                _ = Task.Run(ReadState);
                 RaiseTrackAdvanced(happened.Path);
                 break;
             case RisePlayerEventKind.Failed:
@@ -297,6 +319,22 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             if (error < 0)
                 throw new InvalidOperationException($"mpv software rendering failed: {MpvNative.ErrorMessage(error)} (mpv error {error}).");
             return true;
+        }
+    }
+
+    /// <summary>Takes a frame from mpv without drawing it.</summary>
+    internal void SkipFrame()
+    {
+        lock (renderGate)
+        {
+            if (renderContext == IntPtr.Zero || (MpvNative.mpv_render_context_update(renderContext) & 1) == 0) return;
+            unsafe
+            {
+                var skip = 1;
+                _ = MpvNative.mpv_render_context_render(renderContext, [new(13, (IntPtr)(&skip)), new(0, IntPtr.Zero)]);
+            }
+            // The frame that was drawn last is an old one by now.
+            viewTurned = true;
         }
     }
 
@@ -480,7 +518,9 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             // A newer open arrived while this one waited: leave the player to it.
             if (!IsNewest(request)) throw new OperationCanceledException("Playback load was superseded.");
-            return OpenCore(path, source, visualisation, position, paused);
+            var opened = OpenCore(path, source, visualisation, position, paused);
+            ReadState();
+            return opened;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -892,13 +932,73 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
 
     // One list, so the cookies setting adds to the base options instead of replacing them. yt-dlp
     // keeps its player cache between runs, which saves a download and a challenge solve per track.
+    // mpv answers between its other work, and the app asks from the thread that draws. So what is known is kept here, that
+    // thread is given it at once, and it is read again in the background.
+    private readonly object stateGate = new();
+    private PlaybackState known;
+    private double knownRate;
+    private long knownAt;
+    // Goes up with every seek, so that a state read before one does not take its place.
+    private int seeks;
+    private (long Position, int Opened)? seekTo;
+    private bool isSeeking;
+    private bool isReadingState;
+
     public PlaybackState GetState()
     {
-        lock (gate)
+        PlaybackState state;
+        lock (stateGate)
         {
-            if (player == null || disposed) return default;
-            var state = player.State;
-            return new(state.Playing, state.Seekable, state.PositionMs, state.DurationMs);
+            state = StateNow();
+            if (isReadingState || isSeeking) return state;
+            isReadingState = true;
+        }
+        _ = Task.Run(() =>
+        {
+            ReadState();
+            lock (stateGate) isReadingState = false;
+        });
+        return state;
+    }
+
+    // Under stateGate. It has played on since it was read.
+    private PlaybackState StateNow()
+    {
+        if (!known.IsPlaying || isSeeking) return known;
+        var position = known.Position + (long)(Stopwatch.GetElapsedTime(knownAt).TotalMilliseconds * knownRate);
+        return known with { Position = known.Duration > 0 ? Math.Min(position, Math.Max(known.Position, known.Duration)) : position };
+    }
+
+    // Waits for mpv, so never on the interface thread.
+    private void ReadState()
+    {
+        int seeksBefore;
+        lock (stateGate) seeksBefore = seeks;
+        PlaybackState read = default;
+        var rate = 0d;
+        try
+        {
+            lock (gate)
+            {
+                if (player is { } engine && !disposed)
+                {
+                    var state = engine.State;
+                    read = new(state.Playing, state.Seekable, state.PositionMs, state.DurationMs);
+                    // It stands still while a stream has to wait for more.
+                    if (state.Playing && !MpvValues.IsEnabled(engine.Get("core-idle")))
+                        rate = MpvValues.ParsePositive(engine.Get("speed"));
+                }
+            }
+        }
+        catch (RiseCoreException ex)
+        {
+            Debug.WriteLine(ex);
+            return;
+        }
+        lock (stateGate)
+        {
+            if (seeks != seeksBefore) return;
+            (known, knownRate, knownAt) = (read, rate, Stopwatch.GetTimestamp());
         }
     }
 
@@ -909,6 +1009,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             ThrowIfDisposed();
             EnsurePlayer().TogglePause();
         }
+        ReadState();
     });
 
     public Task StopAsync() => Task.Run(() =>
@@ -918,15 +1019,48 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             ThrowIfDisposed();
             player?.Stop();
         }
+        ReadState();
     });
 
+    // Shown there at once. While the seek bar is dragged, only the latest place is gone to.
     public void Seek(long milliseconds)
     {
-        lock (gate)
+        ThrowIfDisposed();
+        var opened = Volatile.Read(ref openRequest);
+        lock (stateGate)
         {
-            ThrowIfDisposed();
-            player?.Seek(milliseconds);
+            (known, knownAt) = (known with { Position = Math.Max(0, milliseconds) }, Stopwatch.GetTimestamp());
+            seeks++;
+            seekTo = (milliseconds, opened);
+            if (isSeeking) return;
+            isSeeking = true;
         }
+        _ = Task.Run(FollowSeeks);
+    }
+
+    private void FollowSeeks()
+    {
+        while (true)
+        {
+            (long Position, int Opened) to;
+            lock (stateGate)
+            {
+                if (seekTo is not { } next)
+                {
+                    isSeeking = false;
+                    break;
+                }
+                (to, seekTo) = (next, null);
+            }
+            try
+            {
+                lock (gate)
+                    // It was meant for what was open then.
+                    if (!disposed && to.Opened == Volatile.Read(ref openRequest)) player?.Seek(to.Position);
+            }
+            catch (RiseCoreException ex) { Debug.WriteLine(ex); }
+        }
+        ReadState();
     }
 
     private static bool IsVideoPath(string path) => RiseMedia.Formats.Picture.Contains(Path.GetExtension(path));

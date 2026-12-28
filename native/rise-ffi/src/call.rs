@@ -20,13 +20,13 @@ use rise_core::playback::{
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
 use rise_core::streaming::client::Tab;
-use rise_core::streaming::{albums, deezer, discography, item_ref, quality};
+use rise_core::streaming::{albums, covers, deezer, discography, item_ref, quality};
 use rise_core::transport::TransportLayout;
 use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
 use rise_system::devices as connected;
 use rise_system::devices::apple::{self, documents};
 use rise_system::devices::files as portable;
-use rise_system::{memory, web, window_morph};
+use rise_system::{web, window_morph};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -174,16 +174,12 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             window_morph::finish();
             json_buffer(&Value::Null)
         }
-        // The app's own memory. Called again whenever a video starts or stops.
-        "memory.lookAfter" => {
-            memory::look_after(a.get("isPlayingVideo")?);
-            json_buffer(&Value::Null)
-        }
         // What a browser that shares the players' folder has to be started with.
         "browser.arguments" => json_buffer(&web::arguments()),
 
         // Any service.
         "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?)),
+        "streaming.coverOfSize" => json_buffer(&covers::of_size(a.text("url")?, a.get("pixels")?)),
         "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
         "deezer.searchPage" => json_buffer(&deezer::search_page(a.text("query")?)),
         "deezer.find" => json_buffer(&deezer::find(
@@ -529,6 +525,10 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.text("key")?,
             body,
         )?),
+        "files.trimPictures" => json_buffer(&files::trim_pictures(
+            Path::new(a.text("folder")?),
+            a.get("most")?,
+        )),
         "files.plugins" => json_buffer(&plugins::plugins_in(Path::new(a.text("folder")?))),
         "files.isPlugin" => json_buffer(&plugins::is_plugin(Path::new(a.text("path")?))),
 

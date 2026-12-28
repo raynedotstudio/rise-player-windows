@@ -78,6 +78,8 @@ internal static class HubScrollInset
         {
             var child = VisualTreeHelper.GetChild(parent, i);
             if (child is T match && predicate(match)) return match;
+            // Rows and cards have nothing of the kind, and there can be hundreds.
+            if (child is ListViewBase) continue;
             if (FindDescendant(child, predicate) is { } nested) return nested;
         }
         return null;

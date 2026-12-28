@@ -142,7 +142,6 @@ public sealed partial class SongRowControl : UserControl
     private void UpdateText()
     {
         if (entry is null) return;
-        MemoryTrimmer.OnListMoved();
         TrackNumberText.Text = entry.TrackNumberText;
         TitleText.Text = entry.Title;
         SourceLogo.Source = entry.Source;

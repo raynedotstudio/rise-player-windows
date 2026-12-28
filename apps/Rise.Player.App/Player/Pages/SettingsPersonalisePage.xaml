@@ -332,6 +332,7 @@
                     <FontIcon Glyph="&#xE707;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Place">
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_Cover" Tag="Cover" />
                     <ComboBoxItem x:Uid="Settings_PopOutPlace_Last" Tag="Last" />
                     <ComboBoxItem x:Uid="Settings_PopOutPlace_TopLeft" Tag="TopLeft" />
                     <ComboBoxItem x:Uid="Settings_PopOutPlace_TopRight" Tag="TopRight" />

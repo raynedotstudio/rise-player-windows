@@ -11,17 +11,14 @@ use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
 
 use rise_core::streaming::client::Order;
 use rise_core::streaming::model::Provider;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller,
-    ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2EnvironmentOptions,
+    ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
     ICoreWebView2NavigationCompletedEventArgs, ICoreWebView2NavigationCompletedEventArgs2,
     ICoreWebView2ProcessFailedEventArgs, ICoreWebView2WebMessageReceivedEventArgs,
-    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_WEB_ERROR_STATUS,
     COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
@@ -32,41 +29,37 @@ use webview2_com::{
     CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
     NavigationCompletedEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
-    ProcessInfosChangedEventHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
+    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
     HWND_MESSAGE, MSG, PM_NOREMOVE, WM_APP,
 };
 
 use super::{Done, Happened, Listener};
 
 /// Songs start from the app, not from a click in the page, and the media keys stay with the app.
-/// The services' scripts run for as long as songs play, so a small footprint matters more than how
-/// fast they are: they are not compiled, and the browser runs as few processes as it can. Nobody
-/// sees a page but to sign in, so there is no graphics process either.
+/// The browser runs as few processes as it can. Nobody sees a page but to sign in, so there is no
+/// graphics process either. The scripts are compiled as usual, as a song starts much later without.
 pub const ARGUMENTS: &str = "--autoplay-policy=no-user-gesture-required \
-\"--js-flags=--optimize-for-size --lite-mode\" --disable-extensions --in-process-gpu --disable-gpu \
---renderer-process-limit=1 --disable-breakpad --disable-sync \
+--js-flags=--optimize-for-size --disable-extensions --in-process-gpu --disable-gpu \
+--renderer-process-limit=1 --disk-cache-size=67108864 --disable-breakpad --disable-sync \
 --disable-features=HardwareMediaKeyHandling,SpareRendererForSitePerProcess,AudioServiceOutOfProcess \
 --enable-features=NetworkServiceInProcess2";
 
-/// Starting a page or a song leaves a lot behind that is not needed again. It is tidied up once
-/// things have settled.
-const SETTLED_AFTER: Duration = Duration::from_secs(5);
-
-static PROCESSES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
-pub fn processes() -> Vec<u32> {
-    PROCESSES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+/// The browser sets a cache it cannot use aside to delete later, but it seldom runs for long enough
+/// to. They can take hundreds of megabytes. One that is in use stays.
+fn forget_old_caches(folder: &std::path::Path) {
+    let cache = folder.join("EBWebView").join("Default").join("Cache");
+    for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("old_") {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 type Tried<T> = Result<T, String>;
@@ -186,7 +179,6 @@ fn run(jobs: &Receiver<Job>, folder: &Path, listener: &Listener) {
         listener: listener.clone(),
         folder: folder.to_owned(),
     };
-    let mut timer = 0;
     loop {
         // Waiting for a view to open handles messages too, so a wake can be gone. That is why the
         // jobs are looked at each time.
@@ -195,16 +187,6 @@ fn run(jobs: &Receiver<Job>, folder: &Path, listener: &Listener) {
                 Ok(job) => open.carry_out(job),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
-            }
-        }
-        let settling = open.tidy(Instant::now());
-        // SAFETY: a timer of this thread, without a callback.
-        unsafe {
-            if settling && timer == 0 {
-                timer = SetTimer(None, 0, 1_000, None);
-            } else if !settling && timer != 0 {
-                let _ = KillTimer(None, timer);
-                timer = 0;
             }
         }
         let mut message = MSG::default();
@@ -244,16 +226,8 @@ impl Open {
                 done(opened);
             }
             Order::Go { url } => done(self.with(provider, |view| view.go(&url))),
-            Order::Run {
-                script,
-                starts_item,
-            } => match self.views.get(&provider) {
-                Some(view) => {
-                    if starts_item {
-                        view.settles_at.set(Some(Instant::now() + SETTLED_AFTER));
-                    }
-                    view.run(&script, done);
-                }
+            Order::Run { script, .. } => match self.views.get(&provider) {
+                Some(view) => view.run(&script, done),
                 None => done(Ok(())),
             },
             Order::Close => {
@@ -285,6 +259,11 @@ impl Open {
             return Ok(environment.clone());
         }
         std::fs::create_dir_all(&self.folder).map_err(|error| error.to_string())?;
+        // Without the thread they are deleted another time.
+        let folder = self.folder.clone();
+        let _ = std::thread::Builder::new()
+            .name("Rise old caches".to_owned())
+            .spawn(move || forget_old_caches(&folder));
         let folder = wide(&self.folder);
         let options = CoreWebView2EnvironmentOptions::default();
         // SAFETY: nobody else has the options yet.
@@ -313,33 +292,14 @@ impl Open {
         .map_err(|error| in_words(&error))?;
         let environment = environment.try_recv().ok().flatten();
         let environment = environment.ok_or("The browser could not be started.")?;
-        follow_processes(&environment);
         self.environment = Some(environment.clone());
         Ok(environment)
-    }
-
-    /// Has the views that have settled give memory back. True while there are others.
-    fn tidy(&self, now: Instant) -> bool {
-        let mut is_settling = false;
-        for view in self.views.values() {
-            match view.settles_at.get() {
-                Some(at) if at <= now => {
-                    view.settles_at.set(None);
-                    view.give_memory_back();
-                }
-                Some(_) => is_settling = true,
-                None => {}
-            }
-        }
-        is_settling
     }
 }
 
 struct View {
     controller: ICoreWebView2Controller,
     page: ICoreWebView2,
-    /// When the memory that starting something took can be given back.
-    settles_at: Rc<Cell<Option<Instant>>>,
 }
 
 impl Drop for View {
@@ -375,11 +335,7 @@ impl View {
         let controller = controller.ok_or("The web view could not be opened.")?;
         // SAFETY: on the thread of the view, as is all below.
         let page = unsafe { controller.CoreWebView2() }.map_err(|error| error.message())?;
-        let view = Self {
-            controller,
-            page,
-            settles_at: Rc::new(Cell::new(None)),
-        };
+        let view = Self { controller, page };
         view.set_up(environment, provider, listener)
             .map_err(|error| error.message())?;
         Ok(view)
@@ -393,7 +349,7 @@ impl View {
     ) -> windows::core::Result<()> {
         let page = &self.page;
         let mut token = Default::default();
-        let (loaded, settles_at) = (listener.clone(), self.settles_at.clone());
+        let loaded = listener.clone();
         let (failed, said) = (listener.clone(), listener.clone());
         let environment = environment.clone();
         // SAFETY: on the thread of the view, with handlers it keeps until it is closed.
@@ -405,7 +361,6 @@ impl View {
 
             page.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |page, args| {
-                    settles_at.set(Some(Instant::now() + SETTLED_AFTER));
                     if let (Some(page), Some(args)) = (page, args) {
                         if let Some(happened) = navigated(&page, &args)? {
                             loaded(provider, happened);
@@ -505,18 +460,6 @@ impl View {
             }
         }
     }
-
-    /// The browser gives memory back when its target is lowered.
-    fn give_memory_back(&self) {
-        let Ok(page) = self.page.cast::<ICoreWebView2_19>() else {
-            return;
-        };
-        // SAFETY: on the thread of the view. A view that was closed meanwhile refuses.
-        unsafe {
-            let _ = page.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
-            let _ = page.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-        }
-    }
 }
 
 fn navigated(
@@ -584,42 +527,6 @@ fn message(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Option<Happened> 
     Some(Happened::Said { source, message })
 }
 
-/// Keeps the list of the browser's processes, which only this thread may ask for.
-fn follow_processes(environment: &ICoreWebView2Environment) {
-    let Ok(environment) = environment.cast::<ICoreWebView2Environment8>() else {
-        return;
-    };
-    list_processes(&environment);
-    let mut token = Default::default();
-    let handler = ProcessInfosChangedEventHandler::create(Box::new(|environment, _| {
-        if let Some(environment) = environment.and_then(|e| e.cast().ok()) {
-            list_processes(&environment);
-        }
-        Ok(())
-    }));
-    // SAFETY: on the thread of the environment, which keeps the handler.
-    let _ = unsafe { environment.add_ProcessInfosChanged(&handler, &mut token) };
-}
-
-fn list_processes(environment: &ICoreWebView2Environment8) {
-    let list = || -> windows::core::Result<Vec<u32>> {
-        // SAFETY: on the thread of the environment, with places to write to.
-        unsafe {
-            let infos = environment.GetProcessInfos()?;
-            let mut count = 0;
-            infos.Count(&mut count)?;
-            (0..count)
-                .map(|at| {
-                    let mut id = 0;
-                    infos.GetValueAtIndex(at)?.ProcessId(&mut id)?;
-                    Ok(id.unsigned_abs())
-                })
-                .collect()
-        }
-    };
-    *PROCESSES.lock().unwrap_or_else(PoisonError::into_inner) = list().unwrap_or_default();
-}
-
 /// A string that is asked for by a place to put it.
 fn text(ask: impl FnOnce(*mut PWSTR) -> windows::core::Result<()>) -> String {
     let mut text = PWSTR::null();
@@ -643,12 +550,29 @@ fn in_words(error: &webview2_com::Error) -> String {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use serde_json::json;
 
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn only_caches_that_were_set_aside_go() {
+        let folder = std::env::temp_dir().join(format!("rise-old-caches-{}", std::process::id()));
+        let cache = folder.join("EBWebView").join("Default").join("Cache");
+        for name in ["old_Cache_Data_000", "Cache_Data"] {
+            std::fs::create_dir_all(cache.join(name)).expect("make");
+            std::fs::write(cache.join(name).join("data_0"), b"page").expect("write");
+        }
+        forget_old_caches(&folder);
+        assert!(!cache.join("old_Cache_Data_000").exists());
+        assert!(cache.join("Cache_Data").join("data_0").exists());
+        let _ = std::fs::remove_dir_all(&folder);
+        // There is none before the first sign-in.
+        forget_old_caches(&folder);
+    }
 
     #[test]
     fn a_view_opens_runs_scripts_and_closes() {
@@ -692,7 +616,6 @@ mod tests {
             }
         };
         assert_eq!(said, (provider, json!({ "answer": 42 })));
-        assert!(!processes().is_empty());
         assert_eq!(order(Order::Close), Ok(()));
         drop(views);
         // The browser takes a moment to let go of it, in which case it stays with the other

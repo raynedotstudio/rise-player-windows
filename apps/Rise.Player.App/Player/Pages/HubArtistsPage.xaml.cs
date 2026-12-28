@@ -80,7 +80,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
 
         var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistArt"), showArt, value => HubViews.Set("Artists.Art", showArt = value), ApplyAllCards, () => showTitle);
         var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Artists.Title", showTitle = value), ApplyAllCards, () => showArt);
-        var logo = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistLogo"), showLogo, value => HubViews.Set("Artists.Logo", showLogo = value), ApplyAllCards);
+        var logo = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ArtistLogo"), showLogo, value => HubViews.Set("Artists.Logo", showLogo = value), ReloadForLogos);
         flyout.Items.Add(art);
         flyout.Items.Add(title);
         flyout.Items.Add(logo);
@@ -90,6 +90,13 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
         LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Artists.Size", cardSize = value); ApplyAllCards(); });
 
         return flyout;
+    }
+
+    // The logos are only fetched while they are shown.
+    private void ReloadForLogos()
+    {
+        ApplyAllCards();
+        if (showLogo) ReloadArtistArt();
     }
 
     private void SetHorizontalCards(bool value)
@@ -195,7 +202,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
         try
         {
             var photoTask = ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Photo, settings);
-            var logoTask = ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Logo, settings);
+            var logoTask = showLogo ? ArtistCardArtwork.LoadAsync(entry.Title, ApplePicture.Logo, settings) : Task.FromResult<Uri?>(null);
             var photo = await photoTask.WaitAsync(ct);
             var logo = await logoTask.WaitAsync(ct);
             if (!settings.InternetArtistArt || ct.IsCancellationRequested) return;
@@ -223,8 +230,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     // Logos are tinted per theme, so they are reloaded when the theme changes.
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (!settings.InternetArtistArt) return;
-        ReloadArtistArt();
+        if (settings.InternetArtistArt && showLogo) ReloadArtistArt();
     }
 
     private bool IsLightTheme() => ActualTheme == ElementTheme.Light;

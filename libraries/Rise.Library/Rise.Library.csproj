@@ -21,8 +21,11 @@
     <!-- A build for this computer needs no target of its own, and shares its files with plain cargo. -->
     <RiseHost>win-$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</RiseHost>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == '$(RiseHost)'"></RiseNativeTriple>
-    <RiseCoreDll>$(RiseNative)target\release\rise_core.dll</RiseCoreDll>
-    <RiseCoreDll Condition="'$(RiseNativeTriple)' != ''">$(RiseNative)target\$(RiseNativeTriple)\release\rise_core.dll</RiseCoreDll>
+    <!-- Only what is shipped is worth the time that the best optimisation takes. -->
+    <RiseProfile>release</RiseProfile>
+    <RiseProfile Condition="'$(Configuration)' == 'Debug'">quick</RiseProfile>
+    <RiseCoreDll>$(RiseNative)target\$(RiseProfile)\rise_core.dll</RiseCoreDll>
+    <RiseCoreDll Condition="'$(RiseNativeTriple)' != ''">$(RiseNative)target\$(RiseNativeTriple)\$(RiseProfile)\rise_core.dll</RiseCoreDll>
 
     <BuildRiseCore Condition="'$(BuildRiseCore)' == ''">true</BuildRiseCore>
     <BuildRiseCore Condition="'$(DesignTimeBuild)' == 'true' Or '$(NoBuild)' == 'true'">false</BuildRiseCore>
@@ -48,7 +51,8 @@
       <_Cargo Condition="'$(_Cargo)' == '' And '$(_NoCargo)' == '0'">cargo</_Cargo>
     </PropertyGroup>
     <Warning Condition="'$(_Cargo)' == '' And Exists('$(RiseCoreDll)')" Text="Rust is not installed, so rise_core.dll was not rebuilt and may be out of date. Get Rust from https://rustup.rs." />
-    <Exec Condition="'$(_Cargo)' != ''" Command="&quot;$(_Cargo)&quot; build --release -p rise-ffi$(_CargoTarget)" WorkingDirectory="$(RiseNative)" StandardErrorImportance="high" />
+    <!-- The crate can also be a static library, for other platforms. That one takes long to write, so only the DLL is made. -->
+    <Exec Condition="'$(_Cargo)' != ''" Command="&quot;$(_Cargo)&quot; rustc --lib --crate-type cdylib --profile $(RiseProfile) -p rise-ffi$(_CargoTarget)" WorkingDirectory="$(RiseNative)" StandardErrorImportance="high" />
   </Target>
 
   <Target Name="IncludeRiseCore" AfterTargets="BuildRiseCore" BeforeTargets="AssignTargetPaths">

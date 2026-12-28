@@ -147,9 +147,9 @@ internal sealed class ScrollEdge
 
     private static Control? ScrollerOf(DependencyObject page)
     {
-        if (VisualTreeHelpers.FindDescendant<ScrollView>(page) is { } view) return view;
-        if (VisualTreeHelpers.FindDescendant<ScrollViewer>(page, static s => Array.IndexOf(KnownScrollers, s.Name) >= 0) is { } known) return known;
-        var list = page as ListViewBase ?? VisualTreeHelpers.FindDescendant<ListViewBase>(page, static l => Array.IndexOf(KnownLists, l.Name) >= 0);
+        if (VisualTreeHelpers.FindAroundLists<ScrollView>(page, static _ => true) is { } view) return view;
+        if (VisualTreeHelpers.FindAroundLists<ScrollViewer>(page, static s => Array.IndexOf(KnownScrollers, s.Name) >= 0) is { } known) return known;
+        var list = page as ListViewBase ?? VisualTreeHelpers.FindAroundLists<ListViewBase>(page, static l => Array.IndexOf(KnownLists, l.Name) >= 0);
         if (list is not null) return VisualTreeHelpers.FindDescendant<ScrollViewer>(list);
         return VisualTreeHelpers.FindDescendant<ScrollViewer>(page, static s =>
             s.VerticalScrollMode != ScrollMode.Disabled && s.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled &&

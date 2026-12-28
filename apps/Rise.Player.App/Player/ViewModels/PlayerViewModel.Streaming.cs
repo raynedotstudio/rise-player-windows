@@ -273,7 +273,10 @@ public sealed partial class PlayerViewModel
                 streaming.Register(path, info);
                 artworkTask = GetArtworkSafeAsync(path);
                 foreach (var item in QueueItems.Where(item => item.Path == path))
+                {
                     item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
+                    item.CoverAddress = AddressOf(info.ArtworkUrl);
+                }
             }
             if (streaming.Find(path) is { } remote)
             {
@@ -503,7 +506,10 @@ public sealed partial class PlayerViewModel
     {
         if (disposed || openVersion != currentOpenVersion || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var item in QueueItems.Where(item => item.Path == path))
+        {
             item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
+            item.CoverAddress = AddressOf(info.ArtworkUrl);
+        }
         if (Properties is null || Properties.Path != path) return;
         var updated = Properties with { Title = info.Title, Artist = info.Artist, Album = info.Album };
         if (streaming.GetCachedArtwork(path) is { Length: > 0 } art) updated = updated with { AlbumArt = art };

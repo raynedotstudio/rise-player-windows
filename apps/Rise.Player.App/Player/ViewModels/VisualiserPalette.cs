@@ -15,6 +15,7 @@ internal static class VisualiserPalette
             FrameRendererFacade.SetPaletteFromSource(source, PlayerSettingsStore.Instance.CustomVisualiserColours);
             return;
         }
-        _ = FrameRendererFacade.SetPaletteFromAlbumArtAsync(albumArt);
+        // The picture is passed on as text, which takes a moment for a large one.
+        _ = System.Threading.Tasks.Task.Run(() => FrameRendererFacade.SetPaletteFromAlbumArtAsync(albumArt));
     }
 }

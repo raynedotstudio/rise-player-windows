@@ -116,7 +116,7 @@ internal static class AccentColourService
         void ApplyOnUi()
         {
             if (version != mediaVersion) return;
-            ApplyPalette(extracted is { } color ? FromBaseColor(color) : FromSystem());
+            ApplyPalette(extracted is { } color ? FromBaseColor(color) : FromSystem(), onlyIfNew: true);
         }
 
         if (uiDispatcher is not null)
@@ -136,7 +136,9 @@ internal static class AccentColourService
         };
     }
 
-    private static void ApplyPalette(AccentPalette palette)
+    private static (AccentPalette Palette, bool IsDark)? shown;
+
+    private static void ApplyPalette(AccentPalette palette, bool onlyIfNew = false)
     {
         try
         {
@@ -144,6 +146,8 @@ internal static class AccentColourService
             if (app?.Resources is null) return;
 
             var dark = IsDarkActive();
+            if (onlyIfNew && shown == (palette, dark)) return;
+            shown = (palette, dark);
             app.Resources["SystemAccentColor"] = dark ? palette.Light2 : palette.Dark1;
             app.Resources["SystemAccentColorLight1"] = palette.Light1;
             app.Resources["SystemAccentColorLight2"] = palette.Light2;

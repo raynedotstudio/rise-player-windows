@@ -35,8 +35,7 @@ public sealed partial class ShellWindow
     // How often the small window is given a moment to be drawn, at least and at most.
     private const int OverlayMorphWaits = 7;
     private const int MostMorphWaits = 35;
-    // The same for a window that only gets another size, and for the full one that gets its whole content back.
-    private const int ResizeWaits = 3;
+    // The same for the full window, which gets its whole content back.
     private const int FullMorphWaits = 5;
     // The first pictures of a video in a new size can still be the ones from before.
     private const int NewVideoFrames = 4;
@@ -44,6 +43,8 @@ public sealed partial class ShellWindow
     private double overlayAspect;
     // The window's place when the overlay began to open.
     private RectInt32? overlayStart;
+    // The middle of the cover on the screen, which the overlay opens over.
+    private PointInt32? coverMiddle;
     // The full window has its content back but is still growing.
     private bool leavingOverlay;
     // Where the window is on its way to, and what follows once it is there.
@@ -60,7 +61,8 @@ public sealed partial class ShellWindow
     private bool dragging;
     private bool draggedEdge;
     private bool draggedOpen;
-    private bool overlayAfterOpening;
+    // It came straight from the hub, and goes back there.
+    private bool overlayFromHub;
     // Where the full window goes back to.
     private RectInt32 fullPlace;
     private bool wasMaximised;
@@ -69,14 +71,7 @@ public sealed partial class ShellWindow
 
     private void OnCompactOverlayRequested(object? sender, EventArgs args)
     {
-        if (ViewModel.IsCompactOverlay || !contentHubOpen && !inShellSettingsOpen || nowPlayingOpen && nowPlayingStoryboard is null)
-        {
-            SetCompactOverlay(!ViewModel.IsCompactOverlay, animate: true);
-            return;
-        }
-        // The player opens first, and the window shrinks once it is there.
-        overlayAfterOpening = !overlayAfterOpening;
-        if (overlayAfterOpening) ShowNowPlaying();
+        SetCompactOverlay(!ViewModel.IsCompactOverlay, animate: true);
     }
 
     // This is the ordinary window kept small and on top. The compact overlay that Windows has cannot be resized by its
@@ -91,20 +86,25 @@ public sealed partial class ShellWindow
             return;
         }
         if (isCompact && !ViewModel.HasMedia) return;
-        // Leaving full screen comes with a movement of its own, which this one takes the place of.
         if (isCompact) SetFullScreen(false);
         EndMorph();
-        changesOwnState = true;
-        try { SwitchCompactOverlay(isCompact, animate); }
-        finally { changesOwnState = false; }
-    }
-
-    private void SwitchCompactOverlay(bool isCompact, bool animate)
-    {
         if (isCompact)
         {
             if (AppWindow.Presenter is not OverlappedPresenter window) return;
-            if (animate) BeginMorph(FullHero);
+            // The player can still be opening or closing.
+            if (nowPlayingStoryboard is not null)
+            {
+                nowPlayingStoryboard.Stop();
+                nowPlayingStoryboard = null;
+                ResetNowPlayingVisual();
+                playerPage.ResetCenterVisual();
+            }
+            overlayFromHub = !nowPlayingOpen && (contentHubOpen || inShellSettingsOpen);
+            var hero = overlayFromHub ? HubHero : FullHero;
+            coverMiddle = OnScreen(hero.X + (hero.Width / 2), hero.Y + (hero.Height / 2));
+            if (animate) BeginMorph(hero);
+            // The overlay is part of the player, which opens behind the picture of the window.
+            if (overlayFromHub) ShowNowPlaying();
             overlayStart = Place;
             // Turned back while it was growing, it still knows its full size.
             if (!leavingOverlay)
@@ -148,19 +148,43 @@ public sealed partial class ShellWindow
             PlayerTitleBarHost.IsHitTestVisible = true;
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             titleHidden = false;
-            GoMorph(() => FullHero, FullMorphWaits);
+            if (overlayFromHub)
+            {
+                overlayFromHub = false;
+                LeaveNowPlaying();
+                nowPlayingStoryboard = null;
+                RemoveNowPlaying();
+                WindowLayout.UpdateLayout();
+                GoMorph(() => HubHero, FullMorphWaits);
+            }
+            else
+            {
+                GoMorph(() => FullHero, FullMorphWaits);
+            }
         }
         SetNoticeAtBottom(noticeAtBottom);
         ShowPage();
     }
+
+    private PointInt32 OnScreen(double x, double y)
+    {
+        var point = new PointInt32((int)Math.Round(x), (int)Math.Round(y));
+        ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(this), ref point);
+        return point;
+    }
+
+    // The cover in the hub's media bar. Settings can be open without one.
+    private PixelArea HubHero => !inShellSettingsOpen && contentHub?.CoverPlace is { } cover ? InPixels(cover) : FullHero;
+
+    private PixelArea InPixels(Windows.Foundation.Rect area) =>
+        new(area.X * WindowScale, area.Y * WindowScale, area.Width * WindowScale, area.Height * WindowScale);
 
     // The cover, or the video, in the full window.
     private PixelArea FullHero
     {
         get
         {
-            var scale = WindowScale;
-            if (playerPage.CoverPlace is { } cover) return new PixelArea(cover.X * scale, cover.Y * scale, cover.Width * scale, cover.Height * scale);
+            if (playerPage.CoverPlace is { } cover) return InPixels(cover);
             var room = AppWindow.ClientSize;
             var width = Math.Min(room.Width, room.Height * PlayingAspect);
             var height = width / PlayingAspect;
@@ -203,7 +227,6 @@ public sealed partial class ShellWindow
 
     private void EndMorph()
     {
-        growsOrShrinks = false;
         if (!IsMorphing && morphTimer is null) return;
         morphTimer?.Stop();
         morphTimer = null;
@@ -318,7 +341,16 @@ public sealed partial class ShellWindow
     {
         var to = OverlayAt(width, last, work);
         var place = PlayerSettingsStore.Instance.Choice(SettingKey.PopOutPlace);
-        if (place != "Last")
+        if (place == "Cover")
+        {
+            // The cover shrinks on the spot. A setting changed while it is open leaves it where it is.
+            if (coverMiddle is { } middle)
+            {
+                var player = (to.Width - BorderSize.Width) / playerPage.CompactShape;
+                to = OverlayAt(width, new RectInt32(middle.X - (to.Width / 2), middle.Y - (int)Math.Round(player / 2), 0, 0), work);
+            }
+        }
+        else if (place != "Last")
         {
             var gap = (int)Math.Round(CornerGap * WindowScale);
             to.X = place.EndsWith("Left", StringComparison.Ordinal) ? work.X + gap : work.X + work.Width - to.Width - gap;
@@ -326,6 +358,7 @@ public sealed partial class ShellWindow
         }
         MoveWindow(to, playerPage.SettleCompactPanel, overlayStart);
         overlayStart = null;
+        coverMiddle = null;
     }
 
     // Where it is once it has stopped moving.
@@ -553,6 +586,7 @@ public sealed partial class ShellWindow
         public int SmallestWidth, SmallestHeight, LargestWidth, LargestHeight;
     }
 
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref PointInt32 point);
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);
     [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(nint window, SubclassProc proc, nuint id);
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);

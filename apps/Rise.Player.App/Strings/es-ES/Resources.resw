@@ -4072,6 +4072,9 @@ n del dispositivo</value>
   <data name="Settings_PopOutPlace.Header" xml:space="preserve">
     <value>Se abre en</value>
   </data>
+  <data name="Settings_PopOutPlace_Cover.Content" xml:space="preserve">
+    <value>Sobre la carátula</value>
+  </data>
   <data name="Settings_PopOutPlace_Last.Content" xml:space="preserve">
     <value>Última posición</value>
   </data>

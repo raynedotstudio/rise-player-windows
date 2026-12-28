@@ -4059,6 +4059,9 @@ Song by {1}</value>
   <data name="Settings_PopOutPlace.Header" xml:space="preserve">
     <value>Opens at</value>
   </data>
+  <data name="Settings_PopOutPlace_Cover.Content" xml:space="preserve">
+    <value>Over the album art</value>
+  </data>
   <data name="Settings_PopOutPlace_Last.Content" xml:space="preserve">
     <value>Last position</value>
   </data>

@@ -10,7 +10,6 @@ namespace Rise.App.Player;
 
 public sealed partial class PlayerViewModel
 {
-    private readonly HashSet<string> remoteArtworkRequested = new(StringComparer.Ordinal);
     private CancellationTokenSource? queueTagsCts;
 
     private void CancelQueueTagLoading()
@@ -106,6 +105,7 @@ public sealed partial class PlayerViewModel
         string artist;
         string album;
         byte[]? artwork = null;
+        Uri? cover = null;
         var duration = TimeSpan.Zero;
         needsTags = false;
 
@@ -115,10 +115,7 @@ public sealed partial class PlayerViewModel
             artist = remote.Artist;
             album = remote.Album;
             duration = remote.Duration;
-            artwork = streaming.GetCachedArtwork(path);
-            // Ask for missing artwork once at a time; repeated queue rebuilds use the cached result.
-            if (artwork is null && remote.ArtworkUrl is not null && remoteArtworkRequested.Add(path))
-                _ = LoadRemoteArtworkAsync(path);
+            cover = AddressOf(remote.ArtworkUrl);
         }
         else if (AudioCdRegistry.TryGetTrack(path, out var cd))
         {
@@ -154,6 +151,7 @@ public sealed partial class PlayerViewModel
         return new QueueItem(index, path, title, artist, album, artwork, isCurrent)
         {
             Duration = duration,
+            CoverAddress = cover,
             IsSuggested = suggestedPaths.Contains(path),
         };
     }
@@ -199,19 +197,6 @@ public sealed partial class PlayerViewModel
         });
     }
 
-    // Remote tracks have no embedded art, so their artwork arrives after the rows are built and is applied to the matching row.
-    private async Task LoadRemoteArtworkAsync(string path)
-    {
-        var artwork = await GetArtworkSafeAsync(path);
-        if (disposed || artwork is null) return;
-        dispatcher.Enqueue(() =>
-        {
-            if (disposed) return;
-            // Only a picture that could not be had is not asked for again: this one may be let go of before the next rebuild.
-            remoteArtworkRequested.Remove(path);
-            foreach (var item in QueueItems.Where(item => item.Path == path))
-                item.Artwork = artwork;
-        });
-    }
-
+    private static Uri? AddressOf(string? artworkUrl) =>
+        Uri.TryCreate(artworkUrl, UriKind.Absolute, out var address) ? address : null;
 }

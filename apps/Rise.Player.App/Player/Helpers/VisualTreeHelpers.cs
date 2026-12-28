@@ -1,5 +1,6 @@
 using System;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace Rise.App.Player.Helpers;
@@ -24,6 +25,19 @@ internal static class VisualTreeHelpers
             var child = VisualTreeHelper.GetChild(root, i);
             if (child is T typed && predicate(typed)) return typed;
             if (FindDescendant(child, predicate) is { } nested) return nested;
+        }
+        return null;
+    }
+
+    /// <summary>Like <see cref="FindDescendant{T}(DependencyObject, Func{T, bool})"/>, without looking inside lists.</summary>
+    internal static T? FindAroundLists<T>(DependencyObject root, Func<T, bool> predicate) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T typed && predicate(typed)) return typed;
+            if (child is not ListViewBase && FindAroundLists(child, predicate) is { } nested) return nested;
         }
         return null;
     }

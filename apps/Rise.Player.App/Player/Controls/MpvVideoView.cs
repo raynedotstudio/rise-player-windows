@@ -186,12 +186,14 @@ public partial class MpvVideoView : UserControl, IDisposable
 
     private void StartGpuRenderThread()
     {
-        if (gpuRenderThread != null || playback is not { RendersOnGpu: true }) return;
+        if (gpuRenderThread != null || playback is null) return;
         uiDispatcher = DispatcherQueue;
         gpuRenderRunning = true;
         gpuRenderThread = new Thread(GpuRenderLoop) { IsBackground = true, Name = "Rise video render" };
         gpuRenderThread.Start();
     }
+
+    private volatile bool isShown;
 
     // Runs only mpv_render_* calls and presentation. Keeping every other libmpv call on the UI thread means
     // the render thread never waits on a thread that is waiting for it, which is the deadlock mpv's render API warns about.
@@ -201,6 +203,14 @@ public partial class MpvVideoView : UserControl, IDisposable
         {
             var service = playback;
             var surface = presentSurface;
+            // Nobody sees the picture. mpv waits a fifth of a second for each one that is not taken, and every skip, seek
+            // and question to it with that.
+            if (!isShown && service is { IsDisposed: false })
+            {
+                service.SkipFrame();
+                service.WaitForFrame();
+                continue;
+            }
             if (!gpuPresentActive || service == null || service.IsDisposed || surface == null)
             {
                 Thread.Sleep(50);
@@ -243,7 +253,8 @@ public partial class MpvVideoView : UserControl, IDisposable
 
     private void UpdateRenderTimer()
     {
-        gpuPresentActive = presentingOnGpu && onScreen.IsOnScreen;
+        isShown = onScreen.IsOnScreen;
+        gpuPresentActive = presentingOnGpu && isShown;
         if (disposed || playback == null || playback.IsDisposed || !onScreen.IsOnScreen)
             renderTimer.Stop();
         else if (!renderTimer.IsRunning)

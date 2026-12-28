@@ -351,8 +351,15 @@ static SPECS: &[(&str, Spec)] = &[
     (
         "PopOut.Place",
         choice(
-            "Last",
-            &["Last", "TopLeft", "TopRight", "BottomLeft", "BottomRight"],
+            "Cover",
+            &[
+                "Cover",
+                "Last",
+                "TopLeft",
+                "TopRight",
+                "BottomLeft",
+                "BottomRight",
+            ],
         ),
     ),
     // Where it was last, in pixels. It has not been open yet while the width is 0.

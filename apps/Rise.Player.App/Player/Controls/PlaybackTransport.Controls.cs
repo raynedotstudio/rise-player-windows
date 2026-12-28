@@ -125,13 +125,14 @@ public sealed partial class PlaybackTransport
         slot.Element.IsEnabled = definition.Enabled?.Invoke(model) ?? true;
         if (slot.Element is ToggleButton toggle && definition.Checked is not null)
             toggle.IsChecked = definition.Checked(model);
-        if (definition.Command is not null)
-            slot.Element.Command = definition.Command(model);
+        if (definition.Command?.Invoke(model) is { } command && !ReferenceEquals(slot.ShownCommand, command))
+            slot.Element.Command = slot.ShownCommand = command;
 
         var label = definition.DynamicLabel?.Invoke(model)
             ?? (definition.LabelKey is null ? null : Strings.Get(definition.LabelKey));
-        if (label is { Length: > 0 })
+        if (label is { Length: > 0 } && label != slot.ShownLabel)
         {
+            slot.ShownLabel = label;
             AutomationProperties.SetName(slot.Element, label);
             var tooltip = definition.DynamicLabel is not null ? label : ToolTipLabel(definition.LabelKey!);
             ToolTipService.SetToolTip(slot.Element, tooltip);
@@ -140,7 +141,7 @@ public sealed partial class PlaybackTransport
         if (slot.Icon is not null)
         {
             var glyph = definition.DynamicGlyph?.Invoke(model) ?? definition.Glyph;
-            if (!string.IsNullOrEmpty(glyph)) slot.Icon.Glyph = glyph;
+            if (!string.IsNullOrEmpty(glyph) && glyph != slot.ShownGlyph) slot.Icon.Glyph = slot.ShownGlyph = glyph;
         }
         if (slot.SeekIcon is not null)
             slot.SeekIcon.Seconds = slot.Control == TransportControl.SkipForward ? model.SeekForwardSeconds : model.SeekBackSeconds;
@@ -287,6 +288,8 @@ public sealed partial class PlaybackTransport
         return (DataTemplate)XamlReader.Load(template);
     }
 
+    private string? shownMuteText;
+
     private void SyncVolumeFlyout(PlayerViewModel model)
     {
         syncingVolume = true;
@@ -295,9 +298,13 @@ public sealed partial class PlaybackTransport
             volumeSlider.Maximum = model.MaxVolume;
             volumeSlider.Value = model.Volume;
             volumeValue.Text = model.Volume.ToString();
+            if (shownMuteText != model.MuteText)
+            {
+                shownMuteText = model.MuteText;
+                AutomationProperties.SetName(muteButton, model.MuteText);
+                ToolTipService.SetToolTip(muteButton, model.MuteText);
+            }
             muteIcon.Glyph = model.MuteGlyph;
-            AutomationProperties.SetName(muteButton, model.MuteText);
-            ToolTipService.SetToolTip(muteButton, model.MuteText);
             muteButton.IsEnabled = model.CanMute;
         }
         finally

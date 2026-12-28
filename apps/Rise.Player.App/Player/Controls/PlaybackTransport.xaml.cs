@@ -154,8 +154,16 @@ public sealed partial class PlaybackTransport : UserControl
             or nameof(PlayerViewModel.LeftTimeText) or nameof(PlayerViewModel.TrackArtistAlbum)
             or nameof(PlayerViewModel.TransportPreset))
             return;
-        RefreshLayout(rearrange: false);
+        // One song sets dozens of properties at once, and the bar is laid out for all of them together.
+        if (isRefreshQueued) return;
+        isRefreshQueued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () =>
+        {
+            isRefreshQueued = false;
+            RefreshLayout(rearrange: false);
+        });
     }
+
+    private bool isRefreshQueued;
 
     private void RefreshLayout(bool rearrange)
     {

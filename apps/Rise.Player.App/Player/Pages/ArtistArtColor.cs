@@ -49,8 +49,18 @@ internal static class ArtistArtColor
     public static Task<Color?> VibrantAccentAsync(byte[] bytes)
     {
         if (bytes.Length == 0) return Task.FromResult<Color?>(null);
-        return DominantFromStreamAsync(new MemoryStream(bytes), clampBrightness: false, fallback: null);
+        // The accent, the bar and the player each ask for the playing song's colour, so its picture is only read once.
+        lock (LastAccentLock)
+        {
+            if (lastAccent.Of?.TryGetTarget(out var last) == true && ReferenceEquals(last, bytes) && lastAccent.Colour is { IsFaulted: false } known) return known;
+            var colour = DominantFromStreamAsync(new MemoryStream(bytes), clampBrightness: false, fallback: null);
+            lastAccent = (new WeakReference<byte[]>(bytes), colour);
+            return colour;
+        }
     }
+
+    private static readonly System.Threading.Lock LastAccentLock = new();
+    private static (WeakReference<byte[]>? Of, Task<Color?>? Colour) lastAccent;
 
     public static Task<Color?> VibrantAccentAsync(Uri image) =>
         LoadUriAndSampleAsync(image, clampBrightness: false, fallback: null);

@@ -50,7 +50,7 @@ public sealed class StreamingTrackRowViewModel
     public BitmapImage? EnsureArtwork()
     {
         if (artwork is null && Uri.TryCreate(Item.ArtworkUrl, UriKind.Absolute, out var uri))
-            artwork = new BitmapImage(uri) { DecodePixelWidth = 72 };
+            artwork = new BitmapImage(LibraryHubController.InSize(uri, 72)) { DecodePixelWidth = 72 };
         return artwork;
     }
 }

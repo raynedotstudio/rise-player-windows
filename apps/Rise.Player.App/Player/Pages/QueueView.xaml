@@ -27,7 +27,7 @@
                 </Grid.ColumnDefinitions>
                 <Grid Width="56" Height="56">
                     <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                        <player:AlbumArtView Artwork="{x:Bind ViewModel.CurrentQueueItem.Artwork, Mode=OneWay}" Compact="True" />
+                        <player:AlbumArtView Artwork="{x:Bind ViewModel.CurrentQueueItem.Artwork, Mode=OneWay}" CoverAddress="{x:Bind ViewModel.CurrentQueueItem.CoverAddress, Mode=OneWay}" Compact="True" />
                     </Border>
                     <Grid RequestedTheme="Dark" CornerRadius="6" Background="{ThemeResource SmokeFillColorDefaultBrush}">
                         <StackPanel x:Name="WaveformBars" Orientation="Horizontal" Spacing="3" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -83,7 +83,7 @@
                         </Grid.ColumnDefinitions>
                         <Grid Width="40" Height="40" VerticalAlignment="Center">
                             <Border CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                <player:AlbumArtView Artwork="{x:Bind Artwork, Mode=OneWay}" Compact="True" />
+                                <player:AlbumArtView Artwork="{x:Bind Artwork, Mode=OneWay}" CoverAddress="{x:Bind CoverAddress, Mode=OneWay}" Compact="True" />
                             </Border>
                             <!-- The smoke dims the cover; the dark theme inside it gives the button a light glyph and hover fill over any artwork. -->
                             <Grid x:Name="PlayOverlay" Visibility="Collapsed" RequestedTheme="Dark" CornerRadius="4" Background="{ThemeResource SmokeFillColorDefaultBrush}">

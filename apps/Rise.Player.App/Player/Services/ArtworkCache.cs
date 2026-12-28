@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 
 namespace Rise.App.Player.Services;
 
@@ -38,8 +39,20 @@ internal static class ArtworkCache
 
     internal static void ClearVideoThumbnails() => DeleteFolder(VideoThumbnailFolder);
 
-    // Removes leftover images from a session with caching off.
-    internal static void ClearTransient() => DeleteFolder(TransientFolder);
+    // Enough for a few thousand covers.
+    private const long MostKept = 64 * 1024 * 1024;
+
+    // Nothing here is needed to start, so it waits until the app is quiet.
+    internal static async Task TidyLaterAsync()
+    {
+        // Left by an earlier run with caching off. This run may be writing there before long.
+        await Task.Run(() => DeleteFolder(TransientFolder)).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        foreach (var folder in new[] { AlbumFolder, ArtistFolder, VideoThumbnailFolder })
+        {
+            CoreFiles.TrimPictures(folder, MostKept);
+        }
+    }
 
     private static void DeleteFolder(string folder)
     {

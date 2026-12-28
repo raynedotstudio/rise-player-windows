@@ -86,6 +86,11 @@ internal sealed class TransportControlSlot
     internal TextBlock? Text { get; init; }
     internal Line? Slash { get; init; }
 
+    // What the button was last given. Setting a tooltip or icon costs a lot more than comparing.
+    internal string? ShownLabel { get; set; }
+    internal string? ShownGlyph { get; set; }
+    internal System.Windows.Input.ICommand? ShownCommand { get; set; }
+
     internal TransportControl Control => Definition.Control;
 
     internal bool IsPinned => Definition.PinWhileChecked && Element is ToggleButton { IsChecked: true };

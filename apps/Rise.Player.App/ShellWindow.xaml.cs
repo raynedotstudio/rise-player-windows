@@ -114,7 +114,6 @@ public sealed partial class ShellWindow : Window
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnAppWindowClosing;
         limitOverlaySize = LimitOverlaySize;
-        FollowWindowState(handle);
         PlayerTitleBar.Window = this;
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -141,7 +140,6 @@ public sealed partial class ShellWindow : Window
         ShowPage();
         VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
         Closed += OnClosed;
-        AppMemory.LookAfter(isPlayingVideo: false);
     }
 
     private void OnSettingChanged(string key)
@@ -217,8 +215,6 @@ public sealed partial class ShellWindow : Window
     {
         // The last song's cover, or the last video's frames, can go.
         if (args.PropertyName == nameof(PlayerViewModel.Properties)) MemoryTrimmer.TrimSoon();
-        if (args.PropertyName is nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.Properties))
-            AppMemory.LookAfter(ViewModel.IsPlaying && ViewModel.Properties?.IsVideo == true);
         if (args.PropertyName == nameof(PlayerViewModel.HasMedia) && ViewModel.HasMedia)
             inShellSettingsOpen = false;
         // The menu of a disc needs the whole window, so the player comes up as soon as the disc is found.
@@ -732,15 +728,10 @@ public sealed partial class ShellWindow : Window
     private void HideNowPlaying()
     {
         if (!nowPlayingOpen) return;
-        overlayAfterOpening = false;
         SetCompactOverlay(false);
-        nowPlayingOpen = false;
-        nowPlayingFromHub = false;
-        // The hub comes into view as the player slides away, so its lists are filled before that starts.
-        if (contentHubOpen && !inShellSettingsOpen) RestingList.SetCovered(null);
-        UpdateBackIcon();
-        // The hub needs its whole background as it comes into view.
-        MakeRoomForSidebar(0);
+        // That can have gone back to the hub already.
+        if (!nowPlayingOpen) return;
+        LeaveNowPlaying();
         nowPlayingStoryboard?.Stop();
         var slideDistance = Math.Max(140, Math.Min(WindowLayout.ActualHeight * 0.28, 220));
         var duration = new Duration(System.TimeSpan.FromMilliseconds(250));
@@ -758,16 +749,32 @@ public sealed partial class ShellWindow : Window
         {
             if (nowPlayingStoryboard != storyboard) return;
             nowPlayingStoryboard = null;
-            if (nowPlayingOpen) return;
-            NowPlayingOverlay.Visibility = Visibility.Collapsed;
-            NowPlayingHost.Content = null;
-            ResetNowPlayingVisual();
-            playerPage.ResetCenterVisual();
-            contentHub?.Resume();
-            contentHub?.SlideMediaBarIn();
-            ShowPage();
+            if (!nowPlayingOpen) RemoveNowPlaying();
         };
         storyboard.Play();
+    }
+
+    private void LeaveNowPlaying()
+    {
+        nowPlayingOpen = false;
+        nowPlayingFromHub = false;
+        // The hub comes into view as the player slides away, so its lists are filled before that starts.
+        if (contentHubOpen && !inShellSettingsOpen) RestingList.SetCovered(null);
+        UpdateBackIcon();
+        // The hub needs its whole background as it comes into view.
+        MakeRoomForSidebar(0);
+        nowPlayingStoryboard?.Stop();
+    }
+
+    private void RemoveNowPlaying()
+    {
+        NowPlayingOverlay.Visibility = Visibility.Collapsed;
+        NowPlayingHost.Content = null;
+        ResetNowPlayingVisual();
+        playerPage.ResetCenterVisual();
+        contentHub?.Resume();
+        contentHub?.SlideMediaBarIn();
+        ShowPage();
     }
 
     // Now playing opened from the content hub collapses downward, so the back icon becomes a chevron.
@@ -806,9 +813,6 @@ public sealed partial class ShellWindow : Window
             if (nowPlayingStoryboard != storyboard) return;
             nowPlayingStoryboard = null;
             ResetNowPlayingVisual();
-            if (!overlayAfterOpening) return;
-            overlayAfterOpening = false;
-            SetCompactOverlay(true, animate: true);
         };
         storyboard.Play();
     }
@@ -931,7 +935,6 @@ public sealed partial class ShellWindow : Window
         windowVisible = visible;
         var active = IsWindowActiveForTimers();
         playerPage.SetHostVisible(active);
-        MemoryTrimmer.SetWindowHidden(!active);
         if (!active) captionTimer?.Stop();
         else if (ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true) captionTimer?.Start();
     }
@@ -1162,10 +1165,13 @@ public sealed partial class ShellWindow : Window
     private void SetFullScreen(bool fullScreen)
     {
         if (fullScreen && !ViewModel.HasMedia) return;
-        if (fullScreen) SetCompactOverlay(false);
+        if (fullScreen)
+        {
+            // The player fills the screen, wherever the overlay came from.
+            overlayFromHub = false;
+            SetCompactOverlay(false);
+        }
         if (fullScreen == (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)) return;
-        changesOwnState = true;
-        BeginResize();
         if (fullScreen)
         {
             windowedPresenter = AppWindow.Presenter;
@@ -1183,8 +1189,6 @@ public sealed partial class ShellWindow : Window
         }
         ViewModel.IsFullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
         ShowPage();
-        changesOwnState = false;
-        GoResize();
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)

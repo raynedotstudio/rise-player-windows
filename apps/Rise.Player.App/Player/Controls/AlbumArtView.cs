@@ -46,6 +46,16 @@ public sealed partial class AlbumArtView : UserControl
         set => SetValue(ArtworkProperty, value);
     }
 
+    public static readonly DependencyProperty CoverAddressProperty = DependencyProperty.Register(
+        nameof(CoverAddress), typeof(Uri), typeof(AlbumArtView), new PropertyMetadata(null, (sender, _) => ((AlbumArtView)sender).LoadAddress()));
+
+    /// <summary>Where the cover is, for when there is no <see cref="Artwork"/>.</summary>
+    public Uri? CoverAddress
+    {
+        get => (Uri?)GetValue(CoverAddressProperty);
+        set => SetValue(CoverAddressProperty, value);
+    }
+
     /// <summary>The cover's width over its height; 1 while there is none to measure.</summary>
     internal double Aspect { get; private set; } = 1;
 
@@ -178,6 +188,19 @@ public sealed partial class AlbumArtView : UserControl
     private static void OnArtworkChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
         => ((AlbumArtView)sender).LoadArtwork((byte[]?)args.NewValue);
 
+    private void LoadAddress()
+    {
+        if (Artwork is { Length: > 0 }) return;
+        var picture = CoverAddress is { } address ? LibraryHubController.ToBitmap(address, Compact ? CompactDecodeSize : FullDecodeSize) : null;
+        image.Source = picture;
+        placeholder.Visibility = (picture is null).ToVisibility();
+        if (picture is null || picture.PixelWidth > 0) return;
+        picture.ImageFailed += (_, _) =>
+        {
+            if (ReferenceEquals(image.Source, picture)) placeholder.Visibility = Visibility.Visible;
+        };
+    }
+
     private async void LoadArtwork(byte[]? data)
     {
         if (data != null && lastArtworkData != null &&
@@ -193,6 +216,7 @@ public sealed partial class AlbumArtView : UserControl
         if (data == null || data.Length == 0)
         {
             SetAspect(1);
+            LoadAddress();
             return;
         }
         try

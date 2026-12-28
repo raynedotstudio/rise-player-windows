@@ -61,6 +61,9 @@ internal sealed partial class HubMediaBar : UserControl
 
     public PlayerViewModel ViewModel { get; }
 
+    internal Windows.Foundation.Rect? CoverPlace => ArtworkCard.ActualWidth == 0 ? null
+        : ArtworkCard.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, ArtworkCard.ActualWidth, ArtworkCard.ActualHeight));
+
     internal void Suspend() => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
     internal void Resume()

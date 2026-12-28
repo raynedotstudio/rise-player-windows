@@ -204,7 +204,33 @@ public sealed partial class ContentHubView : UserControl
             SidebarGrabber.ShowOnHover(PaneSplitter, pane, SavePaneWidth);
         Loaded -= OnFirstLoaded;
         SetMediaBarVisible(ShouldShowMediaBar());
+        MakePagesAhead();
     }
+
+    // Makes the pages one at a time while the user is not doing anything, so that opening one for the first time does
+    // not wait for it to be made. They load what they show once they are opened.
+    private void MakePagesAhead()
+    {
+        var pages = new Queue<Action>(new Action[]
+        {
+            () => hubSongsPage ??= CreateSongsPage(),
+            () => hubAlbumsPage ??= CreateAlbumsPage(),
+            () => hubArtistsPage ??= CreateArtistsPage(),
+            () => hubPlaylistsPage ??= CreatePlaylistsPage(),
+            () => settingsView ??= CreateSettings(),
+        });
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(700);
+        timer.Tick += (_, _) =>
+        {
+            if (UserInput.Since < timer.Interval) return;
+            pages.Dequeue()();
+            if (pages.Count == 0) timer.Stop();
+        };
+        timer.Start();
+    }
+
+    private SettingsView CreateSettings() => new(playerViewModel, onThemeChanged, compactSidebar: false, showTitle: false);
 
     // Raised when the user asks for now playing. The shell shows its player in place of the hub.
     internal event EventHandler? NowPlayingRequested;
@@ -962,6 +988,9 @@ public sealed partial class ContentHubView : UserControl
         hubMediaBar.PlayExitAnimation(() => HubMediaBarHost.Visibility = Visibility.Collapsed);
     }
 
+    /// <summary>Where the cover in the media bar is in the window, if there is one.</summary>
+    internal Windows.Foundation.Rect? CoverPlace => HubMediaBarHost.Visibility == Visibility.Visible ? hubMediaBar.CoverPlace : null;
+
     internal void SlideMediaBarOut(Action? onCompleted = null)
     {
         if (HubMediaBarHost.Visibility != Visibility.Visible)
@@ -1041,7 +1070,7 @@ public sealed partial class ContentHubView : UserControl
         SetEmptyAwareContent(null);
         hubTitleAllowed = true;
         HubTitle.Text = Strings.Get("Settings_Title.Text");
-        settingsView ??= new SettingsView(playerViewModel, onThemeChanged, compactSidebar: false, showTitle: false);
+        settingsView ??= CreateSettings();
         HubFrame.Content = settingsView;
         HomeContent.Visibility = Visibility.Collapsed;
         HubFrame.Visibility = Visibility.Visible;

@@ -14,5 +14,7 @@
     <CsWinRTLoadComponentsInDefaultALC>true</CsWinRTLoadComponentsInDefaultALC>
     <RollForward>LatestMinor</RollForward>
     <Nullable>enable</Nullable>
+    <!-- The code checks take up much of the compiler's time. Visual Studio still shows them while editing, and Release runs them. -->
+    <RunAnalyzersDuringBuild Condition="'$(Configuration)' != 'Release'">false</RunAnalyzersDuringBuild>
   </PropertyGroup>
 </Project>
