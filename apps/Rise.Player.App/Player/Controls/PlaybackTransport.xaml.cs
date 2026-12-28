@@ -30,7 +30,6 @@ public sealed partial class PlaybackTransport : UserControl
     private ToggleButton settingsButton = null!;
     private Button tracksButton = null!;
     private Button qualityButton = null!;
-    private ScaleTransform playScale = null!;
     private Flyout volumeFlyout = null!;
     private Slider volumeSlider = null!;
     private TextBlock volumeValue = null!;
@@ -282,23 +281,6 @@ public sealed partial class PlaybackTransport : UserControl
         if (e.HoldingState != Microsoft.UI.Input.HoldingState.Started) return;
         VideoFitMenuRequested?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
-    }
-
-    // Shows a hover scale on the play button, matching the previous main-player behaviour.
-    private void OnPlayPauseHoverChanged(object sender, PointerRoutedEventArgs args)
-    {
-        var target = playButton.IsPointerOver ? 1.12 : 1.0;
-        var ease = new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 2, Springiness = 6 };
-        var duration = new Duration(TimeSpan.FromMilliseconds(600));
-        var storyboard = new Storyboard();
-        foreach (var property in new[] { "ScaleX", "ScaleY" })
-        {
-            var animation = new DoubleAnimation { To = target, Duration = duration, EasingFunction = ease };
-            Storyboard.SetTarget(animation, playScale);
-            Storyboard.SetTargetProperty(animation, property);
-            storyboard.Children.Add(animation);
-        }
-        storyboard.Play();
     }
 
     // Press-and-hold mutes; a plain click opens the volume flyout. Middle-click mutes immediately.

@@ -807,7 +807,7 @@ public sealed partial class ShellWindow : Window
             ResetNowPlayingVisual();
             if (!overlayAfterOpening) return;
             overlayAfterOpening = false;
-            SetCompactOverlay(true);
+            SetCompactOverlay(true, animate: true);
         };
         storyboard.Play();
     }
@@ -1307,7 +1307,7 @@ public sealed partial class ShellWindow : Window
         {
             if (ViewModel.IsCompactOverlay)
             {
-                SetCompactOverlay(false);
+                SetCompactOverlay(false, animate: true);
                 args.Handled = true;
                 return;
             }
@@ -1388,7 +1388,9 @@ public sealed partial class ShellWindow : Window
             PlayerSettingsStore.Instance.SaveWindowSize(fullPlace.Width, fullPlace.Height);
         }
         else if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
-            PlayerSettingsStore.Instance.SaveWindowSize(AppWindow.Size.Width, AppWindow.Size.Height);
+            PlayerSettingsStore.Instance.SaveWindowSize(SettledPlace.Width, SettledPlace.Height);
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnWindowMoving;
+        EndMorph();
         ViewModel.PropertyChanged -= OnPlayerChanged;
         mediaControls?.Dispose();
         playerPage.ControlsRevealedChanged -= OnControlsRevealedChanged;

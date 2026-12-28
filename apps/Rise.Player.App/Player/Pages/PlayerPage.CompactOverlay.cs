@@ -16,7 +16,11 @@ public sealed partial class PlayerPage
     private Action? compactPanelToggled;
     private QueueView? compactQueue;
     private HubPlayerAction? compactPanel;
+    // What was open last, for when the window is dragged open.
+    private HubPlayerAction? lastCompactPanel;
     private double compactPanelHeight = 320;
+    // The panel is never laid out lower than this. A window that is still growing shows the top of it.
+    private double compactPanelLeast = SmallestCompactPanel;
     private double compactShape = 1;
 
     /// <summary>The least room the queue or lyrics can have under the player.</summary>
@@ -36,11 +40,27 @@ public sealed partial class PlayerPage
     /// <summary>Raised with the height that the panel fills with its own background, or 0. The window's background has to end there.</summary>
     internal event Action<double>? CompactPanelArranged;
 
-    /// <summary>The height of the queue or lyrics under the player, or 0 with neither open.</summary>
+    /// <summary>The height the queue or lyrics have under the player once nothing moves, or 0 with neither open.</summary>
     internal double CompactPanelHeight => compactPanel is null ? 0 : compactPanelHeight;
 
     private double SubtitleScale => compactOverlay is null ? 1
         : Math.Clamp(WindowLayout.ActualHeight / FullSubtitleHeight, SmallestSubtitles, 1);
+
+    /// <summary>Where the cover is in the full window, or null without one.</summary>
+    internal Windows.Foundation.Rect? CoverPlace
+    {
+        get
+        {
+            if (ViewModel.AlbumArtVisibility != Visibility.Visible || MusicNowPlaying.Visibility != Visibility.Visible || MusicArtwork.ActualWidth == 0) return null;
+            return MusicArtwork.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, MusicArtwork.ActualWidth, MusicArtwork.ActualHeight));
+        }
+    }
+
+    /// <summary>Counts the pictures of the video that were shown.</summary>
+    internal long ShownVideoFrames => VideoView.ShownFrames;
+
+    /// <summary>Whether the overlay's own cover is there.</summary>
+    internal bool IsCompactCoverLoaded => compactOverlay?.IsCoverLoaded != false;
 
     /// <summary>Swaps the page's controls for the few of a compact overlay.</summary>
     /// <param name="resized">Called when the overlay has a new size.</param>
@@ -97,20 +117,47 @@ public sealed partial class PlayerPage
 
     private void OnCompactWindowSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        // The player keeps its shape, and the panel gets the rest.
-        if (compactPanel is not null) compactPanelHeight = Math.Max(SmallestCompactPanel, args.NewSize.Height - (args.NewSize.Width / compactShape));
         ArrangeCompactPanel();
         compactOverlayResized?.Invoke();
     }
 
     private void ArrangeCompactPanel()
     {
-        var isOpen = compactPanel is not null;
-        CompactPanelHost.Visibility = isOpen.ToVisibility();
-        var height = isOpen ? Math.Max(SmallestCompactPanel, ActualHeight - (ActualWidth / compactShape)) : 0;
+        // The player keeps its shape, and the panel gets the rest. One that is closing stays until the window is done.
+        var isThere = CompactPanelContent.Children.Count > 0;
+        var height = isThere ? Math.Max(0, ActualHeight - (ActualWidth / compactShape)) : 0;
+        CompactPanelHost.Visibility = isThere.ToVisibility();
         CompactPanelHost.Height = height;
+        CompactPanelContent.Height = Math.Max(height, compactPanelLeast);
         WindowLayout.Margin = new Thickness(0, 0, 0, height);
         CompactPanelArranged?.Invoke(height);
+    }
+
+    /// <summary>Called when the window has the size it was going to.</summary>
+    internal void SettleCompactPanel()
+    {
+        if (compactOverlay is null) return;
+        compactPanelLeast = SmallestCompactPanel;
+        if (compactPanel is null) CompactPanelContent.Children.Clear();
+        ArrangeCompactPanel();
+    }
+
+    /// <summary>Takes the height that the user dragged the panel to.</summary>
+    internal void KeepCompactPanelHeight(double height) => compactPanelHeight = Math.Max(SmallestCompactPanel, height);
+
+    /// <summary>Opens what was open last, or the lyrics if there are any, as the user drags the window open.</summary>
+    internal void DragCompactPanelOpen()
+    {
+        if (lastCompactPanel != HubPlayerAction.Queue && ViewModel.CanShowSidebar) ViewModel.ToggleSidebarCommand.Execute(null);
+        else ViewModel.ToggleQueueCommand.Execute(null);
+        compactPanelLeast = SmallestCompactPanel;
+        ArrangeCompactPanel();
+    }
+
+    internal void CloseCompactPanel()
+    {
+        if (compactPanel == HubPlayerAction.Queue) ViewModel.ToggleQueueCommand.Execute(null);
+        else if (compactPanel == HubPlayerAction.Lyrics) ViewModel.ToggleSidebarCommand.Execute(null);
     }
 
     // The queue and lyrics are open or closed for the whole app, so what was open in the full window is open here too.
@@ -127,20 +174,22 @@ public sealed partial class PlayerPage
             _ => null,
         };
         var wasOpen = compactPanel is not null;
-        if (compactPanel == wanted && (content is null ? CompactPanelContent.Children.Count == 0 : CompactPanelContent.Children.Contains(content))) return;
+        if (compactPanel == wanted && (content is null || CompactPanelContent.Children.Contains(content))) return;
         compactPanel = wanted;
-        CompactPanelContent.Children.Clear();
         if (content is not null)
         {
+            lastCompactPanel = wanted;
+            CompactPanelContent.Children.Clear();
             CompactPanelContent.Children.Add(content);
             // It may have last been measured somewhere it could not be seen.
             content.InvalidateMeasure();
             if (wanted == HubPlayerAction.Queue) compactQueue?.ShowFromTop();
         }
         if (wasOpen == wanted is not null) return;
-        // The window's new size arranges the rest. Until then the panel would squeeze the player.
-        compactPanelToggled?.Invoke();
+        // The window's new size arranges the rest.
+        compactPanelLeast = compactPanelHeight;
         ArrangeCompactPanel();
+        compactPanelToggled?.Invoke();
     }
 
     private void ShowCompactSizes()

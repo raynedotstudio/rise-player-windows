@@ -8,7 +8,10 @@ internal static class Motion
 {
     private static readonly UISettings System = new();
 
-    internal static bool IsOn => Look.Current.Animations && System.AnimationsEnabled;
+    /// <summary>Set while a picture is shown in the window's place. What is behind it goes straight to how it will be.</summary>
+    internal static bool IsUnseen { get; set; }
+
+    internal static bool IsOn => !IsUnseen && Look.Current.Animations && System.AnimationsEnabled;
 
     /// <summary>Starts an animation, or goes straight to its end while animations are off. It must not repeat for ever.</summary>
     internal static void Play(this Storyboard storyboard)

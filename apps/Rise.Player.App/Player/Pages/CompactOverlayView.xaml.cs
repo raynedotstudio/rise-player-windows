@@ -2,6 +2,7 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
 
@@ -45,6 +46,7 @@ public sealed partial class CompactOverlayView : UserControl
             AutomationProperties.SetName(button, label);
             ToolTipService.SetToolTip(button, label);
         }
+        PlayButtonBounce.Apply(PlayButton);
         ShowShade();
         PlayerSettingsStore.Instance.Changed += OnSettingChanged;
     }
@@ -69,6 +71,8 @@ public sealed partial class CompactOverlayView : UserControl
 
     /// <summary>The room the controls take at the bottom, which subtitles keep clear of.</summary>
     internal double BottomHeight => BottomPanel.ActualHeight;
+
+    internal bool IsCoverLoaded => Cover.HasLoaded;
 
     internal bool IsScrubbing => SeekBar.IsScrubbing;
 

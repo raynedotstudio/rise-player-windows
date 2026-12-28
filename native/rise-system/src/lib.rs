@@ -9,6 +9,7 @@ pub mod memory;
 pub mod proxy;
 pub mod secrets;
 pub mod web;
+pub mod window_morph;
 
 #[cfg(unix)]
 mod unix;

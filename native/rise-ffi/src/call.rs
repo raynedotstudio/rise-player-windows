@@ -26,7 +26,7 @@ use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError
 use rise_system::devices as connected;
 use rise_system::devices::apple::{self, documents};
 use rise_system::devices::files as portable;
-use rise_system::{memory, web};
+use rise_system::{memory, web, window_morph};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -160,6 +160,20 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "apple.parseLink" => json_buffer(&link::Link::parse(a.text("url")?)),
         "itunes.songOf" => json_buffer(&itunes::song_of(a.text("path")?)),
 
+        // The app's window turning into its small one, and back.
+        "windowMorph.begin" => json_buffer(&window_morph::begin(a.get("window")?, a.get("hero")?)),
+        "windowMorph.go" => {
+            window_morph::go(a.get("hero")?);
+            json_buffer(&Value::Null)
+        }
+        "windowMorph.arrive" => {
+            window_morph::arrive(a.get("hero")?);
+            json_buffer(&Value::Null)
+        }
+        "windowMorph.finish" => {
+            window_morph::finish();
+            json_buffer(&Value::Null)
+        }
         // The app's own memory. Called again whenever a video starts or stops.
         "memory.lookAfter" => {
             memory::look_after(a.get("isPlayingVideo")?);

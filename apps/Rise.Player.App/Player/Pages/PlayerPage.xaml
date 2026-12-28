@@ -9,7 +9,7 @@
             </SystemBackdropElement.SystemBackdrop>
         </SystemBackdropElement>
         <Rectangle x:Name="CompactPanelTint" IsHitTestVisible="False" />
-        <Grid x:Name="CompactPanelContent" />
+        <Grid x:Name="CompactPanelContent" VerticalAlignment="Top" />
     </Grid>
     <Grid x:Name="WindowLayout" Background="Transparent">
         <Grid.Resources>

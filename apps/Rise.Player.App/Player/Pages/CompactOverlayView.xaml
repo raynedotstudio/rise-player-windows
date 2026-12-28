@@ -47,8 +47,8 @@
                 <Button x:Name="PreviousButton" Width="40" Height="40" VerticalAlignment="Center" Style="{StaticResource PlayerControlButtonStyle}" Command="{x:Bind ViewModel.PreviousCommand}" IsEnabled="{x:Bind ViewModel.HasPrevious, Mode=OneWay}" Visibility="{x:Bind When(ViewModel.MusicControlsVisibility, 'PopOut.SkipButtons'), Mode=OneWay}">
                     <FontIcon Glyph="&#xE892;" FontSize="18" />
                 </Button>
-                <Button x:Name="PlayButton" Width="52" Height="52" CornerRadius="26" Style="{StaticResource PlayerControlButtonStyle}" Command="{x:Bind ViewModel.TogglePauseCommand}" IsEnabled="{x:Bind ViewModel.CanControl, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.PlayPauseText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.PlayPauseText, Mode=OneWay}">
-                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" FontSize="26" />
+                <Button x:Name="PlayButton" Width="56" Height="56" Padding="0" CornerRadius="28" VerticalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.TogglePauseCommand}" IsEnabled="{x:Bind ViewModel.CanControl, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.PlayPauseText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.PlayPauseText, Mode=OneWay}">
+                    <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" FontSize="22" />
                 </Button>
                 <Button x:Name="NextButton" Width="40" Height="40" VerticalAlignment="Center" Style="{StaticResource PlayerControlButtonStyle}" Command="{x:Bind ViewModel.NextCommand}" IsEnabled="{x:Bind ViewModel.HasNext, Mode=OneWay}" Visibility="{x:Bind When(ViewModel.MusicControlsVisibility, 'PopOut.SkipButtons'), Mode=OneWay}">
                     <FontIcon Glyph="&#xE893;" FontSize="18" />

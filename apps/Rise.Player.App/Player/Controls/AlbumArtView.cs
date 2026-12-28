@@ -49,6 +49,9 @@ public sealed partial class AlbumArtView : UserControl
     /// <summary>The cover's width over its height; 1 while there is none to measure.</summary>
     internal double Aspect { get; private set; } = 1;
 
+    /// <summary>Whether its cover is there, or it has none to wait for.</summary>
+    internal bool HasLoaded => Artwork is not { Length: > 0 } || image.Source is not null;
+
     internal event EventHandler? AspectChanged;
 
     private void SetAspect(double aspect)

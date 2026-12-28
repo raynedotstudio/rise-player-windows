@@ -29,12 +29,7 @@ public sealed partial class PlaybackTransport
             slots[definition.Control] = CreateSlot(definition);
 
         playButton = (Button)slots[TransportControl.Play].Element;
-        playScale = new ScaleTransform();
-        playButton.RenderTransform = playScale;
-        playButton.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        playButton.PointerEntered += OnPlayPauseHoverChanged;
-        playButton.PointerExited += OnPlayPauseHoverChanged;
-        playButton.PointerCanceled += OnPlayPauseHoverChanged;
+        PlayButtonBounce.Apply(playButton);
 
         volumeButton = (Button)slots[TransportControl.Volume].Element;
         chaptersButton = (Button)slots[TransportControl.Chapters].Element;

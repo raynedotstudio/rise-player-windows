@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Rise.App.Player;
+using Rise.App.Player.Helpers;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
 using Windows.Graphics;
@@ -21,7 +24,39 @@ public sealed partial class ShellWindow
     // The room between it and the edges of the screen when it opens in a corner.
     private const double CornerGap = 16;
 
+    // How far the bottom edge is dragged down before the queue or lyrics open.
+    private const double DragToOpen = 8;
+    // Let go of below this, a panel that was being dragged open goes away again.
+    private const double LeastDraggedOpen = 40;
+    private static readonly TimeSpan MoveTime = TimeSpan.FromMilliseconds(320);
+    // A frame that took longer slows the window down for a moment, where it would otherwise jump.
+    private static readonly TimeSpan LongestStep = TimeSpan.FromMilliseconds(24);
+
+    // How often the small window is given a moment to be drawn, at least and at most.
+    private const int OverlayMorphWaits = 3;
+    private const int MostMorphWaits = 14;
+    // The first pictures of a video in a new size can still be the ones from before.
+    private const int NewVideoFrames = 4;
+
     private double overlayAspect;
+    // The window's place when the overlay began to open.
+    private RectInt32? overlayStart;
+    // The full window has its content back but is still growing.
+    private bool leavingOverlay;
+    // Where the window is on its way to, and what follows once it is there.
+    private RectInt32? windowTarget;
+    private RectInt32 windowStart;
+    private long windowMoveStep;
+    private TimeSpan windowMoveTime;
+    private Action? windowMoved;
+    // Pictures of the window are shown in its place, while it changes behind them.
+    private static bool IsMorphing { get => Motion.IsUnseen; set => Motion.IsUnseen = value; }
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? morphTimer;
+    private int morphWaits;
+    // The user is dragging the window or one of its edges.
+    private bool dragging;
+    private bool draggedEdge;
+    private bool draggedOpen;
     private bool overlayAfterOpening;
     // Where the full window goes back to.
     private RectInt32 fullPlace;
@@ -33,7 +68,7 @@ public sealed partial class ShellWindow
     {
         if (ViewModel.IsCompactOverlay || !contentHubOpen && !inShellSettingsOpen || nowPlayingOpen && nowPlayingStoryboard is null)
         {
-            SetCompactOverlay(!ViewModel.IsCompactOverlay);
+            SetCompactOverlay(!ViewModel.IsCompactOverlay, animate: true);
             return;
         }
         // The player opens first, and the window shrinks once it is there.
@@ -43,17 +78,32 @@ public sealed partial class ShellWindow
 
     // This is the ordinary window kept small and on top. The compact overlay that Windows has cannot be resized by its
     // edges.
-    private void SetCompactOverlay(bool isCompact)
+    private void SetCompactOverlay(bool isCompact, bool animate = false)
     {
-        if (isCompact == ViewModel.IsCompactOverlay || isCompact && !ViewModel.HasMedia) return;
+        if (isCompact == ViewModel.IsCompactOverlay)
+        {
+            // What follows may need the window's full size.
+            if (!animate) FinishWindowMove();
+            if (!animate) EndMorph();
+            return;
+        }
+        if (isCompact && !ViewModel.HasMedia) return;
+        EndMorph();
         if (isCompact)
         {
             SetFullScreen(false);
             if (AppWindow.Presenter is not OverlappedPresenter window) return;
-            wasMaximised = window.State == OverlappedPresenterState.Maximized;
-            if (window.State != OverlappedPresenterState.Restored) window.Restore();
-            fullPlace = Place;
-            KeepHubSize();
+            if (animate) BeginMorph(FullHero);
+            overlayStart = Place;
+            // Turned back while it was growing, it still knows its full size.
+            if (!leavingOverlay)
+            {
+                wasMaximised = window.State == OverlappedPresenterState.Maximized;
+                if (window.State != OverlappedPresenterState.Restored) window.Restore();
+                fullPlace = Place;
+                KeepHubSize();
+            }
+            leavingOverlay = false;
             PlayerTitleBar.Window = null!;
             ViewModel.IsCompactOverlay = true;
             SetOverlayWindow(window, true);
@@ -62,6 +112,8 @@ public sealed partial class ShellWindow
             overlayAspect = 0;
             playerPage.EnterCompactOverlay(ShowDragArea, OnCompactPanelToggled);
             FitCompactOverlay();
+            if (!animate) FinishWindowMove();
+            GoMorph(() => OverlayHero);
         }
         else
         {
@@ -69,39 +121,157 @@ public sealed partial class ShellWindow
             // Minimised, it has no place of its own.
             if (window.State != OverlappedPresenterState.Restored) window.Restore();
             KeepOverlayPlace();
+            if (animate) BeginMorph(OverlayHero);
             ViewModel.IsCompactOverlay = false;
             playerPage.LeaveCompactOverlay();
             SetOverlayWindow(window, false);
-            RemoveWindowSubclass(WinRT.Interop.WindowNative.GetWindowHandle(this), limitOverlaySize, 1);
             // The window sets its own again once this one is gone.
             InputNonClientPointerSource.GetForWindowId(AppWindow.Id).ClearRegionRects(NonClientRegionKind.Caption);
-            WindowLayout.SizeChanged += OnFullSizeBack;
-            AppWindow.MoveAndResize(fullPlace);
+            leavingOverlay = true;
+            MoveWindow(fullPlace, OnFullWindowBack);
+            // Windows has its own animation for a window that is maximised.
+            if (!animate || wasMaximised) FinishWindowMove();
             if (wasMaximised) window.Maximize();
             PlayerTitleBar.Window = this;
             PlayerTitleBarHost.Visibility = Visibility.Visible;
             PlayerTitleBarHost.IsHitTestVisible = true;
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             titleHidden = false;
+            GoMorph(() => FullHero);
         }
         SetNoticeAtBottom(noticeAtBottom);
         ShowPage();
+    }
+
+    // The cover, or the video, in the full window.
+    private PixelArea FullHero
+    {
+        get
+        {
+            var scale = WindowScale;
+            if (playerPage.CoverPlace is { } cover) return new PixelArea(cover.X * scale, cover.Y * scale, cover.Width * scale, cover.Height * scale);
+            var room = AppWindow.ClientSize;
+            var width = Math.Min(room.Width, room.Height * PlayingAspect);
+            var height = width / PlayingAspect;
+            return new PixelArea((room.Width - width) / 2, (room.Height - height) / 2, width, height);
+        }
+    }
+
+    // The whole player in the overlay, without the queue or lyrics under it.
+    private PixelArea OverlayHero => new(0, 0, AppWindow.ClientSize.Width, AppWindow.ClientSize.Width / PlayingAspect);
+
+    private void BeginMorph(PixelArea hero) =>
+        IsMorphing = Motion.IsOn && WindowMorph.Begin(WinRT.Interop.WindowNative.GetWindowHandle(this), hero);
+
+    // The window has its new size. Its content is on the screen a moment later.
+    private void GoMorph(Func<PixelArea> hero)
+    {
+        if (!IsMorphing) return;
+        WindowMorph.Go(hero());
+        morphWaits = 0;
+        var frames = playerPage.ShownVideoFrames;
+        morphTimer = DispatcherQueue.CreateTimer();
+        morphTimer.Interval = TimeSpan.FromMilliseconds(40);
+        morphTimer.Tick += (timer, _) =>
+        {
+            // The first can come before the content is drawn, as this was busy until now.
+            if (++morphWaits < 2) return;
+            // The small window is on its way already, so there is time for its cover, its list or the video to be drawn.
+            // A video that is paused has no new pictures to wait for.
+            if (ViewModel.IsCompactOverlay && morphWaits < MostMorphWaits
+                && (morphWaits < OverlayMorphWaits || !IsOverlayDrawn(frames))) return;
+            timer.Stop();
+            IsMorphing = false;
+            WindowMorph.Arrive(hero());
+        };
+        morphTimer.Start();
+    }
+
+    private bool IsOverlayDrawn(long framesBefore) => ViewModel.Properties?.IsVideo == true
+        ? !ViewModel.IsPlaying || playerPage.ShownVideoFrames >= framesBefore + NewVideoFrames
+        : playerPage.IsCompactCoverLoaded;
+
+    private void EndMorph()
+    {
+        if (morphTimer is null) return;
+        morphTimer.Stop();
+        morphTimer = null;
+        IsMorphing = false;
+        WindowMorph.Finish();
+    }
+
+    private void OnFullWindowBack()
+    {
+        leavingOverlay = false;
+        RemoveWindowSubclass(WinRT.Interop.WindowNative.GetWindowHandle(this), limitOverlaySize, 1);
+        // The window's content gets the size a moment after the window does.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, LetHubResize);
+    }
+
+    // Takes the window to a place in a few steps, or at once while animations are off.
+    private void MoveWindow(RectInt32 to, Action moved, RectInt32? from = null)
+    {
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnWindowMoving;
+        windowStart = from ?? Place;
+        windowTarget = to;
+        windowMoved = moved;
+        if (!Motion.IsOn || dragging)
+        {
+            FinishWindowMove();
+            return;
+        }
+        windowMoveStep = 0;
+        windowMoveTime = TimeSpan.Zero;
+        AppWindow.MoveAndResize(windowStart);
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnWindowMoving;
+    }
+
+    private void OnWindowMoving(object? sender, object args)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var step = windowMoveStep == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(windowMoveStep, now);
+        windowMoveStep = now;
+        windowMoveTime += step < LongestStep ? step : LongestStep;
+        var part = windowMoveTime / MoveTime;
+        if (part >= 1 || windowTarget is not { } to)
+        {
+            FinishWindowMove();
+            return;
+        }
+        // Fast at first, then gently to a stop.
+        var eased = 1 - Math.Pow(1 - part, 3);
+        int Between(int start, int end) => (int)Math.Round(start + ((end - start) * eased));
+        // Its edges move, and not its size, so an edge that stays where it is does not shake.
+        var (left, top) = (Between(windowStart.X, to.X), Between(windowStart.Y, to.Y));
+        AppWindow.MoveAndResize(new RectInt32(left, top,
+            Between(windowStart.X + windowStart.Width, to.X + to.Width) - left,
+            Between(windowStart.Y + windowStart.Height, to.Y + to.Height) - top));
+    }
+
+    private void FinishWindowMove()
+    {
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnWindowMoving;
+        if (windowTarget is not { } to) return;
+        AppWindow.MoveAndResize(to);
+        windowTarget = null;
+        var moved = windowMoved;
+        windowMoved = null;
+        moved?.Invoke();
     }
 
     // The hub lies hidden behind the player. If it shrank with the window its NavigationView would fold up, and doing
     // that while it is covered can end the app inside WinUI. It is also spared the work.
     private void KeepHubSize()
     {
-        WindowLayout.SizeChanged -= OnFullSizeBack;
         ContentHubHost.HorizontalAlignment = HorizontalAlignment.Left;
         ContentHubHost.VerticalAlignment = VerticalAlignment.Top;
         ContentHubHost.Width = WindowLayout.ActualWidth;
         ContentHubHost.Height = WindowLayout.ActualHeight;
     }
 
-    private void OnFullSizeBack(object sender, SizeChangedEventArgs args)
+    private void LetHubResize()
     {
-        WindowLayout.SizeChanged -= OnFullSizeBack;
+        if (ViewModel.IsCompactOverlay || leavingOverlay) return;
         ContentHubHost.Width = ContentHubHost.Height = double.NaN;
         ContentHubHost.HorizontalAlignment = HorizontalAlignment.Stretch;
         ContentHubHost.VerticalAlignment = VerticalAlignment.Stretch;
@@ -119,9 +289,10 @@ public sealed partial class ShellWindow
     {
         if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
         var store = PlayerSettingsStore.Instance;
-        store.Put(SettingKey.PopOutX, AppWindow.Position.X);
-        store.Put(SettingKey.PopOutY, AppWindow.Position.Y);
-        store.Put(SettingKey.PopOutWidth, AppWindow.ClientSize.Width);
+        var place = SettledPlace;
+        store.Put(SettingKey.PopOutX, place.X);
+        store.Put(SettingKey.PopOutY, place.Y);
+        store.Put(SettingKey.PopOutWidth, place.Width - BorderSize.Width);
     }
 
     // A setting was changed while it is open.
@@ -129,19 +300,25 @@ public sealed partial class ShellWindow
     {
         if (key == SettingKey.PopOutOnTop) KeepOnTop();
         else if (key == SettingKey.PopOutKeepControls) ViewModel.NotifyControlsVisibilityChanged();
-        else if (overlayAspect != 0) OpenCompactOverlayAt(UsualOverlayWidth, AppWindow.Position, WorkArea);
+        else if (overlayAspect != 0) OpenCompactOverlayAt(UsualOverlayWidth, SettledPlace, WorkArea);
     }
 
-    private void OpenCompactOverlayAt(double width, PointInt32 last, RectInt32 work)
+    private void OpenCompactOverlayAt(double width, RectInt32 last, RectInt32 work)
     {
-        SizeCompactOverlay(width, last, work);
+        var to = OverlayAt(width, last, work);
         var place = PlayerSettingsStore.Instance.Choice(SettingKey.PopOutPlace);
-        if (place == "Last") return;
-        var gap = (int)Math.Round(CornerGap * WindowScale);
-        AppWindow.Move(new PointInt32(
-            place.EndsWith("Left", StringComparison.Ordinal) ? work.X + gap : work.X + work.Width - AppWindow.Size.Width - gap,
-            place.StartsWith("Top", StringComparison.Ordinal) ? work.Y + gap : Math.Max(work.Y, work.Y + work.Height - AppWindow.Size.Height - gap)));
+        if (place != "Last")
+        {
+            var gap = (int)Math.Round(CornerGap * WindowScale);
+            to.X = place.EndsWith("Left", StringComparison.Ordinal) ? work.X + gap : work.X + work.Width - to.Width - gap;
+            to.Y = place.StartsWith("Top", StringComparison.Ordinal) ? work.Y + gap : Math.Max(work.Y, work.Y + work.Height - to.Height - gap);
+        }
+        MoveWindow(to, playerPage.SettleCompactPanel, overlayStart);
+        overlayStart = null;
     }
+
+    // Where it is once it has stopped moving.
+    private RectInt32 SettledPlace => windowTarget ?? Place;
 
     private void LeaveCompactOverlay() => SetCompactOverlay(false);
 
@@ -152,13 +329,15 @@ public sealed partial class ShellWindow
         NowPlayingBackdrop.Margin = margin;
     }
 
+    private double PlayingAspect => ViewModel.Properties?.IsVideo != true ? 1
+        // Not known yet; it is asked again once it is.
+        : ViewModel.VideoAspect > 0 ? ViewModel.VideoAspect : 16 / 9.0;
+
     // Takes the shape of the video, or of a cover. The width stays as the user made it, within what the shape allows.
     private void FitCompactOverlay()
     {
-        if (!ViewModel.IsCompactOverlay || ViewModel.Properties is not { } playing) return;
-        var aspect = playing.IsVideo ? ViewModel.VideoAspect : 1;
-        // Not known yet; it is asked again once it is.
-        if (aspect <= 0) aspect = 16 / 9.0;
+        if (!ViewModel.IsCompactOverlay || ViewModel.Properties is null) return;
+        var aspect = PlayingAspect;
         if (Math.Abs(aspect - overlayAspect) < 0.01) return;
         var isOpening = overlayAspect == 0;
         overlayAspect = aspect;
@@ -166,18 +345,18 @@ public sealed partial class ShellWindow
 
         if (!isOpening)
         {
-            SizeCompactOverlay(AppWindow.ClientSize.Width, AppWindow.Position, WorkArea);
+            MoveWindow(OverlayAt(SettledPlace.Width - BorderSize.Width, SettledPlace, WorkArea), playerPage.SettleCompactPanel);
             return;
         }
         var store = PlayerSettingsStore.Instance;
         var lastWidth = store.Number(SettingKey.PopOutWidth);
         if (lastWidth == 0 || store.Choice(SettingKey.PopOutPlace) != "Last")
         {
-            OpenCompactOverlayAt(lastWidth == 0 ? UsualOverlayWidth : lastWidth, AppWindow.Position, WorkArea);
+            OpenCompactOverlayAt(lastWidth == 0 ? UsualOverlayWidth : lastWidth, SettledPlace, WorkArea);
             return;
         }
         // It may have been on another screen, or on one that is gone.
-        var last = new PointInt32(store.Number(SettingKey.PopOutX), store.Number(SettingKey.PopOutY));
+        var last = new RectInt32(store.Number(SettingKey.PopOutX), store.Number(SettingKey.PopOutY), 0, 0);
         var middle = new PointInt32(last.X + (lastWidth / 2), last.Y + (lastWidth / 2));
         OpenCompactOverlayAt(lastWidth, last, DisplayArea.GetFromPoint(middle, DisplayAreaFallback.Nearest).WorkArea);
     }
@@ -186,13 +365,16 @@ public sealed partial class ShellWindow
     private void OnCompactPanelToggled()
     {
         // Still opening, which sizes the window for them as well.
-        if (overlayAspect == 0) return;
+        // While an edge is dragged the user makes the room for them.
+        if (overlayAspect == 0 || dragging) return;
         var work = WorkArea;
-        var bottom = AppWindow.Position.Y + AppWindow.Size.Height;
+        var now = SettledPlace;
+        var bottom = now.Y + now.Height;
         var atBottom = bottom >= work.Y + work.Height - (CornerGap * 2 * WindowScale);
-        SizeCompactOverlay(AppWindow.ClientSize.Width, AppWindow.Position, work);
+        var to = OverlayAt(now.Width - BorderSize.Width, now, work);
         // At the bottom of the screen it grows upwards, and comes back down again.
-        if (atBottom) AppWindow.Move(new PointInt32(AppWindow.Position.X, Math.Max(work.Y, Math.Min(bottom, work.Y + work.Height) - AppWindow.Size.Height)));
+        if (atBottom) to.Y = Math.Max(work.Y, Math.Min(bottom, work.Y + work.Height) - to.Height);
+        MoveWindow(to, playerPage.SettleCompactPanel);
     }
 
     private double WindowScale => WindowLayout.XamlRoot?.RasterizationScale ?? 1;
@@ -208,42 +390,78 @@ public sealed partial class ShellWindow
 
     private double LimitWidth(double width) => Math.Clamp(width, UsualOverlayWidth * SmallestOverlay, UsualOverlayWidth * BiggestOverlay);
 
-    private void SizeCompactOverlay(double width, PointInt32 at, RectInt32 work)
+    // Where it goes to be this wide, as near to a place as the screen allows.
+    private RectInt32 OverlayAt(double width, RectInt32 at, RectInt32 work)
     {
         var aspect = playerPage.CompactShape;
         width = LimitWidth(width);
         var height = (width / aspect) + (playerPage.CompactPanelHeight * WindowScale);
         var border = BorderSize;
         var size = new SizeInt32((int)Math.Round(width) + border.Width, Math.Min(work.Height, (int)Math.Round(height) + border.Height));
-        AppWindow.MoveAndResize(new RectInt32(
+        return new RectInt32(
             Math.Clamp(at.X, work.X, Math.Max(work.X, work.X + work.Width - size.Width)),
-            Math.Clamp(at.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - size.Height)), size.Width, size.Height));
+            Math.Clamp(at.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - size.Height)), size.Width, size.Height);
     }
 
     // Windows asks how small and how big it may be, and then about each size as the user drags an edge.
     private nint LimitOverlaySize(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data)
     {
         var result = DefSubclassProc(window, message, wParam, lParam);
+        // On its way from or to the full window it can have any size.
+        if (message == GetMinMaxInfo && (windowTarget is not null || leavingOverlay))
+        {
+            var any = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+            any.SmallestWidth = any.SmallestHeight = 1;
+            Marshal.StructureToPtr(any, lParam, false);
+            return result;
+        }
         // Its shape is not known yet.
-        if (overlayAspect == 0) return result;
+        if (overlayAspect == 0 || !ViewModel.IsCompactOverlay) return result;
+        if (message == EnterSizeMove)
+        {
+            FinishWindowMove();
+            dragging = true;
+            draggedEdge = draggedOpen = false;
+        }
+        else if (message == ExitSizeMove)
+        {
+            dragging = false;
+            if (draggedEdge) SettleDraggedPanel();
+        }
         if (message == GetMinMaxInfo)
         {
             var limits = Marshal.PtrToStructure<MinMaxInfo>(lParam);
             var border = BorderSize;
             var (smallest, biggest) = (LimitWidth(0), LimitWidth(double.MaxValue));
-            var hasPanel = playerPage.CompactPanelHeight > 0;
             limits.SmallestWidth = (int)smallest + border.Width;
             limits.LargestWidth = (int)Math.Ceiling(biggest) + border.Width;
-            limits.SmallestHeight = (int)((smallest / playerPage.CompactShape) + (hasPanel ? Player.PlayerPage.SmallestCompactPanel * WindowScale : 0)) + border.Height;
-            limits.LargestHeight = (int)Math.Ceiling((biggest / playerPage.CompactShape) + (hasPanel ? TallestCompactPanel * WindowScale : 0)) + border.Height;
+            limits.SmallestHeight = (int)(smallest / playerPage.CompactShape) + border.Height;
+            limits.LargestHeight = (int)Math.Ceiling((biggest / playerPage.CompactShape) + (TallestCompactPanel * WindowScale)) + border.Height;
             Marshal.StructureToPtr(limits, lParam, false);
         }
         else if (message == Sizing)
         {
+            draggedEdge = true;
             Marshal.StructureToPtr(KeepOverlayShape((DraggedEdge)wParam, Marshal.PtrToStructure<Edges>(lParam)), lParam, false);
             return 1;
         }
         return result;
+    }
+
+    // The user let go of an edge. A panel too low to be of use goes away, unless it was just being opened.
+    private void SettleDraggedPanel()
+    {
+        if (playerPage.CompactPanelHeight == 0) return;
+        var size = AppWindow.ClientSize;
+        var height = (size.Height - (size.Width / playerPage.CompactShape)) / WindowScale;
+        // A pixel can be lost to rounding.
+        if (height < Player.PlayerPage.SmallestCompactPanel - 1 && !(draggedOpen && height >= LeastDraggedOpen))
+        {
+            playerPage.CloseCompactPanel();
+            return;
+        }
+        playerPage.KeepCompactPanelHeight(height);
+        if (height < Player.PlayerPage.SmallestCompactPanel - 1) OnCompactPanelToggled();
     }
 
     // The player always has the shape of what it shows, so a cover is never cut off. The edge across from the dragged one
@@ -255,14 +473,19 @@ public sealed partial class ShellWindow
         double width = area.Right - area.Left - border.Width, height = area.Bottom - area.Top - border.Height;
         var isSide = edge is DraggedEdge.Left or DraggedEdge.Right;
         var isTopOrBottom = edge is DraggedEdge.Top or DraggedEdge.Bottom;
+        var below = height - (width / aspect);
+        if (edge == DraggedEdge.Bottom && playerPage.CompactPanelHeight == 0 && below > DragToOpen * WindowScale)
+        {
+            draggedOpen = true;
+            playerPage.DragCompactPanelOpen();
+        }
         var panel = playerPage.CompactPanelHeight * WindowScale;
-        if (panel == 0 && !isSide) width = isTopOrBottom ? height * aspect : Math.Max(width, height * aspect);
+        if (panel == 0 && !isSide && (edge != DraggedEdge.Bottom || below < 0)) width = isTopOrBottom ? height * aspect : Math.Max(width, height * aspect);
         width = LimitWidth(width);
         if (panel > 0)
         {
-            var smallest = Player.PlayerPage.SmallestCompactPanel * WindowScale;
             var room = WorkArea.Height - border.Height - (width / aspect);
-            panel = Math.Clamp(isSide ? panel : height - (width / aspect), smallest, Math.Max(smallest, Math.Min(room, TallestCompactPanel * WindowScale)));
+            panel = Math.Clamp(isSide ? panel : height - (width / aspect), 0, Math.Max(0, Math.Min(room, TallestCompactPanel * WindowScale)));
         }
         var across = (int)Math.Round(width) + border.Width;
         var down = (int)Math.Round((width / aspect) + panel) + border.Height;
@@ -297,6 +520,8 @@ public sealed partial class ShellWindow
 
     private const uint GetMinMaxInfo = 0x0024;
     private const uint Sizing = 0x0214;
+    private const uint EnterSizeMove = 0x0231;
+    private const uint ExitSizeMove = 0x0232;
 
     private enum DraggedEdge { Left = 1, Right, Top, TopLeft, TopRight, Bottom, BottomLeft, BottomRight }
 
