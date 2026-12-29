@@ -24,6 +24,7 @@ public sealed partial class PlaybackTransport : UserControl
     private Button optionsButton = null!;
     private FontIcon optionsIcon = null!;
     private Button volumeButton = null!;
+    private FontIcon deviceIcon = null!;
     private Button chaptersButton = null!;
     private Button playButton = null!;
     private ToggleButton videoFitButton = null!;
@@ -31,10 +32,7 @@ public sealed partial class PlaybackTransport : UserControl
     private Button tracksButton = null!;
     private Button qualityButton = null!;
     private Flyout volumeFlyout = null!;
-    private Slider volumeSlider = null!;
-    private TextBlock volumeValue = null!;
-    private Button muteButton = null!;
-    private FontIcon muteIcon = null!;
+    private AudioPanel audioPanel = null!;
     private Flyout chaptersFlyout = null!;
     private ListView chaptersList = null!;
     private DispatcherQueueTimer? volumeHoldTimer;
@@ -42,7 +40,6 @@ public sealed partial class PlaybackTransport : UserControl
     private bool holdGesturesAttached;
     private bool arranged;
     private TransportControl arrangedPinned;
-    private bool syncingVolume;
     private PlayerMenus? menus;
 
     public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(
@@ -74,7 +71,6 @@ public sealed partial class PlaybackTransport : UserControl
     public event EventHandler? SettingsRequested;
     public event EventHandler? LyricsRequested;
     public event EventHandler? ShareRequested;
-    public event EventHandler? CastRequested;
     public event EventHandler? OpenRequested;
     public event EventHandler? VideoFitMenuRequested;
     public event EventHandler? QueueRequested;
@@ -256,7 +252,6 @@ public sealed partial class PlaybackTransport : UserControl
         if (model.CanUseAdvanced) allowed |= TransportControl.Speed;
         if (model.CanShareCurrent) allowed |= TransportControl.Share;
         if (model.CanOpenFileLocation) allowed |= TransportControl.OpenFileLocation;
-        if (model.HasMedia) allowed |= TransportControl.Cast;
         return allowed;
     }
 
@@ -270,8 +265,6 @@ public sealed partial class PlaybackTransport : UserControl
     private void OnQueueButtonClick(object sender, RoutedEventArgs e) => QueueRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnShareButtonClick(object sender, RoutedEventArgs e) => ShareRequested?.Invoke(this, EventArgs.Empty);
-
-    private void OnCastButtonClick(object sender, RoutedEventArgs e) => CastRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnOpenButtonClick(object sender, RoutedEventArgs e) => OpenRequested?.Invoke(this, EventArgs.Empty);
 
@@ -291,7 +284,7 @@ public sealed partial class PlaybackTransport : UserControl
         e.Handled = true;
     }
 
-    // Press-and-hold mutes; a plain click opens the volume flyout. Middle-click mutes immediately.
+    // Press-and-hold mutes; a plain click opens the audio flyout. Middle-click mutes immediately.
     private void OnVolumePointerPressed(object sender, PointerRoutedEventArgs args)
     {
         if (args.GetCurrentPoint(volumeButton).Properties.IsMiddleButtonPressed)
@@ -325,9 +318,12 @@ public sealed partial class PlaybackTransport : UserControl
 
     private void OnVolumeFlyoutOpening(object? sender, object e)
     {
-        if (!volumeHoldTriggered) return;
-        volumeHoldTriggered = false;
-        volumeFlyout.Hide();
+        if (volumeHoldTriggered)
+        {
+            volumeHoldTriggered = false;
+            volumeFlyout.Hide();
+        }
+        else if (ViewModel is { } model) audioPanel.Start(model);
     }
 
     private void OnChapterClick(object sender, ItemClickEventArgs args)
@@ -347,7 +343,12 @@ public sealed partial class PlaybackTransport : UserControl
         chaptersFlyout.Hide();
     }
 
-    public void ShowVolumeFlyout(FrameworkElement? anchor = null) => volumeFlyout.ShowAt(anchor ?? volumeButton);
+    public void ShowAudioFlyout(FrameworkElement? anchor = null)
+    {
+        // A shortcut or menu opens it, however long the button was held before.
+        volumeHoldTriggered = false;
+        volumeFlyout.ShowAt(anchor ?? (volumeButton is { Visibility: Visibility.Visible, Parent: not null } ? volumeButton : optionsButton));
+    }
 
     public void ShowChaptersFlyout(FrameworkElement? anchor = null) => chaptersFlyout.ShowAt(anchor ?? chaptersButton);
 
@@ -362,8 +363,6 @@ public sealed partial class PlaybackTransport : UserControl
         settingsButton.IsChecked = isChecked;
         RefreshLayout(rearrange: false);
     }
-
-    public FrameworkElement CastAnchor => slots[TransportControl.Cast].Element;
 
     public FrameworkElement OpenAnchor => slots[TransportControl.Open].Element;
 

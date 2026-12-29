@@ -14,6 +14,7 @@ const SONG: &str = "applemusic://song/1440";
 const TRACK: &str = "spotify:track:0123456789012345678901";
 const IDLE_MS: u64 = 180_000;
 const WARM_UP_AFTER_MS: u64 = 700;
+const OTHER_AFTER_MS: u64 = 5_000;
 
 const SPOTIFY_LIGHT: &str = "start https://open.spotify.com/robots.txt";
 /// The same, for a view that is opened with a song waiting for it.
@@ -376,6 +377,37 @@ fn a_library_song_plays_from_the_catalogue() {
 }
 
 #[test]
+fn only_the_player_in_use_stays_open() {
+    let stage = Stage::spotify_playing();
+    stage.client.sign_in(apple_session());
+    stage.pass(WARM_UP_AFTER_MS);
+    stage.orders();
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    stage.orders();
+
+    // The next song is one of Apple's, so its player is kept.
+    stage.client.prepare_in_player(SONG);
+    assert_eq!(stage.orders(), [r#"prepare("1440")"#]);
+    assert_eq!(stage.pass(OTHER_AFTER_MS), 1);
+    assert!(stage.orders().is_empty());
+
+    // Now it is Spotify's again.
+    stage.client.prepare_in_player(TRACK);
+    let opened = stage.open(TRACK);
+    stage.orders();
+    stage.say(SPOTIFY, &loaded("2"));
+    assert_eq!(answer(&opened).problem, None);
+    assert_eq!(stage.pass(OTHER_AFTER_MS), 1);
+    assert_eq!(stage.orders(), ["close"]);
+
+    // It is opened in time for a song of its own.
+    stage.client.prepare_in_player(SONG);
+    assert_eq!(stage.orders(), ["start https://music.apple.com/robots.txt"]);
+    stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
+    assert_eq!(stage.orders(), [r#"prepare("1440")"#]);
+}
+
+#[test]
 fn an_unused_view_is_closed() {
     let stage = Stage::playing();
     assert_eq!(stage.pass(IDLE_MS), 0, "a song is open");
@@ -521,6 +553,17 @@ fn spotify_falls_back_to_its_web_app_when_the_small_player_does_not_open() {
     let refused = answer(&opened);
     assert_eq!(refused.problem, Some(PlayerProblem::SongFailed));
     assert_eq!(refused.detail, "Too long.");
+}
+
+#[test]
+fn a_spotify_sign_in_that_has_run_out_still_gets_the_small_player() {
+    let stage = Stage::new().with_players();
+    stage.client.sign_in(Session {
+        expires_at: Some(1),
+        ..spotify_session()
+    });
+    stage.open(TRACK);
+    assert_eq!(stage.orders(), [SPOTIFY_FOR_TRACK]);
 }
 
 #[test]

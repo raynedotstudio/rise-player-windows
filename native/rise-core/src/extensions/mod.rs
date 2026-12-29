@@ -1,6 +1,6 @@
 //! Extension packages: reading and checking them, and keeping the installed ones.
 
-mod archive;
+pub(crate) mod archive;
 pub mod manifest;
 pub mod package;
 pub mod store;

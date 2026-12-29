@@ -19,6 +19,7 @@ doctest = false
 [dependencies]
 rise-core.workspace = true
 rise-http.workspace = true
+rise-librespot.workspace = true
 rise-mpv.workspace = true
 rise-system.workspace = true
 serde.workspace = true

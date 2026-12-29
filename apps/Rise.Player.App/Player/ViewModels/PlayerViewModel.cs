@@ -126,8 +126,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public void WarmPlayback()
     {
         var isStreaming = StreamingSessionStore.SignedInProvider is not null;
+        // Each service's player takes a lot of memory, so with both signed in only the one that was used last is started.
+        var last = isStreaming
+            ? RecentlyPlayedStore.Load().Select(item => streamingPlayback.FirstOrDefault(engine => engine.Plays(item.Path))).FirstOrDefault(engine => engine is not null)
+            : null;
         foreach (var engine in Engines)
-            if (engine is IPlaybackWarmUp warmUp && !(isStreaming && ReferenceEquals(engine, mediaPlayback))) warmUp.WarmUp();
+        {
+            if (isStreaming && (ReferenceEquals(engine, mediaPlayback) || (last is not null && !ReferenceEquals(engine, last)))) continue;
+            (engine as IPlaybackWarmUp)?.WarmUp();
+        }
     }
 
     // Loads every installed extension off the UI thread, then refreshes bindings on the UI thread.
@@ -232,6 +239,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         this.clipboardImage = clipboardImage;
         FitMode = UsualFit;
         PlayerSettingsStore.Instance.Changed += OnSettingChanged;
+        StreamingShell.Client.SongSentHere += OnSongSentHere;
+        StreamingShell.Client.SpotifyDevicesChanged += OnSpotifyDevicesChanged;
+        StreamingShell.Client.SpotifyQueueChanged += OnSpotifyQueueChanged;
+        StreamingShell.Client.PlayerChanged += OnPlayerChanged;
         snapshots = new SnapshotService(() => playback as IAdvancedPlaybackService, clipboardImage);
         foreach (var engine in Engines)
         {
@@ -578,7 +589,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         : $"{Properties.Title} — {TrackArtistAlbum}";
     private int volume = PlayerSettingsStore.Instance.Volume;
     // Upper slider bound: 100 plus the user's volume boost setting.
-    public int MaxVolume => 100 + PlayerSettingsStore.Instance.VolumeBoostPercent;
+    public int MaxVolume => OtherDevice is null ? 100 + PlayerSettingsStore.Instance.VolumeBoostPercent : 100;
     public void ApplyVolumeBoost()
     {
         if (mediaPlayback is MpvPlaybackService mpv) mpv.VolumeBoostPercent = PlayerSettingsStore.Instance.VolumeBoostPercent;
@@ -586,9 +597,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
     public int Volume
     {
-        get => volume;
+        get => OtherDevice is null ? volume : otherDevice?.Volume ?? 0;
         set
         {
+            if (OtherDevice is not null)
+            {
+                SetOtherVolume(value);
+                return;
+            }
             if (!SetProperty(ref volume, value)) return;
             PlayerSettingsStore.Instance.Volume = Math.Min(value, 100);
             OnPropertyChanged(nameof(MuteGlyph));
@@ -656,14 +672,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(CanSelectSubtitleTracks))]
     public partial IReadOnlyList<PlaybackTrack> SubtitleTracks { get; set; } = Array.Empty<PlaybackTrack>();
 
-    public string MuteGlyph => IsMuted ? "\uE74F" : Volume switch
+    public string MuteGlyph => IsSilent ? "\uE74F" : !CanChangeVolume ? "\uE995" : Volume switch
     {
         <= 0 => "\uE992",
         <= 33 => "\uE993",
         <= 66 => "\uE994",
         _ => "\uE995"
     };
-    public string MuteText => IsMuted ? Strings.Get("Vm_Unmute.Text") : Strings.Get("Vm_Mute.Text");
+    public string MuteText => IsSilent ? Strings.Get("Vm_Unmute.Text") : Strings.Get("Vm_Mute.Text");
     public bool CanUseAdvanced => CanControl && playback is IAdvancedPlaybackService && Properties != null;
     public bool CanMute => CanSetVolume;
 
@@ -803,7 +819,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     [RelayCommand]
-    private void ToggleMute() => SetMuted(!IsMuted);
+    private void ToggleMute()
+    {
+        if (OtherDevice is null) SetMuted(!IsMuted);
+        else SetOtherVolume(IsSilent ? volumeBeforeMute : 0);
+    }
 
     private void SetMuted(bool muted)
     {
@@ -2250,6 +2270,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (nextPath is not null)
             foreach (var engine in streamingPlayback)
                 if (engine is INextItemPlayback preparing && engine.Plays(nextPath)) preparing.PrepareNext(nextPath);
+        GiveSpotifyQueue(nextPath);
 
         if (playback is not MpvPlaybackService mpv) return;
         mpv.SetNextPath(nextPath);
@@ -2868,6 +2889,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void NotifyNavigation()
     {
+        OnPropertyChanged(nameof(IsOnSpotify));
+        NotifyDevice();
         OnPropertyChanged(nameof(HasMultipleFiles));
         OnPropertyChanged(nameof(HasPrevious));
         OnPropertyChanged(nameof(HasNext));
@@ -2895,7 +2918,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         if (engine.CanSetVolume)
             Guard(() =>
             {
-                engine.Volume = Volume;
+                engine.Volume = volume;
                 engine.IsMuted = IsMuted;
             });
         await previous.StopAsync();
@@ -2974,6 +2997,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (disposed) return;
         disposed = true;
+        StreamingShell.Client.SongSentHere -= OnSongSentHere;
+        StreamingShell.Client.SpotifyDevicesChanged -= OnSpotifyDevicesChanged;
+        StreamingShell.Client.SpotifyQueueChanged -= OnSpotifyQueueChanged;
+        StreamingShell.Client.PlayerChanged -= OnPlayerChanged;
         animatedArtworkCts?.Cancel();
         animatedArtworkCts?.Dispose();
         CancelCollectionResolution();

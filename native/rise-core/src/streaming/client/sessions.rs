@@ -137,11 +137,15 @@ impl Sessions {
 
     /// The session of a service; `None` when nobody is signed in, or it has run out.
     pub fn load(&self, provider: Provider, shell: &dyn Shell) -> Option<Session> {
-        let mut read = lock(&self.read);
-        self.all(&mut read, shell)
+        self.load_any(provider, shell)
+            .filter(|session| !session.is_expired())
+    }
+
+    /// As [`Self::load`], but a session that has run out is given too.
+    pub fn load_any(&self, provider: Provider, shell: &dyn Shell) -> Option<Session> {
+        self.all(&mut lock(&self.read), shell)
             .remove(name(provider))
             .map(|stored| stored.into(provider))
-            .filter(|session| !session.is_expired())
     }
 
     /// Whether somebody signed in, even if the token has run out since and has to be renewed.

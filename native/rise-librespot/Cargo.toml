@@ -1,0 +1,29 @@
+[package]
+name = "rise-librespot"
+description = "Plays Spotify songs with librespot, for listeners who choose it over Spotify's own player."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal = "0.18"
+rise-core.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+# Spotifast's copy of librespot, which has fixes that are not in a released version yet: keys are
+# asked for more gently, a lost connection is picked up again, and a skip starts sooner.
+[target.'cfg(any(windows, target_vendor = "apple"))'.dependencies]
+librespot-core = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["native-tls"] }
+librespot-metadata = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["native-tls"] }
+librespot-playback = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(not(any(windows, target_vendor = "apple")))'.dependencies]
+librespot-core = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-metadata = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-playback = { git = "https://github.com/crmne/librespot", rev = "87687cb663a940ed6ae2974a2d8a4466ff7cdf6b", default-features = false, features = ["rustls-tls-native-roots"] }
+
+[lints]
+workspace = true

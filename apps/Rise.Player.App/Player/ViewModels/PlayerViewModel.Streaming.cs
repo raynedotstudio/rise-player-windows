@@ -250,7 +250,7 @@ public sealed partial class PlayerViewModel
                 else if (!AppleMusicTrackUri.TryGetStationId(path, out _))
                     StartStreamMetadataResolution(path, openVersion);
             }
-            else if (streaming.Find(path) is not null)
+            else if (streaming.Find(path) is not null || MediaSource.IsSpotify(path))
             {
                 // Apple Music's and Spotify's songs: the cover comes long before the player has started them.
                 artworkTask = GetArtworkSafeAsync(path);
@@ -310,7 +310,7 @@ public sealed partial class PlayerViewModel
             OfferOrResume(path);
             CanSetVolume = playback.CanSetVolume;
             if (CanSetVolume) ApplyVolumeBoost();
-            if (CanSetVolume) playback.Volume = Volume;
+            if (CanSetVolume) playback.Volume = volume;
             ApplySubtitleStyle();
             if (CanUseAdvanced && eqTask is not null)
             {
@@ -523,6 +523,208 @@ public sealed partial class PlayerViewModel
             item.UpdateMetadata(item.Title, item.Artist, item.Album, artwork);
         if (Properties is { } shown && shown.Path == path) Properties = shown with { AlbumArt = artwork };
         if (VideoPoster is null && IsBusy && Properties is { IsVideo: true }) _ = ShowPosterAsync(path, openVersion);
+    }
+
+    // Another of Spotify's apps has put a song on: it is opened as though it had been picked here, and goes on as it is.
+    private void OnSongSentHere(object? sender, SentSong sent) => dispatcher.Enqueue(() =>
+    {
+        if (disposed) return;
+        if (IsBusy)
+        {
+            // Someone who skips through songs on the phone is faster than songs open here.
+            sentWhileBusy = sent;
+            return;
+        }
+        // What the listener plays here from elsewhere is not taken away by a phone that plays something.
+        if (sent.IsElsewhere && HasMedia && !IsOnSpotify) return;
+        _ = OpenSentAsync(sent.Song.Path);
+    });
+
+    // A song of the queue is gone on to in it. Only another one takes the queue's place.
+    private Task OpenSentAsync(string path)
+    {
+        var paths = QueueItems;
+        var place = IsOpen(path) ? queue.Index : -1;
+        // The next time it comes, for one that is in there more than once.
+        for (var i = 1; place < 0 && i <= paths.Count; i++)
+        {
+            var item = paths[(Math.Max(queue.Index, 0) + i) % paths.Count];
+            if (string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)) place = item.Index;
+        }
+        if (place < 0) return OpenWithSpotifyQueueAsync(path);
+        sentVersion++;
+        takesSpotifyQueue = false;
+        LastNavigationDirection = place < queue.Index ? -1 : 1;
+        queue.JumpTo(place, IsShuffling);
+        return OpenCurrentAsync();
+    }
+
+    // The queue is about to be Spotify's, so nothing is added to it or sent meanwhile.
+    private bool takesSpotifyQueue;
+    private int sentVersion;
+
+    private async Task OpenWithSpotifyQueueAsync(string path)
+    {
+        var version = ++sentVersion;
+        takesSpotifyQueue = true;
+        try
+        {
+            await OpenAsync([path], scanFolder: false);
+            if (!disposed && IsOpen(path)) await TakeSpotifyQueueAsync();
+        }
+        finally
+        {
+            // Unless another song was sent after it.
+            if (version == sentVersion) takesSpotifyQueue = false;
+        }
+        if (disposed || takesSpotifyQueue || queue.Count == 0) return;
+        UpdateNextPath();
+        ExtendQueueIfRunningOut();
+    }
+
+    private bool IsOpen(string path) => queue.Count > 0 && string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase);
+
+    // What comes after the open song becomes what Spotify has after it.
+    private async Task TakeSpotifyQueueAsync()
+    {
+        var path = queue.Current;
+        if (await StreamingShell.Client.SpotifyQueueAsync(path) is not { } theirs || disposed || !IsOpen(path)) return;
+        var order = QueueOrder();
+        var at = Array.IndexOf(order, queue.Index);
+        if (at < 0) return;
+        var ours = order.Skip(at + 1).Select(i => queue.Files[i]).ToArray();
+        // Spotify only has the start of a long queue, and none of another service's songs.
+        var shared = ours.TakeWhile(MediaSource.IsSpotify).Take(LongestSpotifyQueue).Count();
+        if (ours.Take(shared).SequenceEqual(theirs)) return;
+        IsShuffling = false;
+        queue.Replace([.. order.Take(at + 1).Select(i => queue.Files[i]), .. theirs, .. ours.Skip(shared)], at);
+        ShowQueueEdit();
+        _ = NameQueueAsync(theirs);
+    }
+
+    private const int LongestSpotifyQueue = 50;
+
+    // Spotify only gives the songs' ids.
+    private async Task NameQueueAsync(string[] paths)
+    {
+        foreach (var path in paths.Where(path => streaming.Find(path) is null).Distinct())
+        {
+            RemoteTrackInfo? info;
+            try { info = await StreamingShell.Client.SpotifyDetailsAsync(path); }
+            catch (UnauthorizedAccessException) { return; }
+            if (disposed) return;
+            if (info is null) continue;
+            var items = QueueItems.Where(item => item.Path == path).ToArray();
+            // The queue is another one by now.
+            if (items.Length == 0) return;
+            foreach (var item in items)
+            {
+                item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
+                item.CoverAddress = AddressOf(info.ArtworkUrl);
+            }
+        }
+    }
+
+    // Spotify's own apps show the same queue, and another device goes on with it.
+    private void GiveSpotifyQueue(string? next)
+    {
+        if (!IsOnSpotify || takesSpotifyQueue) return;
+        var order = QueueOrder();
+        var songs = order.SkipWhile(i => i != queue.Index).Skip(1).Select(i => queue.Files[i]).TakeWhile(MediaSource.IsSpotify).ToArray();
+        // On repeat, or before the queue ends, something else comes next.
+        if (songs.FirstOrDefault() != next) songs = next is not null && next != queue.Current && MediaSource.IsSpotify(next) ? [next] : [];
+        StreamingShell.Client.SetSpotifyQueue(songs);
+    }
+
+    private void OnSpotifyQueueChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
+    {
+        if (!disposed && !takesSpotifyQueue && !IsBusy && IsOnSpotify) Run(TakeSpotifyQueueAsync);
+    });
+
+    private SentSong? sentWhileBusy;
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        if (value || sentWhileBusy is not { } sent) return;
+        sentWhileBusy = null;
+        OnSongSentHere(this, sent);
+    }
+
+    /// <summary>Whether the open song is Spotify's, which can play on any of the listener's devices.</summary>
+    public bool IsOnSpotify => HasMedia && queue.Count > 0 && queue.Current is { } path && MediaSource.IsSpotify(path);
+
+    private SpotifyDevice? otherDevice;
+
+    /// <summary>The device that plays the open song, when that is not this computer.</summary>
+    public string? OtherDevice => IsOnSpotify ? otherDevice?.Name : null;
+
+    /// <summary>The kind of device that plays the open Spotify song.</summary>
+    public string DeviceGlyph => Controls.AudioPanel.GlyphOf(otherDevice);
+
+    /// <summary>Where the song plays, to go after its artist. Empty when that is here.</summary>
+    public string OtherDeviceSuffix => OtherDevice is null ? "" : "  \u2022  " + PlayingOn;
+
+    /// <summary>Which other device plays the open song. Empty when that is here.</summary>
+    public string PlayingOn => OtherDevice is { } name ? Strings.Format("Devices_PlayingOn.Text", name) : "";
+
+    /// <summary>False for a device whose volume can only be changed on itself, as iPhones are.</summary>
+    public bool CanChangeVolume => OtherDevice is null ? CanSetVolume : otherDevice?.Volume is not null;
+
+    private bool IsSilent => OtherDevice is null ? IsMuted : otherDevice?.Volume == 0;
+
+    private int volumeBeforeMute = 50;
+
+    // The other device has a volume of its own, which is not kept as the app's.
+    private void SetOtherVolume(int value)
+    {
+        value = Math.Clamp(value, 0, 100);
+        if (otherDevice is not { Volume: { } before } device || before == value) return;
+        if (value == 0) volumeBeforeMute = before;
+        otherDevice = device with { Volume = value };
+        StreamingShell.Client.SetSpotifyVolume(value);
+        NotifyVolume();
+    }
+
+    private void NotifyVolume()
+    {
+        OnPropertyChanged(nameof(Volume));
+        OnPropertyChanged(nameof(MuteText));
+        OnPropertyChanged(nameof(MuteGlyph));
+    }
+
+    private string notifiedDevice = "";
+
+    private void NotifyDevice()
+    {
+        if (notifiedDevice == PlayingOn) return;
+        notifiedDevice = PlayingOn;
+        OnPropertyChanged(nameof(OtherDevice));
+        OnPropertyChanged(nameof(DeviceGlyph));
+        OnPropertyChanged(nameof(PlayingOn));
+        OnPropertyChanged(nameof(OtherDeviceSuffix));
+        OnPropertyChanged(nameof(CanChangeVolume));
+        OnPropertyChanged(nameof(MaxVolume));
+        NotifyVolume();
+    }
+
+    private void OnSpotifyDevicesChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
+    {
+        if (disposed) return;
+        otherDevice = StreamingShell.Client.SpotifyDevices.FirstOrDefault(device => device is { IsActive: true, IsHere: false });
+        NotifyDevice();
+        NotifyVolume();
+    });
+
+    // Nothing looks at where a paused song is, so one that goes on by itself has to be looked at.
+    private void OnPlayerChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
+    {
+        if (!disposed && IsOnSpotify) Refresh();
+    });
+
+    public async Task PlaySpotifyOnAsync(SpotifyDevice device)
+    {
+        if (!await StreamingShell.Client.PlaySpotifyOnAsync(device.Id) && !disposed)
+            ShowStatusNotice(Strings.Format("Devices_Failed.Text", device.Name));
     }
 
     // A station has moved on to another song: it is shown, and told to extensions (lyrics), as the current track.

@@ -30,7 +30,11 @@ internal static class StreamingSessionStore
     /// Keeps one streaming service signed in. Earlier versions allowed both at once; Apple Music is kept, as the
     /// service listed first.
     /// </summary>
-    internal static void EnforceSingleProvider() => StreamingShell.Client.KeepOneService();
+    internal static void EnforceSingleProvider()
+    {
+        StreamingShell.Client.KeepOneService();
+        StreamingShell.Client.KeepSetUp();
+    }
 
     /// <summary>True when the user signed in, even if the saved token has since expired and needs refreshing.</summary>
     internal static bool HasSignedIn(StreamingProvider provider) => StreamingShell.Client.HasSignedIn(provider);

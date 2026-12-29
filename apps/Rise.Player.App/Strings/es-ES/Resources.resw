@@ -685,10 +685,10 @@
     <value>Avanzar 30 segundos</value>
   </data>
   <data name="Transport_Volume.AutomationProperties.Name" xml:space="preserve">
-    <value>Volumen</value>
+    <value>Audio</value>
   </data>
   <data name="Transport_Volume.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Volumen</value>
+    <value>Audio</value>
   </data>
   <data name="Transport_Queue.AutomationProperties.Name" xml:space="preserve">
     <value>Cola de reproducción</value>
@@ -731,12 +731,6 @@
   </data>
   <data name="Transport_Share.ToolTipService.ToolTip" xml:space="preserve">
     <value>Share</value>
-  </data>
-  <data name="Transport_Cast.AutomationProperties.Name" xml:space="preserve">
-    <value>Cast</value>
-  </data>
-  <data name="Transport_Cast.ToolTipService.ToolTip" xml:space="preserve">
-    <value>Cast</value>
   </data>
   <data name="Transport_Open.AutomationProperties.Name" xml:space="preserve">
     <value>Open</value>
@@ -1770,9 +1764,6 @@ n del dispositivo</value>
   <data name="Menu_Preserve_Pitch.Text" xml:space="preserve">
     <value>Conservar el tono del audio</value>
   </data>
-  <data name="Menu_Cast.Text" xml:space="preserve">
-    <value>Enviar a dispositivo</value>
-  </data>
   <data name="Menu_Open_File_Location.Text" xml:space="preserve">
     <value>Abrir ubicación del archivo</value>
   </data>
@@ -2142,38 +2133,14 @@ n del dispositivo</value>
   <data name="Ui_Cancel.Text" xml:space="preserve">
     <value>Cancelar</value>
   </data>
-  <data name="Cast_Casting_Active.Text" xml:space="preserve">
-    <value>Transmitiendo</value>
-  </data>
-  <data name="Cast_Looking.Text" xml:space="preserve">
-    <value>Buscando dispositivos...</value>
-  </data>
   <data name="Cast_No_Devices.Text" xml:space="preserve">
     <value>No se encontraron dispositivos de transmisión cercanos.</value>
-  </data>
-  <data name="Cast_To_Device.Text" xml:space="preserve">
-    <value>Transmitir a un dispositivo</value>
-  </data>
-  <data name="Cast_Title.Text" xml:space="preserve">
-    <value>Transmitir</value>
-  </data>
-  <data name="Cast_Disconnected.Text" xml:space="preserve">
-    <value>Desconectado</value>
   </data>
   <data name="Cast_Discovery_Unavailable.Text" xml:space="preserve">
     <value>La detección de dispositivos no está disponible.</value>
   </data>
-  <data name="Cast_Connecting.Text" xml:space="preserve">
-    <value>Conectando con {0}...</value>
-  </data>
   <data name="Cast_Device_Unavailable.Text" xml:space="preserve">
     <value>Dispositivo no disponible.</value>
-  </data>
-  <data name="Cast_Casting_To.Text" xml:space="preserve">
-    <value>Transmitiendo a {0}</value>
-  </data>
-  <data name="Cast_Failed.Text" xml:space="preserve">
-    <value>Error de transmisión: {0}</value>
   </data>
   <data name="Picker_Png.Text" xml:space="preserve">
     <value>Imagen PNG</value>
@@ -3095,7 +3062,7 @@ n del dispositivo</value>
     <value>Tiempo</value>
   </data>
   <data name="Controls_Name_Volume" xml:space="preserve">
-    <value>Volumen</value>
+    <value>Audio</value>
   </data>
   <data name="Controls_Name_Tracks" xml:space="preserve">
     <value>Subtítulos</value>
@@ -3123,9 +3090,6 @@ n del dispositivo</value>
   </data>
   <data name="Controls_Name_Share" xml:space="preserve">
     <value>Compartir</value>
-  </data>
-  <data name="Controls_Name_Cast" xml:space="preserve">
-    <value>Transmitir</value>
   </data>
   <data name="Controls_Name_Open" xml:space="preserve">
     <value>Abrir</value>
@@ -3611,7 +3575,7 @@ n del dispositivo</value>
     <value>Letra</value>
   </data>
   <data name="Shortcuts_Name_cast" xml:space="preserve">
-    <value>Transmitir</value>
+    <value>Audio</value>
   </data>
   <data name="Shortcuts_Name_openFiles" xml:space="preserve">
     <value>Abrir archivos</value>
@@ -4131,5 +4095,113 @@ n del dispositivo</value>
   </data>
   <data name="Settings_PopOutQueue.Header" xml:space="preserve">
     <value>Botón de cola</value>
+  </data>
+  <data name="Soloist_Downloading" xml:space="preserve">
+    <value>Descargando…</value>
+  </data>
+  <data name="Soloist_Starting" xml:space="preserve">
+    <value>Iniciando…</value>
+  </data>
+  <data name="Soloist_Pairing" xml:space="preserve">
+    <value>Elige este ordenador en tu teléfono</value>
+  </data>
+  <data name="Soloist_Failed" xml:space="preserve">
+    <value>Algo salió mal</value>
+  </data>
+  <data name="Soloist_Failed_Text" xml:space="preserve">
+    <value>Intenta configurarlo de nuevo.</value>
+  </data>
+  <data name="Soloist_Problem_Unsupported" xml:space="preserve">
+    <value>Spotify no es compatible con este ordenador.</value>
+  </data>
+  <data name="Soloist_Problem_Key" xml:space="preserve">
+    <value>Algo salió mal. Inténtalo de nuevo.</value>
+  </data>
+  <data name="Soloist_Problem_Download" xml:space="preserve">
+    <value>No se pudo descargar. Comprueba tu conexión.</value>
+  </data>
+  <data name="Soloist_Problem_Run" xml:space="preserve">
+    <value>No se pudo iniciar Spotify.</value>
+  </data>
+  <data name="Soloist_Start.Content" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="Soloist_Connecting" xml:space="preserve">
+    <value>Conectando con Spotify…</value>
+  </data>
+  <data name="Soloist_AcceptDeveloperTerms" xml:space="preserve">
+    <value>Acepto las condiciones para desarrolladores de Spotify</value>
+  </data>
+  <data name="Soloist_AcceptSpotifyTerms" xml:space="preserve">
+    <value>Acepto las condiciones de uso de Spotify</value>
+  </data>
+  <data name="Soloist_Accept.Content" xml:space="preserve">
+    <value>Aceptar</value>
+  </data>
+  <data name="Soloist_Decline.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Soloist_PageText.Text" xml:space="preserve">
+    <value>Spotify necesita una cosa más.</value>
+  </data>
+  <data name="Soloist_PageDone.Content" xml:space="preserve">
+    <value>Continuar</value>
+  </data>
+  <data name="Soloist_Pair1" xml:space="preserve">
+    <value>Reproduce una canción en Spotify en tu teléfono</value>
+  </data>
+  <data name="Soloist_Pair2" xml:space="preserve">
+    <value>Toca el botón de dispositivos</value>
+  </data>
+  <data name="Soloist_Pair3" xml:space="preserve">
+    <value>Elige Rise Media Player</value>
+  </data>
+  <data name="Soloist_StartAgain" xml:space="preserve">
+    <value>Empezar de nuevo</value>
+  </data>
+  <data name="Soloist_Problem_Page" xml:space="preserve">
+    <value>No se pudo conectar con Spotify. Comprueba tu conexión.</value>
+  </data>
+  <data name="Soloist_Problem_Premium" xml:space="preserve">
+    <value>Necesitas Spotify Premium.</value>
+  </data>
+  <data name="Soloist_Pairing_Text" xml:space="preserve">
+    <value>Tu teléfono y tu ordenador deben estar en la misma red.</value>
+  </data>
+  <data name="Devices_Title.Text" xml:space="preserve">
+    <value>Dispositivos</value>
+  </data>
+  <data name="Devices_PlayingOn.Text" xml:space="preserve">
+    <value>Reproduciendo en {0}</value>
+  </data>
+  <data name="Devices_None.Text" xml:space="preserve">
+    <value>Abre Spotify en otro dispositivo para verlo aquí</value>
+  </data>
+  <data name="Devices_Failed.Text" xml:space="preserve">
+    <value>No se pudo cambiar a {0}.</value>
+  </data>
+  <data name="Audio_Title.Text" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="Audio_Volume" xml:space="preserve">
+    <value>Volumen</value>
+  </data>
+  <data name="Audio_VolumeThere" xml:space="preserve">
+    <value>El volumen solo se puede cambiar en {0}.</value>
+  </data>
+  <data name="Audio_ThisDevice" xml:space="preserve">
+    <value>Rise Media Player</value>
+  </data>
+  <data name="Audio_Playing" xml:space="preserve">
+    <value>Reproduciendo</value>
+  </data>
+  <data name="Audio_Connected" xml:space="preserve">
+    <value>Transmitiendo</value>
+  </data>
+  <data name="Audio_Connecting" xml:space="preserve">
+    <value>Conectando…</value>
+  </data>
+  <data name="Audio_AndDevices" xml:space="preserve">
+    <value>Audio y dispositivos</value>
   </data>
 </root>

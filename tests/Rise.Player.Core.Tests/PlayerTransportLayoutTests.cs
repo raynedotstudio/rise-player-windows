@@ -52,7 +52,7 @@ public sealed class PlayerTransportLayoutTests
     public void VisibleControls_HidesUnavailableControlsEvenWhenOnTheBar()
     {
         var visible = PlayerTransportLayout.VisibleControls(
-            bar: TransportControl.Cast | TransportControl.Speed,
+            bar: TransportControl.Share | TransportControl.Speed,
             available: TransportControl.Speed,
             inQueueHeader: TransportControl.None);
 

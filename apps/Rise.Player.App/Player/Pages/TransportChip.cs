@@ -43,7 +43,6 @@ public sealed class TransportChip(TransportControl control, string glyph, FontFa
             TransportControl.Quality => (Icons.Quality, false),
             TransportControl.Speed => (Icons.Speed, false),
             TransportControl.Share => (Icons.Share, false),
-            TransportControl.Cast => (Icons.Cast, false),
             TransportControl.Open => (Icons.Open, false),
             TransportControl.OpenFileLocation => (Icons.OpenFileLocation, false),
             TransportControl.Shuffle => (Icons.Shuffle, false),

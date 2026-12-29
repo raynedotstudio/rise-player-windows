@@ -151,11 +151,24 @@ internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IConti
 }
 
 /// <summary>
-/// Spotify tracks (<c>spotify:track:{id}</c>), for a Premium listener. They start on the page's own player only; the
-/// listener's other Spotify apps and devices are never controlled.
+/// Spotify tracks (<c>spotify:track:{id}</c>), for a Premium listener. While another of the listener's devices plays, that
+/// one is shown and controlled.
 /// </summary>
-internal sealed class SpotifyPlaybackService() : ServicePlaybackService(StreamingProvider.Spotify)
+internal sealed class SpotifyPlaybackService : ServicePlaybackService, IContinuousPlayback
 {
+    internal SpotifyPlaybackService() : base(StreamingProvider.Spotify) =>
+        Player.StationSongChanged += (_, song) => NowPlayingChanged?.Invoke(this, new(song.Path, song.Title, song.Artist, song.Album, song.ArtworkUrl));
+
+    /// <summary>Raised when Spotify plays another release of the song than the one asked for, which is then what is shown.</summary>
+    public event EventHandler<NowPlayingChange>? NowPlayingChanged;
+
+    public NowPlayingChange? NowPlaying => null;
+
+    /// <summary>What another of Spotify's apps put on goes on there, as this queue only has the song that plays.</summary>
+    public bool CanSkip => Player.FollowsOtherApp;
+
+    public Task SkipAsync() => Do(Player.Skip);
+
     public override bool Plays(string path) => MediaSource.IsSpotify(path);
 
     protected override string SongDetail(string detail) => $": {detail}";

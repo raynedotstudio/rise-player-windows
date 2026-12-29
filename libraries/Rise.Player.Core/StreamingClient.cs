@@ -91,6 +91,14 @@ public sealed class StreamingClient : IDisposable
     public StreamingClient(string folder, string cacheFolder, IRiseClientShell shell, RiseCoreTasks coreDoes = RiseCoreTasks.None)
     {
         client = new RiseClient(folder, cacheFolder, shell, coreDoes);
+        client.PlayerHappened += json =>
+        {
+            var happened = JsonSerializer.Deserialize(json, Json.PlayerEventDto)!;
+            if (happened is { Kind: "remote", Song: { } song }) SongSentHere?.Invoke(this, new(song, happened.IsElsewhere));
+            else if (happened.Kind == "devices") SpotifyDevicesChanged?.Invoke(this, EventArgs.Empty);
+            else if (happened.Kind == "queue") SpotifyQueueChanged?.Invoke(this, EventArgs.Empty);
+            else if (happened.Kind == "changed") PlayerChanged?.Invoke(this, EventArgs.Empty);
+        };
         client.SessionChanged += provider => SessionChanged?.Invoke(this, JsonSerializer.Deserialize(provider, Json.StreamingProvider));
         client.LibraryChanged += () => LibraryChanged?.Invoke(this, EventArgs.Empty);
         client.LibraryStatusChanged += () => LibraryStatusChanged?.Invoke(this, EventArgs.Empty);
@@ -101,6 +109,18 @@ public sealed class StreamingClient : IDisposable
 
     /// <summary>Raised, on any thread, when the songs of the fused library are not the ones they were.</summary>
     public event EventHandler? LibraryChanged;
+
+    /// <summary>The listener has put a song on from another of Spotify's apps, here or on another device.</summary>
+    public event EventHandler<SentSong>? SongSentHere;
+
+    /// <summary>Raised, on any thread, when a song was paused, resumed or moved from elsewhere, such as on a phone.</summary>
+    public event EventHandler? PlayerChanged;
+
+    /// <summary>Raised, on any thread, when <see cref="SpotifyDevices"/> has changed.</summary>
+    public event EventHandler? SpotifyDevicesChanged;
+
+    /// <summary>Raised, on any thread, when the listener has changed what comes next in one of Spotify's apps.</summary>
+    public event EventHandler? SpotifyQueueChanged;
 
     /// <summary>Raised, on any thread, when <see cref="LibraryStatus"/> changes.</summary>
     public event EventHandler? LibraryStatusChanged;
@@ -144,6 +164,9 @@ public sealed class StreamingClient : IDisposable
 
     /// <summary>Keeps one service signed in. Early versions allowed both at once.</summary>
     public void KeepOneService() => Do("keepOneService", null);
+
+    /// <summary>Signs out of Spotify unless its player is set up.</summary>
+    public void KeepSetUp() => Do("keepSetUp", null);
 
     // What a link plays, and what a playlist's page shows.
 
@@ -281,8 +304,13 @@ public sealed class StreamingClient : IDisposable
         : Shared(url) ?? Share(url, client.CallForBytes("readyArtwork", At(path)));
 
     /// <summary>The picture of the song at <paramref name="path"/>. The songs of an album share one download.</summary>
-    public async Task<byte[]?> TrackArtworkAsync(string path, CancellationToken cancellationToken = default) => ArtworkOf(path) is not { } url ? null
-        : Shared(url) ?? Share(url, await client.AskForBytesAsync("trackArtwork", At(path), cancellationToken).ConfigureAwait(false));
+    public async Task<byte[]?> TrackArtworkAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (ArtworkOf(path) is { } known && Shared(known) is { } picture) return picture;
+        var found = await client.AskForBytesAsync("trackArtwork", At(path), cancellationToken).ConfigureAwait(false);
+        // Where it is can have been looked up only now.
+        return ArtworkOf(path) is { } url ? Share(url, found) : null;
+    }
 
     private string? ArtworkOf(string path) => TrackDetails(path)?.ArtworkUrl is { Length: > 0 } url ? url : null;
 
@@ -428,6 +456,52 @@ public sealed class StreamingClient : IDisposable
     /// <summary>What to do next, by what the page has now.</summary>
     public async Task<StreamingSignInStep> LookAtSignInAsync(StreamingProvider provider, StreamingSignInLook look, CancellationToken cancellationToken = default) =>
         (await AskAsync("lookAtSignIn", Of(provider).Add("look", look, Json.StreamingSignInLook), Json.StreamingSignInStep, cancellationToken).ConfigureAwait(false))!;
+
+    // Soloist, Spotify's player without a browser. The players use it by themselves once it is set up.
+
+    public SoloistStatus SoloistStatus => client.Call("soloist.status", null, Json.SoloistStatus);
+
+    /// <summary>The devices that Spotify can play on now, with this computer first. Empty while Spotify's player does not run.</summary>
+    public IReadOnlyList<SpotifyDevice> SpotifyDevices => client.Call("spotify.devices", null, Json.SpotifyDeviceArray) ?? [];
+
+    /// <summary>Moves what plays to another device, or back to this computer. False when Spotify did not do so.</summary>
+    public Task<bool> PlaySpotifyOnAsync(string deviceId) => AskAsync("spotify.playOn", With("id", deviceId), Json.Boolean, CancellationToken.None);
+
+    /// <summary>Gives Spotify the songs after the one that plays, for its other apps to show and go on with.</summary>
+    public void SetSpotifyQueue(string[] songs) => client.Call("spotify.setQueue", With("songs", songs, Json.StringArray), Json.String);
+
+    /// <summary>What Spotify has after this song, which the queue is to have then. Null when it did not say.</summary>
+    public Task<string[]?> SpotifyQueueAsync(string path) => AskAsync("spotify.queue", At(path), Json.StringArray, CancellationToken.None);
+
+    /// <summary>What a Spotify song is called and where its cover is, looked up when that is not known yet.</summary>
+    public Task<RemoteTrackInfo?> SpotifyDetailsAsync(string path) => AskAsync("spotify.details", At(path), Json.RemoteTrackInfo, CancellationToken.None);
+
+    /// <summary>Changes the volume, from 0 to 100, of the other device that plays.</summary>
+    public void SetSpotifyVolume(int volume) => client.Call("spotify.setVolume", new RiseArguments().Add("volume", volume), Json.String);
+
+    /// <summary>The page to get the key from, in the browser that the listener signed in to Spotify with.</summary>
+    public SoloistKeyPage SoloistKeyPage => client.Call("soloist.keyPage", null, Json.SoloistKeyPage)!;
+
+    /// <summary>What to do next, by what <see cref="SoloistKeyPage.Look"/> gave.</summary>
+    public async Task<SoloistKeyStep> LookAtSoloistKeyAsync(string look, CancellationToken cancellationToken = default) =>
+        (await AskAsync("soloist.lookAtKey", With("look", look), Json.SoloistKeyStep, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>Downloads it, gives it the listener's key and starts it. Null when that went well.</summary>
+    public Task<SoloistProblem?> SetUpSoloistAsync(string key, CancellationToken cancellationToken = default) =>
+        AskAsync("soloist.setUp", With("key", key), Json.NullableSoloistProblem, cancellationToken);
+
+    /// <summary>Starts it unless it runs already.</summary>
+    public void RetrySoloist() => Do("soloist.retry", null);
+
+    /// <summary>The page where the listener approves of librespot, which plays instead of Soloist from then on.</summary>
+    public string BeginLibrespot() => client.Call("librespot.begin", null, Json.String)!;
+
+    /// <summary>To be told each address that the page goes to.</summary>
+    public Task<LibrespotApproval> FollowLibrespotAsync(string address, CancellationToken cancellationToken = default) =>
+        AskAsync("librespot.follow", With("address", address), Json.LibrespotApproval, cancellationToken);
+
+    /// <summary>Goes back to the web player, and forgets the key and the sign-in.</summary>
+    public void ForgetSoloist() => Do("soloist.forget", null);
 
     /// <summary>
     /// Asks for something by the name it has in <c>native/rise-ffi/src/client.rs</c>, for an extension that knows what

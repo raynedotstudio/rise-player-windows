@@ -67,6 +67,10 @@
                 <StackPanel x:Name="TrackText" IsHitTestVisible="False">
                     <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" />
                     <TextBlock x:Name="ArtistText" Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" Visibility="{x:Bind ViewModel.MusicControlsVisibility, Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind player:PlayerPage.WhenNamed(ViewModel.OtherDevice), Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind ViewModel.DeviceGlyph, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{x:Bind ViewModel.PlayingOn, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </StackPanel>
                 <playerctl:SeekBar x:Name="SeekBar" ViewModel="{x:Bind ViewModel}" Visibility="{x:Bind Shows('PopOut.SeekBar')}" />
             </StackPanel>

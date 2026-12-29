@@ -275,12 +275,10 @@ internal sealed class PlayerMenus : IDisposable
         ComposeHubNavigation(items, Strings.Get("Menu_ShowArtist.Text"), Icons.Artist, () => model.Properties?.Artist, () => navigateArtist);
         ComposeITunesStore(items);
 
-        // Share, Cast
+        // Share
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
             () => model.CanShareCurrent, TransportControl.Share, ShareCurrentMedia, context);
         ComposeEmbedCode(items);
-        AddBarOverflow(items, Strings.Get("Menu_Cast.Text"), Icons.Cast, null,
-            () => model.HasMedia, TransportControl.Cast, () => CastFlyoutHelper.ShowCastFlyout((context ? Context : Options).Target, model), context);
         ComposeTaste(items, context ? Context : Options);
 
         AddSeparator(items);

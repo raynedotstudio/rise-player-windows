@@ -37,7 +37,6 @@ const CONTROLS: &[(&str, Section)] = &[
     ("Settings", Section::Right),
     ("Speed", Section::Overflow),
     ("Share", Section::Overflow),
-    ("Cast", Section::Overflow),
     ("Open", Section::Overflow),
     ("OpenFileLocation", Section::Overflow),
     ("Shuffle", Section::Right),

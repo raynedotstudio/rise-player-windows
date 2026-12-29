@@ -32,6 +32,9 @@ public sealed partial class PlaybackTransport
         PlayButtonBounce.Apply(playButton);
 
         volumeButton = (Button)slots[TransportControl.Volume].Element;
+        volumeButton.Content = null;
+        deviceIcon = new FontIcon { Visibility = Visibility.Collapsed };
+        volumeButton.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DeviceSpacing, Children = { deviceIcon, slots[TransportControl.Volume].Icon } };
         chaptersButton = (Button)slots[TransportControl.Chapters].Element;
         videoFitButton = (ToggleButton)slots[TransportControl.Fit].Element;
         settingsButton = (ToggleButton)slots[TransportControl.Settings].Element;
@@ -42,7 +45,6 @@ public sealed partial class PlaybackTransport
         slots[TransportControl.Lyrics].Element.Click += OnLyricsButtonClick;
         slots[TransportControl.Lyrics].Element.ContextFlyout = LyricsFontMenu.Create();
         slots[TransportControl.Share].Element.Click += OnShareButtonClick;
-        slots[TransportControl.Cast].Element.Click += OnCastButtonClick;
         slots[TransportControl.Open].Element.Click += OnOpenButtonClick;
         settingsButton.Click += OnSettingsPanelButtonClick;
         videoFitButton.Click += OnVideoFitClick;
@@ -143,6 +145,7 @@ public sealed partial class PlaybackTransport
             var glyph = definition.DynamicGlyph?.Invoke(model) ?? definition.Glyph;
             if (!string.IsNullOrEmpty(glyph) && glyph != slot.ShownGlyph) slot.Icon.Glyph = slot.ShownGlyph = glyph;
         }
+        slot.IsHeldOnBar = definition.Pinned?.Invoke(model) == true;
         if (slot.SeekIcon is not null)
             slot.SeekIcon.Seconds = slot.Control == TransportControl.SkipForward ? model.SeekForwardSeconds : model.SeekBackSeconds;
         if (slot.Text is not null) slot.Text.Text = slot.Control == TransportControl.Quality ? model.QualityText : model.Elapsed;
@@ -161,8 +164,23 @@ public sealed partial class PlaybackTransport
     private void UpdateSlotStates(PlayerViewModel model)
     {
         foreach (var slot in slots.Values) UpdateSlot(slot, model);
-        SyncVolumeFlyout(model);
+        ShowDevice(model);
         SyncChaptersFlyout(model);
+    }
+
+    private const double DeviceSpacing = 8;
+
+    // The device that a Spotify song plays on, beside the volume. In the accent colour when that is another one.
+    private void ShowDevice(PlayerViewModel model)
+    {
+        var metrics = Metrics;
+        deviceIcon.Visibility = model.IsOnSpotify.ToVisibility();
+        deviceIcon.FontSize = metrics.IconSize;
+        if (deviceIcon.Glyph != model.DeviceGlyph) deviceIcon.Glyph = model.DeviceGlyph;
+        var isElsewhere = model.OtherDevice is not null;
+        // A style follows the theme, which a brush that is looked up once does not.
+        if (isElsewhere != deviceIcon.Style is not null) deviceIcon.Style = isElsewhere ? StyleFor("AccentIconStyle") : null;
+        volumeButton.Width = metrics.ButtonSize + (model.IsOnSpotify ? metrics.IconSize + DeviceSpacing : 0);
     }
 
     // Applies the mode's metrics. Every control but play gets the same button size, icon size and corners.
@@ -218,35 +236,13 @@ public sealed partial class PlaybackTransport
         presenterStyle.Setters.Add(new Setter(FlyoutPresenter.PaddingProperty, new Thickness(6, 6, 6, 6)));
         presenterStyle.Setters.Add(new Setter(FlyoutPresenter.CornerRadiusProperty, new CornerRadius(8)));
 
-        volumeSlider = new Slider
-        {
-            Minimum = 0,
-            Maximum = 100,
-            Value = 100,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        AutomationProperties.SetName(volumeSlider, Strings.Get("Transport_Volume.AutomationProperties.Name"));
-        volumeSlider.ValueChanged += (_, args) =>
-        {
-            if (syncingVolume || ViewModel is null) return;
-            ViewModel.Volume = (int)Math.Round(args.NewValue);
-        };
-        muteIcon = new FontIcon { Glyph = "\uE995", FontSize = TransportMetrics.Full.IconSize };
-        muteButton = new Button { Style = StyleFor(ButtonStyleKey), Content = muteIcon };
-        SizeButton(muteButton, TransportMetrics.Mini.ButtonSize, TransportMetrics.Mini.ButtonCornerRadius);
-        muteButton.Click += (_, _) => ViewModel?.ToggleMuteCommand.Execute(null);
-        volumeValue = new TextBlock { MinWidth = 28, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        var volumeGrid = new Grid { Width = 248, ColumnSpacing = 12 };
-        volumeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        volumeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        volumeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(muteButton, 0);
-        Grid.SetColumn(volumeSlider, 1);
-        Grid.SetColumn(volumeValue, 2);
-        volumeGrid.Children.Add(muteButton);
-        volumeGrid.Children.Add(volumeSlider);
-        volumeGrid.Children.Add(volumeValue);
-        volumeFlyout = new Flyout { Content = volumeGrid, FlyoutPresenterStyle = presenterStyle };
+        var audioStyle = new Style(typeof(FlyoutPresenter));
+        audioStyle.Setters.Add(new Setter(FlyoutPresenter.PaddingProperty, new Thickness(12)));
+        audioStyle.Setters.Add(new Setter(FlyoutPresenter.CornerRadiusProperty, new CornerRadius(8)));
+        audioStyle.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 360.0));
+        // It can be taller than a compact overlay, so it may reach over the edges of the window.
+        volumeFlyout = new Flyout { Content = audioPanel = new AudioPanel(), FlyoutPresenterStyle = audioStyle, ShouldConstrainToRootBounds = false };
+        volumeFlyout.Closed += (_, _) => audioPanel.Stop();
         volumeButton.Flyout = volumeFlyout;
 
         var chaptersHeader = new TextBlock { Text = Strings.Get("Player_Chapters_Header.Text"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(12, 4, 12, 4) };
@@ -286,31 +282,6 @@ public sealed partial class PlaybackTransport
             </DataTemplate>
             """;
         return (DataTemplate)XamlReader.Load(template);
-    }
-
-    private string? shownMuteText;
-
-    private void SyncVolumeFlyout(PlayerViewModel model)
-    {
-        syncingVolume = true;
-        try
-        {
-            volumeSlider.Maximum = model.MaxVolume;
-            volumeSlider.Value = model.Volume;
-            volumeValue.Text = model.Volume.ToString();
-            if (shownMuteText != model.MuteText)
-            {
-                shownMuteText = model.MuteText;
-                AutomationProperties.SetName(muteButton, model.MuteText);
-                ToolTipService.SetToolTip(muteButton, model.MuteText);
-            }
-            muteIcon.Glyph = model.MuteGlyph;
-            muteButton.IsEnabled = model.CanMute;
-        }
-        finally
-        {
-            syncingVolume = false;
-        }
     }
 
     private void SyncChaptersFlyout(PlayerViewModel model)

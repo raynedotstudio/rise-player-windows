@@ -1,3 +1,4 @@
+using Rise.App.Player.Services;
 using System;
 using System.Collections.Generic;
 using System.Windows.Input;
@@ -49,7 +50,9 @@ internal sealed record TransportControlDefinition(
     Func<PlayerViewModel, bool>? Checked = null,
     // While checked, the control opens something on screen (a panel or full screen). It then stays on the bar,
     // so it can always be dismissed without going through the ... menu.
-    bool PinWhileChecked = false);
+    bool PinWhileChecked = false,
+    // Keeps the control on the bar, wherever the user put it.
+    Func<PlayerViewModel, bool>? Pinned = null);
 
 /// <summary>Sizes for one transport mode. Every control except play shares the same button and icon size.</summary>
 internal sealed record TransportMetrics(
@@ -93,7 +96,9 @@ internal sealed class TransportControlSlot
 
     internal TransportControl Control => Definition.Control;
 
-    internal bool IsPinned => Definition.PinWhileChecked && Element is ToggleButton { IsChecked: true };
+    internal bool IsHeldOnBar;
+
+    internal bool IsPinned => IsHeldOnBar || Definition.PinWhileChecked && Element is ToggleButton { IsChecked: true };
 }
 
 internal static class TransportControlCatalog
@@ -119,9 +124,11 @@ internal static class TransportControlCatalog
             LabelKey: "Menu_Chapters.Text", Enabled: model => model.HasChapters),
         new(TransportControl.Time, TransportButtonKind.Button, TransportContentKind.Time,
             LabelKey: "Transport_Time.AutomationProperties.Name", Command: model => model.ToggleTimeDisplayCommand),
+        // It has the device beside the volume for a Spotify song, and stays in sight while that is another one.
         new(TransportControl.Volume, TransportButtonKind.Button,
-            LabelKey: "Transport_Volume.AutomationProperties.Name",
-            DynamicGlyph: model => model.MuteGlyph, Enabled: model => model.CanSetVolume),
+            DynamicLabel: model => Strings.Get(model.IsOnSpotify ? "Audio_AndDevices" : "Transport_Volume.AutomationProperties.Name"),
+            DynamicGlyph: model => model.MuteGlyph,
+            Enabled: model => model.CanSetVolume, Pinned: model => model.OtherDevice is not null),
         new(TransportControl.Queue, TransportButtonKind.Toggle, Glyph: "\uE90B",
             LabelKey: "Transport_Queue.AutomationProperties.Name",
             Enabled: model => model.HasMedia, Checked: model => model.ShowQueue, PinWhileChecked: true),
@@ -146,8 +153,6 @@ internal static class TransportControlCatalog
             LabelKey: "Transport_Speed.AutomationProperties.Name", Enabled: model => model.CanUseAdvanced),
         new(TransportControl.Share, TransportButtonKind.Button, Glyph: "\uE72D",
             LabelKey: "Transport_Share.AutomationProperties.Name", Enabled: model => model.CanShareCurrent),
-        new(TransportControl.Cast, TransportButtonKind.Button, Glyph: "\uEC15",
-            LabelKey: "Transport_Cast.AutomationProperties.Name", Enabled: model => model.HasMedia),
         new(TransportControl.Open, TransportButtonKind.Button, Glyph: "\uE8E5",
             LabelKey: "Transport_Open.AutomationProperties.Name", Enabled: model => model.CanOpenSource),
         new(TransportControl.OpenFileLocation, TransportButtonKind.Button, Glyph: "\uEC50",

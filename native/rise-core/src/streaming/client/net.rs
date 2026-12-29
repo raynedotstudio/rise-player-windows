@@ -11,6 +11,8 @@ use std::task::{Poll, Waker};
 use serde::{Deserialize, Serialize};
 
 use super::sessions::Session;
+use super::connect::ChannelOrder;
+use super::soloist::SoloistOrder;
 use super::web_player::{Order, PlayerEvent};
 use super::Failure;
 use crate::streaming::model::Provider;
@@ -48,6 +50,15 @@ pub trait Shell: Send + Sync {
     /// returns. An order with an `id` other than 0 is answered with `Client::answer`.
     fn player_order(&self, id: u64, provider: Provider, order: &Order);
 
+    /// Does something with Spotify's player without a browser, in the order it was told. It must not
+    /// call the client before this returns, but for an order with an `id` other than 0, which is
+    /// answered with `Client::answer`.
+    fn soloist_order(&self, id: u64, order: &SoloistOrder);
+
+    /// Does something with the channel that Spotify tells of the listener's devices on. It must not
+    /// call the client before this returns.
+    fn channel_order(&self, order: &ChannelOrder);
+
     /// Something happened in a service's player.
     fn player_event(&self, provider: Provider, event: &PlayerEvent);
 
@@ -60,6 +71,9 @@ pub trait Shell: Send + Sync {
 pub struct Request {
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// Set when it is neither a GET nor a POST.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
     /// The type of `body`, for a POST; a GET has none.
     pub content_type: Option<String>,
     #[serde(skip)]

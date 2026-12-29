@@ -17,7 +17,7 @@ namespace Rise.App.Player.Controls;
 public sealed class RestingList
 {
     // A page left for less than this comes back as it was, with nothing to make again, which takes long enough to feel.
-    private static readonly TimeSpan QuietTime = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(30);
     private static readonly HashSet<RestingList> Shown = [];
     private static DependencyObject? coveredRoot;
 

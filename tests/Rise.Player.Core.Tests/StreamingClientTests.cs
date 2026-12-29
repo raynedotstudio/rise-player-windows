@@ -101,6 +101,17 @@ public sealed class StreamingClientTests
     }
 
     [TestMethod]
+    public async Task SignIn_ReadsWhatToDoNext()
+    {
+        using var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell);
+        client.BeginSignIn(StreamingProvider.Spotify);
+
+        var step = await client.LookAtSignInAsync(StreamingProvider.Spotify, new("https://accounts.spotify.com/en/login", null, []));
+
+        Assert.AreEqual(StreamingSignInStep.StageName.Page, step.Stage);
+    }
+
+    [TestMethod]
     public async Task Question_ReadsTheAnswerOfARequestTheShellMade()
     {
         shell.Answer = async (_, _) =>

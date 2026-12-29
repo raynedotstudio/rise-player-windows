@@ -7,6 +7,7 @@ pub mod devices;
 pub mod folders;
 pub mod proxy;
 pub mod secrets;
+pub mod soloist;
 pub mod web;
 pub mod window_morph;
 

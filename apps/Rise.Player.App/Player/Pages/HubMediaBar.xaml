@@ -114,7 +114,7 @@
                     RightTapped="OnNowPlayingRightTapped">
                     <StackPanel Spacing="2">
                         <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
-                        <TextBlock Text="{x:Bind ViewModel.TrackArtistAlbum, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" FontSize="12" HorizontalAlignment="Left" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" FontSize="12" HorizontalAlignment="Left"><Run Text="{x:Bind ViewModel.TrackArtistAlbum, Mode=OneWay}" /><Run Text="{x:Bind ViewModel.OtherDeviceSuffix, Mode=OneWay}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" /></TextBlock>
                     </StackPanel>
                 </Button>
 

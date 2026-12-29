@@ -22,7 +22,7 @@ public sealed partial class PlayerViewModel
     /// <summary>Adds similar songs to the end of the queue when Smart queue is on and the last song is playing.</summary>
     internal void ExtendQueueIfRunningOut()
     {
-        if (disposed || queue.Count == 0 || !PlayerSettingsStore.Instance.SmartQueue) return;
+        if (disposed || takesSpotifyQueue || queue.Count == 0 || !PlayerSettingsStore.Instance.SmartQueue) return;
         if (!queue.RunsOut(RepeatMode, IsShuffling)) return;
         // A collection still joining the queue will add songs anyway.
         if (smartQueueTask is { IsCompleted: false } || collectionResolutionCts is not null || Properties is { IsVideo: true }) return;

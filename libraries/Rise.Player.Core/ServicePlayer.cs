@@ -55,7 +55,7 @@ public sealed record StationSong(string Path, string Title, string Artist, strin
 public sealed record ServicePlayerStop(bool IsPreview, string Detail);
 
 internal sealed record PlayerOrderDto(StreamingProvider Provider, string Kind, string? Url, string? Script, bool StartsItem);
-internal sealed record PlayerEventDto(StreamingProvider Provider, string Kind, string? Detail, StationSong? Song);
+internal sealed record PlayerEventDto(StreamingProvider Provider, string Kind, string? Detail, StationSong? Song, bool IsElsewhere = false);
 internal sealed record PlayerSettingsDto(int? Volume = null, bool? IsMuted = null, int? CrossfadeSeconds = null, bool? SmartVolume = null);
 
 /// <summary>
@@ -99,6 +99,11 @@ public sealed class ServicePlayer : IDisposable
     public void Prepare(string path) => Do("player.prepare", With("path", path));
 
     public void Toggle() => Do("player.toggle", Mine());
+
+    /// <summary>
+    /// Whether what comes next is up to another of Spotify's apps, which put the song on. <see cref="Skip"/> goes on in that.
+    /// </summary>
+    public bool FollowsOtherApp => provider == StreamingProvider.Spotify && client.Call("spotify.followsOtherApp", null, Json.Boolean);
 
     /// <summary>Moves a station on to its next song.</summary>
     public void Skip() => Do("player.skip", Mine());

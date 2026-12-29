@@ -4,6 +4,7 @@
 
 mod apple;
 mod catalog;
+mod connect;
 mod details;
 mod devices;
 mod extensions;
@@ -22,6 +23,10 @@ mod recommend;
 mod saved_library;
 mod sessions;
 mod sign_in;
+mod soloist;
+mod soloist_key;
+#[cfg(test)]
+mod soloist_tests;
 mod spotify;
 #[cfg(test)]
 mod tests;
@@ -37,6 +42,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub use connect::{ChannelOrder, SpotifyDevice};
 pub use catalog::{AlbumSongs, ArtistStart, SearchCategory};
 pub use details::TrackDetails;
 pub use extensions::Offered;
@@ -50,6 +56,10 @@ pub use playback::{DirectStream, OpenedStream, StreamFailure, StreamInfo, YtDlpI
 pub use recommend::Seed;
 pub use sessions::Session;
 pub use sign_in::{SignInLook, SignInPage, SignInStage, SignInStep};
+pub use soloist_key::{KeyPage, KeyStage, KeyStep, TermsBlock, TermsPart};
+pub use soloist::{
+    Approval, LibrespotStart, SoloistOrder, SoloistProblem, SoloistStatus, SpotifySignIn,
+};
 pub use updates::Release;
 pub use web_player::{NowPlaying, Order, PlayerEvent, PlayerOpened, PlayerProblem, PlayerSettings};
 
@@ -195,6 +205,7 @@ pub struct Client {
     track_covers: Cache<Arc<Vec<u8>>>,
     apple_player: web_player::Player,
     spotify_player: web_player::Player,
+    soloist: soloist::Soloist,
     signing_in: Mutex<sign_in::SignIn>,
     folder: PathBuf,
     cache_folder: PathBuf,
@@ -255,6 +266,7 @@ impl Client {
             track_covers: Lookups::new(24),
             apple_player: web_player::Player::new(Provider::AppleMusic),
             spotify_player: web_player::Player::new(Provider::Spotify),
+            soloist: soloist::Soloist::default(),
             signing_in: Mutex::default(),
             folder,
             cache_folder,
@@ -314,6 +326,9 @@ impl Client {
     }
 
     pub fn sign_out(self: &Arc<Self>, provider: Provider) {
+        if provider == Provider::Spotify {
+            self.forget_soloist();
+        }
         if self.sessions.clear(provider, self.shell()) {
             self.library_follows(provider);
         }

@@ -37,7 +37,7 @@ enum RiseClientEvent
 #endif // __cplusplus
  {
   // Make a request. `id` is the request's; `text` is a JSON object: `url`, `headers` (pairs),
-  // `contentType` (set for a POST, whose body is `data`), `maxBytes` (cut a longer answer off
+  // `method` (set when it is neither a GET nor a POST), `contentType` (set for one with a body, which is `data`), `maxBytes` (cut a longer answer off
   // there), `timeoutMs`, `isExtra` (it need not be tried while the computer is offline) and
   // `onlyTypes` (when not empty, read the answer's body only if its media type contains one of
   // these: anything else could be a broadcast that never ends). Give the answer to `rise_client_answer` once, however the
@@ -77,8 +77,9 @@ enum RiseClientEvent
   // `player.pageLoaded`.
   RISE_CLIENT_EVENT_PLAYER_ORDER = 12,
   // Something happened in a service's player: `text` is a JSON object with the `provider` and a
-  // `kind`, which is `completed`, `failed` (for the reason in `detail`), `previewOnly` or
-  // `nowPlaying` (a station has moved on to `song`).
+  // `kind`, which is `completed`, `changed`, `failed` (for the reason in `detail`), `previewOnly` or
+  // `nowPlaying` (a station has moved on to `song`), `remote` (another app of the listener's has
+  // put `song` on, on another device when `isElsewhere`) or `devices` (`spotify.devices` changed).
   RISE_CLIENT_EVENT_PLAYER_EVENT = 13,
 };
 #ifndef __cplusplus

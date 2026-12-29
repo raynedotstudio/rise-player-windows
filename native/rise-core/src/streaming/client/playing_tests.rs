@@ -140,6 +140,7 @@ fn a_match_is_saved_until_it_plays_no_more() {
 struct Silent;
 
 impl Shell for Silent {
+    fn soloist_order(&self, _: u64, _: &SoloistOrder) {}
     fn send(&self, _: u64, _: &Request) {}
     fn wait(&self, _: u64, _: u64) {}
     fn abandon(&self, _: u64) {}
@@ -153,6 +154,7 @@ impl Shell for Silent {
     fn library_changed(&self) {}
     fn library_status_changed(&self) {}
     fn player_order(&self, _: u64, _: Provider, _: &Order) {}
+    fn channel_order(&self, _: &ChannelOrder) {}
     fn player_event(&self, _: Provider, _: &PlayerEvent) {}
     fn log(&self, _: &str) {}
 }

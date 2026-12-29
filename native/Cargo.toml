@@ -7,6 +7,7 @@
 #   rise-http  The streaming client's network requests, for shells that do not make them themselves.
 #   rise-system  What is needed of the computer itself: CD drives, connected devices, secrets and
 #              proxy settings, on Windows, Linux and macOS. The rules it follows are in rise-core.
+#   rise-librespot  Spotify songs without Spotify's own player, for listeners who choose that.
 #   rise-mpv   Runtime binding to libmpv (dynamic loading), kept apart so rise-core stays safe.
 #   rise-extension         SDK for native extensions: the C ABI (include/rise_extension.h) and a
 #                          safe Rust wrapper. Extensions depend on it, never on rise-core.
@@ -15,7 +16,7 @@
 # Platform UIs (WinUI today; SwiftUI / Compose later) talk only to rise-ffi.
 [workspace]
 resolver = "2"
-members = ["rise-core", "rise-ffi", "rise-http", "rise-mpv", "rise-system", "rise-extension", "rise-extension-sample"]
+members = ["rise-core", "rise-ffi", "rise-http", "rise-librespot", "rise-mpv", "rise-system", "rise-extension", "rise-extension-sample"]
 
 [workspace.package]
 version = "0.2.0"
@@ -27,11 +28,13 @@ publish = false
 [workspace.dependencies]
 rise-core = { path = "rise-core" }
 rise-http = { path = "rise-http" }
+rise-librespot = { path = "rise-librespot" }
 rise-mpv = { path = "rise-mpv" }
 rise-system = { path = "rise-system" }
 
 claxon = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 libc = "0.2"
 lofty = "0.26"
 midly = { version = "0.5", default-features = false, features = ["std"] }
@@ -51,6 +54,8 @@ memchr = "2"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "time"] }
+# The version that goes with librespot's.
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 unicode-normalization = "0.1"
 url = "2.5"
 walkdir = "2.5"
@@ -69,12 +74,14 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_MediaFoundation",
     "Win32_Networking_WinHttp",
+    "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
+    "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",

@@ -2,11 +2,13 @@
 //! no network code of its own. All of it runs on one thread, which is started for the first
 //! request. The answers are given on others, as what waits for one goes on inside that call.
 
+mod channel;
 mod download;
 mod proxy;
 #[cfg(unix)]
 mod script;
 
+pub use channel::ChannelHappened;
 pub use download::{download, has_byte, Failure};
 pub use proxy::ask_script;
 #[cfg(unix)]
@@ -44,6 +46,7 @@ pub struct Http {
     runtime: Mutex<Option<Runtime>>,
     client: Arc<OnceLock<Option<reqwest::Client>>>,
     running: Arc<Mutex<HashMap<u64, AbortHandle>>>,
+    channel: Mutex<Option<AbortHandle>>,
     is_offline: AtomicBool,
     is_closed: AtomicBool,
 }
@@ -71,6 +74,7 @@ impl Http {
             runtime: Mutex::default(),
             client: Arc::default(),
             running: Arc::default(),
+            channel: Mutex::default(),
             is_offline: AtomicBool::new(false),
             is_closed: AtomicBool::new(false),
         }
@@ -95,6 +99,29 @@ impl Http {
                 None => Response::default(),
             }
         });
+    }
+
+    /// Opens a `WebSocket` instead of the one there is, and says `ping` this often. `tell` is called
+    /// for one thing at a time, from other threads.
+    pub fn open_channel(
+        &self,
+        url: String,
+        ping: String,
+        every: Duration,
+        tell: impl Fn(ChannelHappened) + Send + Sync + 'static,
+    ) {
+        self.close_channel();
+        let mut runtime = lock(&self.runtime);
+        if let Some(runtime) = self.running(&mut runtime) {
+            let task = runtime.spawn(channel::follow(url, ping, every, Arc::new(tell)));
+            *lock(&self.channel) = Some(task.abort_handle());
+        }
+    }
+
+    pub fn close_channel(&self) {
+        if let Some(task) = lock(&self.channel).take() {
+            task.abort();
+        }
     }
 
     /// Gives an answer without anything in it after `ms` milliseconds.
@@ -127,10 +154,10 @@ impl Http {
         }
     }
 
-    fn run(&self, id: u64, work: impl std::future::Future<Output = Response> + Send + 'static) {
-        let mut runtime = lock(&self.runtime);
+    /// `None` when there are no threads to be had, or it is closed.
+    fn running<'a>(&self, runtime: &'a mut Option<Runtime>) -> Option<&'a Runtime> {
         if self.is_closed.load(Ordering::Relaxed) {
-            return;
+            return None;
         }
         if runtime.is_none() {
             *runtime = Builder::new_multi_thread()
@@ -142,7 +169,15 @@ impl Http {
                 .build()
                 .ok();
         }
-        let Some(runtime) = runtime.as_ref() else {
+        runtime.as_ref()
+    }
+
+    fn run(&self, id: u64, work: impl std::future::Future<Output = Response> + Send + 'static) {
+        let mut runtime = lock(&self.runtime);
+        if self.is_closed.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(runtime) = self.running(&mut runtime) else {
             // There are no threads to be had. A shell's own thread is still better than no answer.
             (self.on_answer)(id, Response::default());
             return;
@@ -219,7 +254,11 @@ async fn fetch_all(client: &reqwest::Client, request: Request) -> Option<Respons
         }
     }
     asked = asked.headers(headers);
-    let mut answer = tokio::time::timeout(HEADERS_PATIENCE, asked.send())
+    let mut asked = asked.build().ok()?;
+    if let Some(method) = request.method {
+        *asked.method_mut() = method.parse().ok()?;
+    }
+    let mut answer = tokio::time::timeout(HEADERS_PATIENCE, client.execute(asked))
         .await
         .ok()?
         .ok()?;

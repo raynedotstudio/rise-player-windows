@@ -24,6 +24,7 @@ namespace Rise.App.Player;
 public sealed class LibraryHubController
 {
     private readonly IContentHubHost viewModel;
+    private readonly FrameworkElement page;
     private readonly LibraryHubKind kind;
     private readonly SemanticZoom zoom;
     private readonly ListViewBase zoomedIn;
@@ -71,6 +72,7 @@ public sealed class LibraryHubController
         bool defaultGrouped = true)
     {
         this.viewModel = viewModel;
+        page = host;
         this.kind = kind;
         sortField = HubViews.Get($"{kind}.Sort", defaultSort);
         descending = HubViews.IsOn($"{kind}.Descending", false);
@@ -85,7 +87,8 @@ public sealed class LibraryHubController
         this.emptyView = emptyView;
 
         // Hub pages are cached by the sidebar, so they stay subscribed. A hidden one catches up when it is next shown.
-        zoomedIn.Loaded += (_, _) =>
+        // The page is asked, not the list: an empty page hides its list, which then may never count as loaded.
+        page.Loaded += (_, _) =>
         {
             if (isOutOfDate) RefreshInPlace();
         };
@@ -586,7 +589,7 @@ public sealed class LibraryHubController
         isOutOfDate = true;
         zoomedIn.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (isOutOfDate && zoomedIn.IsLoaded) RefreshInPlace();
+            if (isOutOfDate && page.IsLoaded) RefreshInPlace();
         });
     }
 

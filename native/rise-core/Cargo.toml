@@ -19,7 +19,7 @@ percent-encoding.workspace = true
 quick-xml.workspace = true
 rayon.workspace = true
 regex.workspace = true
-rsa.workspace = true
+rsa = { workspace = true, features = ["getrandom"] }
 rusqlite.workspace = true
 serde.workspace = true
 # Service responses are read in document order ("the first of each thing"), so maps must keep it.

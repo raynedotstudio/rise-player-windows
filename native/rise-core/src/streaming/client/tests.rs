@@ -25,6 +25,8 @@ pub(super) struct World {
     pub status_changes: AtomicUsize,
     pub waits: Mutex<Vec<(u64, u64)>>,
     pub orders: Mutex<Vec<(u64, Provider, Order)>>,
+    pub soloist: Mutex<Vec<(u64, SoloistOrder)>>,
+    pub channel: Mutex<Vec<ChannelOrder>>,
     pub events: Mutex<Vec<(Provider, PlayerEvent)>>,
     log: Mutex<Vec<String>>,
 }
@@ -61,6 +63,12 @@ impl Shell for FakeShell {
     }
     fn player_order(&self, id: u64, provider: Provider, order: &Order) {
         lock(&self.0.orders).push((id, provider, order.clone()));
+    }
+    fn soloist_order(&self, id: u64, order: &SoloistOrder) {
+        lock(&self.0.soloist).push((id, order.clone()));
+    }
+    fn channel_order(&self, order: &ChannelOrder) {
+        lock(&self.0.channel).push(order.clone());
     }
     fn player_event(&self, provider: Provider, event: &PlayerEvent) {
         lock(&self.0.events).push((provider, event.clone()));

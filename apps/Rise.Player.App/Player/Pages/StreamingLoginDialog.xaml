@@ -31,21 +31,23 @@
             </Button>
         </Grid>
 
-        <Grid Grid.Row="1" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <!-- The service's own page. It loads unseen, and is only shown when something has to be typed into it. -->
-            <WebView2 x:Name="Browser" Opacity="0" IsHitTestVisible="False" IsTabStop="False" />
-            <ProgressBar VerticalAlignment="Top" IsIndeterminate="{x:Bind ViewModel.IsPageLoading, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsPageLoading), Mode=OneWay}" />
+        <Grid x:Name="Card" Grid.Row="1" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid x:Name="SignInContent">
+                <!-- The service's own page. It loads unseen, and is only shown when something has to be typed into it. -->
+                <WebView2 x:Name="Browser" Opacity="0" IsHitTestVisible="False" IsTabStop="False" />
+                <ProgressBar VerticalAlignment="Top" IsIndeterminate="{x:Bind ViewModel.IsPageLoading, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsPageLoading), Mode=OneWay}" />
 
-            <StackPanel Spacing="12" Padding="16" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowsStatus), Mode=OneWay}">
-                <ProgressRing Width="32" Height="32" HorizontalAlignment="Center" IsActive="{x:Bind ViewModel.IsWorking, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsWorking), Mode=OneWay}" />
-                <FontIcon Glyph="{x:Bind ViewModel.StatusGlyph, Mode=OneWay}" FontSize="32" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}" />
-                <TextBlock Text="{x:Bind ViewModel.StatusTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasStatusText), Mode=OneWay}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0" HorizontalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}">
-                    <Button x:Name="OtherAccountButton" x:Uid="StreamingSignIn_OtherAccount" Click="OnOtherAccountClick" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.CanUseOtherAccount), Mode=OneWay}" />
-                    <Button x:Name="PrimaryButton" Content="{x:Bind ViewModel.PrimaryText, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}" Click="OnPrimaryClick" />
+                <StackPanel Spacing="12" Padding="16" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.ShowsStatus), Mode=OneWay}">
+                    <ProgressRing Width="32" Height="32" HorizontalAlignment="Center" IsActive="{x:Bind ViewModel.IsWorking, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.IsWorking), Mode=OneWay}" />
+                    <FontIcon Glyph="{x:Bind ViewModel.StatusGlyph, Mode=OneWay}" FontSize="32" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind ViewModel.StatusTitle, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasStatusText), Mode=OneWay}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0" HorizontalAlignment="Center" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.HasActions), Mode=OneWay}">
+                        <Button x:Name="OtherAccountButton" x:Uid="StreamingSignIn_OtherAccount" Click="OnOtherAccountClick" Visibility="{x:Bind player:PlayerPage.ToVisibility(ViewModel.CanUseOtherAccount), Mode=OneWay}" />
+                        <Button x:Name="PrimaryButton" Content="{x:Bind ViewModel.PrimaryText, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}" Click="OnPrimaryClick" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </Grid>
     </Grid>
 </ContentDialog>

@@ -10,18 +10,20 @@ use std::ffi::{c_char, c_void};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
 
 use rise_core::extensions::store::Store;
 use rise_core::lyrics::services::Service;
 use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
-    Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Shell,
-    SignInLook,
+    ChannelOrder, Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Shell,
+    SignInLook, SoloistOrder,
 };
 use rise_core::streaming::model::Provider;
 use rise_core::tasks::Task;
-use rise_http::Http;
+use rise_librespot::{Happened as LibrespotHappened, Librespot};
+use rise_http::{ChannelHappened, Http};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -31,7 +33,7 @@ use crate::abi::{
 };
 use crate::call::Args;
 use crate::system;
-use crate::system::{Browser, Happened};
+use crate::system::{Browser, Happened, Soloist, SoloistHappened};
 
 /// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
 /// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
@@ -50,7 +52,7 @@ pub const RISE_CORE_BROWSER: u32 = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RiseClientEvent {
     /// Make a request. `id` is the request's; `text` is a JSON object: `url`, `headers` (pairs),
-    /// `contentType` (set for a POST, whose body is `data`), `maxBytes` (cut a longer answer off
+    /// `method` (set when it is neither a GET nor a POST), `contentType` (set for one with a body, which is `data`), `maxBytes` (cut a longer answer off
     /// there), `timeoutMs`, `isExtra` (it need not be tried while the computer is offline) and
     /// `onlyTypes` (when not empty, read the answer's body only if its media type contains one of
     /// these: anything else could be a broadcast that never ends). Give the answer to `rise_client_answer` once, however the
@@ -90,8 +92,9 @@ pub enum RiseClientEvent {
     /// `player.pageLoaded`.
     PlayerOrder = 12,
     /// Something happened in a service's player: `text` is a JSON object with the `provider` and a
-    /// `kind`, which is `completed`, `failed` (for the reason in `detail`), `previewOnly` or
-    /// `nowPlaying` (a station has moved on to `song`).
+    /// `kind`, which is `completed`, `changed`, `failed` (for the reason in `detail`), `previewOnly` or
+    /// `nowPlaying` (a station has moved on to `song`), `remote` (another app of the listener's has
+    /// put `song` on, on another device when `isElsewhere`) or `devices` (`spotify.devices` changed).
     PlayerEvent = 13,
 }
 
@@ -165,6 +168,8 @@ struct Platform {
     http: Option<Arc<Http>>,
     keeps_secrets: bool,
     browser: Option<Browser>,
+    soloist: Soloist,
+    librespot: Librespot,
     client: Arc<OnceLock<Weak<Client>>>,
 }
 
@@ -173,6 +178,28 @@ impl std::ops::Deref for Platform {
 
     fn deref(&self) -> &Listener {
         &self.listener
+    }
+}
+
+impl Platform {
+    /// Answers an order for a player once it is done. Only one with an id wants to know.
+    fn answer_to(&self, id: u64) -> Box<dyn FnOnce(Result<(), String>) + Send> {
+        let place = Arc::clone(&self.client);
+        Box::new(move |result| {
+            let client = place.get().and_then(Weak::upgrade).filter(|_| id != 0);
+            if let Some(client) = client {
+                let (status, body) = match result {
+                    Ok(()) => (200, Vec::new()),
+                    Err(why) => (0, why.into_bytes()),
+                };
+                let response = Response {
+                    status,
+                    body,
+                    ..Response::default()
+                };
+                client.answer(id, response);
+            }
+        })
     }
 }
 
@@ -226,30 +253,57 @@ impl Shell for Platform {
 
     fn player_order(&self, id: u64, provider: Provider, order: &Order) {
         if let Some(browser) = &self.browser {
-            let place = Arc::clone(&self.client);
-            let done = Box::new(move |result: Result<(), String>| {
-                // Only an order with an id wants to know how it went.
-                let client = place.get().and_then(Weak::upgrade).filter(|_| id != 0);
-                if let Some(client) = client {
-                    let (status, body) = match result {
-                        Ok(()) => (200, Vec::new()),
-                        Err(why) => (0, why.into_bytes()),
-                    };
-                    let response = Response {
-                        status,
-                        body,
-                        ..Response::default()
-                    };
-                    client.answer(id, response);
-                }
-            });
-            return browser.order(provider, order.clone(), done);
+            return browser.order(provider, order.clone(), self.answer_to(id));
         }
         let text = to_json(&OfPlayer {
             provider,
             what: order,
         });
         self.tell(RiseClientEvent::PlayerOrder, id, &text, &[]);
+    }
+
+    fn soloist_order(&self, id: u64, order: &SoloistOrder) {
+        // One of the two plays at a time.
+        match order {
+            SoloistOrder::StartLibrespot(start) => {
+                self.soloist.order(&SoloistOrder::Stop, Box::new(|_| {}));
+                self.librespot.start(start.clone());
+                return;
+            }
+            SoloistOrder::Say(command) if self.librespot.say(command) => return,
+            SoloistOrder::Start { .. } | SoloistOrder::Stop => self.librespot.stop(),
+            _ => {}
+        }
+        self.soloist.order(order, self.answer_to(id));
+    }
+
+    fn channel_order(&self, order: &ChannelOrder) {
+        // A shell with a network of its own does without the listener's other devices.
+        let Some(http) = &self.http else { return };
+        let ChannelOrder::Open {
+            url,
+            ping,
+            ping_every_ms,
+        } = order
+        else {
+            http.close_channel();
+            return;
+        };
+        let place = Arc::clone(&self.client);
+        let every = Duration::from_millis(*ping_every_ms);
+        http.open_channel(url.clone(), (*ping).to_owned(), every, move |happened| {
+            let Some(client) = place.get().and_then(Weak::upgrade) else {
+                return;
+            };
+            match happened {
+                ChannelHappened::Said(text) => {
+                    if let Ok(message) = serde_json::from_str(&text) {
+                        client.channel_said(&message);
+                    }
+                }
+                ChannelHappened::Lost => client.channel_lost(),
+            }
+        });
     }
 
     fn player_event(&self, provider: Provider, event: &PlayerEvent) {
@@ -390,11 +444,35 @@ pub unsafe extern "C" fn rise_client_open(
             };
             Browser::new(&browser_folder(&folder), Arc::new(tell))
         });
+        let soloist = {
+            let place = Arc::clone(&place);
+            Soloist::new(Arc::new(move |happened| {
+                if let Some(client) = place.get().and_then(Weak::upgrade) {
+                    match happened {
+                        SoloistHappened::Said(message) => client.soloist_said(&message),
+                        SoloistHappened::Lost(code) => client.soloist_lost(code),
+                    }
+                }
+            }))
+        };
+        let librespot = {
+            let place = Arc::clone(&place);
+            Librespot::new(Arc::new(move |happened| {
+                if let Some(client) = place.get().and_then(Weak::upgrade) {
+                    match happened {
+                        LibrespotHappened::Said(message) => client.soloist_said(&message),
+                        LibrespotHappened::Lost => client.soloist_lost(None),
+                    }
+                }
+            }))
+        };
         let platform = Platform {
             listener,
             http: http.clone(),
             keeps_secrets,
             browser,
+            soloist,
+            librespot,
             client: Arc::clone(&place),
         };
         let shared = Client::new(folder, cache_folder, Box::new(platform));
@@ -538,6 +616,7 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "renew" => client.renew(a.get("session")?),
         "signOut" => client.sign_out(a.get("provider")?),
         "keepOneService" => client.keep_one_service(),
+        "keepSetUp" => client.keep_set_up(),
         "ytDlp" => return json_buffer(&client.yt_dlp_info()),
         "readyStream" => return json_buffer(&client.ready_stream(a.text("url")?)),
         "forgetStream" => client.forget_stream(a.text("url")?),
@@ -571,6 +650,21 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "player.stationSong" => {
             return json_buffer(&client.player_station_song(a.get("provider")?))
         }
+        // Spotify's player without a browser. It is set up with the question `soloist.setUp`.
+        // Whether the next song is up to another of Spotify's apps, which `player.skip` goes on in.
+        "spotify.followsOtherApp" => return json_buffer(&client.follows_other_app()),
+        // The listener's devices, which the event `devices` tells has changed.
+        "spotify.devices" => return json_buffer(&client.spotify_devices()),
+        // Of the other device that plays, from 0 to 100.
+        "spotify.setVolume" => client.set_spotify_volume(a.get("volume")?),
+        // What the app has after the song that plays, for Spotify's other apps to show too.
+        "spotify.setQueue" => client.set_spotify_queue(a.get("songs")?),
+        "soloist.status" => return json_buffer(&client.soloist_status()),
+        "librespot.begin" => return json_buffer(&client.begin_librespot()),
+        // Spotify's page with the listener's key. `soloist.lookAtKey` goes with it.
+        "soloist.keyPage" => return json_buffer(&client.soloist_key_page()),
+        "soloist.retry" => client.retry_soloist(),
+        "soloist.forget" => client.forget_soloist(),
         // The picture itself, not JSON; empty when it is not here yet.
         "readyArtwork" => {
             let picture = client.ready_artwork(a.text("path")?);
@@ -912,6 +1006,41 @@ impl Question<'_> {
             "player.open" => {
                 let path = text("path")?;
                 self.run(async move { c.open_in_player(&path).await })
+            }
+
+            // What Spotify has after the song at `path`, which the app takes over. The event `queue`
+            // tells when the listener has changed it.
+            "spotify.queue" => {
+                let path = text("path")?;
+                self.run(async move { c.spotify_queue(&path).await })
+            }
+            "spotify.details" => {
+                let path = text("path")?;
+                self.run(async move { c.spotify_details(&path).await })
+            }
+
+            // Moves what plays to one of `spotify.devices`. False when Spotify did not.
+            "spotify.playOn" => {
+                let id = text("id")?;
+                self.run(async move { c.play_spotify_on(&id).await })
+            }
+
+            // Whether the listener has approved of librespot, by where the page went.
+            "librespot.follow" => {
+                let address = text("address")?;
+                self.run(async move { c.follow_librespot(&address).await })
+            }
+
+            // What to do next, by what the page with the key has now.
+            "soloist.lookAtKey" => {
+                let look = text("look")?;
+                self.run(async move { c.look_at_soloist_key(&look).await })
+            }
+
+            // Gets Soloist and starts it with the listener's key. Null when that went well.
+            "soloist.setUp" => {
+                let key = text("key")?;
+                self.run(async move { c.set_up_soloist(&key).await })
             }
 
             // The listener's own pages, library and account.

@@ -17,7 +17,7 @@ const STORED: u16 = 0;
 const DEFLATED: u16 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub name: String,
     pub size: u64,
     packed_size: u64,
@@ -31,7 +31,7 @@ impl Entry {
     }
 }
 
-pub(super) struct Archive<R> {
+pub(crate) struct Archive<R> {
     source: R,
     entries: Vec<Entry>,
 }

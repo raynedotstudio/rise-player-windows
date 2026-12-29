@@ -24,6 +24,8 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     // The page being left still has the old account, so nothing is read until the next one has loaded.
     private bool isLeavingPage;
     private bool isErrorPage;
+    // The second half of signing in to Spotify.
+    private SpotifySetup? setup;
 
     internal StreamingSession? ResultSession { get; private set; }
 
@@ -129,18 +131,32 @@ public sealed partial class StreamingLoginDialog : ContentDialog
         Browser.CoreWebView2.Navigate(page!.Url);
     }
 
+    // Nobody is signed in to Spotify until its player is set up too.
     private void Finish(StreamingSession session)
     {
-        ResultSession = session;
         pollTimer.Stop();
-        Hide();
+        if (provider != StreamingProvider.Spotify || StreamingShell.Client.SoloistStatus == SoloistStatus.Unsupported)
+        {
+            ResultSession = session;
+            Hide();
+            return;
+        }
+        if (setup is not null) return;
+        // Left open, its page would show up in Spotify as another device to play on.
+        CloseBrowser();
+        SignInContent.Visibility = Visibility.Collapsed;
+        setup = new SpotifySetup();
+        setup.Done += () =>
+        {
+            ResultSession = session;
+            Hide();
+        };
+        setup.Cancelled += Hide;
+        Card.Children.Add(setup);
     }
 
-    private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
+    private void CloseBrowser()
     {
-        isClosed = true;
-        pollTimer.Stop();
-        XamlRoot.Changed -= OnWindowChanged;
         if (Browser.CoreWebView2 is { } core)
         {
             core.NavigationStarting -= OnNavigationStarting;
@@ -148,6 +164,22 @@ public sealed partial class StreamingLoginDialog : ContentDialog
             core.ContentLoading -= OnContentLoading;
             core.DOMContentLoaded -= OnDomContentLoaded;
         }
+        Browser.Close();
+    }
+
+    private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args)
+    {
+        isClosed = true;
+        pollTimer.Stop();
+        XamlRoot.Changed -= OnWindowChanged;
+        if (setup is null)
+        {
+            CloseBrowser();
+            return;
+        }
+        setup.Stop();
+        // Half a setup is of no use.
+        if (ResultSession is null) StreamingShell.Client.ForgetSoloist();
     }
 
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
@@ -192,7 +224,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
     // Hands what the page has to the shared core, which says what to do next.
     private async Task LookAsync()
     {
-        if (isLooking || isLeavingPage || isClosed || ViewModel.HasActions || Browser.CoreWebView2 is not { } core) return;
+        if (isLooking || isLeavingPage || isClosed || setup is not null || ViewModel.HasActions || Browser.CoreWebView2 is not { } core) return;
         isLooking = true;
         try
         {

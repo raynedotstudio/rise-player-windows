@@ -77,8 +77,12 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ExtensionRemoval>),
         typeof(NamedConverter<ExtensionRuntime>),
         typeof(NamedConverter<SearchCategory>),
+        typeof(NamedConverter<LibrespotApproval>),
         typeof(NamedConverter<ServicePlayerProblem>),
         typeof(NamedConverter<SidebarEdit>),
+        typeof(NamedConverter<SoloistKeyStage>),
+        typeof(NamedConverter<SoloistProblem>),
+        typeof(NamedConverter<SoloistStatus>),
         typeof(NamedConverter<SphereLayout>),
         typeof(NamedConverter<OpenRefusal>),
         typeof(NamedConverter<RequestPriority>),
@@ -167,9 +171,15 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(SongGroupDto[]))]
 [JsonSerializable(typeof(PlayerEventDto))]
 [JsonSerializable(typeof(PlayerOrderDto))]
+[JsonSerializable(typeof(LibrespotApproval))]
 [JsonSerializable(typeof(PlayerSettingsDto))]
 [JsonSerializable(typeof(ServicePlayerOpened))]
 [JsonSerializable(typeof(SidebarEdit))]
+[JsonSerializable(typeof(SoloistKeyPage))]
+[JsonSerializable(typeof(SpotifyDevice[]))]
+[JsonSerializable(typeof(SoloistKeyStep))]
+[JsonSerializable(typeof(SoloistProblem?))]
+[JsonSerializable(typeof(SoloistStatus))]
 [JsonSerializable(typeof(SphereLayout))]
 [JsonSerializable(typeof(SphereLayout?))]
 [JsonSerializable(typeof(SphericalView))]

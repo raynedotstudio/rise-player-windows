@@ -75,6 +75,7 @@ internal sealed class ScrollEdge
     private CompositionVisualSurface? surface;
     private bool isShown;
     private readonly DispatcherQueueTimer settled;
+    private readonly DispatcherQueueTimer resting;
 
     /// <param name="behindPages">What this is drawn on. It lies behind the content, and ends where the content should.</param>
     internal ScrollEdge(FrameworkElement behindPages, ScrollEdgePlace place = ScrollEdgePlace.Window)
@@ -86,6 +87,10 @@ internal sealed class ScrollEdge
         settled.Interval = PageSlide;
         settled.IsRepeating = false;
         settled.Tick += (_, _) => Place();
+        resting = behindPages.DispatcherQueue.CreateTimer();
+        resting.Interval = PageSlide;
+        resting.IsRepeating = false;
+        resting.Tick += (_, _) => HideWhenEmpty();
     }
 
     /// <summary>Follows the page that is now on screen, or none.</summary>
@@ -174,6 +179,11 @@ internal sealed class ScrollEdge
     private void Update()
     {
         var show = Scrolled > 0 && zoom is not { IsZoomedInViewActive: false };
+        if (picture is not null && show && content is Panel)
+        {
+            picture.IsVisible = true;
+            resting.Start();
+        }
         if (show == isShown) return;
         isShown = show;
         if (show && picture is null)
@@ -189,7 +199,22 @@ internal sealed class ScrollEdge
         if (picture is null) return;
         Place();
         if (show) settled.Start();
+        if (show && content is Panel) resting.Start();
         picture.IsVisible = show;
+    }
+
+    // Lyrics fade away once they are sung, and a word that lights up has all of this drawn again, many times a second.
+    // With nothing left to see here, that is for nothing.
+    private void HideWhenEmpty()
+    {
+        if (!isShown || picture is null || content is not Panel panel) return;
+        var (top, bottom) = (Scrolled - picture.Size.Y, Scrolled);
+        foreach (var child in panel.Children)
+        {
+            var at = child.ActualOffset.Y;
+            if (child.Opacity > 0 && at < bottom && at + child.ActualSize.Y > top) return;
+        }
+        picture.IsVisible = false;
     }
 
     private bool FillsWindow => page is HubArtistDetailsPage or CollectionDetailsPage;
@@ -318,6 +343,7 @@ internal sealed class ScrollEdge
 
     private void Leave()
     {
+        resting.Stop();
         if (page is not null)
         {
             page.Loaded -= OnPageLoaded;

@@ -33,7 +33,8 @@ public sealed partial class StreamingSignInViewModel : ObservableObject
 
     internal StreamingProvider Provider { get; }
 
-    public string Title => Strings.Format("StreamingSignIn_Title", name);
+    // Signing in to Spotify goes on to set up its player, so the name alone says it better.
+    public string Title => Provider == StreamingProvider.Spotify ? name : Strings.Format("StreamingSignIn_Title", name);
 
     internal StreamingSignInStage Stage { get; private set; }
 

@@ -147,6 +147,10 @@
                 <TextBlock x:Name="TrackTitle" Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
                 <TextBlock x:Name="TrackAlbum" Text="{x:Bind ViewModel.Properties.Album, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
                 <TextBlock x:Name="TrackArtist" Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" TextAlignment="Left" />
+                <StackPanel x:Name="PlayingOnLine" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0" Visibility="{x:Bind player:PlayerPage.WhenNamed(ViewModel.OtherDevice), Mode=OneWay}">
+                    <FontIcon Glyph="{x:Bind ViewModel.DeviceGlyph, Mode=OneWay}" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.PlayingOn, Mode=OneWay}" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
             </StackPanel>
         </Grid>
         <Border x:Name="CompactTrackCard" x:Load="False" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20" Padding="12" CornerRadius="12" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" RequestedTheme="Dark" Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="520">
@@ -165,6 +169,10 @@
                     <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{x:Bind ViewModel.Properties.Album, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind player:PlayerPage.WhenNamed(ViewModel.OtherDevice), Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind ViewModel.DeviceGlyph, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{x:Bind ViewModel.PlayingOn, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </Border>

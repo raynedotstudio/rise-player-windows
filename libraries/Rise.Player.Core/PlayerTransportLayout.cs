@@ -9,7 +9,7 @@ public enum TransportControl
     None = 0, Play = 1, Previous = 2, Next = 4, Time = 8, Mute = 16,
     Volume = 32, Repeat = 64, Tracks = 128, Fit = 256, FullScreen = 512,
     SkipBack = 1024, SkipForward = 2048, Shuffle = 4096, Queue = 8192, Lyrics = 16384, Chapters = 32768, Settings = 65536,
-    Speed = 131072, Share = 262144, Cast = 524288, Open = 1048576, OpenFileLocation = 2097152, Quality = 4194304,
+    Speed = 131072, Share = 262144, Open = 1048576, OpenFileLocation = 2097152, Quality = 4194304,
     CompactOverlay = 8388608
 }
 

@@ -76,7 +76,10 @@ impl Client {
     /// The picture of the song at `path`. The songs of an album share one download, and the last
     /// few pictures are kept.
     pub async fn track_artwork(self: &Arc<Self>, path: &str) -> Option<Arc<Vec<u8>>> {
-        let url = self.artwork_of(path)?;
+        let url = match self.artwork_of(path) {
+            Some(url) => url,
+            None => self.find_spotify_cover(path).await?,
+        };
         let (client, address) = (Arc::clone(self), url.clone());
         let picture = self.track_covers.get(url, || async move {
             let picture = client.read_cover(&address).await;

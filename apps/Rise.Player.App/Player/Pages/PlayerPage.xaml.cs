@@ -82,7 +82,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         Transport.LyricsRequested += OnLyricsRequested;
         Transport.QueueRequested += (_, _) => ViewModel.ToggleQueueCommand.Execute(null);
         Transport.ShareRequested += (_, _) => _ = menus.ShareCurrent();
-        Transport.CastRequested += (_, _) => CastFlyoutHelper.ShowCastFlyout(Transport.CastAnchor, ViewModel);
         Transport.OpenRequested += (_, _) => OpenFilesFlyout.ShowAt(Transport.OpenAnchor);
         Transport.VideoFitMenuRequested += (_, _) => Transport.ShowVideoFitMenu(menus.Aspect);
         ViewModel.AdvancedConsoleRequested += OnAdvancedConsoleRequested;
@@ -252,7 +251,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             or nameof(PlayerViewModel.ArtworkVisibility) or nameof(PlayerViewModel.Properties)
             or nameof(PlayerViewModel.UsesDarkVisualiserOverlay)
             or nameof(PlayerViewModel.VisualiserMode) or nameof(PlayerViewModel.IsVisualising)
-            or nameof(PlayerViewModel.IsPlaying))
+            or nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.PlayingOn))
         {
             if (args.PropertyName == nameof(PlayerViewModel.IsPlaying))
             {
@@ -679,7 +678,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
                 TogglePlayPauseWithOverlay();
                 return true;
             case "cast" when ViewModel.HasMedia:
-                CastFlyoutHelper.ShowCastFlyout(Transport.CastAnchor, ViewModel);
+                ShowBarFlyoutFromMenu(TransportControl.Volume);
                 return true;
         }
         if (!ViewModel.RunShortcut(id)) return false;
@@ -1320,6 +1319,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         TrackTitle.TextAlignment = alignment;
         TrackAlbum.TextAlignment = alignment;
         TrackArtist.TextAlignment = alignment;
+        PlayingOnLine.HorizontalAlignment = layout.Placement == MusicInfoPlacement.Beside ? HorizontalAlignment.Left : HorizontalAlignment.Center;
 
         switch (layout.Placement)
         {
@@ -1420,7 +1420,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         // The bar is not there in a compact overlay, so they open at the button of the menu.
         var anchor = compactOverlay?.MenuAnchor;
-        if (control == TransportControl.Volume) Transport.ShowVolumeFlyout(anchor);
+        if (control == TransportControl.Volume) Transport.ShowAudioFlyout(anchor);
         else if (control == TransportControl.Chapters) Transport.ShowChaptersFlyout(anchor);
         else if (control == TransportControl.Fit) Transport.ShowVideoFitMenu(menus.Aspect);
         else if (control == TransportControl.Tracks) menus.Subtitles.ShowAt(anchor ?? Transport.TracksAnchor);
@@ -1526,6 +1526,10 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     public static Visibility ToVisibility(bool visible) => visible.ToVisibility();
+
+    public static Visibility ToCollapsed(bool hidden) => (!hidden).ToVisibility();
+
+    public static Visibility WhenNamed(string? name) => (!string.IsNullOrEmpty(name)).ToVisibility();
 
     public void Dispose()
     {
