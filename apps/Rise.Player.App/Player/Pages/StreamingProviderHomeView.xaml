@@ -204,7 +204,7 @@
         <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" ViewChanged="OnPageViewChanged" SizeChanged="OnPageSizeChanged">
             <!-- The panel is what the hub adds room to, so the media bar never covers the last shelf. -->
             <Grid x:Name="PageContent">
-                <ItemsControl
+                <playerctl:ShelfList
                     x:Name="SectionsList"
                     ItemsSource="{x:Bind shownSections}"
                     ItemTemplateSelector="{StaticResource SectionTemplateSelector}"
@@ -215,7 +215,7 @@
                             <EntranceThemeTransition FromHorizontalOffset="0" FromVerticalOffset="28" IsStaggeringEnabled="True" />
                         </TransitionCollection>
                     </ItemsControl.ItemContainerTransitions>
-                </ItemsControl>
+                </playerctl:ShelfList>
             </Grid>
         </ScrollViewer>
     </Grid>

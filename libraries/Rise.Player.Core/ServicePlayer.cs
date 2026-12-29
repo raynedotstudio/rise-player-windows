@@ -89,6 +89,9 @@ public sealed class ServicePlayer : IDisposable
     /// <summary>The song the open station is on; null when none is open.</summary>
     public StationSong? StationSong => client.Call("player.stationSong", Mine(), Json.StationSong);
 
+    /// <summary>Has Windows get ready for the first song. Unlike <see cref="WarmUp"/>, this opens no player.</summary>
+    public void Ready() => Do("player.ready", Mine());
+
     /// <summary>Opens the page in the background when the listener is signed in, so the first song starts quickly.</summary>
     public void WarmUp() => Do("player.warmUp", Mine());
 

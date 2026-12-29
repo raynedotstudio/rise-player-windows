@@ -15,7 +15,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
+public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPage
 {
     // Raised when an artist card is clicked or its play button is pressed; the host opens the artist page.
     public event EventHandler<LibraryHubEntry>? ArtistOpened;
@@ -37,6 +37,8 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
 
+    void IHubPage.Close() => hub.Close();
+
     internal HubArtistsPage(IContentHubHost viewModel, IPlayerSettings settings)
     {
         InitializeComponent();
@@ -57,8 +59,11 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
             defaultGrouped: false);
         hub.EntriesRefreshed += OnEntriesRefreshed;
         ZoomedInList.ContainerContentChanging += OnArtistContainerContentChanging;
-        settings.InternetArtistArtChanged += OnInternetArtistArtChanged;
-        ActualThemeChanged += OnActualThemeChanged;
+        Loaded += (_, _) =>
+        {
+            settings.InternetArtistArtChanged += OnInternetArtistArtChanged;
+            ActualThemeChanged += OnActualThemeChanged;
+        };
         Unloaded += (_, _) =>
         {
             settings.InternetArtistArtChanged -= OnInternetArtistArtChanged;

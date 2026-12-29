@@ -60,6 +60,21 @@
             </controls:SettingsCard>
         </StackPanel>
 
+        <!-- Performance -->
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPerformance" />
+            <controls:SettingsCard x:Uid="Settings_Performance">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEC4A;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="PerformanceCombo" MinWidth="180" SelectionChanged="OnPerformanceChanged">
+                    <ComboBoxItem x:Uid="Settings_Performance_Aggressive" Tag="Aggressive" />
+                    <ComboBoxItem x:Uid="Settings_Performance_Balanced" Tag="Balanced" />
+                    <ComboBoxItem x:Uid="Settings_Performance_Maximum" Tag="Maximum" />
+                </ComboBox>
+            </controls:SettingsCard>
+        </StackPanel>
+
         <!-- Notifications -->
         <StackPanel x:Name="NotificationsSection" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionNotifications" />

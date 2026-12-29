@@ -212,10 +212,13 @@ internal sealed class ScrollEdge
         foreach (var child in panel.Children)
         {
             var at = child.ActualOffset.Y;
-            if (child.Opacity > 0 && at < bottom && at + child.ActualSize.Y > top) return;
+            if (IsSeen(child) && at < bottom && at + child.ActualSize.Y > top) return;
         }
         picture.IsVisible = false;
     }
+
+    // A line that is off screen leaves an empty place behind.
+    private static bool IsSeen(UIElement element) => element.Opacity > 0 && element is not Border { Child: null or { Opacity: 0 } };
 
     private bool FillsWindow => page is HubArtistDetailsPage or CollectionDetailsPage;
 
@@ -362,7 +365,9 @@ internal sealed class ScrollEdge
             zoom.ViewChangeCompleted -= OnZoomChanged;
         }
         if (host is not null) ElementCompositionPreview.SetElementChildVisual(host, null);
-        picture?.Dispose();
+        // WinUI takes the picture off its host only when it next draws, and one that is disposed by then ends the app. So it
+        // is emptied and left to the garbage collector.
+        picture?.Children.RemoveAll();
         surface?.Dispose();
         (page, host, scroller, content, zoom, picture, surface, isShown) = (null, null, null, null, null, null, null, false);
     }

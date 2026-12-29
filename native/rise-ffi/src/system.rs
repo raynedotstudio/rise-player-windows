@@ -4,6 +4,9 @@
 use rise_http::ProxyScript;
 use rise_system::proxy;
 
+pub use rise_system::direct::{
+    utc_offset, Direct, Tell as DirectTell, IS_SUPPORTED as PLAYS_DIRECT,
+};
 pub use rise_system::secrets::{protect, unprotect, IS_SUPPORTED as KEEPS_SECRETS};
 pub use rise_system::soloist::{Happened as SoloistHappened, Soloist};
 pub use rise_system::web::{Browser, Happened, IS_SUPPORTED as HAS_BROWSER};

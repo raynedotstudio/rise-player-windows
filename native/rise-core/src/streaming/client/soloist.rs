@@ -5,9 +5,6 @@
 //!
 //! The shell only runs the program and passes messages on. What is asked of it is decided here.
 //! Spotify's documentation of the messages: developer.spotify.com/documentation/soloist
-//!
-//! A listener who does not want to do that can choose librespot instead, which Spotify does not
-//! allow. It only needs their approval on Spotify's page, and takes and gives the same messages.
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,10 +13,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use rsa::rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::connect::Connect;
 use super::net::Request;
@@ -29,7 +24,6 @@ use crate::extensions::archive::Archive;
 use crate::streaming::model::Provider;
 use crate::streaming::spotify::{playable_id, playable_uri, TRACK_PREFIX};
 use crate::tasks::{lock, Shared};
-use crate::text::encode_base64;
 
 /// What this computer is called in Spotify's apps.
 pub(super) const DEVICE_NAME: &str = "Rise Media Player";
@@ -45,12 +39,6 @@ const EXPIRED: i32 = 10;
 /// Longer than it takes to start and sign in. The web player takes over after that.
 const READY_PATIENCE_MS: u64 = 8_000;
 const START_PATIENCE_MS: u64 = 9_000;
-/// librespot takes a second. When Spotify refuses it a song it goes on trying for much longer.
-const LIBRESPOT_PATIENCE_MS: u64 = 4_000;
-/// How long the web player is used after that.
-const REST: Duration = Duration::from_secs(600);
-/// Longer than librespot takes to sign in and find out whether it is given songs.
-const CHECK_PATIENCE_MS: u64 = 25_000;
 /// How long before its end a song has the next one put in Soloist's queue, which then follows
 /// without a gap. Not sooner, as what is in the queue cannot be taken out again.
 const QUEUE_BEFORE: i64 = 12_000;
@@ -90,41 +78,10 @@ pub enum SoloistOrder {
         args: Vec<String>,
         data: PathBuf,
     },
-    /// Start librespot as the player, instead of the one that runs already. What it says and that
-    /// it ended go to the same places.
-    StartLibrespot(LibrespotStart),
     /// Say something to it.
     Say(String),
     /// Stop it. Done once this returns.
     Stop,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LibrespotStart {
-    pub sign_in: SpotifySignIn,
-    /// Where it may keep songs for a while.
-    pub cache: PathBuf,
-    pub volume: i32,
-    /// Songs louder than most are turned down.
-    pub is_smart_volume: bool,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum SpotifySignIn {
-    /// Fresh from Spotify. It lasts an hour.
-    Token(String),
-    /// What librespot gave to sign in with from then on.
-    Saved(String),
-}
-
-// These are secrets, and debug text ends up in logs.
-impl std::fmt::Debug for SpotifySignIn {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Token(_) => "Token",
-            Self::Saved(_) => "Saved",
-        })
-    }
 }
 
 /// How far it is, for the settings.
@@ -140,12 +97,8 @@ pub enum SoloistStatus {
     /// It waits to be picked in one of Spotify's apps.
     Pairing,
     Ready,
-    /// The same, with librespot.
-    Librespot,
     /// It does not run, although it should.
     Failed,
-    /// Turned off, as Spotify gives librespot no songs with this account.
-    Blocked,
 }
 
 /// Why it could not be set up. The shell has the words for each.
@@ -158,20 +111,6 @@ pub enum SoloistProblem {
     Download,
     /// The program does not run on this computer.
     Run,
-    /// The listener, or Spotify, did not approve of librespot.
-    Refused,
-}
-
-/// How far the approval of librespot is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Approval {
-    /// The listener has to do something on the page.
-    Waiting,
-    Approved,
-    Refused,
-    /// Spotify lets librespot sign in, but gives it no songs with this account.
-    Blocked,
 }
 
 /// How a song was opened.
@@ -282,28 +221,7 @@ pub(super) struct State {
     volume: Option<i32>,
     restarts: u32,
     lost_at: Option<Instant>,
-    is_librespot: bool,
-    /// What the listener approved of, until librespot has signed in with it.
-    token: Option<SpotifySignIn>,
-    approving: Option<Approving>,
-    is_blocked: bool,
     is_paired: bool,
-    /// The web player is used until then.
-    rests_until: Option<Instant>,
-}
-
-/// An approval on Spotify's page that is going on.
-#[derive(Clone)]
-struct Approving {
-    /// Shows Spotify that whoever has the page's answer is who asked.
-    verifier: String,
-    state: String,
-}
-
-impl std::fmt::Debug for Approving {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Approving")
-    }
 }
 
 #[derive(Debug, Default)]
@@ -312,30 +230,9 @@ pub(super) struct Soloist(pub(super) Mutex<State>);
 #[derive(Serialize, Deserialize)]
 struct Saved {
     is_on: bool,
-    #[serde(default)]
-    is_librespot: bool,
     /// Whether it was ever picked in one of Spotify's apps.
     #[serde(default)]
     is_paired: bool,
-}
-
-/// The id that librespot signs in with, which is that of Spotify's own app.
-const LIBRESPOT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
-/// Where Spotify's page goes once the listener has decided. It has to be this for that id.
-const APPROVED: &str = "http://127.0.0.1:8898/login";
-
-fn url_safe(bytes: &[u8]) -> String {
-    encode_base64(bytes)
-        .trim_end_matches('=')
-        .replace('+', "-")
-        .replace('/', "_")
-}
-
-/// Nobody can guess it.
-fn secret() -> String {
-    let mut bytes = [0; 32];
-    OsRng.fill_bytes(&mut bytes);
-    url_safe(&bytes)
 }
 
 fn uri_of(id: &str) -> String {
@@ -548,11 +445,6 @@ impl Client {
         self.soloist_folder().join("data")
     }
 
-    /// Encrypted by the shell.
-    fn librespot_sign_in(&self) -> PathBuf {
-        self.folder.join("Librespot").join("sign-in.bin")
-    }
-
     fn soloist_program(&self) -> PathBuf {
         self.soloist_folder().join(PROGRAM)
     }
@@ -567,8 +459,7 @@ impl Client {
         let saved = saved
             .ok()
             .and_then(|json| serde_json::from_slice(&json).ok());
-        let saved = saved.filter(|saved: &Saved| saved.is_librespot || download().is_some());
-        state.is_librespot = saved.as_ref().is_some_and(|saved| saved.is_librespot);
+        let saved = saved.filter(|_: &Saved| download().is_some());
         state.is_paired = saved.as_ref().is_some_and(|saved| saved.is_paired);
         let is_on = saved.is_some_and(|saved| saved.is_on);
         state.is_on = Some(is_on);
@@ -577,29 +468,19 @@ impl Client {
 
     pub fn soloist_status(&self) -> SoloistStatus {
         if !self.has_soloist() {
-            return if lock(&self.soloist.0).is_blocked {
-                SoloistStatus::Blocked
-            } else if download().is_none() {
+            return if download().is_none() {
                 SoloistStatus::Unsupported
             } else {
                 SoloistStatus::Off
             };
         }
         let state = lock(&self.soloist.0);
-        let ready = if state.is_librespot {
-            SoloistStatus::Librespot
-        } else {
-            SoloistStatus::Ready
-        };
         match state.ready.as_ref().map(|ready| ready.known().flatten()) {
             _ if state.restarts > MOST_RESTARTS => SoloistStatus::Failed,
-            _ if !state.is_running && !state.is_librespot && !state.is_paired => {
-                SoloistStatus::Pairing
-            }
+            _ if !state.is_running && !state.is_paired => SoloistStatus::Pairing,
             // It rests until a Spotify song is about to be played.
-            _ if !state.is_running => ready,
-            Some(Some(true)) => ready,
-            Some(Some(false)) if state.is_librespot => SoloistStatus::Failed,
+            _ if !state.is_running => SoloistStatus::Ready,
+            Some(Some(true)) => SoloistStatus::Ready,
             Some(Some(false)) => SoloistStatus::Pairing,
             _ => SoloistStatus::Starting,
         }
@@ -635,136 +516,9 @@ impl Client {
             self.net.log(format!("Soloist could not be set up: {why}"));
             return Some(SoloistProblem::Run);
         }
-        self.forget_librespot();
-        self.save_soloist(true, false);
+        self.save_soloist(true);
         self.start_soloist();
         None
-    }
-
-    /// Spotify's page where the listener approves of librespot. They are signed in there already,
-    /// as it is opened in the browser that they signed in with.
-    pub fn begin_librespot(&self) -> String {
-        let approving = Approving {
-            verifier: secret(),
-            state: secret(),
-        };
-        let challenge = url_safe(&Sha256::digest(approving.verifier.as_bytes()));
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("client_id", LIBRESPOT_ID)
-            .append_pair("response_type", "code")
-            .append_pair("redirect_uri", APPROVED)
-            .append_pair("code_challenge_method", "S256")
-            .append_pair("code_challenge", &challenge)
-            .append_pair("state", &approving.state)
-            .append_pair("scope", "streaming")
-            .finish();
-        lock(&self.soloist.0).approving = Some(approving);
-        format!("https://accounts.spotify.com/authorize?{query}")
-    }
-
-    /// Told every address that the page goes to. Starts librespot once it was approved of.
-    pub async fn follow_librespot(self: &Arc<Self>, address: &str) -> Approval {
-        // Nothing answers there. It is only how Spotify gives its answer.
-        let Some(query) = address
-            .strip_prefix(APPROVED)
-            .and_then(|rest| rest.strip_prefix('?'))
-        else {
-            return Approval::Waiting;
-        };
-        let Some(approving) = lock(&self.soloist.0).approving.take() else {
-            return Approval::Refused;
-        };
-        let find = |name: &str| {
-            url::form_urlencoded::parse(query.as_bytes())
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.into_owned())
-        };
-        let code = find("code").filter(|_| find("state") == Some(approving.state));
-        let Some(code) = code else {
-            self.net.log("librespot was not approved of.");
-            return Approval::Refused;
-        };
-        let form = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("client_id", LIBRESPOT_ID)
-            .append_pair("grant_type", "authorization_code")
-            .append_pair("code", &code)
-            .append_pair("redirect_uri", APPROVED)
-            .append_pair("code_verifier", &approving.verifier)
-            .finish();
-        let request = Request::post(
-            "https://accounts.spotify.com/api/token",
-            "application/x-www-form-urlencoded",
-            form.into_bytes(),
-        );
-        let response = self.net.send(&request).await;
-        let answer: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let Some(token) = answer["access_token"].as_str() else {
-            self.net.log(format!(
-                "Spotify gave no sign-in for librespot (status {}).",
-                response.status
-            ));
-            return Approval::Refused;
-        };
-        self.stop_soloist();
-        {
-            let mut state = lock(&self.soloist.0);
-            state.token = Some(SpotifySignIn::Token(token.to_owned()));
-            state.restarts = 0;
-        }
-        lock(&self.soloist.0).is_blocked = false;
-        self.save_soloist(true, true);
-        self.start_soloist();
-        // Some accounts are refused every song, which had better be known now.
-        let ready = lock(&self.soloist.0).ready.clone();
-        if let Some(ready) = ready {
-            let ready = self.net.within(CHECK_PATIENCE_MS, ready.get()).await;
-            if ready.flatten() == Some(false) {
-                let is_blocked = lock(&self.soloist.0).is_blocked;
-                self.forget_soloist();
-                return if is_blocked {
-                    Approval::Blocked
-                } else {
-                    Approval::Refused
-                };
-            }
-        }
-        Approval::Approved
-    }
-
-    fn librespot_can_sign_in(&self) -> Option<SpotifySignIn> {
-        if let Some(token) = lock(&self.soloist.0).token.clone() {
-            return Some(token);
-        }
-        let secret = fs::read(self.librespot_sign_in()).ok()?;
-        let plain = self.shell().unprotect(&secret)?;
-        String::from_utf8(plain).ok().map(SpotifySignIn::Saved)
-    }
-
-    /// Saves what librespot signs in with from now on.
-    fn keep_librespot(&self, sign_in: &str) {
-        let place = self.librespot_sign_in();
-        let kept = self
-            .shell()
-            .protect(sign_in.as_bytes())
-            .is_some_and(|secret| {
-                let folder = place.parent().map_or(Ok(()), fs::create_dir_all);
-                folder.and_then(|()| fs::write(&place, secret)).is_ok()
-            });
-        if kept {
-            lock(&self.soloist.0).token = None;
-        } else {
-            self.net.log("librespot's sign-in could not be saved.");
-        }
-    }
-
-    fn forget_librespot(&self) {
-        lock(&self.soloist.0).token = None;
-        if let Err(error) = fs::remove_file(self.librespot_sign_in()) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                self.net
-                    .log(format!("librespot's sign-in could not be deleted: {error}"));
-            }
-        }
     }
 
     /// Starts it again to be picked in one of Spotify's apps.
@@ -778,8 +532,7 @@ impl Client {
     /// Goes back to the web player, and forgets the key and who was signed in.
     pub fn forget_soloist(&self) {
         self.stop_soloist();
-        self.save_soloist(false, false);
-        self.forget_librespot();
+        self.save_soloist(false);
         // The program is kept, as it would only have to be downloaded again.
         if let Err(error) = fs::remove_dir_all(self.soloist_data()) {
             if error.kind() != std::io::ErrorKind::NotFound {
@@ -789,11 +542,10 @@ impl Client {
         }
     }
 
-    fn save_soloist(&self, is_on: bool, is_librespot: bool) {
+    fn save_soloist(&self, is_on: bool) {
         {
             let mut state = lock(&self.soloist.0);
             state.is_on = Some(is_on);
-            state.is_librespot = is_librespot;
             // It starts over.
             state.is_paired = false;
         }
@@ -805,7 +557,6 @@ impl Client {
             let state = lock(&self.soloist.0);
             Saved {
                 is_on: state.is_on == Some(true),
-                is_librespot: state.is_librespot,
                 is_paired: state.is_paired,
             }
         };
@@ -861,10 +612,6 @@ impl Client {
         if !self.has_soloist() || lock(&self.soloist.0).is_running {
             return;
         }
-        if lock(&self.soloist.0).is_librespot {
-            self.start_librespot();
-            return;
-        }
         if !self.take_new_soloist() {
             // It was deleted, or is still on its way.
             self.renew_soloist(false);
@@ -917,30 +664,6 @@ impl Client {
         }
     }
 
-    fn start_librespot(&self) {
-        let sign_in = self.librespot_can_sign_in();
-        let (volume, is_smart_volume) = self.spotify_sound();
-        let ready = Shared::empty();
-        {
-            let mut state = lock(&self.soloist.0);
-            state.ready = Some(Arc::clone(&ready));
-            state.is_running = true;
-            state.volume = Some(volume);
-        }
-        let Some(sign_in) = sign_in else {
-            ready.finish(Some(false));
-            return;
-        };
-        let start = LibrespotStart {
-            sign_in,
-            cache: self.cache_folder.join("Librespot"),
-            volume,
-            is_smart_volume,
-        };
-        self.shell()
-            .soloist_order(0, &SoloistOrder::StartLibrespot(start));
-    }
-
     /// Downloads a newer build for the next start, or to `start` it now.
     fn renew_soloist(self: &Arc<Self>, start: bool) {
         self.in_background(Provider::Spotify, move |client| async move {
@@ -948,6 +671,20 @@ impl Client {
                 client.start_soloist();
             }
         });
+    }
+
+    /// Whether nobody would notice: it is set up, and neither plays nor follows another device.
+    pub(super) fn can_stop_soloist(&self) -> bool {
+        let state = lock(&self.soloist.0);
+        state.is_running
+            && state.is_paired
+            && state.load.is_none()
+            && state.followed.is_none()
+            && state.offered.is_none()
+            && !state.is_remote
+            && !state.is_away
+            && !state.is_playing()
+            && state.connect.remote.is_none()
     }
 
     pub(super) fn stop_soloist(&self) {
@@ -992,17 +729,6 @@ impl Client {
         if !self.has_soloist() {
             return Opening::Elsewhere;
         }
-        let patience = {
-            let state = lock(&self.soloist.0);
-            if state.rests_until.is_some_and(|end| Instant::now() < end) {
-                return Opening::Elsewhere;
-            }
-            if state.is_librespot {
-                LIBRESPOT_PATIENCE_MS
-            } else {
-                START_PATIENCE_MS
-            }
-        };
         self.start_soloist();
         let began = Instant::now();
         let uri = uri_of(id);
@@ -1092,11 +818,10 @@ impl Client {
             self.tell_soloist(command);
         }
         self.finish_soloist_load();
-        let Some(loaded) = self.net.within(patience, answer.get()).await else {
+        let Some(loaded) = self.net.within(START_PATIENCE_MS, answer.get()).await else {
             if lock(&self.soloist.0).connect.remote.is_none() {
                 self.tell_soloist(json!({ "command": "pause" }));
             }
-            self.rest_librespot();
             return self.leave_soloist(&answer, "It took too long to start the song.");
         };
         match loaded {
@@ -1118,14 +843,6 @@ impl Client {
                     song.duration,
                 ))
             }
-        }
-    }
-
-    /// The next songs would be waited for in vain as well.
-    fn rest_librespot(&self) {
-        let mut state = lock(&self.soloist.0);
-        if state.is_librespot {
-            state.rests_until = Some(Instant::now() + REST);
         }
     }
 
@@ -1210,12 +927,6 @@ impl Client {
             state.next = (uri != state.song.uri).then_some(uri);
             if state.next == state.queued {
                 return;
-            }
-            // Soloist sees to this itself, for what is in its queue.
-            let soon = state.next.clone().filter(|_| state.is_librespot);
-            drop(state);
-            if let Some(uri) = soon {
-                self.tell_soloist(json!({ "command": "prefetch", "uri": uri }));
             }
         }
         self.time_soloist();
@@ -1370,41 +1081,8 @@ impl Client {
     pub fn soloist_said(self: &Arc<Self>, message: &Value) {
         let status = message["status"].as_str();
         match message["type"].as_str().unwrap_or_default() {
-            // Trying again would not help.
-            "auth_state" if message["is_refused"] == true => {
-                let is_blocked = message["is_blocked"] == true;
-                self.net.log(if is_blocked {
-                    "Spotify gives librespot no songs with this account."
-                } else {
-                    "Spotify does not accept librespot's sign-in."
-                });
-                let ready = {
-                    let mut state = lock(&self.soloist.0);
-                    state.is_blocked = is_blocked;
-                    state.ready.clone()
-                };
-                if let Some(ready) = ready {
-                    ready.finish(Some(false));
-                }
-                // The next start would only find out the same, while a song waits for it.
-                if is_blocked {
-                    self.forget_soloist();
-                }
-            }
             "auth_state" => {
                 self.on_soloist_login(message["logged_in"] == true);
-            }
-            "signed_in" => self.keep_librespot(message["saved"].as_str().unwrap_or_default()),
-            "play_failed" => {
-                let why = message["message"].as_str().unwrap_or("no reason given");
-                if message["is_refused"] == true {
-                    self.rest_librespot();
-                }
-                let load = lock(&self.soloist.0).load.take();
-                match load {
-                    Some(load) => load.answer.finish(Some(Err(why.to_owned()))),
-                    None => self.net.log(format!("The song stopped: {why}")),
-                }
             }
             "device_changed" => self.on_soloist_device(message["is_active"] != false),
             "playback_state" => {
@@ -1453,10 +1131,7 @@ impl Client {
         if download().is_none() || !self.has_signed_in(Provider::Spotify) {
             return;
         }
-        let is_set_up = self.has_soloist() && {
-            let state = lock(&self.soloist.0);
-            state.is_paired || state.is_librespot
-        };
+        let is_set_up = self.has_soloist() && lock(&self.soloist.0).is_paired;
         if !is_set_up {
             self.sign_out(Provider::Spotify);
         }
@@ -1465,7 +1140,7 @@ impl Client {
     fn on_soloist_login(self: &Arc<Self>, is_signed_in: bool) {
         let is_new = is_signed_in && {
             let mut state = lock(&self.soloist.0);
-            !state.is_librespot && !std::mem::replace(&mut state.is_paired, true)
+            !std::mem::replace(&mut state.is_paired, true)
         };
         if is_new {
             self.write_soloist();

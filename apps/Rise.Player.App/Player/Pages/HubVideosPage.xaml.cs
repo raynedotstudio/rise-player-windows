@@ -10,7 +10,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
+public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPage
 {
     private readonly LibraryHubController hub;
     private readonly IContentHubHost viewModel;
@@ -23,6 +23,8 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
+
+    void IHubPage.Close() => hub.Close();
 
     internal HubVideosPage(IContentHubHost viewModel, IPlayerSettings settings)
     {

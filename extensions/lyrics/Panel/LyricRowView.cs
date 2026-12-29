@@ -46,6 +46,7 @@ internal sealed record LyricStyle(
 /// </summary>
 internal abstract class LyricRowView
 {
+    internal static readonly Thickness Padding = new(10, 6, 10, 6);
     private const float RestingScale = 0.93f;
     private static readonly TimeSpan ChangeTime = TimeSpan.FromMilliseconds(380);
 
@@ -54,9 +55,8 @@ internal abstract class LyricRowView
         Row = row;
         Style = style;
         Element = row.IsTimed ? CreateButton(row, content) : new Border { Child = content };
-        var padding = new Thickness(10, 6, 10, 6);
-        if (Element is Button button) button.Padding = padding;
-        else ((Border)Element).Padding = padding;
+        if (Element is Button button) button.Padding = Padding;
+        else ((Border)Element).Padding = Padding;
 
         // Rows grow from the edge the text is lined up with, so that edge stays straight.
         Element.SizeChanged += (_, e) => Element.CenterPoint = new Vector3((float)(e.NewSize.Width * style.Alignment switch
@@ -76,6 +76,9 @@ internal abstract class LyricRowView
 
     protected LyricStyle Style { get; }
 
+    /// <summary>Whether the keyboard is on the row, which would lose its place if the row went.</summary>
+    internal bool HasFocus => Element is Button { FocusState: not FocusState.Unfocused };
+
     /// <summary>
     /// Draws the row as it is at this moment of the song, and sets off whatever moves by itself from here.
     /// <paramref name="pulse"/> is the beat, 0 to 1. Returns when in the song the row next needs this.
@@ -89,6 +92,11 @@ internal abstract class LyricRowView
 
     /// <summary>Puts the row back as it looks when it is not the current one.</summary>
     internal abstract void Rest();
+
+    /// <summary>The row is about to be let go of.</summary>
+    internal virtual void Discard()
+    {
+    }
 
     /// <summary>
     /// Sets how far the row steps back. <paramref name="distance"/> counts rows from the current one, below it
@@ -268,6 +276,8 @@ internal sealed class LyricWordsView : LyricRowView
             if (word.State != WordState.Resting) SetState(word, WordState.Resting);
     }
 
+    internal override void Discard() => sweep.Stop();
+
     // The line just sung keeps its words while it fades out.
     protected override void OnPlaced(int? distance)
     {
@@ -378,9 +388,14 @@ internal sealed class LyricInterludeView : LyricRowView
         }
     }
 
+    private static double DotSize(LyricStyle style) => Math.Max(8, style.Size * 0.42);
+
+    /// <summary>The dots with the room above and below them.</summary>
+    internal static double HeightFor(LyricStyle style) => DotSize(style) * 2;
+
     private static StackPanel CreateDots(LyricStyle style)
     {
-        var size = Math.Max(8, style.Size * 0.42);
+        var size = DotSize(style);
         var dots = new StackPanel
         {
             Orientation = Orientation.Horizontal,

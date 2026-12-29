@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -28,6 +29,9 @@ public sealed partial class HubHomePage : UserControl
     private readonly IPlayerSettings settings;
     private readonly List<LibraryHubEntry> cards = new();
     private readonly HashSet<LibraryHubEntry> videoCards = new();
+    private readonly ObservableCollection<LibraryHubEntry> shownCards = new();
+    private IReadOnlyList<RecentlyPlayedItem> shownItems = [];
+    private bool hasCards;
     private bool showArt = HubViews.IsOn("Home.Art", true);
     private bool showTitle = HubViews.IsOn("Home.Title", true);
     private RecentSort sortField = HubViews.Get("Home.Sort", RecentSort.Recent);
@@ -43,6 +47,7 @@ public sealed partial class HubHomePage : UserControl
         this.viewModel = viewModel;
         this.settings = settings;
         InitializeComponent();
+        RecentList.ItemsSource = shownCards;
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
         ViewButton.Flyout = BuildViewMenu();
@@ -77,13 +82,21 @@ public sealed partial class HubHomePage : UserControl
             RebuildCards();
     }
 
+    // Each change of song comes here. Cards that stay the same are kept, as making them and their covers again is slow.
     private void RebuildCards()
     {
+        var items = viewModel.RecentlyPlayed;
+        if (hasCards && ReferenceEquals(items, shownItems)) return;
+        // A file on this computer can have been given another cover, so its card is always new.
+        var kept = shownItems.Zip(cards).Where(pair => MediaSource.IsOnline(pair.First.Path))
+            .GroupBy(pair => pair.First.Path).ToDictionary(same => same.Key, same => same.First());
+        shownItems = items;
+        hasCards = true;
         cards.Clear();
         videoCards.Clear();
-        foreach (var item in viewModel.RecentlyPlayed)
+        foreach (var item in items)
         {
-            var card = CreateCard(item);
+            var card = kept.Remove(item.Path, out var last) && IsSame(last.First, item) ? last.Second : CreateCard(item);
             cards.Add(card);
             if (item.IsVideo) videoCards.Add(card);
         }
@@ -95,6 +108,9 @@ public sealed partial class HubHomePage : UserControl
         ClearRecentButton.IsEnabled = cards.Count > 0;
     }
 
+    private static bool IsSame(RecentlyPlayedItem one, RecentlyPlayedItem other) =>
+        one with { Elsewhere = null } == other with { Elsewhere = null } && (one.Elsewhere ?? []).SequenceEqual(other.Elsewhere ?? []);
+
     // The store keeps recent items newest first, so Recent keeps that order. Title and Artist sort the cards.
     private void ApplySort()
     {
@@ -104,8 +120,23 @@ public sealed partial class HubHomePage : UserControl
             RecentSort.Artist => cards.OrderBy(c => c.Artist, StringComparer.CurrentCultureIgnoreCase),
             _ => cards,
         };
-        RecentList.ItemsSource = ordered.ToArray();
+        Show(ordered.ToArray());
         SortByText.Text = SortLabel(sortField);
+    }
+
+    // Changes only what differs, so the list keeps the controls of the other cards.
+    private void Show(LibraryHubEntry[] wanted)
+    {
+        var staying = wanted.ToHashSet();
+        for (var i = shownCards.Count - 1; i >= 0; i--)
+            if (!staying.Contains(shownCards[i])) shownCards.RemoveAt(i);
+        for (var i = 0; i < wanted.Length; i++)
+        {
+            if (i < shownCards.Count && ReferenceEquals(shownCards[i], wanted[i])) continue;
+            var from = shownCards.IndexOf(wanted[i]);
+            if (from < 0) shownCards.Insert(i, wanted[i]);
+            else shownCards.Move(from, i);
+        }
     }
 
     private LibraryHubEntry CreateCard(RecentlyPlayedItem item)

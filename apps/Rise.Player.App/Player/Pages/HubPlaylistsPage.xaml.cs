@@ -76,7 +76,7 @@ public sealed partial class PlaylistGroup(string key, IEnumerable<PlaylistCard> 
     public string Key { get; } = key;
 }
 
-public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
+public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHubPage
 {
     private readonly IContentHubHost viewModel;
     private IReadOnlyList<PlaylistCard> savedCards = [];
@@ -113,7 +113,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         noMatches = LibraryFilterMenu.AddNoMatchesView((Grid)Content, 2, ClearFilter);
         SortByText.Text = Strings.Get(sortDescending ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
         HubViews.RestoreLayout(CardStyleSwitch, "Playlists");
-        viewModel.SavedPlaylistsChanged += () => DispatcherQueue.TryEnqueue(() => viewModel.Run(RefreshAsync));
+        viewModel.SavedPlaylistsChanged += OnSavedPlaylistsChanged;
         Loaded += (_, _) =>
         {
             StreamingLibraryStore.Changed += OnStreamingLibraryChanged;
@@ -130,6 +130,10 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
             streamedCts?.Cancel();
         };
     }
+
+    void IHubPage.Close() => viewModel.SavedPlaylistsChanged -= OnSavedPlaylistsChanged;
+
+    private void OnSavedPlaylistsChanged() => DispatcherQueue.TryEnqueue(() => viewModel.Run(RefreshAsync));
 
     // Raised when signing in or out changes what the streaming library holds.
     private void OnStreamingLibraryChanged(object? sender, EventArgs e) => viewModel.Run(RefreshStreamedAsync);

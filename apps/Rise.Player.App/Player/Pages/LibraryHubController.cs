@@ -90,7 +90,7 @@ public sealed class LibraryHubController
         this.header = header;
         this.emptyView = emptyView;
 
-        // Hub pages are cached by the sidebar, so they stay subscribed. A hidden one catches up when it is next shown.
+        // A page stays subscribed until the hub closes it. A hidden one catches up when it is next shown.
         // The page is asked, not the list: an empty page hides its list, which then may never count as loaded.
         page.Loaded += (_, _) =>
         {
@@ -105,6 +105,18 @@ public sealed class LibraryHubController
         zoom.ViewChangeCompleted += OnViewChangeCompleted;
         ShowIndexingState(viewModel.LibraryIndexer.IsIndexing);
         Refresh();
+    }
+
+    /// <summary>Stops following the library, which would otherwise keep the page for good.</summary>
+    public void Close()
+    {
+        viewModel.LibraryIndexer.IndexChanged -= OnLibraryIndexed;
+        viewModel.LibraryIndexer.IndexingStarted -= OnIndexingStarted;
+        viewModel.LibraryIndexer.IndexingFinished -= OnIndexingFinished;
+        LibraryHiddenStore.Changed -= OnIndexChanged;
+        StreamingLibraryStore.Changed -= OnIndexChanged;
+        LibrarySourceFilterStore.Changed -= OnIndexChanged;
+        filter?.Close();
     }
 
     /// <summary>Gives <paramref name="button"/> the menu that filters the page. What it shows when nothing is left joins <paramref name="page"/>.</summary>
@@ -419,9 +431,9 @@ public sealed class LibraryHubController
         if (picture.PixelWidth > 0) return;
         // A picture that cannot be had gives its place back to the placeholder. A dropped connection is often back a
         // moment later, so it is asked for once more.
-        picture.ImageFailed += async (_, _) =>
+        WhenFailed(picture, card, async (card, failed) =>
         {
-            if (!ReferenceEquals(card.Cover, picture)) return;
+            if (!ReferenceEquals(card.Cover, failed)) return;
             card.Picture = null;
             card.Cover = null;
             card.PlaceholderVisibility = card.ArtVisibility;
@@ -429,14 +441,24 @@ public sealed class LibraryHubController
             if (!mayRetry || uri.IsFile) return;
             await Task.Delay(CoverRetryDelay);
             if (card.Cover is null) ApplyCover(card, uri, decodeWidth, mayRetry: false);
+        });
+    }
+
+    /// <summary>Calls <paramref name="failed"/> if a picture cannot be had. Pictures are kept after the page that showed
+    /// them has closed, so they only refer to <paramref name="owner"/> weakly, and the delegate must not capture it.</summary>
+    internal static void WhenFailed<T>(BitmapImage picture, T owner, Action<T, BitmapImage> failed) where T : class
+    {
+        var weak = new WeakReference<T>(owner);
+        picture.ImageFailed += (sender, _) =>
+        {
+            if (weak.TryGetTarget(out var alive)) failed(alive, (BitmapImage)sender);
         };
     }
 
     private static readonly TimeSpan CoverRetryDelay = TimeSpan.FromSeconds(3);
 
     // Covers that left the screen are kept for going back to them. A card's takes twenty times the memory of a row's, so
-    // what counts is how many pixels they have together. Each pixel is 4 bytes.
-    private const long MaxCachedPixels = 4_000_000;
+    // what counts is how many pixels they have together.
     private static long cachedPixels;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
     private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
@@ -484,7 +506,7 @@ public sealed class LibraryHubController
         BitmapCache[key] = bitmap;
         BitmapOrder.AddLast(key);
         cachedPixels += PixelsOf(decodeWidth);
-        while (cachedPixels > MaxCachedPixels && BitmapOrder.First is { } oldest && oldest.Value != key) Forget(oldest.Value);
+        while (cachedPixels > PerformancePlan.Current.CoverPixelsKept && BitmapOrder.First is { } oldest && oldest.Value != key) Forget(oldest.Value);
         return bitmap;
     }
 

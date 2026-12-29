@@ -453,6 +453,14 @@ static SPECS: &[(&str, Spec)] = &[
     ("Subtitle.FontFamily", Spec::Text("")),
     // Privacy and internet
     ("App.CheckForUpdates", Spec::Bool(true)),
+    // Until one is chosen, the shell picks what suits the memory the device has.
+    (
+        "App.Performance",
+        Spec::TextChoice {
+            default: "Auto",
+            choices: &["Auto", "Aggressive", "Balanced", "Maximum"],
+        },
+    ),
     ("Library.ReadingNotice", Spec::Bool(true)),
     (
         "Streaming.FirstService",

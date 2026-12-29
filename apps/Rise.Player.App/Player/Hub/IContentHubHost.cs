@@ -97,3 +97,10 @@ public interface IHubEmptyAware
     bool IsLibraryEmpty { get; }
     event EventHandler? EmptyStateChanged;
 }
+
+/// <summary>A sidebar page that is made again when it is next opened, rather than kept.</summary>
+internal interface IHubPage
+{
+    /// <summary>Lets go of what outlives the page, so that it can be freed. It is not shown again.</summary>
+    void Close();
+}

@@ -72,7 +72,7 @@ public sealed partial class SpotifySetup : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (StreamingShell.Client.SoloistStatus is SoloistStatus.Off or SoloistStatus.Blocked or SoloistStatus.Librespot)
+        if (StreamingShell.Client.SoloistStatus is SoloistStatus.Off)
         {
             OnStartClick(this, e);
             return;
@@ -352,7 +352,7 @@ public sealed partial class SpotifySetup : UserControl
             case SoloistStatus.Pairing:
                 Show("Soloist_Pairing", action: "Soloist_StartAgain");
                 break;
-            case SoloistStatus.Off or SoloistStatus.Blocked or SoloistStatus.Librespot:
+            case SoloistStatus.Off:
                 look.Stop();
                 ShowIntro();
                 break;

@@ -6,7 +6,11 @@ use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 
-use windows::core::HRESULT;
+use windows::core::{GUID, HRESULT, PCWSTR};
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW,
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CR_SUCCESS,
+};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::IO::DeviceIoControl;
 
@@ -19,6 +23,39 @@ pub fn open_device(path: &str, access: u32) -> io::Result<File> {
         .access_mode(access)
         .share_mode(SHARE_READ_WRITE)
         .open(path)
+}
+
+/// The interfaces of a class that are there now.
+pub fn interfaces(class: &GUID) -> Option<Vec<String>> {
+    const TRIES: usize = 5;
+    let which = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
+    // There can be more of them than a moment before.
+    for _ in 0..TRIES {
+        let mut length = 0;
+        // SAFETY: `length` is writable, and the class outlives the call.
+        let asked = unsafe {
+            CM_Get_Device_Interface_List_SizeW(&mut length, class, PCWSTR::null(), which)
+        };
+        if asked != CR_SUCCESS {
+            return None;
+        }
+        let mut list = vec![0; length as usize];
+        // SAFETY: the buffer is as long as is said.
+        let read =
+            unsafe { CM_Get_Device_Interface_ListW(class, PCWSTR::null(), &mut list, which) };
+        if read == CR_SUCCESS {
+            return Some(texts_of(&list));
+        }
+    }
+    None
+}
+
+/// Texts that each end with a zero.
+pub fn texts_of(list: &[u16]) -> Vec<String> {
+    let texts = list
+        .split(|unit| *unit == 0)
+        .filter(|text| !text.is_empty());
+    texts.map(String::from_utf16_lossy).collect()
 }
 
 /// Sends a control code, and gives how many bytes of `output` it filled.

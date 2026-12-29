@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::soloist::{Approval, SoloistOrder, SoloistProblem, SoloistStatus, SpotifySignIn};
+use super::soloist::{SoloistOrder, SoloistProblem, SoloistStatus};
 use super::tests::{run, Stage};
 use super::*;
 use crate::tasks::lock;
@@ -65,7 +65,6 @@ impl Stage {
         let short = orders.into_iter().map(|(_, order)| match order {
             SoloistOrder::Run { .. } => "run".to_owned(),
             SoloistOrder::Start { .. } => "start".to_owned(),
-            SoloistOrder::StartLibrespot(_) => "librespot".to_owned(),
             SoloistOrder::Stop => "stop".to_owned(),
             SoloistOrder::Say(text) => {
                 let said: Value = serde_json::from_str(&text).expect("JSON");
@@ -329,19 +328,6 @@ fn soloist_is_set_up_with_a_key() {
     assert_eq!(stage.client.soloist_status(), SoloistStatus::Off);
 }
 
-/// Where Spotify's page goes when the listener approves.
-fn approved(page: &str) -> String {
-    let page = url::Url::parse(page).expect("an address");
-    let state = page.query_pairs().find(|(name, _)| name == "state");
-    let state = state.expect("a state").1.into_owned();
-    format!("http://127.0.0.1:8898/login?code=abc&state={state}")
-}
-
-fn follow(stage: &Stage, address: String) -> Approval {
-    let client = Arc::clone(&stage.client);
-    stage.run(async move { client.follow_librespot(&address).await })
-}
-
 #[test]
 fn spotify_is_signed_out_of_until_its_player_is_set_up() {
     let stage = Stage::spotify();
@@ -419,119 +405,6 @@ fn another_song_picked_on_the_phone_is_shown_with_its_cover_once_back() {
     );
     let details = stage.client.track_details(TWO).expect("noted");
     assert_eq!(details.artwork_url, song.artwork_url);
-}
-
-fn with_librespot() -> Stage {
-    let stage = Stage::spotify();
-    stage.client.attach_player(Provider::Spotify, true);
-    stage.reply(
-        "accounts.spotify.com/api/token",
-        200,
-        r#"{"access_token":"fresh"}"#,
-    );
-    let page = stage.client.begin_librespot();
-    assert_eq!(follow(&stage, page.clone()), Approval::Waiting);
-    assert_eq!(follow(&stage, approved(&page)), Approval::Approved);
-    stage
-}
-
-#[test]
-fn an_account_that_librespot_is_blocked_for_stays_with_the_web_player() {
-    let stage = Stage::spotify();
-    stage.client.attach_player(Provider::Spotify, true);
-    stage.reply(
-        "accounts.spotify.com/api/token",
-        200,
-        r#"{"access_token":"fresh"}"#,
-    );
-    let address = approved(&stage.client.begin_librespot());
-    let client = Arc::clone(&stage.client);
-    let answer = stage
-        .start(async move { client.follow_librespot(&address).await })
-        .1;
-    stage.serve_requests();
-    assert_eq!(*lock(&answer), None);
-    stage.hear(&json!({ "type": "auth_state", "logged_in": false, "is_refused": true, "is_blocked": true }));
-    assert_eq!(*lock(&answer), Some(Approval::Blocked));
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Blocked);
-}
-
-#[test]
-fn librespot_is_turned_off_when_it_is_blocked_later() {
-    let stage = with_librespot();
-    stage.hear(&json!({ "type": "auth_state", "logged_in": false, "is_refused": true, "is_blocked": true }));
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Blocked);
-    stage.told();
-    stage.pick(TWO);
-    assert!(!stage.told().contains(&"play 2".to_owned()));
-}
-
-fn sign_in_of(order: &SoloistOrder) -> SpotifySignIn {
-    let SoloistOrder::StartLibrespot(start) = order else {
-        panic!("{order:?}")
-    };
-    start.sign_in.clone()
-}
-
-#[test]
-fn librespot_plays_once_it_is_approved_of() {
-    let stage = with_librespot();
-    let fresh = SpotifySignIn::Token("fresh".into());
-    assert_eq!(sign_in_of(&lock(&stage.world.soloist)[0].1), fresh);
-    assert_eq!(stage.told(), ["librespot"]);
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Starting);
-    stage.hear(&json!({ "type": "signed_in", "saved": "for later" }));
-    stage.hear(&json!({ "type": "auth_state", "logged_in": true }));
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Librespot);
-
-    let opened = stage.pick(ONE);
-    assert_eq!(stage.told(), ["play 1"]);
-    stage.follow(ONE, 0);
-    assert_eq!(lock(&opened).take().expect("an answer").problem, None);
-    stage.client.prepare_in_player(TWO);
-    assert_eq!(stage.told(), ["get_state", "prefetch 2"]);
-
-    // The next start of the app signs in with what librespot gave, which is not kept as it is.
-    let kept = fs::read(stage.folder.join("Librespot").join("sign-in.bin")).expect("kept");
-    assert!(!String::from_utf8_lossy(&kept).contains("later"));
-    let next = Stage::reopen(&stage);
-    next.client.attach_player(Provider::Spotify, true);
-    next.client.warm_up_player(Provider::Spotify);
-    let saved = SpotifySignIn::Saved("for later".into());
-    assert_eq!(sign_in_of(&lock(&next.world.soloist)[0].1), saved);
-
-    stage.client.sign_out(Provider::Spotify);
-    assert!(!stage.folder.join("Librespot").join("sign-in.bin").exists());
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Off);
-}
-
-#[test]
-fn librespot_is_not_used_when_it_is_refused() {
-    let stage = Stage::spotify();
-    let page = stage.client.begin_librespot();
-    let refused = approved(&page).replace("code=abc", "error=access_denied");
-    assert_eq!(follow(&stage, refused), Approval::Refused);
-    // An answer that was not asked for.
-    stage.client.begin_librespot();
-    assert_eq!(follow(&stage, approved(&page)), Approval::Refused);
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Off);
-
-    let stage = with_librespot();
-    stage.hear(&json!({ "type": "auth_state", "logged_in": false, "is_refused": true }));
-    assert_eq!(stage.client.soloist_status(), SoloistStatus::Failed);
-}
-
-#[test]
-fn a_song_librespot_cannot_play_is_not_waited_for() {
-    let stage = with_librespot();
-    stage.hear(&json!({ "type": "auth_state", "logged_in": true }));
-    stage.pick(ONE);
-    stage.told();
-    stage.hear(&json!({ "type": "play_failed", "message": "No key.", "is_refused": true }));
-    assert!(stage.log().contains("No key."));
-    // Nor are the ones after it, for a while.
-    stage.pick(TWO);
-    assert!(!stage.told().contains(&"play 2".to_owned()));
 }
 
 const PHONE: &str = "phone1";

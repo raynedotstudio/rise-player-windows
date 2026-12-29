@@ -17,13 +17,12 @@ use rise_core::lyrics::services::Service;
 use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
-    ChannelOrder, Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request,
-    Response, Shell, SignInLook, SoloistOrder,
+    ChannelOrder, Client, DirectOrder, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent,
+    Request, Response, Shell, SignInLook, SoloistOrder,
 };
 use rise_core::streaming::model::Provider;
 use rise_core::tasks::Task;
 use rise_http::{ChannelHappened, Http};
-use rise_librespot::{Happened as LibrespotHappened, Librespot};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -33,7 +32,7 @@ use crate::abi::{
 };
 use crate::call::Args;
 use crate::system;
-use crate::system::{Browser, Happened, Soloist, SoloistHappened};
+use crate::system::{Browser, Direct, DirectTell, Happened, Soloist, SoloistHappened};
 
 /// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
 /// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
@@ -169,7 +168,7 @@ struct Platform {
     keeps_secrets: bool,
     browser: Option<Browser>,
     soloist: Soloist,
-    librespot: Librespot,
+    direct: Direct,
     client: Arc<OnceLock<Weak<Client>>>,
 }
 
@@ -263,18 +262,19 @@ impl Shell for Platform {
     }
 
     fn soloist_order(&self, id: u64, order: &SoloistOrder) {
-        // One of the two plays at a time.
-        match order {
-            SoloistOrder::StartLibrespot(start) => {
-                self.soloist.order(&SoloistOrder::Stop, Box::new(|_| {}));
-                self.librespot.start(start.clone());
-                return;
-            }
-            SoloistOrder::Say(command) if self.librespot.say(command) => return,
-            SoloistOrder::Start { .. } | SoloistOrder::Stop => self.librespot.stop(),
-            _ => {}
-        }
         self.soloist.order(order, self.answer_to(id));
+    }
+
+    fn has_direct_player(&self) -> bool {
+        system::PLAYS_DIRECT
+    }
+
+    fn direct_order(&self, order: &DirectOrder) {
+        self.direct.order(order);
+    }
+
+    fn utc_offset(&self) -> Option<i32> {
+        system::utc_offset()
     }
 
     fn channel_order(&self, order: &ChannelOrder) {
@@ -455,16 +455,14 @@ pub unsafe extern "C" fn rise_client_open(
                 }
             }))
         };
-        let librespot = {
+        let direct = {
             let place = Arc::clone(&place);
-            Librespot::new(Arc::new(move |happened| {
+            let tell: DirectTell = Arc::new(move |song, event| {
                 if let Some(client) = place.get().and_then(Weak::upgrade) {
-                    match happened {
-                        LibrespotHappened::Said(message) => client.soloist_said(&message),
-                        LibrespotHappened::Lost => client.soloist_lost(None),
-                    }
+                    client.direct_said(song, event);
                 }
-            }))
+            });
+            Direct::new(&folder.join("PlayReady"), tell)
         };
         let platform = Platform {
             listener,
@@ -472,7 +470,7 @@ pub unsafe extern "C" fn rise_client_open(
             keeps_secrets,
             browser,
             soloist,
-            librespot,
+            direct,
             client: Arc::clone(&place),
         };
         let shared = Client::new(folder, cache_folder, Box::new(platform));
@@ -634,6 +632,7 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         // The services' own players, each in a web view of the shell's. What they play is told by
         // `rise_client_player_state`.
         "player.attach" => client.attach_player(a.get("provider")?, a.get("isAttached")?),
+        "player.ready" => client.ready_player(a.get("provider")?),
         "player.warmUp" => client.warm_up_player(a.get("provider")?),
         "player.pageLoaded" => client.player_page_loaded(a.get("provider")?, a.text("url")?),
         // `source` is the address of the page that said `message`, which is JSON as it was posted.
@@ -662,7 +661,6 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         // What the app has after the song that plays, for Spotify's other apps to show too.
         "spotify.setQueue" => client.set_spotify_queue(a.get("songs")?),
         "soloist.status" => return json_buffer(&client.soloist_status()),
-        "librespot.begin" => return json_buffer(&client.begin_librespot()),
         // Spotify's page with the listener's key. `soloist.lookAtKey` goes with it.
         "soloist.keyPage" => return json_buffer(&client.soloist_key_page()),
         "soloist.retry" => client.retry_soloist(),
@@ -1030,12 +1028,6 @@ impl Question<'_> {
             "spotify.playOn" => {
                 let id = text("id")?;
                 self.run(async move { c.play_spotify_on(&id).await })
-            }
-
-            // Whether the listener has approved of librespot, by where the page went.
-            "librespot.follow" => {
-                let address = text("address")?;
-                self.run(async move { c.follow_librespot(&address).await })
             }
 
             // What to do next, by what the page with the key has now.

@@ -59,6 +59,9 @@ public sealed partial class SettingsLibraryPage : UserControl
         DispatcherQueue.TryEnqueue(() => CdRippingExpander.StartBringIntoView());
     }
 
+    /// <summary>Stops following the library, which would otherwise keep the page for good.</summary>
+    internal void Close() => Unsubscribe(viewModel);
+
     private void Unsubscribe(PlayerViewModel previous)
     {
         previous.LibraryFolders.CollectionChanged -= OnLibraryFoldersChanged;

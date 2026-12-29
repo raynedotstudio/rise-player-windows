@@ -119,6 +119,10 @@ impl Magnetosphere {
         self.wait()?;
         let count = wanted.width as usize * wanted.height as usize;
         pixels.clear();
+        if pixels.capacity() < count {
+            // Growing it would take up to twice as much, and keep it.
+            *pixels = Vec::with_capacity(count);
+        }
         // SAFETY: there is room for `MOST_PIXELS`, which `ask` has seen to, and the other program
         // does not write before it is asked again.
         pixels.extend_from_slice(unsafe {

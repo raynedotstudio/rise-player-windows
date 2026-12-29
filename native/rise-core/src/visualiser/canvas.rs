@@ -42,11 +42,18 @@ fn place(x: i32, y: i32) -> Option<usize> {
 }
 
 impl Canvas {
+    /// Takes no memory until it is drawn on, as most presets have pictures of their own.
     pub fn new() -> Self {
         Self {
-            pixels: vec![BLACK; WIDTH * HEIGHT],
-            last: vec![BLACK; WIDTH * HEIGHT],
+            pixels: Vec::new(),
+            last: Vec::new(),
         }
+    }
+
+    /// To be called before anything is drawn.
+    pub fn prepare(&mut self) {
+        self.pixels.resize(WIDTH * HEIGHT, BLACK);
+        self.last.resize(WIDTH * HEIGHT, BLACK);
     }
 
     pub fn clear(&mut self) {

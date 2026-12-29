@@ -11,7 +11,9 @@ pub mod library;
 pub mod link;
 pub mod matcher;
 pub mod page;
+pub mod plays;
 pub mod resource;
+pub mod song;
 pub mod token;
 
 /// The side of a square cover asked for.

@@ -12,7 +12,9 @@ const APPLE: Provider = Provider::AppleMusic;
 const SPOTIFY: Provider = Provider::Spotify;
 const SONG: &str = "applemusic://song/1440";
 const TRACK: &str = "spotify:track:0123456789012345678901";
-const IDLE_MS: u64 = 180_000;
+const IDLE_MS: u64 = 40_000;
+const LOOK_AGAIN_MS: u64 = 10_000;
+const PAUSED_MS: u64 = 300_000;
 const WARM_UP_AFTER_MS: u64 = 700;
 const OTHER_AFTER_MS: u64 = 5_000;
 
@@ -385,11 +387,11 @@ fn only_the_player_in_use_stays_open() {
     stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
     stage.orders();
 
-    // The next song is one of Apple's, so its player is kept.
+    // The next song is one of Apple's, but that is a while away.
     stage.client.prepare_in_player(SONG);
-    assert_eq!(stage.orders(), [r#"prepare("1440")"#]);
-    assert_eq!(stage.pass(OTHER_AFTER_MS), 1);
     assert!(stage.orders().is_empty());
+    assert_eq!(stage.pass(OTHER_AFTER_MS), 1);
+    assert_eq!(stage.orders(), ["close"]);
 
     // Now it is Spotify's again.
     stage.client.prepare_in_player(TRACK);
@@ -397,14 +399,43 @@ fn only_the_player_in_use_stays_open() {
     stage.orders();
     stage.say(SPOTIFY, &loaded("2"));
     assert_eq!(answer(&opened).problem, None);
-    assert_eq!(stage.pass(OTHER_AFTER_MS), 1);
-    assert_eq!(stage.orders(), ["close"]);
+    stage.pass(OTHER_AFTER_MS);
+    stage.pass(LOOK_AGAIN_MS);
+    assert!(stage.orders().is_empty(), "another song comes next");
 
     // It is opened in time for a song of its own.
+    let at = |position: i64| json!({ "type": "state", "playing": true, "positionMs": position, "durationMs": 200_000 });
+    stage.say(SPOTIFY, &at(60_000));
     stage.client.prepare_in_player(SONG);
+    assert_eq!(stage.pass(LOOK_AGAIN_MS), 1);
+    assert!(stage.orders().is_empty(), "too soon");
+    stage.say(SPOTIFY, &at(180_000));
+    assert_eq!(stage.pass(LOOK_AGAIN_MS), 1);
     assert_eq!(stage.orders(), ["start https://music.apple.com/robots.txt"]);
     stage.say(APPLE, &json!({ "type": "ready", "authorized": true }));
     assert_eq!(stage.orders(), [r#"prepare("1440")"#]);
+}
+
+#[test]
+fn a_song_that_stays_paused_gives_up_its_view() {
+    let stage = Stage::playing();
+    stage.client.toggle_player(APPLE);
+    stage.client.toggle_player(APPLE);
+    stage.orders();
+    assert_eq!(stage.pass(PAUSED_MS), 1);
+    assert!(stage.orders().is_empty(), "it plays again");
+
+    stage.client.toggle_player(APPLE);
+    stage.orders();
+    let at = stage.client.player_state(APPLE).position;
+    assert_eq!(stage.pass(PAUSED_MS), 1);
+    assert_eq!(stage.orders(), ["close"]);
+    let state = stage.client.player_state(APPLE);
+    assert!(state.has_media && !state.is_playing);
+    assert_eq!(state.position, at);
+    // Playing it opens the page again.
+    stage.client.toggle_player(APPLE);
+    assert_eq!(stage.orders(), ["start https://music.apple.com/robots.txt"]);
 }
 
 #[test]

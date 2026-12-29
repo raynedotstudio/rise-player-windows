@@ -16,8 +16,9 @@ pub struct RiseVideoLoop {
     decoder: Mutex<decoder::Decoder>,
 }
 
-/// Opens the video file in `data` (an MP4), which is copied. Writes its size in pixels and the
-/// handle, to be released with `rise_video_loop_close`. Blocks while the file is examined.
+/// Opens the video file in `data` (an MP4), which is copied. Writes the size its frames are given in,
+/// which is half a large video's own, and the handle, to be released with `rise_video_loop_close`.
+/// Blocks while the file is examined.
 ///
 /// # Safety
 /// `data` must be valid for `len` bytes; the out-parameters writable.
@@ -152,6 +153,8 @@ mod decoder {
 
     /// More pixels than any motion artwork; a file that claims more is not one.
     const MOST_PIXELS: u32 = 4096 * 4096;
+    /// Larger videos are given at half their size. Motion art is shown small, or faded.
+    const MOST_SHOWN_PIXELS: u32 = 800 * 800;
     /// Reads without a frame in a row before a file is given up on. A decoder needs a few to start.
     const MOST_EMPTY_READS: u32 = 256;
 
@@ -218,6 +221,7 @@ mod decoder {
     pub(super) struct Decoder {
         reader: IMFSourceReader,
         layout: Layout,
+        /// Of the video; what is given may be half of it.
         size: (u32, u32),
         _platform: Platform,
     }
@@ -260,7 +264,16 @@ mod decoder {
         }
 
         pub(super) fn size(&self) -> (u32, u32) {
-            self.size
+            let (width, height) = self.size;
+            if self.is_halved() {
+                (width / 2, height / 2)
+            } else {
+                (width, height)
+            }
+        }
+
+        fn is_halved(&self) -> bool {
+            self.size.0 * self.size.1 > MOST_SHOWN_PIXELS && self.size.0.min(self.size.1) > 1
         }
 
         pub(super) fn next(&mut self, pixels: &mut [u8]) -> FfiResult<i64> {
@@ -331,6 +344,7 @@ mod decoder {
                     l.width as usize,
                     l.height as usize,
                     l.colours,
+                    self.is_halved(),
                     pixels,
                 );
                 buffer.Unlock()?;

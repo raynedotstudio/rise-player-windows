@@ -4,8 +4,7 @@
     xmlns:local="using:Rise.App.Player">
 
     <ResourceDictionary.MergedDictionaries>
-        <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-
+        <!-- The controls' own styles are in App.xaml. A second copy here would take several megabytes. -->
         <ResourceDictionary Source="ms-appx:///Player/Controls/ContentUnavailableView_themeresources.xaml" />
         <ResourceDictionary Source="ms-appx:///Player/Controls/ContentUnavailableView.xaml" />
         <ResourceDictionary Source="ms-appx:///Player/Controls/OpacityMaskView.xaml" />

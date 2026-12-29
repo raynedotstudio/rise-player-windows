@@ -7,6 +7,9 @@ mod catalog;
 mod connect;
 mod details;
 mod devices;
+mod direct;
+#[cfg(test)]
+mod direct_tests;
 mod extensions;
 mod fused;
 #[cfg(test)]
@@ -45,6 +48,7 @@ use serde::{Deserialize, Serialize};
 pub use catalog::{AlbumSongs, ArtistStart, SearchCategory};
 pub use connect::{ChannelOrder, SpotifyDevice};
 pub use details::TrackDetails;
+pub use direct::{DirectEvent, DirectOrder, DirectSong};
 pub use extensions::Offered;
 pub use fused::{FusedSongs, LibraryStatus};
 pub use home::{Feed, HomeTitles, Notice, Tab};
@@ -56,9 +60,7 @@ pub use playback::{DirectStream, OpenedStream, StreamFailure, StreamInfo, YtDlpI
 pub use recommend::Seed;
 pub use sessions::Session;
 pub use sign_in::{SignInLook, SignInPage, SignInStage, SignInStep};
-pub use soloist::{
-    Approval, LibrespotStart, SoloistOrder, SoloistProblem, SoloistStatus, SpotifySignIn,
-};
+pub use soloist::{SoloistOrder, SoloistProblem, SoloistStatus};
 pub use soloist_key::{KeyPage, KeyStage, KeyStep, TermsBlock, TermsPart};
 pub use updates::Release;
 pub use web_player::{NowPlaying, Order, PlayerEvent, PlayerOpened, PlayerProblem, PlayerSettings};
@@ -208,6 +210,7 @@ pub struct Client {
     apple_player: web_player::Player,
     spotify_player: web_player::Player,
     soloist: soloist::Soloist,
+    direct: direct::Direct,
     signing_in: Mutex<sign_in::SignIn>,
     first_service: Mutex<Option<Provider>>,
     folder: PathBuf,
@@ -273,6 +276,7 @@ impl Client {
             apple_player: web_player::Player::new(Provider::AppleMusic),
             spotify_player: web_player::Player::new(Provider::Spotify),
             soloist: soloist::Soloist::default(),
+            direct: direct::Direct::default(),
             signing_in: Mutex::default(),
             first_service: Mutex::default(),
             folder,

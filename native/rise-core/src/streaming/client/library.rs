@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use url::Url;
 
 use super::net::Request;
 use super::{Answer, Client, Failure, SearchCategory};
@@ -282,9 +283,13 @@ impl Client {
         (file.len() <= most).then_some(file)
     }
 
-    /// The whole video of a motion cover, from the playlist of one of its streams.
+    /// The whole video of a motion cover, from the playlist of one of its streams or its own address.
     pub async fn artwork_file(&self, playlist: &str) -> Result<Vec<u8>, Failure> {
         let missing = || Failure::Unreadable("The video could not be downloaded.".into());
+        if is_video_file(playlist) {
+            let video = self.download(playlist.to_owned(), MOST_VIDEO_BYTES).await;
+            return video.ok_or_else(missing);
+        }
         let request = Request::get(playlist).at_most(MOST_PLAYLIST_BYTES);
         let list = self.net.public(request).await.ok_or_else(missing)?;
         let list = String::from_utf8_lossy(&list);
@@ -293,4 +298,9 @@ impl Client {
         let video = self.download(url, MOST_VIDEO_BYTES).await;
         video.ok_or_else(missing)
     }
+}
+
+/// Spotify gives its videos as files, where Apple gives playlists.
+fn is_video_file(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| url.path().ends_with(".mp4"))
 }

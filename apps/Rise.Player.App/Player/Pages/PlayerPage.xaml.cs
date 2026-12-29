@@ -1539,6 +1539,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     public static Visibility WhenNamed(string? name) => (!string.IsNullOrEmpty(name)).ToVisibility();
 
+    // Takes the lyrics off the page, for when the window is about to close.
+    internal void CloseSidebar() => sidebar.SetActive(false);
+
     public void Dispose()
     {
         timer.Stop();

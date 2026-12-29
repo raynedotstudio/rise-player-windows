@@ -27,7 +27,7 @@ internal interface ICoverVideo : IDisposable
 }
 
 /// <summary>
-/// Plays Apple's motion art with the shared core's small decoder. The file is a megabyte or so, so it is fetched once
+/// Plays Apple's and Spotify's motion art with the shared core's small decoder. The file is a megabyte or so, so it is fetched once
 /// and kept, where the system's player would fetch it again on every round. <see cref="AnimatedCover"/> plays what this
 /// cannot, for about three times the memory.
 /// </summary>
@@ -55,7 +55,8 @@ internal sealed class LoopingCover : ICoverVideo
     }
 
     /// <summary>Whether to try <paramref name="source"/> here first.</summary>
-    internal static bool CanPlay(Uri source) => source.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+    internal static bool CanPlay(Uri source) => source.IsAbsoluteUri &&
+        (source.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) || source.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
 
     public ImageSource? Picture => picture;
 

@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.ApplicationModel;
 using Windows.System;
 
@@ -31,6 +32,8 @@ public sealed partial class SettingsGeneralPage : UserControl
         try
         {
             StartInContentHubToggle.IsOn = Preferences.StartInContentHub;
+            // Shows what was picked for this PC when nothing has been chosen.
+            ComboBoxTagHelper.SelectByTag(PerformanceCombo, PerformancePlan.Current.Name, selectFirstWhenMissing: true);
             NoticePositionCard.IsAtBottom = Preferences.NoticeAtBottom;
             NoticeTimeoutBox.Value = Preferences.NoticeTimeoutSeconds;
             ShowRecentToggle.IsOn = Preferences.ShowRecentMedia;
@@ -48,6 +51,12 @@ public sealed partial class SettingsGeneralPage : UserControl
     {
         if (initializing) return;
         Preferences.StartInContentHub = StartInContentHubToggle.IsOn;
+    }
+
+    private void OnPerformanceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (initializing || PerformanceCombo.SelectedItem is not ComboBoxItem { Tag: string choice }) return;
+        PlayerSettingsStore.Instance.Put(SettingKey.AppPerformance, choice);
     }
 
     private void OnNoticePositionChanged(object sender, EventArgs e)

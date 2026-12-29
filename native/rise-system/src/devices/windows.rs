@@ -10,13 +10,11 @@ use rise_core::devices::DeviceDescriptor;
 
 use windows::core::{w, GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Device_Interface_ListW,
-    CM_Get_Device_Interface_List_SizeW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
+    CM_Get_DevNode_PropertyW, CM_Get_Device_IDW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
     CM_Locate_DevNodeW, CM_Register_Notification, CM_Request_Device_EjectW,
-    CM_Unregister_Notification, CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_LOCATE_DEVNODE_NORMAL,
-    CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA, CM_NOTIFY_FILTER, CM_NOTIFY_FILTER_0,
-    CM_NOTIFY_FILTER_0_2, CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CR_SUCCESS, HCMNOTIFICATION,
-    PNP_VETO_TYPE,
+    CM_Unregister_Notification, CM_LOCATE_DEVNODE_NORMAL, CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA,
+    CM_NOTIFY_FILTER, CM_NOTIFY_FILTER_0, CM_NOTIFY_FILTER_0_2,
+    CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CR_SUCCESS, HCMNOTIFICATION, PNP_VETO_TYPE,
 };
 use windows::Win32::Devices::PortableDevices::{
     IPortableDevice, IPortableDeviceContent, IPortableDeviceKeyCollection,
@@ -50,7 +48,7 @@ use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
 use super::files::Files;
 use super::{disk_in, signs_of, usb_identity_in, About, Disk, Portable, Seen, UsbIdentity};
-use crate::win::{control, open_device, text_of};
+use crate::win::{control, interfaces, open_device, text_of, texts_of};
 
 const GENERIC_READ_WRITE: u32 = 0xC000_0000;
 const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
@@ -129,39 +127,6 @@ unsafe extern "system" fn rung(
     // It must not unwind into Windows.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(ring));
     0
-}
-
-/// The interfaces of a class that are there now.
-fn interfaces(class: &GUID) -> Option<Vec<String>> {
-    const TRIES: usize = 5;
-    let which = CM_GET_DEVICE_INTERFACE_LIST_PRESENT;
-    // There can be more of them than a moment before.
-    for _ in 0..TRIES {
-        let mut length = 0;
-        // SAFETY: `length` is writable, and the class outlives the call.
-        let asked = unsafe {
-            CM_Get_Device_Interface_List_SizeW(&mut length, class, PCWSTR::null(), which)
-        };
-        if asked != CR_SUCCESS {
-            return None;
-        }
-        let mut list = vec![0; length as usize];
-        // SAFETY: the buffer is as long as is said.
-        let read =
-            unsafe { CM_Get_Device_Interface_ListW(class, PCWSTR::null(), &mut list, which) };
-        if read == CR_SUCCESS {
-            return Some(texts_of(&list));
-        }
-    }
-    None
-}
-
-/// Texts that each end with a zero.
-fn texts_of(list: &[u16]) -> Vec<String> {
-    let texts = list
-        .split(|unit| *unit == 0)
-        .filter(|text| !text.is_empty());
-    texts.map(String::from_utf16_lossy).collect()
 }
 
 /// The devices whose files Windows gives, and the drives that are plugged in over USB. Windows also

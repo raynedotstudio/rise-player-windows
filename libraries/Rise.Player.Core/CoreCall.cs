@@ -77,7 +77,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ExtensionRemoval>),
         typeof(NamedConverter<ExtensionRuntime>),
         typeof(NamedConverter<SearchCategory>),
-        typeof(NamedConverter<LibrespotApproval>),
         typeof(NamedConverter<ServicePlayerProblem>),
         typeof(NamedConverter<SidebarEdit>),
         typeof(NamedConverter<SoloistKeyStage>),
@@ -176,7 +175,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(SongGroupDto[]))]
 [JsonSerializable(typeof(PlayerEventDto))]
 [JsonSerializable(typeof(PlayerOrderDto))]
-[JsonSerializable(typeof(LibrespotApproval))]
 [JsonSerializable(typeof(PlayerSettingsDto))]
 [JsonSerializable(typeof(ServicePlayerOpened))]
 [JsonSerializable(typeof(SidebarEdit))]

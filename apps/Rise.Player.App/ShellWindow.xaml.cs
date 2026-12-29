@@ -139,6 +139,10 @@ public sealed partial class ShellWindow : Window
         captionTimer.Tick += (_, _) => UpdateTitleBarVisibility();
         ShowPage();
         VisibilityChanged += (_, args) => UpdateWindowActiveState(args.Visible);
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated) MemoryTrimmer.OnLeftFront();
+        };
         Closed += OnClosed;
     }
 
@@ -557,8 +561,10 @@ public sealed partial class ShellWindow : Window
     }
 
     /// <summary>Called once launch routing (including any open-with media) has been started.</summary>
-    public void CompleteStartup()
+    /// <param name="opensHub">Whether the hub opens next.</param>
+    public void CompleteStartup(bool opensHub = false)
     {
+        hubOpening = opensHub;
         if (PlayerSettingsStore.Instance.Choice(SettingKey.WindowOpenAs) == "Maximised" && AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.Maximize();
         startupComplete = true;
@@ -644,6 +650,7 @@ public sealed partial class ShellWindow : Window
     {
         EnsureContentHub();
         contentHubOpen = true;
+        hubOpening = false;
         _ = ViewModel.RefreshDiscAvailabilityAsync();
         ShowPage();
     }
@@ -670,6 +677,15 @@ public sealed partial class ShellWindow : Window
         return homePage;
     }
 
+    // The hub has a home page of its own, so this one is only kept while the hub is closed.
+    private void CloseHomePage()
+    {
+        if (homePage is null || homeExiting || pageAnimating) return;
+        if (ReferenceEquals(PageHost.Content, homePage)) PageHost.Content = LoadingRing;
+        homePage.Close();
+        homePage = null;
+    }
+
     private WelcomePage EnsureWelcomePage()
     {
         if (welcomePage is not null) return welcomePage;
@@ -689,6 +705,9 @@ public sealed partial class ShellWindow : Window
         contentHubOpen = false;
         ShowPage();
     }
+
+    // Set while the hub is about to open, so that no other page is made only to be covered.
+    private bool hubOpening;
 
     internal void OpenContentHubAtStartup() => DispatcherQueue.TryEnqueue(OpenContentHub);
 
@@ -754,8 +773,19 @@ public sealed partial class ShellWindow : Window
         storyboard.Play();
     }
 
+    // Nothing of the hub can be seen once now playing has slid over it. WinUI goes on keeping everything it takes to draw
+    // it until it is collapsed.
+    private bool hubCovered;
+
+    private void CoverHub(bool covered)
+    {
+        hubCovered = covered;
+        if (contentHubOpen && !inShellSettingsOpen) ContentHubHost.Visibility = (!covered).ToVisibility();
+    }
+
     private void LeaveNowPlaying()
     {
+        CoverHub(false);
         nowPlayingOpen = false;
         nowPlayingFromHub = false;
         // The hub comes into view as the player slides away, so its lists are filled before that starts.
@@ -813,6 +843,7 @@ public sealed partial class ShellWindow : Window
             if (nowPlayingStoryboard != storyboard) return;
             nowPlayingStoryboard = null;
             ResetNowPlayingVisual();
+            CoverHub(nowPlayingOpen);
         };
         storyboard.Play();
     }
@@ -887,14 +918,16 @@ public sealed partial class ShellWindow : Window
         var black = ViewModel.IsFullScreen && !musicAcrylic;
         WindowBackground.Visibility = (!black).ToVisibility();
         WindowLayout.Background = black ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : null;
+        var hubShown = contentHubOpen && !inShellSettingsOpen;
+        if (hubShown) CloseHomePage();
         object targetPage = inShellSettingsOpen && inShellSettingsHost != null ? inShellSettingsHost
             : ViewModel.HasMedia ? playerPage
             : !startupComplete || ViewModel.IsBusy ? LoadingRing
             : !PlayerSettingsStore.Instance.HasSeenWelcome ? EnsureWelcomePage()
+            : hubShown || hubOpening ? LoadingRing
             : EnsureHomePage();
         // The hub replaces the page host while it is open. Its page content is left in place so it is restored on close.
-        var hubShown = contentHubOpen && !inShellSettingsOpen;
-        ContentHubHost.Visibility = hubShown ? Visibility.Visible : Visibility.Collapsed;
+        ContentHubHost.Visibility = (hubShown && !hubCovered).ToVisibility();
         RestingList.SetCovered(hubShown && !nowPlayingOpen ? null : contentHub);
         PageHost.Visibility = hubShown ? Visibility.Collapsed : Visibility.Visible;
         HandOverSidebar();
@@ -1377,13 +1410,35 @@ public sealed partial class ShellWindow : Window
     // Closing stops a device's firmware update, so the window stays open while the user is asked.
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        var leaving = ContentHubView.ConfirmLeaveDeviceAsync();
-        if (leaving is { IsCompletedSuccessfully: true, Result: true }) return;
         args.Cancel = true;
+        if (isLeaving) return;
+        var leaving = ContentHubView.ConfirmLeaveDeviceAsync();
         ViewModel.Run(async () =>
         {
-            if (await leaving) Close();
+            if (!await leaving || isLeaving) return;
+            isLeaving = true;
+            try { await LetGoOfPicturesAsync(); }
+            finally { Close(); }
         });
+    }
+
+    private bool isLeaving;
+
+    // What the lyrics draw with is given back by the garbage collector. Once the window is gone so is the compositor, and
+    // giving something back to it then ends the app as a crash. So it is done while the window is only hidden.
+    private async Task LetGoOfPicturesAsync()
+    {
+        // WinUI lets go of a visual when it next draws, which it does not do for a hidden window.
+        var frames = TimeSpan.FromMilliseconds(50);
+        playerPage.CloseSidebar();
+        contentHub?.SetOwnsSidebar(false);
+        await Task.Delay(frames);
+        AppWindow.Hide();
+        await Task.WhenAny(Task.Run(() =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }), Task.Delay(TimeSpan.FromSeconds(1)));
     }
 
     private void OnClosed(object sender, WindowEventArgs args)

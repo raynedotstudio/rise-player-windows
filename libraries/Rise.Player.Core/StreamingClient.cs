@@ -510,13 +510,6 @@ public sealed class StreamingClient : IDisposable
     /// <summary>Starts it unless it runs already.</summary>
     public void RetrySoloist() => Do("soloist.retry", null);
 
-    /// <summary>The page where the listener approves of librespot, which plays instead of Soloist from then on.</summary>
-    public string BeginLibrespot() => client.Call("librespot.begin", null, Json.String)!;
-
-    /// <summary>To be told each address that the page goes to.</summary>
-    public Task<LibrespotApproval> FollowLibrespotAsync(string address, CancellationToken cancellationToken = default) =>
-        AskAsync("librespot.follow", With("address", address), Json.LibrespotApproval, cancellationToken);
-
     /// <summary>Goes back to the web player, and forgets the key and the sign-in.</summary>
     public void ForgetSoloist() => Do("soloist.forget", null);
 

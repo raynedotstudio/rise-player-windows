@@ -3673,6 +3673,24 @@ Song by {1}</value>
   <data name="Settings_WindowOpenAs_Maximised.Content" xml:space="preserve">
     <value>Maximised</value>
   </data>
+  <data name="Settings_SectionPerformance.Text" xml:space="preserve">
+    <value>Performance</value>
+  </data>
+  <data name="Settings_Performance.Header" xml:space="preserve">
+    <value>Performance mode</value>
+  </data>
+  <data name="Settings_Performance.Description" xml:space="preserve">
+    <value>Aggressive saves the most memory and processor time, and shows still covers instead of moving ones on album and artist pages. Maximum performance keeps almost everything ready. Rise picks one to suit this PC until you choose.</value>
+  </data>
+  <data name="Settings_Performance_Aggressive.Content" xml:space="preserve">
+    <value>Aggressive</value>
+  </data>
+  <data name="Settings_Performance_Balanced.Content" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="Settings_Performance_Maximum.Content" xml:space="preserve">
+    <value>Maximum performance</value>
+  </data>
   <data name="Settings_CheckForUpdates.Header" xml:space="preserve">
     <value>Check for updates</value>
   </data>

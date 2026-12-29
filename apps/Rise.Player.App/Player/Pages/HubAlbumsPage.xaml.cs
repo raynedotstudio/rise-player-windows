@@ -15,7 +15,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
+public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPage
 {
     // Raised when an album card is clicked; the host opens the album page.
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
@@ -38,6 +38,8 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
 
     public bool IsLibraryEmpty => hub.IsEmpty;
     public event EventHandler? EmptyStateChanged { add => hub.EmptyStateChanged += value; remove => hub.EmptyStateChanged -= value; }
+
+    void IHubPage.Close() => hub.Close();
 
     internal HubAlbumsPage(IContentHubHost viewModel, IPlayerSettings settings)
     {

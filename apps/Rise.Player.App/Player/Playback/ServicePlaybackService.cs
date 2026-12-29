@@ -37,6 +37,9 @@ internal abstract class ServicePlaybackService :
 
     public abstract bool Plays(string path);
 
+    /// <summary>Has Windows get ready for the first song, without opening a player.</summary>
+    public void Ready() => _ = Task.Run(Player.Ready);
+
     // Reading the sign-in can mean decrypting it.
     public void WarmUp() => _ = Task.Run(Player.WarmUp);
 

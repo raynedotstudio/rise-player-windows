@@ -10,13 +10,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Controls;
 using Rise.App.Player.Extensions;
+using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
-public sealed partial class SettingsView : UserControl
+public sealed partial class SettingsView : UserControl, IHubPage
 {
     private readonly Action<ElementTheme> onThemeChanged;
     private readonly IPlayerSettings preferences = PlayerSettingsStore.Instance;
@@ -65,6 +66,8 @@ public sealed partial class SettingsView : UserControl
         SettingsTokenView.SelectedItem = segments[0];
         ShowPage(segments[0].Page);
     }
+
+    void IHubPage.Close() => libraryPage?.Close();
 
     private SettingsGeneralPage GeneralPage => generalPage ??= Ready(
         new SettingsGeneralPage { ViewModel = ViewModel, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());

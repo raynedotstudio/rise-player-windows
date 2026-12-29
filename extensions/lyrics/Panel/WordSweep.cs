@@ -16,6 +16,7 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
 {
     // How far the sweep may stray from the song before it is set off again.
     private const double DriftMs = 60;
+    private const double PlacesPerSecond = 30;
 
     private TextBlock? block;
     private SpriteVisual? light;
@@ -53,7 +54,9 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
     {
         if (block is not null) ElementCompositionPreview.SetElementChildVisual(block, null);
         block = null;
-        light?.Dispose();
+        // WinUI takes the light off the word only when it next draws, and a light that is disposed by then ends the app.
+        // So it is emptied and left to the garbage collector.
+        if (light is not null) light.Brush = null;
         shape?.Dispose();
         gradient?.Dispose();
         light = null;
@@ -92,7 +95,9 @@ internal sealed class WordSweep(Windows.UI.Color colour, double softEdge)
         else gradient.EndPoint = start;
         if (!isMoving) return;
         using var move = gradient.Compositor.CreateVector2KeyFrameAnimation();
-        using var steady = gradient.Compositor.CreateLinearEasingFunction();
+        // Windows draws the panel again for each place the edge has been, on a fast screen far more often than such a soft
+        // edge needs.
+        using var steady = gradient.Compositor.CreateStepEasingFunction(Math.Max(1, (int)Math.Round(time.TotalSeconds * PlacesPerSecond)));
         move.InsertKeyFrame(0, start);
         move.InsertKeyFrame(1, new Vector2((float)to, 0), steady);
         move.Duration = time;

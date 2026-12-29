@@ -99,6 +99,7 @@ impl Visualiser {
     /// Draws the next frame of an effect, for sound whose `bands` go from 0 to 1. Pixels are
     /// `0xAARRGGBB`, with the colour already multiplied by how solid it is.
     pub fn draw(&mut self, effect: &str, bands: &[f32; BANDS], output: &mut [u32]) {
+        self.canvas.prepare();
         if effect != self.effect {
             effect.clone_into(&mut self.effect);
             self.levels = Levels::default();

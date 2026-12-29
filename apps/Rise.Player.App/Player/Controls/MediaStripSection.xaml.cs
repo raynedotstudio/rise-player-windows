@@ -105,6 +105,13 @@ public sealed partial class MediaStripSection : UserControl
         set => SetValue(TextBrushProperty, value);
     }
 
+    /// <summary>How far along the strip is scrolled.</summary>
+    internal double Place
+    {
+        get => scrollViewer?.HorizontalOffset ?? 0;
+        set => VisualTreeHelpers.FindDescendant<ScrollViewer>(Strip)?.ChangeView(value, null, null, disableAnimation: true);
+    }
+
     private void OnStripItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is LibraryHubEntry entry) entry.OpenCommand?.Execute(null);

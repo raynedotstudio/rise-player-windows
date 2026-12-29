@@ -12,6 +12,8 @@ mod convert;
 mod devices;
 mod extensions;
 mod firmware;
+#[cfg(windows)]
+mod heap;
 mod hub;
 mod imaging;
 mod library;
@@ -28,6 +30,10 @@ mod web_player;
 
 pub use abi::{RiseBuffer, RiseStatus};
 pub use media::RiseMediaAction;
+
+#[cfg(windows)]
+#[global_allocator]
+static HEAP: heap::OwnHeap = heap::OwnHeap::new();
 
 /// Bumped whenever an export is removed or changes meaning; adding exports does not bump it.
 /// Shells compare it with the value they were built against and refuse to start on a mismatch.

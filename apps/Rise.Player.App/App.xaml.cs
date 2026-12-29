@@ -196,13 +196,13 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             return;
         }
 
-        window.CompleteStartup();
+        // First run shows the welcome in the shell, so the content hub waits until onboarding is done.
+        var opensHub = opening == null && PlayerSettingsStore.Instance.HasSeenWelcome && PlayerSettingsStore.Instance.StartInContentHub;
+        window.CompleteStartup(opensHub);
         _ = ArtworkCache.TidyLaterAsync();
         if (opening == null)
         {
-            // First run shows the welcome in the shell, so the content hub waits until onboarding is done.
-            if (PlayerSettingsStore.Instance.HasSeenWelcome && PlayerSettingsStore.Instance.StartInContentHub)
-                window.OpenContentHubAtStartup();
+            if (opensHub) window.OpenContentHubAtStartup();
 
             _ = LoadExtensionsDeferredAsync(window, delayMs: 250);
             return;

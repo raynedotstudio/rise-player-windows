@@ -205,10 +205,10 @@ public sealed partial class SongRowControl : UserControl
         ArtImage.Source = picture;
         ShowPlaceholder(false);
         if (picture.PixelWidth > 0) return;
-        picture.ImageFailed += (_, _) =>
+        LibraryHubController.WhenFailed(picture, this, static (row, failed) =>
         {
-            if (ReferenceEquals(ArtImage.Source, picture)) ShowPlaceholder(true);
-        };
+            if (ReferenceEquals(row.ArtImage.Source, failed)) row.ShowPlaceholder(true);
+        });
     }
 
     // An icon keeps what it was drawn from for as long as it has a glyph, seen or not.

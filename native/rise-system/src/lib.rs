@@ -4,6 +4,7 @@
 
 pub mod cd;
 pub mod devices;
+pub mod direct;
 pub mod folders;
 pub mod hearing;
 pub mod proxy;

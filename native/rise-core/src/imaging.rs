@@ -194,19 +194,23 @@ pub struct YuvColours {
     pub is_full_range: bool,
 }
 
-/// Converts a frame's picture to opaque, tightly packed BGRA. False when `dst` or the frame is too
-/// small for it, and then nothing is drawn.
+/// Converts a frame's picture to opaque, tightly packed BGRA. With `halve` it comes out half as wide
+/// and high, rounded down. False when `dst` or the frame is too small for it, and then nothing is
+/// drawn.
 pub fn nv12_to_bgra(
     frame: &Nv12Frame<'_>,
     width: usize,
     height: usize,
     colours: YuvColours,
+    halve: bool,
     dst: &mut [u8],
 ) -> bool {
+    let step = if halve { 2 } else { 1 };
+    let (out_width, out_height) = (width / step, height / step);
     let (stride, left, top) = (frame.stride, frame.left, frame.top);
-    if width == 0
-        || height == 0
-        || dst.len() / 4 / width < height
+    if out_width == 0
+        || out_height == 0
+        || dst.len() / 4 / out_width < out_height
         || (left + width).next_multiple_of(2) > stride
         || top + height > frame.coded_height
         || frame.data.len() < (frame.coded_height + (top + height).div_ceil(2)) * stride
@@ -237,17 +241,32 @@ pub fn nv12_to_bgra(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped to a byte.
     let byte = |value: i32| (value >> 16).clamp(0, 255) as u8;
 
-    for (row, out) in dst.chunks_exact_mut(width * 4).take(height).enumerate() {
-        let line = &bright[(top + row) * stride..][left..left + width];
-        let pairs = &colour[(top + row) / 2 * stride..][..stride];
-        for (x, (&y, out)) in line.iter().zip(out.chunks_exact_mut(4)).enumerate() {
-            let at = (left + x) & !1;
-            let (u, v) = (i32::from(pairs[at]) - 128, i32::from(pairs[at + 1]) - 128);
-            let y = (i32::from(y) - offset) * y_scale + 32768;
-            out[0] = byte(y + blue_u * u);
-            out[1] = byte(y - green_u * u - green_v * v);
-            out[2] = byte(y + red_v * v);
-            out[3] = 255;
+    let write = |out: &mut [u8], y: i32, pair: &[u8]| {
+        let (u, v) = (i32::from(pair[0]) - 128, i32::from(pair[1]) - 128);
+        let y = (y - offset) * y_scale + 32768;
+        out[0] = byte(y + blue_u * u);
+        out[1] = byte(y - green_u * u - green_v * v);
+        out[2] = byte(y + red_v * v);
+        out[3] = 255;
+    };
+
+    let rows = dst.chunks_exact_mut(out_width * 4).take(out_height);
+    for (row, out) in rows.enumerate() {
+        let row = top + row * step;
+        let line = &bright[row * stride..][left..left + width];
+        let pairs = &colour[row / 2 * stride..][..stride];
+        if halve {
+            // Each new pixel is the average of four.
+            let below = &bright[(row + 1) * stride..][left..left + width];
+            let blocks = line.chunks_exact(2).zip(below.chunks_exact(2));
+            for (x, (out, (a, b))) in out.chunks_exact_mut(4).zip(blocks).enumerate() {
+                let sum = [a[0], a[1], b[0], b[1]].map(i32::from).iter().sum::<i32>();
+                write(out, (sum + 2) / 4, &pairs[(left + x * 2) & !1..]);
+            }
+        } else {
+            for (x, (&y, out)) in line.iter().zip(out.chunks_exact_mut(4)).enumerate() {
+                write(out, i32::from(y), &pairs[(left + x) & !1..]);
+            }
         }
     }
     true
@@ -276,7 +295,7 @@ mod tests {
             top: 1,
         };
         let mut out = [0; 3 * 3 * 4];
-        assert!(nv12_to_bgra(&frame, 3, 3, colours, &mut out));
+        assert!(nv12_to_bgra(&frame, 3, 3, colours, false, &mut out));
         [out[0], out[1], out[2], out[3]]
     }
 
@@ -302,6 +321,27 @@ mod tests {
     }
 
     #[test]
+    fn a_halved_picture_averages_its_pixels() {
+        // Two rows of 4: a block of black and white, and one of white.
+        let mut data = vec![16, 235, 235, 235, 235, 16, 235, 235];
+        data.extend([128; 4]);
+        let frame = Nv12Frame {
+            data: &data,
+            stride: 4,
+            coded_height: 2,
+            left: 0,
+            top: 0,
+        };
+        let mut out = [0; 8];
+        assert!(!nv12_to_bgra(&frame, 4, 2, SD, true, &mut out[..7]));
+        assert!(nv12_to_bgra(&frame, 4, 2, SD, true, &mut out));
+        assert!((127..=129).contains(&out[0]), "{out:?}");
+        assert_eq!(out[4..], [255; 4]);
+        // Nothing is left of a picture one pixel high.
+        assert!(!nv12_to_bgra(&frame, 4, 1, SD, true, &mut out));
+    }
+
+    #[test]
     fn a_frame_too_small_for_its_picture_is_not_drawn() {
         let data = plain(16, 128, 128);
         let frame = Nv12Frame {
@@ -311,15 +351,15 @@ mod tests {
             left: 0,
             top: 0,
         };
-        assert!(!nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 64]));
+        assert!(!nv12_to_bgra(&frame, 4, 4, SD, false, &mut [0; 64]));
         let frame = Nv12Frame {
             data: &data,
             ..frame
         };
-        assert!(!nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 63]));
-        assert!(!nv12_to_bgra(&frame, 7, 4, SD, &mut [0; 256]));
-        assert!(!nv12_to_bgra(&frame, 4, 5, SD, &mut [0; 256]));
-        assert!(nv12_to_bgra(&frame, 4, 4, SD, &mut [0; 64]));
+        assert!(!nv12_to_bgra(&frame, 4, 4, SD, false, &mut [0; 63]));
+        assert!(!nv12_to_bgra(&frame, 7, 4, SD, false, &mut [0; 256]));
+        assert!(!nv12_to_bgra(&frame, 4, 5, SD, false, &mut [0; 256]));
+        assert!(nv12_to_bgra(&frame, 4, 4, SD, false, &mut [0; 64]));
     }
 
     use super::*;

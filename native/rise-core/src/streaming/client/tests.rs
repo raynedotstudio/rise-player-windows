@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::future::Future;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ type Reply = Box<dyn Fn(&Request) -> Option<(u16, String)> + Send>;
 pub(super) struct World {
     replies: Mutex<Vec<Reply>>,
     pub asked: Mutex<Vec<Request>>,
-    waiting: Mutex<VecDeque<(u64, Option<Request>)>>,
+    pub waiting: Mutex<VecDeque<(u64, Option<Request>)>>,
     pauses: AtomicUsize,
     abandoned: AtomicUsize,
     changes: Mutex<Vec<Provider>>,
@@ -27,6 +27,8 @@ pub(super) struct World {
     pub orders: Mutex<Vec<(u64, Provider, Order)>>,
     pub soloist: Mutex<Vec<(u64, SoloistOrder)>>,
     pub channel: Mutex<Vec<ChannelOrder>>,
+    pub has_direct: AtomicBool,
+    pub direct: Mutex<Vec<DirectOrder>>,
     pub events: Mutex<Vec<(Provider, PlayerEvent)>>,
     log: Mutex<Vec<String>>,
 }
@@ -69,6 +71,12 @@ impl Shell for FakeShell {
     }
     fn channel_order(&self, order: &ChannelOrder) {
         lock(&self.0.channel).push(order.clone());
+    }
+    fn has_direct_player(&self) -> bool {
+        self.0.has_direct.load(Ordering::SeqCst)
+    }
+    fn direct_order(&self, order: &DirectOrder) {
+        lock(&self.0.direct).push(order.clone());
     }
     fn player_event(&self, provider: Provider, event: &PlayerEvent) {
         lock(&self.0.events).push((provider, event.clone()));
@@ -997,6 +1005,9 @@ fn files_come_whole_or_not_at_all() {
 
     let video = run!(stage, |client| client.artwork_file(playlist));
     assert_eq!(video.as_deref(), Ok(&b"video"[..]));
+    let file = run!(stage, |client| client
+        .artwork_file("https://a.example/art/a.mp4?t=1"));
+    assert_eq!(file.as_deref(), Ok(&b"video"[..]));
     stage.reply("loop.m3u8", 200, "#EXTM3U\na.ts\nb.ts\n");
     let several = run!(stage, |client| client.artwork_file(playlist));
     assert!(several.is_err());

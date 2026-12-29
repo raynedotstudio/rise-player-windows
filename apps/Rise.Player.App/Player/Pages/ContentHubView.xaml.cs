@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Rise.Library.Native;
 using CommunityToolkit.WinUI.Animations;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -208,30 +209,6 @@ public sealed partial class ContentHubView : UserControl
             SidebarGrabber.ShowOnHover(PaneSplitter, pane, SavePaneWidth);
         Loaded -= OnFirstLoaded;
         SetMediaBarVisible(ShouldShowMediaBar());
-        MakePagesAhead();
-    }
-
-    // Makes the pages one at a time while the user is not doing anything, so that opening one for the first time does
-    // not wait for it to be made. They load what they show once they are opened.
-    private void MakePagesAhead()
-    {
-        var pages = new Queue<Action>(new Action[]
-        {
-            () => hubSongsPage ??= CreateSongsPage(),
-            () => hubAlbumsPage ??= CreateAlbumsPage(),
-            () => hubArtistsPage ??= CreateArtistsPage(),
-            () => hubPlaylistsPage ??= CreatePlaylistsPage(),
-            () => settingsView ??= CreateSettings(),
-        });
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(700);
-        timer.Tick += (_, _) =>
-        {
-            if (UserInput.Since < timer.Interval) return;
-            pages.Dequeue()();
-            if (pages.Count == 0) timer.Stop();
-        };
-        timer.Start();
     }
 
     private SettingsView CreateSettings() => new(playerViewModel, onThemeChanged, compactSidebar: false, showTitle: false);
@@ -1346,11 +1323,71 @@ public sealed partial class ContentHubView : UserControl
         if (hidden.Visibility == Visibility.Collapsed) HubPagesContainer.Children.Remove(hidden);
     }
 
+    // The sidebar's pages are large, and making one again can be felt. The last few stay for a while, so going between them is
+    // instant, and so do those that Back leads to. How many depends on the performance setting.
+    private static readonly TimeSpan PageKeptTime = TimeSpan.FromMinutes(3);
+    private readonly List<UserControl> recentPages = new();
+    private DispatcherQueueTimer? pageTimer;
+
+    private void ClosePagesSoon(FrameworkElement opened)
+    {
+        if (opened is UserControl page)
+        {
+            recentPages.Remove(page);
+            recentPages.Add(page);
+        }
+        if (pageTimer is null)
+        {
+            pageTimer = DispatcherQueue.CreateTimer();
+            pageTimer.IsRepeating = false;
+            pageTimer.Tick += (_, _) => CloseUnusedPages();
+        }
+        pageTimer.Stop();
+        if (!PerformancePlan.Current.ClosesPages) return;
+        pageTimer.Interval = PerformancePlan.Current.PageCloseDelay;
+        pageTimer.Start();
+    }
+
+    private void CloseUnusedPages()
+    {
+        // First all but the last few, and those as well if nothing else is opened for some time.
+        var isLast = pageTimer!.Interval == PageKeptTime;
+        var kept = isLast ? 0 : PerformancePlan.Current.PagesKept;
+        if (recentPages.Count > kept) recentPages.RemoveRange(0, recentPages.Count - kept);
+        if (!isLast)
+        {
+            pageTimer.Interval = PageKeptTime;
+            pageTimer.Start();
+        }
+        // Home covers the last page without closing it. A device's page is its extension's to close.
+        if (HomeContent.Visibility == Visibility.Visible && !IsDevicePageShown &&
+            !(HubFrame.Content is UserControl covered && recentPages.Contains(covered))) HubFrame.Content = null;
+        Close(ref hubSongsPage);
+        Close(ref hubAlbumsPage);
+        Close(ref hubArtistsPage);
+        Close(ref hubVideosPage);
+        Close(ref hubPlaylistsPage);
+        Close(ref settingsView);
+        if (hubExplorePage is { } explore && !IsInUse(explore)) explore.Rest();
+        MemoryTrimmer.TrimSoon();
+
+        bool IsInUse(UserControl page) => 
+            ReferenceEquals(HubFrame.Content, page) || hubBackStack.Contains(page) || recentPages.Contains(page);
+
+        void Close<T>(ref T? page) where T : UserControl, IHubPage
+        {
+            if (page is null || IsInUse(page)) return;
+            page.Close();
+            page = null;
+        }
+    }
+
     // Slides the incoming page in from the side it is navigating toward, with a fade.
     private void PlayPageTransition(FrameworkElement content, bool forward, LibraryHubEntry? backConnectedAlbum = null)
     {
         // Every page change ends here, so the page that has just gone can be freed.
         MemoryTrimmer.TrimSoon();
+        ClosePagesSoon(content);
         if (content is CollectionDetailsPage albumPage && forward && LibraryHubController.HasPendingAlbumArtAnimation())
         {
             content.Opacity = 1;

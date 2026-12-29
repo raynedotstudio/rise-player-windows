@@ -31,6 +31,13 @@ public sealed partial class StandaloneHomePage : UserControl
         Loaded += (_, _) => home.Refresh();
     }
 
+    /// <summary>Lets go of what outlives the page, so that it can be freed. It is not shown again.</summary>
+    internal void Close()
+    {
+        viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        HomeActionHost.Content = null;
+    }
+
     internal event EventHandler? SettingsRequested;
     internal event EventHandler? ContentHubRequested;
     internal event EventHandler<LibraryHubEntry>? ShowAlbumRequested;

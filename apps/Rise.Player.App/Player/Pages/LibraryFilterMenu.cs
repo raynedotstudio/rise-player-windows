@@ -41,8 +41,16 @@ internal sealed class LibraryFilterMenu
         // The library changes while the page is open, and with it what there is to filter by.
         flyout.Opening += (_, _) => Fill(flyout.Items);
         button.Flyout = flyout;
-        FavouritesStore.Changed += (_, _) => { if (onlyFavourites) changed(); };
+        FavouritesStore.Changed += OnFavouritesChanged;
         Sync();
+    }
+
+    /// <summary>Stops following the favourites, which would otherwise keep the page for good.</summary>
+    internal void Close() => FavouritesStore.Changed -= OnFavouritesChanged;
+
+    private void OnFavouritesChanged(object? sender, EventArgs e)
+    {
+        if (onlyFavourites) changed();
     }
 
     // Every video is on this device.

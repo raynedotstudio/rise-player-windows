@@ -49,10 +49,10 @@ internal sealed class CoverCollageAnimator
         compositor = ElementCompositionPreview.GetElementVisual(grid).Compositor;
         timer = grid.DispatcherQueue.CreateTimer();
         timer.Interval = Interval;
-        timer.Tick += (_, _) => Step();
+        timer.OnTick(this, static animator => animator.Step());
         driftTimer = grid.DispatcherQueue.CreateTimer();
         driftTimer.Interval = DriftStep;
-        driftTimer.Tick += (_, _) => Drift();
+        driftTimer.OnTick(this, static animator => animator.Drift());
         grid.Loaded += OnLoaded;
         grid.Unloaded += OnUnloaded;
         grid.EffectiveViewportChanged += OnMoved;

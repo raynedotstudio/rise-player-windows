@@ -172,6 +172,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     {
         loadCts?.Cancel();
         songsCts?.Cancel();
+        if (!IsLoaded) viewModel.LibraryIndexer.IndexChanged -= OnIndexChanged;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

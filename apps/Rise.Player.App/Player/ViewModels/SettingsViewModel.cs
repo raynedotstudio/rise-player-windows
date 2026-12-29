@@ -228,7 +228,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         SettingKey.PopOutSize, SettingKey.PopOutPlace, SettingKey.PopOutOnTop, SettingKey.PopOutKeepControls, SettingKey.PopOutShade,
         SettingKey.PopOutTrackText, SettingKey.PopOutSeekBar, SettingKey.PopOutSkipButtons, SettingKey.PopOutShuffle,
         SettingKey.PopOutRepeat, SettingKey.PopOutLyrics, SettingKey.PopOutQueue,
-        SettingKey.PlayerVisualiserFadeIn, SettingKey.PlayerVisualiserFadeOut,
+        SettingKey.PlayerVisualiserFadeIn, SettingKey.PlayerVisualiserFadeOut, SettingKey.AppPerformance,
     ];
 
     /// <summary>Restores the appearance preferences to their defaults. The view applies the theme to its root.</summary>

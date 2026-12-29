@@ -1207,8 +1207,9 @@ RiseStatus rise_settings_call(const RiseSettings *settings,
 // `url` must be a valid string argument; `out` writable.
 RiseStatus rise_streaming_parse_link(const char *url, RiseBuffer *out);
 
-// Opens the video file in `data` (an MP4), which is copied. Writes its size in pixels and the
-// handle, to be released with `rise_video_loop_close`. Blocks while the file is examined.
+// Opens the video file in `data` (an MP4), which is copied. Writes the size its frames are given in,
+// which is half a large video's own, and the handle, to be released with `rise_video_loop_close`.
+// Blocks while the file is examined.
 //
 // # Safety
 // `data` must be valid for `len` bytes; the out-parameters writable.

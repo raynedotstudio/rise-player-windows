@@ -3676,6 +3676,24 @@ n del dispositivo</value>
   <data name="Settings_WindowOpenAs_Maximised.Content" xml:space="preserve">
     <value>Maximizada</value>
   </data>
+  <data name="Settings_SectionPerformance.Text" xml:space="preserve">
+    <value>Rendimiento</value>
+  </data>
+  <data name="Settings_Performance.Header" xml:space="preserve">
+    <value>Modo de rendimiento</value>
+  </data>
+  <data name="Settings_Performance.Description" xml:space="preserve">
+    <value>Agresivo ahorra el máximo de memoria y procesador, y muestra portadas fijas en lugar de animadas en las páginas de álbumes y artistas. Máximo rendimiento lo mantiene casi todo listo. Rise elige uno adecuado para este PC hasta que elijas tú.</value>
+  </data>
+  <data name="Settings_Performance_Aggressive.Content" xml:space="preserve">
+    <value>Agresivo</value>
+  </data>
+  <data name="Settings_Performance_Balanced.Content" xml:space="preserve">
+    <value>Equilibrado</value>
+  </data>
+  <data name="Settings_Performance_Maximum.Content" xml:space="preserve">
+    <value>Máximo rendimiento</value>
+  </data>
   <data name="Settings_CheckForUpdates.Header" xml:space="preserve">
     <value>Buscar actualizaciones</value>
   </data>

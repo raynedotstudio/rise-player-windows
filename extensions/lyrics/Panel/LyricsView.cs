@@ -60,6 +60,8 @@ internal sealed partial class LyricsView
     private const double LongestWaitMs = 1000;
     private const double ShortestWaitMs = 8;
     private const int TrailingRows = 9;
+    // How far past the edges of the panel rows are kept ready.
+    private const double RowsReadyWithin = 240;
     private static readonly TimeSpan BrowsingLasts = TimeSpan.FromSeconds(4);
 
     private readonly ILyricsPanelHost host;
@@ -70,7 +72,7 @@ internal sealed partial class LyricsView
     private readonly DispatcherQueueTimer wake;
 
     private LyricsState state = LyricsState.Empty;
-    private readonly List<LyricRowView> rows = [];
+    private readonly List<LyricSlot> rows = [];
     private LyricStyle? style;
     private int current = -1;
     private bool isOpen;
@@ -104,15 +106,26 @@ internal sealed partial class LyricsView
         scroll.ScrollAnimationStarting += OnScrollStarting;
         scroll.ScrollCompleted += (_, e) =>
         {
-            if (e.CorrelationId == scrollId) scrollId = null;
+            if (e.CorrelationId != scrollId) return;
+            scrollId = null;
+            FillRows();
         };
         scroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse) Browse();
         }), handledEventsToo: true);
-        scroll.ViewChanged += (_, _) => PointJumpButton();
+        scroll.ViewChanged += (_, _) =>
+        {
+            PointJumpButton();
+            FillRows();
+        };
         scroll.SizeChanged += (_, _) => FitToHeight();
-        stack.SizeChanged += (_, _) => KeepCurrentInPlace();
+        stack.SizeChanged += (_, e) =>
+        {
+            if (e.PreviousSize.Width != e.NewSize.Width) MeasureRows();
+            KeepCurrentInPlace();
+            FillRows();
+        };
 
         Root.Loaded += (_, _) =>
         {
@@ -129,6 +142,8 @@ internal sealed partial class LyricsView
             if (Root.IsLoaded) return;
             WatchVisibility(null);
             UpdateDrawing();
+            // They are made again once the panel is back. Until then nothing of theirs should be left with the compositor.
+            foreach (var row in rows) row.Empty();
         };
     }
 
@@ -178,7 +193,7 @@ internal sealed partial class LyricsView
     {
         style = CreateStyle(host.Settings);
         ApplyColours(style);
-        foreach (var row in rows) row.Leave();
+        foreach (var row in rows) row.Empty();
         rows.Clear();
         stack.Children.Clear();
         stack.Spacing = host.Settings.LineSpacing;
@@ -188,27 +203,73 @@ internal sealed partial class LyricsView
 
         foreach (var row in state.Rows)
         {
-            LyricRowView view = row.Kind == LyricRowKind.Interlude ? new LyricInterludeView(row, style)
-                : row.Words.Count > 0 && style.WordSync ? new LyricWordsView(row, style)
-                : new LyricLineView(row, style);
-            if (view.Element is Button button)
-            {
-                button.Click += (_, _) => PlayFrom(row);
-                button.GotFocus += (_, _) =>
-                {
-                    if (button.FocusState == FocusState.Keyboard) Browse();
-                };
-            }
-            view.Place(distance: null, isBrowsing: false);
-            rows.Add(view);
-            stack.Children.Add(view.Element);
+            var look = style;
+            var slot = new LyricSlot(row, () => CreateRow(row, look));
+            rows.Add(slot);
+            stack.Children.Add(slot.Element);
         }
+        MeasureRows();
         stack.Children.Add(credits);
         FillCredits(style);
         FitToHeight();
         Draw();
         if (isEntrance) Enter();
         UpdateDrawing();
+    }
+
+    private LyricRowView CreateRow(LyricRow row, LyricStyle look)
+    {
+        LyricRowView view = row.Kind == LyricRowKind.Interlude ? new LyricInterludeView(row, look)
+            : row.Words.Count > 0 && look.WordSync ? new LyricWordsView(row, look)
+            : new LyricLineView(row, look);
+        if (view.Element is Button button)
+        {
+            button.Click += (_, _) => PlayFrom(row);
+            button.GotFocus += (_, _) =>
+            {
+                if (button.FocusState == FocusState.Keyboard) Browse();
+            };
+        }
+        return view;
+    }
+
+    // Gives the rows that are not made the height they will have.
+    private void MeasureRows()
+    {
+        if (style is not { } look || rows.Count == 0) return;
+        var width = stack.ActualWidth;
+        if (width <= 0) return;
+        var ruler = LyricLineView.CreateBlock(rows[0].Row, look);
+        foreach (var row in rows) row.Measure(ruler, look, width);
+    }
+
+    // Makes the rows that can be seen, or soon will be, and lets go of the others.
+    private void FillRows()
+    {
+        if (rows.Count == 0) return;
+        var height = scroll.ActualHeight;
+        if (!isOpen || height <= 0 || rows.Exists(static row => double.IsNaN(row.Height))) return;
+        var (from, to) = (scroll.VerticalOffset, scroll.VerticalOffset);
+        // On its way to the current line, everything up to there comes past.
+        if (IsTimed && !isBrowsing && current >= 0)
+        {
+            var target = 0.0;
+            for (var i = 0; i < current; i++) target += rows[i].Height + stack.Spacing;
+            (from, to) = (Math.Min(from, target), Math.Max(to, target));
+        }
+        from -= RowsReadyWithin;
+        to += height + RowsReadyWithin;
+        var top = stack.Padding.Top;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var bottom = top + row.Height;
+            // The current line is followed whether it is on screen or not, with the one before still fading.
+            var isNear = current >= 0 && i >= current - 1 && i <= current + 2;
+            if (isNear || (bottom >= from && top <= to)) row.Fill();
+            else if (row.View is { HasFocus: false }) row.Empty();
+            top = bottom + stack.Spacing;
+        }
     }
 
     private LyricStyle CreateStyle(LyricsSettings settings)
@@ -258,7 +319,7 @@ internal sealed partial class LyricsView
     {
         var isVisible = isOpen && Root.IsLoaded && watchedRoot is { IsHostVisible: true };
         // Only the dots of an interlude move with the beat.
-        var hasDots = current >= 0 && current < rows.Count && rows[current] is LyricInterludeView;
+        var hasDots = current >= 0 && current < rows.Count && rows[current].Row.Kind == LyricRowKind.Interlude;
         var shouldDraw = isVisible && IsTimed && (host.IsPlaying || (hasDots && pulse.Value > 0.01));
         meter.SetRunning(isVisible && hasDots && host.IsPlaying && CanAnimate);
         if (shouldDraw == isDrawing) return;
@@ -294,7 +355,7 @@ internal sealed partial class LyricsView
             if (active != current) return;
             UpdateDrawing();
         }
-        var next = current >= 0 ? rows[current].Update(position, beat, host.IsPlaying) : double.PositiveInfinity;
+        var next = current >= 0 ? rows[current].Fill().Update(position, beat, host.IsPlaying) : double.PositiveInfinity;
         if (current + 1 < rows.Count) next = Math.Min(next, rows[current + 1].Row.StartMs);
         if (!isDrawing) return;
         if (!host.IsPlaying) UpdateDrawing();
@@ -313,21 +374,22 @@ internal sealed partial class LyricsView
             return;
         }
         var isNextLine = current >= 0 && active == current + 1;
-        if (current >= 0) rows[current].Leave();
+        if (current >= 0) rows[current].View?.Leave();
         current = active;
         // A line that was just sung keeps its colour as it fades out past the top.
         if (!isNextLine || isBrowsing || !host.Settings.FadeInactiveLines) RestRows();
         PlaceRows();
+        FillRows();
         if (isBrowsing) return;
         StartScroll();
         if (!isNextLine) return;
-        for (var i = 1; i <= TrailingRows && current + i < rows.Count; i++) rows[current + i].Trail(i);
+        for (var i = 1; i <= TrailingRows && current + i < rows.Count; i++) rows[current + i].View?.Trail(i);
     }
 
     private void RestRows()
     {
         for (var i = 0; i < rows.Count; i++)
-            if (i != current) rows[i].Rest();
+            if (i != current) rows[i].View?.Rest();
     }
 
     private void PlaceRows()
@@ -338,7 +400,7 @@ internal sealed partial class LyricsView
     private void Enter()
     {
         var first = Math.Max(0, current - 2);
-        for (var i = first; i < rows.Count && i < first + 12; i++) rows[i].Enter(i - first);
+        for (var i = first; i < rows.Count && i < first + 12; i++) rows[i].Fill().Enter(i - first);
     }
 
     private void PlayFrom(LyricRow row)
@@ -406,6 +468,7 @@ internal sealed partial class LyricsView
         ShowJumpButton(browsing && current >= 0);
         if (browsing) scrollId = null;
         else StartScroll();
+        FillRows();
     }
 
     private static void Copy(string text)

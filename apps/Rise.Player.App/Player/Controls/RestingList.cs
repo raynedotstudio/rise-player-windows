@@ -17,8 +17,6 @@ namespace Rise.App.Player.Controls;
 /// </summary>
 public sealed class RestingList
 {
-    // A page left for less than this comes back as it was, with nothing to make again, which takes long enough to feel.
-    private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(12);
     // How far off the page a list on it can be and still have its cards, and their covers. It can come into view with
     // the next turns of the wheel.
     private const double NearCards = 1400;
@@ -50,7 +48,7 @@ public sealed class RestingList
         this.list = list;
         timer = list.DispatcherQueue.CreateTimer();
         timer.IsRepeating = false;
-        timer.Tick += (_, _) => Rest();
+        timer.OnTick(this, static resting => resting.Rest());
         list.Loaded += (_, _) => OnLoaded();
         list.EffectiveViewportChanged += (_, args) => OnMoved(args.BringIntoViewDistanceY);
         list.Unloaded += (_, _) => OnUnloaded();
@@ -140,7 +138,9 @@ public sealed class RestingList
             return;
         }
         isHidden = true;
-        timer.Interval = isAway ? QuietTime : FarTime;
+        if (!PerformancePlan.Current.RestsLists) return;
+        // A page left for less than this comes back as it was, with nothing to make again, which takes long enough to feel.
+        timer.Interval = isAway ? PerformancePlan.Current.ListRestDelay : FarTime;
         timer.Start();
     }
 
@@ -153,7 +153,7 @@ public sealed class RestingList
         if (isFarChanged) Update();
         if (wasNear == isNear) return;
         if (isNear) CardCovers.TakeBackIn(list);
-        else CardCovers.LetGoIn(list);
+        else if (PerformancePlan.Current.RestsLists) CardCovers.LetGoIn(list);
     }
 
     // The page has given the list something else to show, which replaces what was put aside.
@@ -165,7 +165,7 @@ public sealed class RestingList
             source = null;
             list.ClearValue(FrameworkElement.MinHeightProperty);
         }
-        if (isHidden) timer.Start();
+        if (isHidden && PerformancePlan.Current.RestsLists) timer.Start();
     }
 
     private void Rest()

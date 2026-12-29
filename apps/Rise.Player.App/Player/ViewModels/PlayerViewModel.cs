@@ -121,20 +121,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             if (engine is ISmartVolumePlayback levelled) levelled.SmartVolume = enabled;
     }
 
-    // Starts the player most likely to be used in the background, so the first open does not wait for it: the signed-in
-    // streaming service's, or else libmpv. With a service signed in, libmpv and its 30 MB wait for the first local file.
+    // Starts libmpv in the background, so the first open does not wait for it. With a streaming service signed in it waits
+    // for the first local file, and the service's player, which takes far more memory, for a song that is about to play.
     public void WarmPlayback()
     {
-        var isStreaming = StreamingSessionStore.First is not null;
-        // Each service's player takes a lot of memory, so with both signed in only the one that was used last is started.
-        var last = isStreaming
-            ? RecentlyPlayedStore.Load().Select(item => streamingPlayback.FirstOrDefault(engine => engine.Plays(item.Path))).FirstOrDefault(engine => engine is not null)
-            : null;
-        foreach (var engine in Engines)
-        {
-            if (isStreaming && (ReferenceEquals(engine, mediaPlayback) || (last is not null && !ReferenceEquals(engine, last)))) continue;
-            (engine as IPlaybackWarmUp)?.WarmUp();
-        }
+        if (StreamingSessionStore.First is null) (mediaPlayback as IPlaybackWarmUp)?.WarmUp();
+        foreach (var engine in streamingPlayback) (engine as ServicePlaybackService)?.Ready();
     }
 
     // Loads every installed extension off the UI thread, then refreshes bindings on the UI thread.

@@ -11,12 +11,8 @@ public enum SoloistStatus
     /// <summary>It waits to be picked in one of Spotify's apps.</summary>
     Pairing,
     Ready,
-    /// <summary>The same, with librespot instead, which Spotify had no part in.</summary>
-    Librespot,
     /// <summary>It does not run, although it should.</summary>
     Failed,
-    /// <summary>Turned off, as Spotify gives librespot no songs with this account.</summary>
-    Blocked,
 }
 
 /// <summary>A device of the listener's that Spotify can play on.</summary>
@@ -39,20 +35,6 @@ public enum SoloistProblem
     Download,
     /// <summary>The program does not run on this computer.</summary>
     Run,
-    /// <summary>The listener, or Spotify, did not approve of librespot.</summary>
-    Refused,
-    /// <summary>Spotify gives librespot no songs with this account.</summary>
-    Blocked,
-}
-
-/// <summary>How far the listener's approval of librespot is.</summary>
-public enum LibrespotApproval
-{
-    Waiting,
-    Approved,
-    Refused,
-    /// <summary>Spotify gives librespot no songs with this account.</summary>
-    Blocked,
 }
 
 /// <summary>

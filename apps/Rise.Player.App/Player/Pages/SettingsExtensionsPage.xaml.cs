@@ -34,9 +34,13 @@ public sealed partial class SettingsExtensionsPage : UserControl
         {
             AddPluginCard.Command = value.AddMpvPluginCommand;
             OpenPluginsFolderCard.Command = value.OpenMpvPluginsFolderCommand;
-            value.MpvPluginsChanged += (_, _) => RebuildMpvPlugins();
+            // Not while the page is away, which would keep it for good. The list is read again when it is next shown.
+            Loaded += (_, _) => value.MpvPluginsChanged += OnMpvPluginsChanged;
+            Unloaded += (_, _) => value.MpvPluginsChanged -= OnMpvPluginsChanged;
         }
     }
+
+    private void OnMpvPluginsChanged(object? sender, EventArgs e) => RebuildMpvPlugins();
 
     // Loads the list each time the page is shown, so it reflects installs and removals made elsewhere.
     internal void Refresh()

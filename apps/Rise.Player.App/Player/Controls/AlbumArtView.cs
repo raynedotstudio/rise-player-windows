@@ -195,10 +195,10 @@ public sealed partial class AlbumArtView : UserControl
         image.Source = picture;
         placeholder.Visibility = (picture is null).ToVisibility();
         if (picture is null || picture.PixelWidth > 0) return;
-        picture.ImageFailed += (_, _) =>
+        LibraryHubController.WhenFailed(picture, this, static (view, failed) =>
         {
-            if (ReferenceEquals(image.Source, picture)) placeholder.Visibility = Visibility.Visible;
-        };
+            if (ReferenceEquals(view.image.Source, failed)) view.placeholder.Visibility = Visibility.Visible;
+        });
     }
 
     private async void LoadArtwork(byte[]? data)

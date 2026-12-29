@@ -116,7 +116,6 @@ impl Soloist {
                 self.stop();
                 done(Ok(()));
             }
-            SoloistOrder::StartLibrespot(_) => done(Err("That is another player.".into())),
         }
     }
 

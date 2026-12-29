@@ -146,6 +146,7 @@ public static class SettingKey
     public const string SubtitleBlurRadius = "Subtitle.BlurRadius";
     public const string SubtitleFontFamily = "Subtitle.FontFamily";
     public const string AppCheckForUpdates = "App.CheckForUpdates";
+    public const string AppPerformance = "App.Performance";
     public const string LibraryReadingNotice = "Library.ReadingNotice";
     public const string StreamingFirstService = "Streaming.FirstService";
     public const string PrivacyShowRecentMedia = "Privacy.ShowRecentMedia";

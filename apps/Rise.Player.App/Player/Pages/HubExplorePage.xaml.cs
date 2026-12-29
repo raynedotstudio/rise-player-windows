@@ -40,10 +40,17 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         ViewModel.PlaylistOpened += (_, playlist) => PlaylistOpened?.Invoke(this, playlist);
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         InitializeComponent();
-        Loaded += (_, _) => host.Run(ViewModel.ShowAsync);
+        Loaded += (_, _) =>
+        {
+            if (feedViews.Count == 0) ShowFeed();
+            host.Run(ViewModel.ShowAsync);
+        };
         // Off screen, only the open tab's page is worth its memory.
         Unloaded += (_, _) => { if (!IsLoaded) KeepViews(1); };
     }
+
+    /// <summary>Lets go of what the page shows, until it is next opened. What the service said is kept.</summary>
+    internal void Rest() => KeepViews(0);
 
     private void OnServiceMenuOpening(object? sender, object e)
     {

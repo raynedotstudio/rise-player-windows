@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use super::direct::DirectOrder;
 use super::sessions::Session;
 use super::soloist::Opening;
 use super::{now_ms, Client, Response};
@@ -19,6 +20,7 @@ use crate::playback::web::{linear_gain, Toggle, WebService, WebSession, WebState
 use crate::streaming::apple::link::{
     is_library_id, queue_path, song_id_of, station_id_of, DEFAULT_STOREFRONT,
 };
+use crate::streaming::apple::plays::Happened;
 use crate::streaming::apple::{bridge as apple_bridge, token};
 use crate::streaming::model::Provider;
 use crate::streaming::spotify::{bridge as spotify_bridge, playable_id};
@@ -30,15 +32,21 @@ const LOOKUP_PATIENCE_MS: u64 = 10_000;
 /// The app's window gets to come up first. After that, a listener can pick a song at any moment.
 const WARM_UP_AFTER_MS: u64 = 700;
 /// The view takes a few hundred megabytes, so it is closed once nothing has used it for a while.
-/// The queue may soon come back to the service, and opening takes seconds, so not at once.
-const IDLE_MS: u64 = 180_000;
+/// The listener may only be picking another song, and opening takes seconds, so not at once.
+const IDLE_MS: u64 = 40_000;
 /// A song that is this far from where it was thought to be was moved.
 const NOTICEABLE_MS: i64 = 1_500;
 /// As above, for Spotify's page when it only renews the sign-in and Soloist plays the songs.
 const RENEWED_IDLE_MS: u64 = 3_000;
-/// How long after a song has started the other service's view is closed. By then the app has said
-/// which song is next, which may be one of that service's.
+/// How long after a song has started the other service's view is closed.
 const OTHER_AFTER_MS: u64 = 5_000;
+/// How long before a song ends the other service gets ready for its own that comes next. It takes a
+/// few seconds, and both together take a lot of memory.
+const OPEN_BEFORE_MS: i64 = 25_000;
+/// The song can be moved or paused while its end is waited for, so it is looked at this often.
+const LOOK_AGAIN_MS: i64 = 10_000;
+/// How long a song is paused before its player is closed. It is opened again where it was.
+const PAUSED_MS: u64 = 300_000;
 /// How long before a Spotify sign-in runs out the page is opened to renew it.
 const RENEWAL_MARGIN_MS: i64 = 120_000;
 /// Apple's web app hands out developer tokens that last weeks. It is opened again a while before
@@ -312,8 +320,14 @@ struct State {
     has_item: bool,
     /// Whether Soloist plays the item, so that the view is not needed for it.
     is_soloist: bool,
+    /// Whether the system's own player plays the item, so that the view is not needed for it.
+    is_direct: bool,
     /// Whether the song that comes next is one of this service's.
     is_next: bool,
+    /// Counts what is said to come next, so that waiting to prepare it ends once that changes.
+    nexts: u64,
+    /// Counts the times it was played or paused.
+    toggles: u64,
     /// Counts the times the view was used, so that a wait for it to be idle knows it was not.
     uses: u64,
     tasks: Vec<Arc<Task>>,
@@ -353,7 +367,10 @@ impl Player {
             users: 0,
             has_item: false,
             is_soloist: false,
+            is_direct: false,
             is_next: false,
+            nexts: 0,
+            toggles: 0,
             uses: 0,
             tasks: Vec::new(),
             volume: 100,
@@ -374,7 +391,7 @@ impl State {
     }
 
     fn is_idle(&self) -> bool {
-        self.users == 0 && (!self.has_item || self.is_soloist) && !self.is_next
+        self.users == 0 && (!self.has_item || self.is_soloist || self.is_direct) && !self.is_next
     }
 
     /// Spotify's light page did not work; its web app takes over for a while.
@@ -391,6 +408,10 @@ impl State {
     fn speed_call(&self) -> String {
         let (whole, rest) = (self.speed / 100, self.speed % 100);
         format!("setSpeed({whole}.{rest:02}, {})", self.keeps_pitch)
+    }
+
+    fn direct_volume(&self) -> u32 {
+        (linear_gain(self.volume, self.is_muted) * 1e6) as u32
     }
 
     /// Soloist has a volume slider's curve of its own.
@@ -469,6 +490,7 @@ impl Client {
             if is_attached {
                 return;
             }
+            state.is_direct = false;
             state.view = None;
             state.session.close();
             state.expect_ready();
@@ -476,6 +498,9 @@ impl Client {
             std::mem::take(&mut state.tasks)
         };
         tasks.iter().for_each(|task| task.cancel());
+        if provider == Provider::AppleMusic {
+            self.close_direct();
+        }
     }
 
     pub(super) fn close_players(&self) {
@@ -497,6 +522,7 @@ impl Client {
         }
         if provider == Provider::Spotify && self.has_soloist() {
             self.start_soloist();
+            self.rest_soloist();
             // The page is only opened when the sign-in has to be renewed.
             if self.session(provider).is_some() {
                 self.rest(provider);
@@ -505,7 +531,21 @@ impl Client {
             }
             return;
         }
-        self.warm_up(provider, false, true);
+        if !self.is_direct_service(provider) {
+            self.warm_up(provider, false, true);
+        }
+    }
+
+    /// Has the system get ready for the first song as far as that takes no memory.
+    pub fn ready_player(&self, provider: Provider) {
+        if self.is_direct_service(provider) {
+            self.ready_direct();
+        }
+    }
+
+    /// Whether the next song of this service is played by the system's own player.
+    fn is_direct_service(&self, provider: Provider) -> bool {
+        provider == Provider::AppleMusic && self.plays_direct()
     }
 
     fn is_signed_in(&self, provider: Provider) -> bool {
@@ -530,6 +570,14 @@ impl Client {
             state.unavailable = None;
             state.web_app_until = None;
             state.is_light_in_doubt = false;
+        }
+        if provider == Provider::AppleMusic {
+            self.trust_direct();
+        }
+        // A page that is open would go on with the sign-in from before.
+        self.ready_player(provider);
+        if self.is_direct_service(provider) && lock(&self.player(provider).0).view.is_none() {
+            return;
         }
         let for_song = provider != Provider::Spotify || !self.has_soloist();
         self.warm_up(provider, true, for_song);
@@ -614,6 +662,68 @@ impl Client {
             if client.close_view(provider, uses) {
                 client.renew_later(provider, uses).await;
             }
+        });
+    }
+
+    /// Stops Soloist when no song was opened in it for a while from now on.
+    fn rest_soloist(self: &Arc<Self>) {
+        let toggles = {
+            let mut state = lock(&self.spotify_player.0);
+            state.toggles += 1;
+            state.toggles
+        };
+        self.in_background(Provider::Spotify, move |client| async move {
+            client.net.pause(IDLE_MS).await;
+            let is_unused = {
+                let state = lock(&client.spotify_player.0);
+                state.toggles == toggles && !state.has_item && !state.is_next
+            };
+            if is_unused && client.can_stop_soloist() {
+                client.stop_soloist();
+            }
+        });
+    }
+
+    /// Closes the player of a song that stays paused. Playing it opens the player again.
+    fn rest_paused(self: &Arc<Self>, provider: Provider) {
+        let toggles = {
+            let mut state = lock(&self.player(provider).0);
+            state.toggles += 1;
+            state.toggles
+        };
+        self.in_background(provider, move |client| async move {
+            client.net.pause(PAUSED_MS).await;
+            let (is_soloist, is_direct) = {
+                let state = lock(&client.player(provider).0);
+                let song = state.session.state(Instant::now());
+                let is_paused = song.has_media && !song.is_playing && !song.is_station;
+                if state.toggles != toggles || !is_paused || !state.loads.is_empty() {
+                    return;
+                }
+                (state.is_soloist, state.is_direct)
+            };
+            if is_soloist && !client.can_stop_soloist() {
+                return;
+            }
+            {
+                let mut state = lock(&client.player(provider).0);
+                let position = state.session.state(Instant::now()).position;
+                state.session.hold(position);
+                state.lost_at = Some(position);
+                if !is_soloist && !is_direct && state.view.take().is_some() {
+                    state.expect_ready();
+                    client.shell().player_order(0, provider, &Order::Close);
+                }
+            }
+            if is_soloist {
+                client.stop_soloist();
+            }
+            if is_direct {
+                client.close_direct();
+            }
+            client
+                .net
+                .log(format!("{} player closed while paused.", name(provider)));
         });
     }
 
@@ -901,6 +1011,15 @@ impl Client {
             if provider == Provider::Spotify && !lock(&client.player(provider).0).is_next {
                 client.stop_soloist();
             }
+            if provider == Provider::AppleMusic {
+                let is_unused = {
+                    let state = lock(&client.player(provider).0);
+                    !state.is_next && !state.has_item
+                };
+                if is_unused {
+                    client.close_direct();
+                }
+            }
             let uses = {
                 let mut state = lock(&client.player(provider).0);
                 if !state.is_idle() || state.view.is_none() {
@@ -937,6 +1056,11 @@ impl Client {
                 Opening::Elsewhere => {}
             }
         }
+        if item.provider() == Provider::AppleMusic {
+            if let Some(opened) = self.load_direct(item, start_at).await {
+                return opened;
+            }
+        }
         match self.try_load(path, item, start_at).await? {
             Ok(opened) => Ok(opened),
             Err(failed) => {
@@ -953,6 +1077,55 @@ impl Client {
                 self.try_load(path, item, start_at)
                     .await?
                     .map_err(|failed| failed.trouble)
+            }
+        }
+    }
+
+    /// Has the system's own player play a song. `None` when it is up to the page.
+    async fn load_direct(
+        self: &Arc<Self>,
+        item: &PlayerItem,
+        start_at: Option<i64>,
+    ) -> Option<Tried<PlayerOpened>> {
+        let provider = Provider::AppleMusic;
+        self.end_direct(Happened::Left);
+        let turn = self.direct_turns();
+        let id = match item {
+            PlayerItem::AppleSong(id) if self.plays_direct() => {
+                if start_at.is_none() {
+                    // What was on is not heard while the next one starts.
+                    let mut state = lock(&self.player(provider).0);
+                    state.session.close();
+                    state.station = None;
+                    drop(state);
+                    self.tell_page(provider, "stop()");
+                }
+                if is_library_id(id) {
+                    self.catalog_id_of(item).await
+                } else {
+                    Some(id.clone())
+                }
+            }
+            _ => None,
+        };
+        let opening = match id {
+            _ if self.direct_turns() != turn => Opening::Replaced,
+            Some(id) => self.open_direct(&id, start_at).await,
+            None => Opening::Elsewhere,
+        };
+        match opening {
+            Opening::Opened(loaded) => {
+                self.rest(provider);
+                Some(Ok(opened(loaded.song)))
+            }
+            Opening::Replaced => Some(trouble(
+                PlayerProblem::SongFailed,
+                "Another song was picked.",
+            )),
+            Opening::Elsewhere => {
+                lock(&self.player(provider).0).is_direct = false;
+                self.close_direct();
+                None
             }
         }
     }
@@ -1086,7 +1259,8 @@ impl Client {
             let loads: Vec<Load> = state.loads.drain().map(|(_, load)| load).collect();
             let now = Instant::now();
             let song = state.session.state(now);
-            let is_song = loads.is_empty() && song.has_media && !song.is_station;
+            let is_song =
+                loads.is_empty() && song.has_media && !song.is_station && !state.is_direct;
             if is_song {
                 state.session.hold(song.position);
                 state.lost_at = Some(song.position);
@@ -1169,8 +1343,50 @@ impl Client {
         let is_other_playing = {
             let mut state = lock(&self.player(other(provider)).0);
             state.is_next = false;
+            state.nexts += 1;
             state.has_item
         };
+        let nexts = {
+            let mut state = lock(&self.player(provider).0);
+            state.nexts += 1;
+            state.nexts
+        };
+        if is_other_playing {
+            self.in_background(provider, move |client| async move {
+                if client.is_almost_over(other(provider), nexts).await {
+                    client.prepare_now(item, true);
+                }
+            });
+        } else {
+            self.prepare_now(item, false);
+        }
+    }
+
+    /// Waits until the song of `playing` nears its end. False when another one is to come next.
+    async fn is_almost_over(self: &Arc<Self>, playing: Provider, nexts: u64) -> bool {
+        loop {
+            let song = self.player_state(playing);
+            let wait = if song.has_media && song.is_playing && song.duration > 0 {
+                song.duration - song.position - OPEN_BEFORE_MS
+            } else {
+                LOOK_AGAIN_MS
+            };
+            if wait > 0 {
+                let wait = wait.clamp(1_000, LOOK_AGAIN_MS);
+                self.net.pause(u64::try_from(wait).unwrap_or(0)).await;
+            }
+            let is_playing = lock(&self.player(playing).0).has_item;
+            if !is_playing || lock(&self.player(other(playing)).0).nexts != nexts {
+                return false;
+            }
+            if wait <= 0 {
+                return true;
+            }
+        }
+    }
+
+    fn prepare_now(self: &Arc<Self>, item: PlayerItem, is_other_playing: bool) {
+        let provider = item.provider();
         if let (PlayerItem::SpotifyTrack(id), true) = (&item, self.has_soloist()) {
             lock(&self.player(provider).0).is_next = is_other_playing;
             if is_other_playing {
@@ -1178,6 +1394,19 @@ impl Client {
             } else {
                 self.prepare_in_soloist(id);
             }
+            return;
+        }
+        if self.is_direct_service(provider) {
+            lock(&self.player(provider).0).is_next = is_other_playing;
+            self.in_background(provider, move |client| async move {
+                let id = match item.parts().1 {
+                    id if is_library_id(id) => client.catalog_id_of(&item).await,
+                    id => Some(id.to_owned()),
+                };
+                if let Some(id) = id {
+                    client.prepare_direct(&id);
+                }
+            });
             return;
         }
         let is_ready = {
@@ -1215,12 +1444,23 @@ impl Client {
         let toggle = lock(&self.player(provider).0)
             .session
             .toggle(Instant::now());
-        let is_soloist = lock(&self.player(provider).0).is_soloist;
+        let (is_soloist, is_direct) = {
+            let state = lock(&self.player(provider).0);
+            (state.is_soloist, state.is_direct)
+        };
+        match toggle {
+            Toggle::Nothing => {}
+            Toggle::Pause => self.rest_paused(provider),
+            Toggle::Play => lock(&self.player(provider).0).toggles += 1,
+        }
         match toggle {
             Toggle::Nothing => {}
             Toggle::Play if self.resume_lost(provider) => {}
             Toggle::Play | Toggle::Pause if is_soloist => {
                 self.toggle_soloist(toggle == Toggle::Play);
+            }
+            Toggle::Play | Toggle::Pause if is_direct => {
+                self.toggle_direct(toggle == Toggle::Play);
             }
             Toggle::Play => self.tell_page(provider, "play()"),
             Toggle::Pause => self.tell_page(provider, "pause()"),
@@ -1239,33 +1479,46 @@ impl Client {
     }
 
     pub fn stop_player(self: &Arc<Self>, provider: Provider) {
-        let (had_item, was_soloist) = {
+        if provider == Provider::AppleMusic {
+            self.end_direct(Happened::Left);
+        }
+        let (had_item, was_soloist, was_direct) = {
             let mut state = lock(&self.player(provider).0);
             state.session.close();
             state.station = None;
             state.song = None;
             state.lost_at = None;
             let was_soloist = std::mem::take(&mut state.is_soloist);
-            (std::mem::take(&mut state.has_item), was_soloist)
+            let was_direct = std::mem::take(&mut state.is_direct);
+            (std::mem::take(&mut state.has_item), was_soloist, was_direct)
         };
+        if was_direct {
+            self.rest_direct();
+        }
         if provider == Provider::Spotify {
             self.quiet_soloist();
+            self.rest_soloist();
         }
         // Nothing follows on from what was stopped.
-        let was_next = std::mem::take(&mut lock(&self.player(other(provider)).0).is_next);
+        let was_next = {
+            let mut state = lock(&self.player(other(provider)).0);
+            state.nexts += 1;
+            std::mem::take(&mut state.is_next)
+        };
         if was_next {
             self.rest(other(provider));
         }
         if had_item {
             self.rest(provider);
         }
-        if !was_soloist {
+        if !was_soloist && !was_direct {
             self.tell_page(provider, "stop()");
         }
     }
 
     pub fn seek_player(self: &Arc<Self>, provider: Provider, position: i64) {
         let position = position.max(0);
+        let from = self.player_state(provider).position;
         {
             let mut state = lock(&self.player(provider).0);
             if !state.session.seek(position, Instant::now()) {
@@ -1278,6 +1531,10 @@ impl Client {
         }
         if lock(&self.player(provider).0).is_soloist {
             self.seek_soloist(position);
+            return;
+        }
+        if lock(&self.player(provider).0).is_direct {
+            self.seek_direct(from, position);
             return;
         }
         match provider {
@@ -1320,10 +1577,93 @@ impl Client {
         for call in &calls {
             self.tell_page(provider, call);
         }
+        if provider == Provider::AppleMusic {
+            self.set_up_direct(settings);
+        }
         if provider == Provider::Spotify {
             let volume = lock(&self.player(provider).0).soloist_volume();
             self.set_soloist_volume(volume);
         }
+    }
+
+    // What the system's own player needs of the state that it shares with Apple's page.
+
+    fn set_up_direct(self: &Arc<Self>, settings: &PlayerSettings) {
+        let (volume, crossfade) = self.apple_sound();
+        if settings.volume.is_some() || settings.is_muted.is_some() {
+            self.tell_direct(&DirectOrder::Volume(volume));
+        }
+        if settings.crossfade_seconds.is_some() {
+            self.tell_direct(&DirectOrder::Crossfade(crossfade));
+        }
+        // Only the page can play at another speed, or turn loud songs down.
+        if lock(&self.apple_player.0).is_direct && !self.apple_sound_is_plain() {
+            let position = self.player_state(Provider::AppleMusic).position;
+            self.end_direct(Happened::Left);
+            self.reopen_apple(position);
+        }
+    }
+
+    /// The volume, in millionths, and how long songs fade.
+    pub(super) fn apple_sound(&self) -> (u32, u32) {
+        let state = lock(&self.apple_player.0);
+        (state.direct_volume(), state.crossfade)
+    }
+
+    /// Whether songs are to be heard as they are, but for their volume.
+    pub(super) fn apple_sound_is_plain(&self) -> bool {
+        let state = lock(&self.apple_player.0);
+        state.speed == 100 && !state.smart_volume
+    }
+
+    pub(super) fn direct_opened(&self, duration: i64, position: i64) {
+        let mut state = lock(&self.apple_player.0);
+        state.is_direct = true;
+        state.session.opened(duration, false);
+        let _ = state
+            .session
+            .report(position, duration, true, Instant::now());
+    }
+
+    pub(super) fn report_direct(&self, position: i64, duration: i64, is_playing: bool) {
+        if lock(&self.apple_player.0).is_direct {
+            let _ = self.report(Provider::AppleMusic, position, duration, is_playing);
+        }
+    }
+
+    pub(super) fn hold_direct(&self, position: i64) {
+        let mut state = lock(&self.apple_player.0);
+        if state.is_direct {
+            state.session.hold(position);
+        }
+    }
+
+    /// Opens the song that was open once more, at this place, once the listener wants to hear it.
+    pub(super) fn reopen_apple(self: &Arc<Self>, position: i64) {
+        let is_playing = {
+            let mut state = lock(&self.apple_player.0);
+            let song = state.session.state(Instant::now());
+            if !song.has_media {
+                return;
+            }
+            state.session.hold(position);
+            state.lost_at = Some(position);
+            song.is_playing
+        };
+        if is_playing {
+            self.resume_lost(Provider::AppleMusic);
+        }
+    }
+
+    /// Lets go of the system's player when no song was opened in it for a while from now on.
+    fn rest_direct(self: &Arc<Self>) {
+        let turns = self.direct_turns();
+        self.in_background(Provider::AppleMusic, move |client| async move {
+            client.net.pause(IDLE_MS).await;
+            if client.direct_turns() == turns {
+                client.close_direct();
+            }
+        });
     }
 
     // What Soloist needs of the state that it shares with the page.
@@ -1424,6 +1764,11 @@ impl Client {
 
     fn on_apple_message(&self, message: apple_bridge::Message) {
         let provider = Provider::AppleMusic;
+        // The page has nothing to say of a song that it does not play.
+        let is_of_song = matches!(message.kind, "state" | "ended" | "error" | "nowPlaying");
+        if is_of_song && lock(&self.player(provider).0).is_direct {
+            return;
+        }
         match message.kind {
             "ready" => {
                 self.set_ready(provider, message.is_authorized);
@@ -1713,7 +2058,7 @@ fn run_order(provider: Provider, call: &str, starts_item: bool) -> Order {
 }
 
 /// Whether `MusicKit` alone can be started with a sign-in.
-fn works_on_light_page(session: &Session) -> bool {
+pub(super) fn works_on_light_page(session: &Session) -> bool {
     let has_user = session
         .secondary_token
         .as_ref()

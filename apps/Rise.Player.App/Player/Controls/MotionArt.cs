@@ -71,7 +71,7 @@ internal sealed class MotionArt
     /// <summary>The page has come on screen or left it.</summary>
     internal void Update()
     {
-        if (onScreen.IsOnScreen)
+        if (onScreen.IsOnScreen && PerformancePlan.Current.PlaysMotionArt)
         {
             if (video is null) Start(LoopingCover.CanPlay(Source));
             return;

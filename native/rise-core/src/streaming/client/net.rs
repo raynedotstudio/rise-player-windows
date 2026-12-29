@@ -11,6 +11,7 @@ use std::task::{Poll, Waker};
 use serde::{Deserialize, Serialize};
 
 use super::connect::ChannelOrder;
+use super::direct::DirectOrder;
 use super::sessions::Session;
 use super::soloist::SoloistOrder;
 use super::web_player::{Order, PlayerEvent};
@@ -58,6 +59,20 @@ pub trait Shell: Send + Sync {
     /// Does something with the channel that Spotify tells of the listener's devices on. It must not
     /// call the client before this returns.
     fn channel_order(&self, order: &ChannelOrder);
+
+    /// Whether the system has a player for Apple Music's songs that needs no browser.
+    fn has_direct_player(&self) -> bool {
+        false
+    }
+
+    /// Does something with that player, in the order it was told. It must not call the client before
+    /// this returns.
+    fn direct_order(&self, _order: &DirectOrder) {}
+
+    /// How far the listener's clock is ahead of UTC, in seconds; `None` when it is not known.
+    fn utc_offset(&self) -> Option<i32> {
+        None
+    }
 
     /// Something happened in a service's player.
     fn player_event(&self, provider: Provider, event: &PlayerEvent);
