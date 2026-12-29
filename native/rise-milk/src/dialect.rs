@@ -3,7 +3,82 @@
 
 /// What the shader's own part of the text becomes. See `include.hlsl` for the rest.
 pub(crate) fn modern(text: &str) -> String {
-    with_safe_divisions(&without_empty_starts(text))
+    with_safe_divisions(&with_own_names(&without_empty_starts(text)))
+}
+
+/// Functions whose names presets also give to numbers.
+const FUNCTIONS: [&str; 28] = [
+    "abs",
+    "acos",
+    "asin",
+    "atan",
+    "atan2",
+    "ceil",
+    "clamp",
+    "cos",
+    "cross",
+    "ddx",
+    "ddy",
+    "distance",
+    "dot",
+    "exp",
+    "floor",
+    "fmod",
+    "frac",
+    "length",
+    "lerp",
+    "log",
+    "max",
+    "min",
+    "normalize",
+    "pow",
+    "round",
+    "sign",
+    "sin",
+    "step",
+];
+
+/// Turns `float2 pow = pow(a, b);` into `float2 _own_pow = pow(a, b);`. Old compilers still knew the
+/// function there, and new ones only know the number.
+fn with_own_names(text: &str) -> String {
+    let is_kind = |word: &str| {
+        let kind = word.trim_end_matches(|c: char| c.is_ascii_digit() || c == 'x');
+        matches!(kind, "float" | "half" | "int" | "bool")
+    };
+    // Each word, with whether it is called.
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(start) = text[at..].find(|c: char| c.is_ascii() && is_word(c as u8)) {
+        let start = at + start;
+        let rest = &text[start..];
+        let length = rest.find(|c: char| !c.is_ascii() || !is_word(c as u8));
+        at = start + length.unwrap_or(rest.len());
+        let is_called = text[at..].trim_start().starts_with('(');
+        found.push((start, &text[start..at], is_called));
+    }
+    let own: Vec<&str> = found
+        .windows(2)
+        .filter(|pair| is_kind(pair[0].1) && !pair[1].2 && FUNCTIONS.contains(&pair[1].1))
+        .filter(|pair| {
+            let between = &text[pair[0].0 + pair[0].1.len()..pair[1].0];
+            between.chars().all(char::is_whitespace)
+        })
+        .map(|pair| pair[1].1)
+        .collect();
+    if own.is_empty() {
+        return text.to_owned();
+    }
+    let mut kept = String::with_capacity(text.len() + 64);
+    let mut done = 0;
+    for (start, word, is_called) in found {
+        if !is_called && own.contains(&word) {
+            kept.push_str(&text[done..start]);
+            kept.push_str("_own_");
+            done = start;
+        }
+    }
+    kept.push_str(&text[done..]);
+    kept
 }
 
 /// The compiler knows no other letters than those of ASCII, but comments have them.
@@ -188,6 +263,29 @@ mod tests {
     fn what_starts_as_itself_does_not_start() {
         let kept = without_empty_starts("{ a = 1; } float3 a = a; float b = a; a = a; }");
         assert_eq!(kept, "{ a = 1; }  float b = a; a = a; }");
+    }
+
+    #[test]
+    fn numbers_do_not_hide_functions() {
+        for (text, own) in [
+            (
+                "float2 pow = float2(pow (a, b), 1); return pow;",
+                "float2 _own_pow = float2(pow (a, b), 1); return _own_pow;",
+            ),
+            (
+                "float3 max = max(a, max(b, c)); ret = max.x;",
+                "float3 _own_max = max(a, max(b, c)); ret = _own_max.x;",
+            ),
+            // These are other names, or functions.
+            ("float power = pow(a, b);", "float power = pow(a, b);"),
+            ("float max(float a) { }", "float max(float a) { }"),
+            (
+                "#define most max\nmost(a, b)",
+                "#define most max\nmost(a, b)",
+            ),
+        ] {
+            assert_eq!(with_own_names(text), own);
+        }
     }
 
     #[test]

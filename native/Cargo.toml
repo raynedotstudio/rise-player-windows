@@ -12,6 +12,7 @@
 #   rise-eel   The language of MilkDrop and AVS presets, and the sound they are drawn from.
 #   rise-avs   Draws Winamp AVS presets.
 #   rise-milk  Draws MilkDrop presets, on the graphics card.
+#   rise-magnetosphere  Runs the original Magnetosphere from a copy of iTunes. A program of its own, for x64.
 #   rise-visual  The visualiser as a whole: hears what the app plays and shows it on a surface of its own.
 #   rise-extension         SDK for native extensions: the C ABI (include/rise_extension.h) and a
 #                          safe Rust wrapper. Extensions depend on it, never on rise-core.
@@ -20,7 +21,7 @@
 # Platform UIs (WinUI today; SwiftUI / Compose later) talk only to rise-ffi.
 [workspace]
 resolver = "2"
-members = ["rise-avs", "rise-core", "rise-eel", "rise-ffi", "rise-http", "rise-librespot", "rise-milk", "rise-mpv", "rise-system", "rise-visual", "rise-extension", "rise-extension-sample"]
+members = ["rise-avs", "rise-core", "rise-eel", "rise-ffi", "rise-http", "rise-librespot", "rise-magnetosphere", "rise-milk", "rise-mpv", "rise-system", "rise-visual", "rise-extension", "rise-extension-sample"]
 
 [workspace.package]
 version = "0.2.0"

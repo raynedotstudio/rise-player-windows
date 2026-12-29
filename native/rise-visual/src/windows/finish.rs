@@ -4,9 +4,11 @@ use windows::core::{s, Result, PCSTR};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView,
+    ID3D11BlendState, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView,
     ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, D3D11_BIND_RENDER_TARGET,
-    D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_DESC, D3D11_BLEND_OP_ADD,
+    D3D11_BLEND_ZERO, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_RENDER_TARGET_BLEND_DESC,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
@@ -31,6 +33,8 @@ pub(super) struct Finish {
     corners: ID3D11VertexShader,
     solid: ID3D11PixelShader,
     clear: ID3D11PixelShader,
+    /// Leaves as much of the picture as it is told.
+    dimmer: ID3D11BlendState,
 }
 
 /// A picture that can be drawn on and read from.
@@ -84,9 +88,22 @@ fn bytes(code: &ID3DBlob) -> &[u8] {
 impl Finish {
     pub fn new(device: &ID3D11Device, texture: &ID3D11Texture2D) -> Result<Self> {
         let (mut picture, mut corners, mut solid, mut clear) = (None, None, None, None);
+        let mut dimmer = None;
+        let mut blend = D3D11_BLEND_DESC::default();
+        blend.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: true.into(),
+            SrcBlend: D3D11_BLEND_BLEND_FACTOR,
+            DestBlend: D3D11_BLEND_ZERO,
+            BlendOp: D3D11_BLEND_OP_ADD,
+            SrcBlendAlpha: D3D11_BLEND_BLEND_FACTOR,
+            DestBlendAlpha: D3D11_BLEND_ZERO,
+            BlendOpAlpha: D3D11_BLEND_OP_ADD,
+            RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
+        };
         // SAFETY: the texture is this device's, and the code was compiled for what it is given to.
         unsafe {
             device.CreateShaderResourceView(texture, None, Some(&mut picture))?;
+            device.CreateBlendState(&blend, Some(&mut dimmer))?;
             let code = compile(s!("corner"), s!("vs_4_0"))?;
             device.CreateVertexShader(bytes(&code), None, Some(&mut corners))?;
             let code = compile(s!("solid"), s!("ps_4_0"))?;
@@ -100,6 +117,7 @@ impl Finish {
             corners: corners.ok_or_else(none)?,
             solid: solid.ok_or_else(none)?,
             clear: clear.ok_or_else(none)?,
+            dimmer: dimmer.ok_or_else(none)?,
         })
     }
 
@@ -109,7 +127,10 @@ impl Finish {
         page: &ID3D11RenderTargetView,
         (width, height): (u32, u32),
         is_clear: bool,
+        brightness: f32,
     ) {
+        let solidity = if is_clear { brightness } else { 1.0 };
+        let left = [brightness, brightness, brightness, solidity];
         let whole = D3D11_VIEWPORT {
             Width: width as f32,
             Height: height as f32,
@@ -120,7 +141,7 @@ impl Finish {
         // SAFETY: all of it is of the same device, and is only used by this thread.
         unsafe {
             context.OMSetRenderTargets(Some(&[Some(page.clone())]), None);
-            context.OMSetBlendState(None, None, u32::MAX);
+            context.OMSetBlendState(&self.dimmer, Some(&left), u32::MAX);
             context.OMSetDepthStencilState(None, 0);
             context.RSSetState(None);
             context.RSSetViewports(Some(&[whole]));

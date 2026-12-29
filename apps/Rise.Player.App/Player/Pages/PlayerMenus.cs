@@ -78,7 +78,7 @@ internal sealed class PlayerMenus : IDisposable
         Options.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
         Context.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
         // Closed menus are not kept up to date: each song would mean hundreds of items to go through many times over.
-        foreach (var flyout in flyouts) flyout.Opening += (_, _) => Refresh();
+        foreach (var flyout in flyouts) flyout.Opening += (_, _) => { model.RefreshVisualiserPresets(); Refresh(); };
     }
 
     internal void SetVisibleControls(TransportControl controls)
@@ -420,21 +420,29 @@ internal sealed class PlayerMenus : IDisposable
             Radio(visuals.Items, label, null, model.ChangeVisualisationCommand, effect.ToString(),
                 () => model.Visualisation == effect);
 
-        var customStartIndex = visuals.Items.Count;
+        // The listener's presets, which come and go.
+        var firstPreset = visuals.Items.Count;
+        VisualiserPreset[] shown = [];
         updates.Add(() =>
         {
-            while (visuals.Items.Count > customStartIndex)
-                visuals.Items.RemoveAt(visuals.Items.Count - 1);
-
-            if (!ExtensionRegistry.Handles(VisualiserRequests.Menu)) return;
-            visuals.Items.Add(new MenuFlyoutSeparator());
-            visuals.Items.Add(new MenuFlyoutItem
+            if (!ReferenceEquals(shown, model.VisualiserPresets))
             {
-                Text = Strings.Get("Menu_Add_Visualiser.Text"),
-                Command = new RelayCommand(() => _ = ExtensionRegistry.InvokeFirst(VisualiserRequests.AddPreset))
-            });
+                foreach (var _ in shown) visuals.Items.RemoveAt(firstPreset);
+                shown = model.VisualiserPresets;
+                for (var i = 0; i < shown.Length; i++)
+                    visuals.Items.Insert(firstPreset + i, new RadioMenuFlyoutItem
+                    {
+                        Text = shown[i].Name,
+                        Command = model.ChooseVisualiserPresetCommand,
+                        CommandParameter = shown[i].Id,
+                        GroupName = visuals.Items.GetHashCode().ToString(CultureInfo.InvariantCulture)
+                    });
+            }
+            for (var i = 0; i < shown.Length; i++)
+                ((RadioMenuFlyoutItem)visuals.Items[firstPreset + i]).IsChecked = shown[i].Id == model.CurrentVisualiserPreset;
         });
-
+        visuals.Items.Add(new MenuFlyoutSeparator());
+        visuals.Items.Add(new MenuFlyoutItem { Text = Strings.Get("Menu_Add_Visualiser.Text"), Command = model.AddVisualiserCommand });
 
         // Sound profile >
         var soundProfile = Submenu(moreSub.Items, Strings.Get("Menu_Sound_Profile.Text"), "\uE9E9", () => model.CanUseAdvanced,

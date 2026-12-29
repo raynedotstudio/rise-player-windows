@@ -3227,6 +3227,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rise-magnetosphere"
+version = "0.2.0"
+dependencies = [
+ "sha2",
+ "windows 0.58.0",
+]
+
+[[package]]
 name = "rise-milk"
 version = "0.2.0"
 dependencies = [

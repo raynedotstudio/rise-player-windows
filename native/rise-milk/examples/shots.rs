@@ -29,9 +29,6 @@ mod windows_only {
     const HEIGHT: u32 = 540;
     const FPS: u32 = 60;
     const SECONDS: u32 = 4;
-    /// What is there before each preset. Some only change what they find.
-    const BEFORE: &str =
-        "nWaveMode=0\nwave_a=1\nfDecay=0.98\nzoom=1.02\nper_frame_1=wave_r=sin(time);";
     const RATE: f32 = 44_100.0;
 
     pub(super) fn main() -> Result<(), Box<dyn Error>> {
@@ -67,18 +64,10 @@ mod windows_only {
         let text = String::from_utf8_lossy(&std::fs::read(file)?).into_owned();
         let mut renderer = Renderer::new(&screen.device)?;
         let mut music = Music::default();
-        renderer.load(Preset::read(BEFORE));
-        for _ in 0..FPS {
-            renderer.draw(
-                music.next(),
-                1.0 / FPS as f32,
-                &screen.target,
-                WIDTH,
-                HEIGHT,
-            )?;
-        }
         let start = Instant::now();
         renderer.load(Preset::read(&text));
+        // As the player does it.
+        renderer.warm_up(&screen.target, WIDTH, HEIGHT)?;
         let load = start.elapsed();
         let (mut busy, mut worst, mut whole) = (0.0, 0.0_f32, 0.0);
         let mut before = Vec::new();

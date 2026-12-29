@@ -2,9 +2,12 @@
 
 #[path = "windows/finish.rs"]
 mod finish;
+#[path = "windows/magnetosphere.rs"]
+mod magnetosphere;
 
 use std::ffi::c_void;
 use std::mem::take;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -33,9 +36,13 @@ use windows::Win32::Graphics::Dxgi::{
 use crate::listen::Listener;
 use crate::{Changes, Desk, Size};
 use finish::Finish;
+use magnetosphere::{Magnetosphere, Wanted};
 
-/// How long the picture goes on after the music has stopped, to come to rest.
-const SETTLES: Duration = Duration::from_millis(1200);
+/// How many seconds it takes to fade away once nothing plays, while the picture calms down, unless the
+/// listener has chosen.
+const FADES_OUT: f32 = 1.5;
+/// The same for how long it takes to come back.
+const FADES_IN: f32 = 0.4;
 /// A window that is being resized has another size each frame. The canvas waits for the last.
 const SIZE_SETTLES: Duration = Duration::from_millis(200);
 /// Presets of AVS move by the pixel, and were made for about this many.
@@ -140,6 +147,8 @@ impl Surface {
 enum Preset {
     Avs(Box<Avs>),
     Milk(Box<rise_milk::Renderer>),
+    /// None once it could not be started or has stopped, until it is chosen again.
+    Magnetosphere(Option<Magnetosphere>),
 }
 
 /// A picture between a preset and the page, on the graphics card.
@@ -157,8 +166,12 @@ struct Performer {
     is_transparent: bool,
     is_playing: bool,
     is_shown: bool,
-    /// The last time something changed that has to be seen, even when nothing plays.
-    stirred: Instant,
+    /// How much of the picture is seen, from 0 to 1.
+    light: f32,
+    /// How many seconds it takes to come back and to fade away.
+    fades: (f32, f32),
+    /// Something changed that has to be seen, even when nothing plays.
+    is_due: bool,
     size: Size,
     sized: Instant,
     /// How large the picture is.
@@ -168,6 +181,8 @@ struct Performer {
     preset: Option<Preset>,
     preset_began: Instant,
     milk_canvas: Option<Canvas>,
+    song: String,
+    songs: u32,
     drawn: Instant,
     pace: Pace,
 }
@@ -231,7 +246,7 @@ pub(crate) fn perform(stage: Stage, desk: &Desk) {
         if let Some(size) = size.filter(|size| *size != performer.size) {
             performer.size = size;
             performer.sized = Instant::now();
-            performer.stirred = performer.sized;
+            performer.is_due = true;
             performer.place();
         }
         if is_broken || performer.rests() {
@@ -255,7 +270,9 @@ impl Performer {
             is_transparent: false,
             is_playing: false,
             is_shown: false,
-            stirred: now,
+            light: 0.0,
+            fades: (FADES_IN, FADES_OUT),
+            is_due: true,
             size: Size::default(),
             sized: now,
             canvas: (WIDTH as u32, HEIGHT as u32),
@@ -264,6 +281,8 @@ impl Performer {
             preset: None,
             preset_began: now,
             milk_canvas: None,
+            song: String::new(),
+            songs: 0,
             drawn: now,
             pace: Pace::new(),
         }
@@ -274,11 +293,11 @@ impl Performer {
             || !rise_core::visualiser::is_drawn(&self.effect)
             || self.size.width < 1.0
             || self.size.height < 1.0
-            || !self.is_playing && self.stirred.elapsed() > SETTLES
+            || !self.is_playing && self.light <= 0.0 && !self.is_due
     }
 
     fn change(&mut self, changes: Changes) {
-        self.stirred = Instant::now();
+        self.is_due = true;
         if let Some(is_transparent) = changes.transparent_background {
             self.is_transparent = is_transparent;
             self.effects.set_transparent(is_transparent);
@@ -304,6 +323,18 @@ impl Performer {
             }
             self.effect = effect;
         }
+        if let Some(song) = changes.song {
+            if song != self.song {
+                self.song = song;
+                self.songs = self.songs.wrapping_add(1);
+            }
+        }
+        if let Some(milliseconds) = changes.fade_in {
+            self.fades.0 = milliseconds as f32 / 1000.0;
+        }
+        if let Some(milliseconds) = changes.fade_out {
+            self.fades.1 = milliseconds as f32 / 1000.0;
+        }
         if let Some(is_playing) = changes.is_playing {
             self.is_playing = is_playing;
         }
@@ -323,15 +354,7 @@ impl Performer {
         self.listener.follow();
         let since_last = self.drawn.elapsed().as_secs_f32().min(0.1);
         self.drawn = Instant::now();
-        if self.effect == CUSTOM {
-            self.draw_preset(since_last)?;
-        } else {
-            self.fit(WIDTH as u32, HEIGHT as u32)?;
-            self.pixels.resize(WIDTH * HEIGHT, 0);
-            let bands: &[f32; BANDS] = &self.listener.heard.bands;
-            self.effects.draw(&self.effect, bands, &mut self.pixels);
-            self.copy_pixels()?;
-        }
+        self.draw_frame(since_last)?;
         // SAFETY: nothing else uses the swap chain meanwhile.
         unsafe {
             self.stage
@@ -343,8 +366,48 @@ impl Performer {
         Ok(())
     }
 
+    fn draw_frame(&mut self, since_last: f32) -> Result<()> {
+        self.is_due = false;
+        // Without a fade, it is there or gone at once.
+        self.light = if self.is_playing {
+            (self.light + since_last / self.fades.0.max(0.001)).min(1.0)
+        } else {
+            (self.light - since_last / self.fades.1.max(0.001)).max(0.0)
+        };
+        if self.light <= 0.0 {
+            return self.draw_nothing();
+        }
+        if self.effect == CUSTOM {
+            self.draw_preset(since_last)?;
+        } else {
+            self.fit(WIDTH as u32, HEIGHT as u32)?;
+            self.pixels.resize(WIDTH * HEIGHT, 0);
+            let bands: &[f32; BANDS] = &self.listener.heard.bands;
+            self.effects.draw(&self.effect, bands, &mut self.pixels);
+            self.copy_pixels()?;
+        }
+        Ok(())
+    }
+
+    /// Leaves the page empty, without starting what would draw on it.
+    fn draw_nothing(&mut self) -> Result<()> {
+        self.pixels.clear();
+        self.pixels
+            .resize((self.canvas.0 * self.canvas.1) as usize, 0);
+        if !self.is_transparent {
+            self.pixels.fill(0xFF00_0000);
+        }
+        self.copy_pixels()
+    }
+
+    /// How bright the picture is. It starts and ends gently.
+    fn brightness(&self) -> f32 {
+        self.light * self.light * (3.0 - 2.0 * self.light)
+    }
+
     fn draw_preset(&mut self, since_last: f32) -> Result<()> {
-        if self.preset.is_none() {
+        let is_new = self.preset.is_none();
+        if is_new {
             self.preset = Some(self.read_preset()?);
             self.preset_began = Instant::now();
         }
@@ -354,8 +417,31 @@ impl Performer {
         }
         let (width, height) = preset_size(self.canvas_size, is_avs);
         self.fit(width, height)?;
+        let brightness = self.brightness();
         let sound = &self.listener.heard.sound;
         match &mut self.preset {
+            Some(Preset::Magnetosphere(running)) => {
+                let wanted = Wanted {
+                    width,
+                    height,
+                    song: self.songs,
+                    modes: 0,
+                };
+                let is_drawn = running
+                    .as_mut()
+                    .is_some_and(|running| running.draw(wanted, sound, &mut self.pixels).is_ok());
+                if !is_drawn {
+                    *running = None;
+                    self.pixels.clear();
+                    self.pixels.resize((width * height) as usize, 0);
+                }
+                if self.is_transparent {
+                    self.pixels.iter_mut().for_each(|p| *p = see_through(*p));
+                } else {
+                    self.pixels.iter_mut().for_each(|p| *p |= 0xFF00_0000);
+                }
+                self.copy_pixels()
+            }
             Some(Preset::Avs(avs)) => {
                 let seconds = self.preset_began.elapsed().as_secs_f64();
                 let drawn = avs.draw(sound, seconds, width as usize, height as usize);
@@ -372,6 +458,9 @@ impl Performer {
                     Some(canvas) => canvas,
                     none => none.insert(Canvas::new(&self.stage, width, height)?),
                 };
+                if is_new {
+                    milk.warm_up(&canvas.target, width, height)?;
+                }
                 milk.draw(sound, since_last, &canvas.target, width, height)?;
                 let page = back_buffer(&self.stage)?;
                 let page = target_of(&self.stage.device, &page)?;
@@ -380,6 +469,7 @@ impl Performer {
                     &page,
                     (width, height),
                     self.is_transparent,
+                    brightness,
                 );
                 Ok(())
             }
@@ -389,7 +479,11 @@ impl Performer {
 
     /// Without a file that can be read, it is the plain look of `MilkDrop`.
     fn read_preset(&self) -> Result<Preset> {
-        let file = std::fs::read(&self.preset_file).unwrap_or_default();
+        let path = Path::new(&self.preset_file);
+        if magnetosphere::is_component(path) {
+            return Ok(Preset::Magnetosphere(Magnetosphere::start(path).ok()));
+        }
+        let file = std::fs::read(path).unwrap_or_default();
         if let Some(avs) = Avs::read(&file) {
             return Ok(Preset::Avs(Box::new(avs)));
         }
@@ -443,7 +537,13 @@ impl Performer {
         let _ = unsafe { self.stage.chain.SetMatrixTransform(&place) };
     }
 
-    fn copy_pixels(&self) -> Result<()> {
+    fn copy_pixels(&mut self) -> Result<()> {
+        if self.light < 1.0 {
+            let (part, is_transparent) = ((self.brightness() * 256.0) as u32, self.is_transparent);
+            for pixel in &mut self.pixels {
+                *pixel = dimmed(*pixel, part, is_transparent);
+            }
+        }
         let page = back_buffer(&self.stage)?;
         // SAFETY: there are as many pixels as the picture has, in rows without gaps.
         unsafe {
@@ -457,6 +557,17 @@ impl Performer {
             );
         }
         Ok(())
+    }
+}
+
+/// So many parts of 256 of a pixel. What is solid stays so, and goes to black.
+fn dimmed(pixel: u32, part: u32, is_transparent: bool) -> u32 {
+    let pairs = (((pixel & 0x00FF_00FF) * part) >> 8) & 0x00FF_00FF
+        | (((pixel >> 8) & 0x00FF_00FF) * part) & 0xFF00_FF00;
+    if is_transparent {
+        pairs
+    } else {
+        pairs | 0xFF00_0000
     }
 }
 
@@ -558,6 +669,7 @@ mod tests {
                 transparent_background: Some(is_transparent),
                 ..Changes::default()
             });
+            performer.light = 1.0;
             for _ in 0..30 {
                 performer.draw_preset(1.0 / 60.0).expect("drawn");
             }
@@ -568,6 +680,163 @@ mod tests {
             assert_eq!(solid == pixels.len(), !is_transparent);
         }
         let _ = std::fs::remove_file(file);
+    }
+
+    /// Needs the listener's own files, which `rise-magnetosphere/get.ps1` leaves in `target`. Pictures
+    /// go to the folder that `RISE_PICTURES` names, as rows of `0xAARRGGBB`.
+    #[test]
+    #[ignore = "needs Magnetosphere from a copy of iTunes"]
+    fn magnetosphere_draws_each_of_its_modes() {
+        let folder = std::env::var_os("RISE_PICTURES").map(std::path::PathBuf::from);
+        let component = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/magnetosphere")
+            .join(magnetosphere::COMPONENT);
+        let mut magnetosphere = Magnetosphere::start(&component).expect("started");
+        let mut pixels = vec![];
+        let mut sound = rise_eel::Sound::default();
+        let mut wanted = Wanted {
+            width: 640,
+            height: 360,
+            song: 1,
+            modes: 0,
+        };
+        let (began, mut worst) = (Instant::now(), Duration::ZERO);
+        for mode in 0..20 {
+            wanted.modes = u32::from(mode > 0);
+            let mut drawn = 0;
+            for frame in 0..110 {
+                // A drum twice a second over a chord.
+                let time = (mode * 110 + frame) as f32 / 60.0;
+                let beat = (time * 2.0).fract();
+                for (side, samples) in sound.waveform.iter_mut().enumerate() {
+                    for (n, sample) in samples.iter_mut().enumerate() {
+                        let t = time + n as f32 / 44_100.0;
+                        let tone = |hertz: f32| (t * hertz * std::f32::consts::TAU).sin();
+                        *sample = tone(55.0) * (-9.0 * beat).exp() * 0.7
+                            + (tone(330.0 + side as f32 * 110.0) + tone(1760.0)) * 0.1;
+                    }
+                }
+                let asked = Instant::now();
+                magnetosphere
+                    .draw(wanted, &sound, &mut pixels)
+                    .expect("drawn");
+                if mode + frame > 0 {
+                    worst = worst.max(asked.elapsed());
+                }
+                wanted.modes = 0;
+                // More than its background, which is one colour.
+                drawn = drawn.max(pixels.iter().filter(|p| **p != pixels[0]).count());
+                std::thread::sleep(Duration::from_millis(16).saturating_sub(asked.elapsed()));
+            }
+            assert!(drawn > 2000, "{drawn} pixels are drawn in mode {mode}");
+            if let Some(folder) = &folder {
+                let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+                std::fs::write(folder.join(format!("mode{mode:02}.bgra")), bytes).expect("written");
+            }
+        }
+        println!(
+            "2200 pictures in {:?}, at most {worst:?} each",
+            began.elapsed()
+        );
+        // Another size, and another song.
+        (wanted.width, wanted.height, wanted.song) = (1280, 720, 2);
+        let began = Instant::now();
+        for _ in 0..120 {
+            magnetosphere
+                .draw(wanted, &sound, &mut pixels)
+                .expect("drawn");
+        }
+        println!("120 large pictures in {:?}", began.elapsed());
+        assert_eq!(pixels.len(), 1280 * 720);
+    }
+
+    #[test]
+    fn it_fades_out_once_nothing_plays() {
+        let surface = Surface::create(D3D_DRIVER_TYPE_WARP).expect("a surface");
+        // A preset that shows without any sound.
+        let file = std::env::temp_dir().join(format!("rise-fade-{}.milk", std::process::id()));
+        std::fs::write(&file, "ob_size=0.1\nob_b=1\nob_a=1").expect("written");
+        for (effect, is_transparent) in [("Ambience", false), ("Ambience", true), (CUSTOM, false)] {
+            let nothing = if is_transparent { 0 } else { 0xFF00_0000 };
+            let mut performer = Performer::new(surface.stage());
+            performer.size = Size {
+                width: 640.0,
+                height: 400.0,
+                scale: 1.0,
+            };
+            let play = |performer: &mut Performer, is_playing| {
+                performer.change(Changes {
+                    effect: Some(effect.to_owned()),
+                    preset: Some(file.to_string_lossy().into_owned()),
+                    transparent_background: Some(is_transparent),
+                    is_playing: Some(is_playing),
+                    is_shown: Some(true),
+                    ..Changes::default()
+                });
+            };
+            let lit = |performer: &Performer| {
+                on_page(&performer.stage)
+                    .iter()
+                    .map(|p| u64::from(p >> 8 & 0xFF) + u64::from(p & 0xFF))
+                    .sum::<u64>()
+            };
+            // Chosen before anything plays, the page is empty.
+            play(&mut performer, false);
+            performer.draw_frame(0.016).expect("drawn");
+            assert!(performer.rests());
+            assert!(on_page(&performer.stage).iter().all(|p| *p == nothing));
+
+            for _ in 0..2 {
+                play(&mut performer, true);
+                for _ in 0..90 {
+                    performer.draw_frame(0.016).expect("drawn");
+                    assert!(!performer.rests());
+                }
+                let playing = lit(&performer);
+                assert!(playing > 0, "{effect} draws nothing");
+                play(&mut performer, false);
+                let mut frames = 0;
+                while !performer.rests() {
+                    performer.draw_frame(0.016).expect("drawn");
+                    frames += 1;
+                    if frames == 75 {
+                        let fading = lit(&performer);
+                        assert!(fading > 0 && fading < playing, "{fading} of {playing}");
+                    }
+                }
+                assert!((90..100).contains(&frames), "{frames} frames");
+                assert!(on_page(&performer.stage).iter().all(|p| *p == nothing));
+            }
+        }
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn a_fade_takes_as_long_as_was_chosen() {
+        let surface = Surface::create(D3D_DRIVER_TYPE_WARP).expect("a surface");
+        let mut performer = Performer::new(surface.stage());
+        let mut frames = |fade: u32, is_playing: bool| {
+            performer.change(Changes {
+                effect: Some("Bars".to_owned()),
+                fade_in: Some(fade),
+                fade_out: Some(fade),
+                is_playing: Some(is_playing),
+                ..Changes::default()
+            });
+            let end = if is_playing { 1.0 } else { 0.0 };
+            let mut count = 0;
+            while performer.light != end {
+                performer.draw_frame(0.01).expect("drawn");
+                count += 1;
+            }
+            count
+        };
+        for (fade, wanted) in [(0, 1), (500, 50), (2000, 200)] {
+            for is_playing in [true, false] {
+                let count: i32 = frames(fade, is_playing);
+                assert!((count - wanted).abs() <= 1, "{count} for {fade}");
+            }
+        }
     }
 
     #[test]

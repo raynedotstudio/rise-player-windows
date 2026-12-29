@@ -98,6 +98,34 @@ impl Renderer {
         });
     }
 
+    /// Draws the plain look of `MilkDrop` for a moment, so that the preset that was loaded has
+    /// something to change. Some only change what they find, and would stay black. `target` is one
+    /// that [`Renderer::draw`] is about to draw on.
+    pub fn warm_up(
+        &mut self,
+        target: &ID3D11RenderTargetView,
+        width: u32,
+        height: u32,
+    ) -> Result<()> {
+        const PICTURES: u32 = 30;
+        const PLAIN: &str = "fWaveAlpha=1\nzoom=1.02\nper_frame_1=wave_r=0.5+0.5*sin(time*3);\n\
+                             per_frame_2=wave_mystery=0.4*sin(time*9);";
+        let show = self.show.take();
+        let problems = std::mem::take(&mut self.problems);
+        self.load(Preset::read(PLAIN));
+        let silence = Sound::default();
+        let drawn = (0..PICTURES).try_for_each(|_| {
+            let seconds = 1.0 / MOST_PER_SECOND as f32;
+            self.draw(&silence, seconds, target, width, height)
+        });
+        self.show = show;
+        self.problems = problems;
+        // The preset starts as if nothing had been there before.
+        self.clock = Clock::default();
+        self.heard = Listener::new();
+        drawn
+    }
+
     /// What the shader compiler did not like about the preset that was loaded last.
     pub fn problems(&self) -> &[String] {
         &self.problems
@@ -777,6 +805,23 @@ mod tests {
         for size in [[1, 1], [90, 160], [300, 20]] {
             assert_eq!(screen.draw(size).len(), (size[0] * size[1]) as usize);
         }
+    }
+
+    #[test]
+    fn there_is_something_to_change() {
+        let mut screen = Screen::new();
+        // It draws nothing of its own.
+        let only_changes = "fWaveAlpha=0\nfDecay=1";
+        screen.load(only_changes);
+        assert!(is_all(&screen.draw(SIZE), [0, 0, 0, 255]));
+        let mut screen = Screen::new();
+        screen.load(only_changes);
+        let canvas = screen.card.canvas(SIZE).expect("a canvas");
+        let [width, height] = SIZE;
+        let warmed = screen.renderer.warm_up(&canvas.target, width, height);
+        warmed.expect("a picture");
+        assert_eq!(screen.renderer.clock.count, 0);
+        assert!(screen.draw(SIZE).iter().any(|[red, ..]| *red > 100));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 {
   "id": "risems-ex-visualiser",
   "name": "Visualiser",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "apiVersion": 3,
   "entry": "risems_ex_visualiser.dll",
   "glyph": "EDA8"

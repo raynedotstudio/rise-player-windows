@@ -34,6 +34,10 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         nameof(IsPlaying), typeof(bool), typeof(VisualiserView),
         new PropertyMetadata(false, (sender, _) => ((VisualiserView)sender).Update()));
 
+    public static readonly DependencyProperty SongProperty = DependencyProperty.Register(
+        nameof(Song), typeof(string), typeof(VisualiserView),
+        new PropertyMetadata("", (sender, _) => ((VisualiserView)sender).Tell()));
+
     /// <summary>What to draw. The album cover is nothing to draw here.</summary>
     public AudioVisualisation Effect
     {
@@ -45,6 +49,13 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
     {
         get => (bool)GetValue(IsPlayingProperty);
         set => SetValue(IsPlayingProperty, value);
+    }
+
+    /// <summary>Which song plays. Some visualisers change with it.</summary>
+    public string Song
+    {
+        get => (string)GetValue(SongProperty);
+        set => SetValue(SongProperty, value);
     }
 
     /// <summary>How many frames have been shown.</summary>
@@ -60,6 +71,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         SizeChanged += (_, _) => Resize();
         CompositionScaleChanged += (_, _) => Resize();
         VisualiserLook.Changed += OnLookChanged;
+        PlayerSettingsStore.Instance.Changed += OnSettingChanged;
     }
 
     private bool IsShown => onScreen.IsOnScreen && Effect != AudioVisualisation.AlbumArt && !isDisposed;
@@ -117,6 +129,9 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
     private void Tell() => visualiser?.Change(new JsonObject
     {
         ["effect"] = Effect.ToString(),
+        ["song"] = Song,
+        ["fadeIn"] = PlayerSettingsStore.Instance.Number(SettingKey.PlayerVisualiserFadeIn),
+        ["fadeOut"] = PlayerSettingsStore.Instance.Number(SettingKey.PlayerVisualiserFadeOut),
         ["isPlaying"] = IsPlaying,
         ["isShown"] = IsShown,
     }.ToJsonString());
@@ -124,6 +139,11 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
     private void Resize()
     {
         if (ActualWidth > 0 && ActualHeight > 0 && CompositionScaleX > 0) visualiser?.Resize(ActualWidth, ActualHeight, CompositionScaleX);
+    }
+
+    private void OnSettingChanged(string key)
+    {
+        if (key is SettingKey.PlayerVisualiserFadeIn or SettingKey.PlayerVisualiserFadeOut) DispatcherQueue.TryEnqueue(Tell);
     }
 
     private void OnLookChanged(string changes) => visualiser?.Change(changes);
@@ -148,6 +168,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         if (isDisposed) return;
         isDisposed = true;
         VisualiserLook.Changed -= OnLookChanged;
+        PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
         release.Stop();
         onScreen.Dispose();
         Close();

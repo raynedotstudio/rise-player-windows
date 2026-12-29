@@ -1,0 +1,17 @@
+[package]
+name = "rise-magnetosphere"
+description = "Runs the original Magnetosphere, from the listener's own copy of iTunes, for the visualiser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Graphics_OpenGL"] }
+
+[lints]
+workspace = true

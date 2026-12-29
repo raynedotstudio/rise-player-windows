@@ -59,6 +59,8 @@ public static class SettingKey
     public const string PlayerAdaptiveAppTheme = "Player.AdaptiveAppTheme";
     public const string PlayerAccentColour = "Player.AccentColour";
     public const string PlayerVisualiserColourSource = "Player.VisualiserColourSource";
+    public const string PlayerVisualiserFadeIn = "Player.VisualiserFadeIn";
+    public const string PlayerVisualiserFadeOut = "Player.VisualiserFadeOut";
     public const string PlayerCustomVisualiserColours = "Player.CustomVisualiserColours";
     public const string AppLanguage = "App.Language";
     public const string HubWindowGlazeEnabled = "Hub.WindowGlaze.Enabled";

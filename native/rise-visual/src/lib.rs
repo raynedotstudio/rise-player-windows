@@ -32,6 +32,12 @@ pub struct Changes {
     pub preset: Option<String>,
     /// Reads the preset again, for when its file has changed.
     pub reload: bool,
+    /// How many milliseconds it takes to come back once something plays.
+    pub fade_in: Option<u32>,
+    /// How many milliseconds it takes to fade away once nothing plays.
+    pub fade_out: Option<u32>,
+    /// Which song plays. Only whether it is another one matters.
+    pub song: Option<String>,
     pub is_playing: Option<bool>,
     /// Whether it can be seen.
     pub is_shown: Option<bool>,

@@ -7,6 +7,9 @@
 	<ProjectReference Include="..\..\extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj" />
   </ItemGroup>
   <ItemGroup>
+	<InternalsVisibleTo Include="Rise.Player.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
 	<PackageReference Include="Microsoft.WindowsAppSDK" />
   </ItemGroup>
 
@@ -16,4 +19,13 @@
     <RmpxExtras></RmpxExtras>
   </PropertyGroup>
   <Import Project="..\tools\Rmpx.targets" />
+
+  <!-- Only native\rise-magnetosphere\get.ps1 sets this, for a package that stays on the listener's own computer. It has
+       Apple's file in it, so it never goes to dist, which is in the repository and ships with the app. -->
+  <PropertyGroup Condition="'$(MagnetosphereFolder)' != ''">
+    <RmpxFile>$(MSBuildProjectDirectory)\obj\private\$(RmpxPackageName).rmpx</RmpxFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MagnetosphereFolder)' != ''">
+    <RmpxContent Include="$(MagnetosphereFolder)\rise-magnetosphere.exe;$(MagnetosphereFolder)\VisualizerService" PackagePath="Magnetosphere\%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

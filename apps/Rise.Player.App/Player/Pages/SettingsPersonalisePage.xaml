@@ -266,7 +266,7 @@
                 <ToggleSwitch x:Name="VisualiserModeToggle" x:FieldModifier="internal" Toggled="OnVisualiserModeToggled" />
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard x:Uid="Settings_Visualisation">
-                        <ComboBox x:Name="VisualisationCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnVisualisationSelectionChanged">
+                        <ComboBox x:Name="VisualisationCombo" x:FieldModifier="internal" MinWidth="180" DropDownOpened="OnVisualisationOpened" SelectionChanged="OnVisualisationSelectionChanged">
                             <ComboBoxItem x:Uid="Settings_Visualisation_AlbumArt" Tag="AlbumArt" />
                             <ComboBoxItem x:Uid="Settings_Visualisation_Bars" Tag="Bars" />
                             <ComboBoxItem x:Uid="Settings_Visualisation_Waves" Tag="Ambience" />
@@ -275,6 +275,12 @@
                         </ComboBox>
                     </controls:SettingsCard>
 
+                    <controls:SettingsCard x:Uid="Settings_VisualiserFadeIn">
+                        <Slider Width="180" StepFrequency="100" playerctl:Setting.Key="Player.VisualiserFadeIn" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_VisualiserFadeOut">
+                        <Slider Width="180" StepFrequency="100" playerctl:Setting.Key="Player.VisualiserFadeOut" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_VisualiserColours">
                         <ComboBox x:Name="VisualiserColourSourceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnVisualiserColourSourceChanged">
                             <ComboBoxItem x:Uid="Settings_ColourSource_AlbumArt" Tag="AlbumArt" />

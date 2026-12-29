@@ -1297,26 +1297,56 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         VisualisationChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // The imported external preset (.milk / .avs), or null when none is stored.
-    public (string Name, string Extension)? CustomVisualiser { get; private set; }
+    // The listener's presets, which are drawn as AudioVisualisation.Custom.
+    public VisualiserPreset[] VisualiserPresets { get; private set; } = [];
 
-    public bool HasCustomVisualiser => CustomVisualiser is not null;
+    private string? chosenPreset;
 
-    private void RefreshCustomVisualiser()
+    /// <summary>The preset that is the visualiser now, if one is.</summary>
+    public string? CurrentVisualiserPreset => Visualisation == AudioVisualisation.Custom ? chosenPreset : null;
+
+    /// <summary>Looks at the presets again, since the listener can put files in their folder at any time.</summary>
+    internal void RefreshVisualiserPresets()
     {
-        CustomVisualiser = FrameRendererFacade.PresetInfo();
-        OnPropertyChanged(nameof(CustomVisualiser));
-        OnPropertyChanged(nameof(HasCustomVisualiser));
+        var (all, chosen) = FrameRendererFacade.Presets();
+        if (chosen == chosenPreset && all.SequenceEqual(VisualiserPresets)) return;
+        (VisualiserPresets, chosenPreset) = (all, chosen);
+        OnPropertyChanged(nameof(VisualiserPresets));
+        OnPropertyChanged(nameof(CurrentVisualiserPreset));
     }
 
-    // The visualiser extension raises this after choosing a preset, so the player switches to the custom view.
-    private void OnShowVisualisationRequested() => Run(async () =>
+    [RelayCommand]
+    private Task ChooseVisualiserPresetAsync(string id) => GuardAsync(async () =>
     {
-        if (Visualisation != AudioVisualisation.Custom)
-            await SelectVisualisationAsync(AudioVisualisation.Custom);
-        else
-            Refresh();
+        if (id == CurrentVisualiserPreset) return;
+        var isFading = Visualisation == AudioVisualisation.Custom && CanVisualise;
+        if (isFading)
+        {
+            VisualisationChanging?.Invoke(this, EventArgs.Empty);
+            await Task.Delay(160);
+        }
+        FrameRendererFacade.SelectPreset(id);
+        RefreshVisualiserPresets();
+        if (isFading) VisualisationChanged?.Invoke(this, EventArgs.Empty);
+        else await SelectVisualisationAsync(AudioVisualisation.Custom);
     });
+
+    // Asks for a preset, and shows it. Nothing changes when the listener chooses none.
+    [RelayCommand]
+    private Task AddVisualiserAsync() => GuardAsync(async () =>
+    {
+        if (await ExtensionRegistry.InvokeFirst(VisualiserRequests.AddPreset) is { ValueKind: JsonValueKind.Object })
+            await ShowCustomVisualiserAsync();
+    });
+
+    private Task ShowCustomVisualiserAsync()
+    {
+        RefreshVisualiserPresets();
+        return SelectVisualisationAsync(AudioVisualisation.Custom);
+    }
+
+    // An extension that has chosen a preset by itself raises this.
+    private void OnShowVisualisationRequested() => Run(ShowCustomVisualiserAsync);
 
     public event EventHandler<bool>? WaitForDiscRequested;
     /// <summary>A disc is about to be read, which takes a few seconds.</summary>
@@ -2096,7 +2126,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         OnPropertyChanged(nameof(CanShowSidebar));
         OnPropertyChanged(nameof(CanOpenProperties));
         OnPropertyChanged(nameof(VisualiserExtensionLoaded));
-        RefreshCustomVisualiser();
+        RefreshVisualiserPresets();
         NotifyVisualiser();
     }
 

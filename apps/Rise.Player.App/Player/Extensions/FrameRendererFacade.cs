@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 
 namespace Rise.App.Player.Extensions;
 
+/// <summary>A preset the listener can choose, as the extension names it.</summary>
+public sealed record VisualiserPreset(string Id, string Name);
+
 // Forwards requests about how a visualiser looks to whichever loaded extension has visualisations.
 // The request names and JSON shapes belong to that extension; this class only forwards them.
 internal static class FrameRendererFacade
@@ -32,17 +35,18 @@ internal static class FrameRendererFacade
             ["albumArt"] = albumArt == null ? null : Convert.ToBase64String(albumArt),
         }, AppJsonContext.Default.JsonObject));
 
-    // Applies the stored custom preset to the renderer. Returns false when there is none.
-    internal static bool SelectPreset() =>
-        Call(VisualiserRequests.SelectPreset, new JsonObject()) is { ValueKind: JsonValueKind.Object };
+    // Draws the preset with this id, or without one the preset that was chosen before. Returns false when there is none.
+    internal static bool SelectPreset(string? id = null) =>
+        Call(VisualiserRequests.SelectPreset, id is null ? new JsonObject() : new JsonObject { ["id"] = id }) is { ValueKind: JsonValueKind.Object };
 
-    // The stored preset's name and extension, or null when none is imported.
-    internal static (string Name, string Extension)? PresetInfo()
+    // Every preset there is, and the id of the chosen one.
+    internal static (VisualiserPreset[] All, string? Chosen) Presets()
     {
-        if (Call(VisualiserRequests.Menu, new JsonObject()) is not { ValueKind: JsonValueKind.Object } menu) return null;
-        if (!menu.TryGetProperty("presetName", out var name) || name.ValueKind != JsonValueKind.String) return null;
-        var extension = menu.TryGetProperty("presetExtension", out var ext) ? ext.GetString() ?? "" : "";
-        return (name.GetString()!, extension);
+        if (Call(VisualiserRequests.Menu, new JsonObject()) is not { ValueKind: JsonValueKind.Object } menu
+            || !menu.TryGetProperty("presets", out var presets) || presets.ValueKind != JsonValueKind.Array)
+            return ([], null);
+        return ([.. presets.EnumerateArray().Select(preset => new VisualiserPreset(preset.GetProperty("id").GetString()!, preset.GetProperty("name").GetString()!))],
+            menu.TryGetProperty("chosen", out var chosen) ? chosen.GetString() : null);
     }
 
     // Runs on the caller's thread and blocks for the result.

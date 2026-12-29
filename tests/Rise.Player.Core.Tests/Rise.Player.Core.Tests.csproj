@@ -18,5 +18,6 @@
     <ProjectReference Include="..\..\libraries\Rise.Player.Core\Rise.Player.Core.csproj" />
     <ProjectReference Include="..\..\extensions\device-support\risems_ex_device_support.csproj" />
     <ProjectReference Include="..\..\extensions\lyrics\risems_ex_lyrics.csproj" />
+    <ProjectReference Include="..\..\extensions\visualiser\risems_ex_visualiser.csproj" />
   </ItemGroup>
 </Project>

@@ -265,6 +265,25 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Player.VisualiserColourSource", Spec::Text("AlbumArt")),
+    // In milliseconds. Without any, it comes or goes at once.
+    (
+        "Player.VisualiserFadeIn",
+        Spec::Int {
+            default: 400,
+            min: 0,
+            max: 5000,
+            step: 100,
+        },
+    ),
+    (
+        "Player.VisualiserFadeOut",
+        Spec::Int {
+            default: 1500,
+            min: 0,
+            max: 5000,
+            step: 100,
+        },
+    ),
     (
         "Player.CustomVisualiserColours",
         Spec::List {

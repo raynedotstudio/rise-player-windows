@@ -330,6 +330,18 @@
   <data name="Settings_Visualisation_Panoptic.Content" xml:space="preserve">
     <value>Panóptico</value>
   </data>
+  <data name="Settings_VisualiserFadeIn.Header" xml:space="preserve">
+    <value>Aparición gradual</value>
+  </data>
+  <data name="Settings_VisualiserFadeIn.Description" xml:space="preserve">
+    <value>Cuánto tarda el visualizador en aparecer cuando suena la música, en milisegundos. Con 0 aparece al instante</value>
+  </data>
+  <data name="Settings_VisualiserFadeOut.Header" xml:space="preserve">
+    <value>Desaparición gradual</value>
+  </data>
+  <data name="Settings_VisualiserFadeOut.Description" xml:space="preserve">
+    <value>Cuánto tarda el visualizador en desaparecer cuando se detiene la música, en milisegundos. Con 0 desaparece al instante</value>
+  </data>
   <data name="Settings_VisualiserColours.Header" xml:space="preserve">
     <value>Colores del visualizador</value>
   </data>

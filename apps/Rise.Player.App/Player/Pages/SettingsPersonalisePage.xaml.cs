@@ -86,7 +86,7 @@ public sealed partial class SettingsPersonalisePage : UserControl
             FillFonts();
             ShowControlsWhenPausedToggle.IsOn = Preferences.ControlsShowWhenPaused;
             ComboBoxTagHelper.SelectByTag(DismissControlsCombo, Preferences.ControlsDismissSeconds.ToString(), selectFirstWhenMissing: true);
-            ComboBoxTagHelper.SelectByTag(VisualisationCombo, ViewModel.Visualisation.ToString(), selectFirstWhenMissing: true);
+            ShowVisualisation();
             VisualiserModeToggle.IsOn = ViewModel.VisualiserMode;
             ComboBoxTagHelper.SelectByTag(VisualiserColourSourceCombo, Preferences.VisualiserColourSource, selectFirstWhenMissing: true);
             RebuildCustomColourSwatches();
@@ -97,6 +97,37 @@ public sealed partial class SettingsPersonalisePage : UserControl
         {
             initializing = false;
         }
+    }
+
+    // What the tag of a preset starts with, before its id.
+    private const string PresetTag = "Preset:";
+
+    private VisualiserPreset[] shownPresets = [];
+
+    private void ShowVisualisation()
+    {
+        ViewModel.RefreshVisualiserPresets();
+        if (!ReferenceEquals(shownPresets, ViewModel.VisualiserPresets)) ShowVisualiserPresets();
+        ComboBoxTagHelper.SelectByTag(VisualisationCombo, ViewModel.CurrentVisualiserPreset is { } preset ? PresetTag + preset : ViewModel.Visualisation.ToString(), selectFirstWhenMissing: true);
+    }
+
+    // Files may have come to the presets' folder while this page was open.
+    private void OnVisualisationOpened(object? sender, object e)
+    {
+        initializing = true;
+        try { ShowVisualisation(); }
+        finally { initializing = false; }
+    }
+
+    // The listener's presets are choices as well.
+    private void ShowVisualiserPresets()
+    {
+        shownPresets = ViewModel.VisualiserPresets;
+        for (var i = VisualisationCombo.Items.Count - 1; i >= 0; i--)
+            if (VisualisationCombo.Items[i] is ComboBoxItem { Tag: string tag } && tag.StartsWith(PresetTag, StringComparison.Ordinal))
+                VisualisationCombo.Items.RemoveAt(i);
+        foreach (var preset in shownPresets)
+            VisualisationCombo.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = PresetTag + preset.Id });
     }
 
     private bool syncingSidebar;
@@ -345,6 +376,8 @@ public sealed partial class SettingsPersonalisePage : UserControl
     {
         if (initializing || VisualisationCombo.SelectedItem is not ComboBoxItem item) return Task.CompletedTask;
         var tag = item.Tag?.ToString();
+        if (tag?.StartsWith(PresetTag, StringComparison.Ordinal) == true)
+            return ViewModel.ChooseVisualiserPresetCommand.ExecuteAsync(tag[PresetTag.Length..]);
         return string.IsNullOrEmpty(tag) ? Task.CompletedTask : ViewModel.ChangeVisualisationCommand.ExecuteAsync(tag);
     }
 

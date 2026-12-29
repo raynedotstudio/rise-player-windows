@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -17,9 +17,13 @@ internal sealed record VisualiserOutputSize(
     [property: JsonPropertyName("width")] int Width,
     [property: JsonPropertyName("height")] int Height);
 
+internal sealed record VisualiserPresetInfo(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name);
+
 internal sealed record VisualiserMenuInfo(
-    [property: JsonPropertyName("presetName")] string? PresetName,
-    [property: JsonPropertyName("presetExtension")] string? PresetExtension);
+    [property: JsonPropertyName("presets")] VisualiserPresetInfo[] Presets,
+    [property: JsonPropertyName("chosen")] string? Chosen);
 
 internal sealed record VisualiserExtensionsFilter(
     [property: JsonPropertyName("extensions")] string[] Extensions);
@@ -36,20 +40,20 @@ internal sealed partial class VisualiserJsonContext : JsonSerializerContext
 {
 }
 
-// Visualiser requests. The player's core draws the frames; this extension chooses the colours and keeps the imported preset.
+// Visualiser requests. The player's core draws the frames; this extension chooses the colours and keeps the presets.
 // Frame pixels never go through JSON: the player passes the addresses of its pinned frame buffers.
 public sealed class VisualiserExtension : IRiseExtension
 {
     private VisualiserCore core = null!;
     private VisualiserPalette palettes = null!;
-    private CustomPresetStore presets = null!;
+    private PresetStore presets = null!;
     private int paletteRequest;
 
     public void Initialize(IExtensionHost host)
     {
         core = new VisualiserCore(host);
         palettes = new VisualiserPalette(core);
-        presets = new CustomPresetStore(host.DataFolder);
+        presets = new PresetStore(host.DataFolder);
 
         host.Handle("visualiser.usesFrequencyData", payload =>
             Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(VisualiserCore.Draws(ReadString(payload, "effectId")), VisualiserJsonContext.Default.Boolean)));
@@ -74,33 +78,32 @@ public sealed class VisualiserExtension : IRiseExtension
 
         host.Handle("visualiser.setCustomPreset", payload => ChangeAsync(new(Preset: ReadNullableString(payload, "path") ?? "")));
 
-        // Menu descriptor for the player's Visuals submenu. The player builds the items from this.
+        // The presets to choose from, and which one is chosen. The player builds its menu and its settings from this.
         host.Handle("visualiser.menu", _ =>
         {
-            var active = presets.ActivePath;
+            var all = presets.All();
             return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new VisualiserMenuInfo(
-                active == null ? null : Path.GetFileNameWithoutExtension(active),
-                active == null ? null : Path.GetExtension(active).ToLowerInvariant()), VisualiserJsonContext.Default.VisualiserMenuInfo));
+                [.. all.Select(preset => new VisualiserPresetInfo(preset.Id, preset.Name))], presets.Chosen(all)?.Id),
+                VisualiserJsonContext.Default.VisualiserMenuInfo));
         });
 
-        // Asks the player to pick a Milkdrop (.milk) or AVS (.avs) preset, imports it, and returns the new preset descriptor (or null if cancelled).
+        // Asks the player to pick a Milkdrop (.milk) or AVS (.avs) preset, keeps it, and returns its path (or null if cancelled).
         host.Handle("visualiser.addPreset", async _ =>
         {
             var picked = await host.Request("host.pickFilePath", JsonSerializer.SerializeToElement(new VisualiserExtensionsFilter([".milk", ".avs"]), VisualiserJsonContext.Default.VisualiserExtensionsFilter));
             if (picked is not { ValueKind: JsonValueKind.String } source) return null;
             var stored = presets.Import(source.GetString() ?? "");
             if (stored == null) return null;
-            // Read again even when it replaced a file of the same name.
-            await core.ChangeAsync(new(Preset: stored, Reload: true));
-            return JsonSerializer.SerializeToElement(new VisualiserPathPayload(stored), VisualiserJsonContext.Default.VisualiserPathPayload);
+            await core.ChangeAsync(new(Preset: stored.Path, Reload: true));
+            return JsonSerializer.SerializeToElement(new VisualiserPathPayload(stored.Path), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
 
-        // Applies the stored preset to the renderer. Returns the stored path, or null if there is none.
-        host.Handle("visualiser.selectPreset", async _ =>
+        // Draws the preset with the given id from now on, or the one chosen before when there is no id. Returns its path, or null if there is none.
+        host.Handle("visualiser.selectPreset", async payload =>
         {
-            var active = presets.ActivePath;
-            await core.ChangeAsync(new(Preset: active ?? "")).ConfigureAwait(false);
-            return active == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(active), VisualiserJsonContext.Default.VisualiserPathPayload);
+            var chosen = ReadNullableString(payload, "id") is { } id ? presets.Choose(id) : presets.Chosen(presets.All());
+            await core.ChangeAsync(new(Preset: chosen?.Path ?? "")).ConfigureAwait(false);
+            return chosen == null ? null : JsonSerializer.SerializeToElement(new VisualiserPathPayload(chosen.Path), VisualiserJsonContext.Default.VisualiserPathPayload);
         });
     }
 
