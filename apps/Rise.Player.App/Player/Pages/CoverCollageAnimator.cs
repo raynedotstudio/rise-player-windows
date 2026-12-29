@@ -16,7 +16,7 @@ namespace Rise.App.Player;
 /// <summary>
 /// Brings a cover collage made by <see cref="CoverCollage.Fill"/> slowly to life: every few seconds one tile flips over
 /// to another cover, or two neighbouring tiles slide past each other and trade places, while the whole grid drifts in a
-/// slow zoom. It runs only while the grid is loaded, and not at all when Windows animations are turned off.
+/// slow zoom. It runs only while the grid can be seen, and not at all when Windows animations are turned off.
 /// </summary>
 internal sealed class CoverCollageAnimator
 {
@@ -25,6 +25,8 @@ internal sealed class CoverCollageAnimator
     private static readonly TimeSpan TradeDuration = TimeSpan.FromMilliseconds(900);
     private static readonly TimeSpan DriftPeriod = TimeSpan.FromSeconds(48);
     private const float DriftScale = 1.06f;
+    // The zoom moves less than a pixel in this time. An animation would draw the page anew for every frame.
+    private static readonly TimeSpan DriftStep = TimeSpan.FromMilliseconds(80);
     // One move in this many trades places; the rest flip.
     private const int TradeOdds = 3;
 
@@ -32,6 +34,8 @@ internal sealed class CoverCollageAnimator
     private readonly IReadOnlyList<ImageSource> covers;
     private readonly Random random = new();
     private readonly DispatcherQueueTimer timer;
+    private readonly DispatcherQueueTimer driftTimer;
+    private TimeSpan drifted;
     private readonly Compositor compositor;
     private readonly HashSet<Image> flipped = new();
     private readonly HashSet<Image> traded = new();
@@ -46,9 +50,12 @@ internal sealed class CoverCollageAnimator
         timer = grid.DispatcherQueue.CreateTimer();
         timer.Interval = Interval;
         timer.Tick += (_, _) => Step();
+        driftTimer = grid.DispatcherQueue.CreateTimer();
+        driftTimer.Interval = DriftStep;
+        driftTimer.Tick += (_, _) => Drift();
         grid.Loaded += OnLoaded;
         grid.Unloaded += OnUnloaded;
-        grid.SizeChanged += OnSizeChanged;
+        grid.EffectiveViewportChanged += OnMoved;
     }
 
     /// <summary>Starts animating <paramref name="grid"/>, or returns null when there is nothing to animate or motion is off.</summary>
@@ -66,7 +73,7 @@ internal sealed class CoverCollageAnimator
         stopped = true;
         grid.Loaded -= OnLoaded;
         grid.Unloaded -= OnUnloaded;
-        grid.SizeChanged -= OnSizeChanged;
+        grid.EffectiveViewportChanged -= OnMoved;
         Pause();
     }
 
@@ -74,22 +81,33 @@ internal sealed class CoverCollageAnimator
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => Pause();
 
-    private void OnSizeChanged(object sender, SizeChangedEventArgs e) => StartDrift();
+    // Scrolled out of view there is nothing to move.
+    private void OnMoved(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+    {
+        var seen = args.EffectiveViewport;
+        isInView = seen.Bottom > 0 && seen.Top < grid.ActualHeight;
+        if (isInView == timer.IsRunning || !grid.IsLoaded) return;
+        if (isInView) Resume();
+        else Pause();
+    }
+
+    private bool isInView = true;
+
+    private bool IsSeen => grid.XamlRoot?.IsHostVisible == true;
 
     private void Resume()
     {
-        if (stopped) return;
-        StartDrift();
+        if (stopped || !isInView) return;
         timer.Start();
+        driftTimer.Start();
     }
 
     private void Pause()
     {
         timer.Stop();
+        driftTimer.Stop();
         moving = false;
-        var gridVisual = ElementCompositionPreview.GetElementVisual(grid);
-        gridVisual.StopAnimation("Scale");
-        gridVisual.Scale = Vector3.One;
+        if (stopped) ElementCompositionPreview.GetElementVisual(grid).Scale = Vector3.One;
         // Only tiles this animator moved are reset: Translation can only be touched on a tile that has it enabled, and the
         // grid may already hold new tiles from a later Fill.
         foreach (var tile in flipped)
@@ -109,26 +127,24 @@ internal sealed class CoverCollageAnimator
     }
 
     // The grid swells and settles back over a long period, around its top centre, so no edge ever comes into view.
-    private void StartDrift()
+    private void Drift()
     {
-        if (stopped) return;
+        if (!IsSeen) return;
+        drifted += DriftStep;
+        if (drifted >= DriftPeriod) drifted -= DriftPeriod;
+        // From 0 up to 1 and back, gently at either end.
+        var share = (1 - MathF.Cos(MathF.Tau * (float)(drifted / DriftPeriod))) / 2;
+        var scale = 1 + (DriftScale - 1) * share;
         var visual = ElementCompositionPreview.GetElementVisual(grid);
         visual.CenterPoint = new Vector3((float)grid.ActualWidth / 2, 0, 0);
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.45f, 0), new Vector2(0.55f, 1));
-        var drift = compositor.CreateVector3KeyFrameAnimation();
-        drift.InsertKeyFrame(0, Vector3.One);
-        drift.InsertKeyFrame(0.5f, new Vector3(DriftScale, DriftScale, 1), easing);
-        drift.InsertKeyFrame(1, Vector3.One, easing);
-        drift.Duration = DriftPeriod;
-        drift.IterationBehavior = AnimationIterationBehavior.Forever;
-        visual.StartAnimation("Scale", drift);
+        visual.Scale = new Vector3(scale, scale, 1);
     }
 
     private Image[] Tiles() => grid.Children.OfType<Image>().ToArray();
 
     private void Step()
     {
-        if (moving) return;
+        if (moving || !IsSeen) return;
         var tiles = Tiles();
         if (tiles.Length < 2) return;
         var first = random.Next(tiles.Length);

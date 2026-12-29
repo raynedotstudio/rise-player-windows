@@ -22,7 +22,7 @@ public sealed class Look : INotifyPropertyChanged
         Read();
         PlayerSettingsStore.Instance.Changed += key =>
         {
-            if (!key.StartsWith(KeyStart, StringComparison.Ordinal)) return;
+            if (!key.StartsWith(KeyStart, StringComparison.Ordinal) && key != SettingKey.HubWindowGlazeEnabled) return;
             Read();
             // No name means that any of them may have changed.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
@@ -48,7 +48,6 @@ public sealed class Look : INotifyPropertyChanged
     public bool RowYear { get; private set; }
     public bool RowLength { get; private set; }
     public bool ServiceLogos { get; private set; }
-    public bool BarTint { get; private set; }
     public bool BarIsFullWidth { get; private set; }
     public double PlayingCoverScale { get; private set; }
     /// <summary>Where the song's details go, or null to go by the room there is.</summary>
@@ -57,9 +56,24 @@ public sealed class Look : INotifyPropertyChanged
     public bool PlayingAlbum { get; private set; }
     public GlowKind Glow { get; private set; }
     public bool ShrinkWhenPaused { get; private set; }
-    public bool PlayingTint { get; private set; }
     public double SeekBarHeight { get; private set; }
     public bool ActionSymbols { get; private set; }
+
+    // What takes its colour from artwork. None of it does with colour tinting off.
+    public TintTone Tone { get; private set; }
+    /// <summary>The window, on the pages that have a colour of their own.</summary>
+    public bool WindowTint { get; private set; }
+    public bool AlbumTint { get; private set; }
+    public bool ArtistTint { get; private set; }
+    public bool PlaylistTint { get; private set; }
+    /// <summary>The artwork behind the top of a page.</summary>
+    public bool HeaderArt { get; private set; }
+    public bool BarTint { get; private set; }
+    public bool VideoTint { get; private set; }
+    public bool PlayingTint { get; private set; }
+    /// <summary>The queue and lyrics.</summary>
+    public bool SidebarTint { get; private set; }
+    public bool PopOutTint { get; private set; }
 
     private void Read()
     {
@@ -80,7 +94,6 @@ public sealed class Look : INotifyPropertyChanged
         RowYear = store.IsOn(SettingKey.LookRowYear);
         RowLength = store.IsOn(SettingKey.LookRowLength);
         ServiceLogos = store.IsOn(SettingKey.LookServiceLogos);
-        BarTint = store.IsOn(SettingKey.LookBarTint);
         BarIsFullWidth = store.Choice(SettingKey.LookBarWidth) == "Full";
         PlayingCoverScale = store.Choice(SettingKey.LookPlayingCover) switch { "Small" => 0.75, "Large" => 1.5, _ => 1 };
         PlayingDetails = Enum.TryParse<MusicInfoPlacement>(store.Choice(SettingKey.LookPlayingDetails), out var place) ? place : null;
@@ -88,8 +101,20 @@ public sealed class Look : INotifyPropertyChanged
         PlayingAlbum = store.IsOn(SettingKey.LookPlayingAlbum);
         Glow = Enum.Parse<GlowKind>(store.Choice(SettingKey.LookGlow));
         ShrinkWhenPaused = store.IsOn(SettingKey.LookShrinkWhenPaused);
-        PlayingTint = store.IsOn(SettingKey.LookPlayingTint);
         SeekBarHeight = store.Choice(SettingKey.LookSeekBar) switch { "Thin" => 2, "Thick" => 8, _ => 4 };
         ActionSymbols = store.IsOn(SettingKey.LookActionSymbols);
+
+        Tone = Enum.Parse<TintTone>(store.Choice(SettingKey.LookTintColour));
+        HeaderArt = store.IsOn(SettingKey.LookHeaderArt);
+        var tints = store.IsOn(SettingKey.LookTint);
+        WindowTint = tints && store.IsOn(SettingKey.HubWindowGlazeEnabled);
+        AlbumTint = tints && store.IsOn(SettingKey.LookAlbumTint);
+        ArtistTint = tints && store.IsOn(SettingKey.LookArtistTint);
+        PlaylistTint = tints && store.IsOn(SettingKey.LookPlaylistTint);
+        BarTint = tints && store.IsOn(SettingKey.LookBarTint);
+        VideoTint = tints && store.IsOn(SettingKey.LookVideoTint);
+        PlayingTint = tints && store.IsOn(SettingKey.LookPlayingTint);
+        SidebarTint = tints && store.IsOn(SettingKey.LookSidebarTint);
+        PopOutTint = tints && store.IsOn(SettingKey.LookPopOutTint);
     }
 }

@@ -2,41 +2,48 @@ using static Rise.Library.Native.RiseInterop;
 
 namespace Rise.Library.Native;
 
-/// <summary>Draws visualisations, one frame at a time. Calls may come from any thread.</summary>
-public sealed unsafe class RiseVisualiser : IDisposable
+/// <summary>
+/// A visualiser that follows what the app plays, and draws on a thread of its own. Making one takes a moment, so not on
+/// the thread of the page. Calls may come from any thread.
+/// </summary>
+public sealed class RiseVisualiser : IDisposable
 {
     private readonly Lock gate = new();
     private nint handle;
 
-    public RiseVisualiser() => Check(RiseNative.rise_visualiser_open(out handle));
+    public RiseVisualiser()
+    {
+        Check(RiseNative.rise_visual_open(out handle, out var surface));
+        Surface = surface;
+    }
 
-    /// <summary>Changes how it draws. The members are those of <c>Changes</c> in <c>native/rise-core/src/visualiser</c>.</summary>
+    /// <summary>The <c>IDXGISwapChain1</c> to show. It has to be off the page before this is disposed of.</summary>
+    public nint Surface { get; }
+
+    /// <summary>Changes what it draws. The members are those of <c>Changes</c> in <c>native/rise-visual</c>.</summary>
     public void Change(string changesJson)
     {
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(handle == 0, this);
-            Check(RiseNative.rise_visualiser_change(handle, changesJson));
+            if (handle != 0) Check(RiseNative.rise_visual_change(handle, changesJson));
         }
     }
 
-    /// <summary>
-    /// Draws the next frame of an effect into <paramref name="output"/>, from a BGRA picture of the frequencies whose
-    /// rows take <paramref name="stride"/> bytes. Gives how many bytes were drawn, 0 when there was nothing to draw.
-    /// </summary>
-    public int Draw(string effect, ReadOnlySpan<byte> frequencies, int width, int height, int stride, Span<byte> output)
+    /// <summary>Tells it how large it is on the page, and how many of the screen's pixels are in one of the page's.</summary>
+    public void Resize(double width, double height, double scale)
     {
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(handle == 0, this);
-            fixed (byte* from = frequencies)
-            fixed (byte* to = output)
-            {
-                Check(RiseNative.rise_visualiser_draw(
-                    handle, effect, from, (nuint)frequencies.Length, checked((nuint)width), checked((nuint)height), checked((nuint)stride),
-                    to, (nuint)output.Length, out var drawn));
-                return (int)drawn;
-            }
+            if (handle != 0) Check(RiseNative.rise_visual_resize(handle, (float)width, (float)height, (float)scale));
+        }
+    }
+
+    /// <summary>How many frames have been shown.</summary>
+    public long Frames
+    {
+        get
+        {
+            lock (gate) return (long)RiseNative.rise_visual_frames(handle);
         }
     }
 
@@ -44,11 +51,11 @@ public sealed unsafe class RiseVisualiser : IDisposable
     {
         lock (gate)
         {
-            RiseNative.rise_visualiser_close(handle);
+            RiseNative.rise_visual_close(handle);
             handle = 0;
         }
         GC.SuppressFinalize(this);
     }
 
-    ~RiseVisualiser() => RiseNative.rise_visualiser_close(handle);
+    ~RiseVisualiser() => RiseNative.rise_visual_close(handle);
 }

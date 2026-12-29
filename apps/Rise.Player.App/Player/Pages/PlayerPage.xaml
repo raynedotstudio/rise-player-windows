@@ -106,7 +106,9 @@
             <playerctl:CursorGrid.RenderTransform>
                 <CompositeTransform x:Name="VideoAreaScale" ScaleX="1" ScaleY="1" />
             </playerctl:CursorGrid.RenderTransform>
-            <player:MpvVideoView x:Name="VideoView" FillWindow="{x:Bind ViewModel.IsVisualisationActive, Mode=OneWay}" FitMode="{x:Bind ViewModel.FitMode, Mode=OneWay}" />
+            <player:MpvVideoView x:Name="VideoView" FitMode="{x:Bind ViewModel.FitMode, Mode=OneWay}" />
+            <!-- Loaded once a visualiser is first chosen. -->
+            <playerctl:VisualiserView x:Name="Visualiser" x:Load="False" IsHitTestVisible="False" Effect="{x:Bind ViewModel.EffectiveVisualisation, Mode=OneWay}" IsPlaying="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" Visibility="{x:Bind ViewModel.VisualiserVisibility, Mode=OneWay}" />
             <!-- The video's thumbnail while it opens. -->
             <Image x:Name="VideoPosterImage" Stretch="Uniform" IsHitTestVisible="False" Visibility="Collapsed" />
         </playerctl:CursorGrid>

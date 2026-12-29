@@ -224,11 +224,6 @@ public interface IAdvancedPlaybackService
     PlaybackRequirement GetAvailableFeatures();
 }
 
-public interface IVisualisationPlaybackService
-{
-    Task<MediaProperties> OpenAsync(string path, AudioVisualisation visualisation, long position = 0, bool paused = false);
-}
-
 public interface IPlaybackService : IDisposable
 {
     event EventHandler<string>? Failed;
@@ -305,6 +300,12 @@ public interface INextItemPlayback
 public interface ISmartVolumePlayback
 {
     bool SmartVolume { get; set; }
+}
+
+/// <summary>An engine other than mpv that can play faster and slower.</summary>
+public interface ISpeedPlayback
+{
+    void SetSpeed(double speed, bool keepsPitch);
 }
 
 /// <summary>An engine that can fade between songs.</summary>

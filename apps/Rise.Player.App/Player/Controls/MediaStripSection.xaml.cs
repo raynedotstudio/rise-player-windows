@@ -237,7 +237,7 @@ public sealed partial class MediaStripSection : UserControl
     // Shows each arrow only while there is more that way, and keeps the dots on the page in view.
     private void UpdateNavigation()
     {
-        if (scrollViewer is not { } sv) return;
+        if (scrollViewer is not { } sv || RestingList.IsResting(Strip)) return;
         var scrollable = sv.ScrollableWidth;
         var canScroll = scrollable > EdgeTolerance;
         BackButton.Visibility = canScroll && sv.HorizontalOffset > EdgeTolerance ? Visibility.Visible : Visibility.Collapsed;

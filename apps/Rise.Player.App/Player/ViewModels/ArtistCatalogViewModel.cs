@@ -101,7 +101,7 @@ internal sealed partial class ArtistCatalogViewModel(
         // Each of the library's albums goes in the section the service puts it in, and in Albums when it has none.
         var discography = new ArtistDiscography(owned.Select(album => new OwnedAlbum(
             album.Title, album.Year, album.TrackCount,
-            OnDevice: album.PartlyLocal || album.Source == LibraryItemSource.Local)).ToArray());
+            OnDevice: album.Source.HasFlag(LibraryItemSource.Local))).ToArray());
         var singles = Albums(discography.Place(found.Singles), owned);
         var live = Albums(discography.Place(found.LiveAlbums), owned);
         var compilations = Albums(discography.Place(found.Compilations), owned);

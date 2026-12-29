@@ -8,14 +8,17 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-/// <summary>Where an item's songs come from: files on this device, or a streaming service.</summary>
+/// <summary>Where an item can be played from. A song or album that is in several places has all of them.</summary>
+[Flags]
 public enum LibraryItemSource
 {
-    Local,
-    AppleMusic,
-    Spotify,
+    None = 0,
+    /// <summary>Files on this device.</summary>
+    Local = 1,
+    AppleMusic = 2,
+    Spotify = 4,
     /// <summary>Another online source, such as a YouTube link.</summary>
-    Online,
+    Online = 8,
 }
 
 public sealed class LibraryHubEntry
@@ -36,15 +39,15 @@ public sealed class LibraryHubEntry
     public double? Rating { get; init; }
     public string FileName { get; init; } = string.Empty;
     public IReadOnlyList<string> Paths { get; init; } = Array.Empty<string>();
+    // A song's copies in the other places that have it. An album or artist has one song from each of those places.
+    public IReadOnlyList<string> Elsewhere { get; init; } = Array.Empty<string>();
     public bool IsVideo { get; init; }
 
     // Cover of a streaming service's song or album, which has no file to read artwork from.
     public string? ArtworkUrl { get; init; }
 
-    // Where the songs come from. An album or artist with songs on this device and in a streaming library is
-    // that service's, and PartlyLocal.
-    public LibraryItemSource Source { get; init; }
-    public bool PartlyLocal { get; init; }
+    // Everywhere the item, or some of its songs, can be played from.
+    public LibraryItemSource Source { get; init; } = LibraryItemSource.Local;
 
     // False when the item plays from a service without being in the user's library there: a link to the service,
     // or an album or song shown from the service's own catalogue.
@@ -99,35 +102,27 @@ public static class LibraryHubEntries
         Rating = entry.Rating,
         FileName = entry.FileName,
         Paths = entry.Paths,
+        Elsewhere = entry.Elsewhere,
         IsVideo = entry.IsVideo,
-        Source = SourceOf(entry.Paths, out var partlyLocal, out var inLibrary),
-        PartlyLocal = partlyLocal,
+        Source = SourceOf(entry, out var inLibrary),
         InLibrary = inLibrary,
         ArtworkUrl = entry.ArtworkUrl,
     };
 
-    // A library row takes the service of its first song that is not on this device. Only songs the service's own
-    // player plays come from the user's library there; a link to the service was put in a playlist by hand.
-    private static LibraryItemSource SourceOf(IReadOnlyList<string> paths, out bool partlyLocal, out bool inLibrary)
+    // Only songs a service's own player plays come from the user's library there; a link to the service was put in a
+    // playlist by hand.
+    private static LibraryItemSource SourceOf(HubEntry entry, out bool inLibrary)
     {
-        var source = LibraryItemSource.Local;
-        var hasLocal = false;
+        var source = LibraryItemSource.None;
         inLibrary = true;
-        foreach (var path in paths)
+        foreach (var path in entry.Paths)
         {
             var origin = SourceOfPath(path);
-            if (origin == LibraryItemSource.Local)
-            {
-                hasLocal = true;
-            }
-            else if (source == LibraryItemSource.Local)
-            {
-                source = origin;
-                inLibrary = MediaSource.PlaysInService(path);
-            }
+            if (origin != LibraryItemSource.Local && (source & origin) == 0) inLibrary &= MediaSource.PlaysInService(path);
+            source |= origin;
         }
-        partlyLocal = hasLocal && source != LibraryItemSource.Local;
-        return source;
+        foreach (var path in entry.Elsewhere) source |= SourceOfPath(path);
+        return source == LibraryItemSource.None ? LibraryItemSource.Local : source;
     }
 
     // Where one path plays from. A song the service's own player plays and a page on the service's site (an album

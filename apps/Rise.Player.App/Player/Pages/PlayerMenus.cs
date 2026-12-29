@@ -172,7 +172,7 @@ internal sealed class PlayerMenus : IDisposable
             () => !OnBar(TransportControl.Quality, context));
         overflowGroup.Add(qualityMenu);
         AddQualityItems(qualityMenu.Items);
-        var speedMenu = Submenu(items, Strings.Get("Menu_Playback_Speed.Text"), "\uEC57", () => model.CanUseAdvanced,
+        var speedMenu = Submenu(items, Strings.Get("Menu_Playback_Speed.Text"), "\uEC57", () => model.CanChangeSpeed,
             () => !OnBar(TransportControl.Speed, context));
         overflowGroup.Add(speedMenu);
         AddSpeedItems(speedMenu.Items);
@@ -266,7 +266,7 @@ internal sealed class PlayerMenus : IDisposable
         }
         items.Add(new MenuFlyoutSeparator());
         AddToggle(items, Strings.Get("Menu_Preserve_Pitch.Text"), null, model.TogglePreservePitchCommand,
-            () => model.IsPitchPreserved, () => model.CanUseAdvanced, () => true);
+            () => model.IsPitchPreserved, () => model.CanChangeSpeed, () => true);
     }
 
     private void ComposeShareAndFile(IList<MenuFlyoutItemBase> items, bool context)
@@ -279,6 +279,8 @@ internal sealed class PlayerMenus : IDisposable
         AddBarOverflow(items, Strings.Get("Menu_Share.Text"), Icons.Share, null,
             () => model.CanShareCurrent, TransportControl.Share, ShareCurrentMedia, context);
         ComposeEmbedCode(items);
+        Add(items, Strings.Get("Menu_Cast.Text"), Icons.Cast, new RelayCommand(() => Controls.AudioPanel.ShowCasting((context ? Context : Options).Target, model)),
+            enabled: () => model.CanCast, visible: () => model.CanCast);
         ComposeTaste(items, context ? Context : Options);
 
         AddSeparator(items);

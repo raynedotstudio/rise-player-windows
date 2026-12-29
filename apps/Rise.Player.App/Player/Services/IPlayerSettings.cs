@@ -51,7 +51,6 @@ internal interface IPlayerSettings
     bool SimilarArtists { get; set; }
     bool StartInContentHub { get; set; }
     int VolumeBoostPercent { get; set; }
-    bool WindowGlazeEnabled { get; set; }
     int WindowGlazeOpacity { get; set; }
     int AcrylicOpacity { get; set; }
     string AutoResize { get; set; }

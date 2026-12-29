@@ -20,22 +20,20 @@ public sealed partial class AudioDeviceItem(string id, string name, string glyph
     public string Name { get; } = name;
     public string Glyph { get; } = glyph;
 
-    [ObservableProperty] public partial bool IsActive { get; set; }
     [ObservableProperty] public partial bool IsConnecting { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStatus))]
-    public partial string Status { get; set; } = "";
-
-    public bool HasStatus => Status.Length > 0;
+    internal bool IsActive { get; init; }
 
     /// <summary>What it picks: Spotify's device, or null for one that Windows casts to.</summary>
     internal SpotifyDevice? Spotify { get; init; }
 
-    internal bool Shows(AudioDeviceItem other) => (Id, Name, Glyph) == (other.Id, other.Name, other.Glyph);
+    internal bool Shows(AudioDeviceItem other) => (Id, Name, Glyph, IsActive) == (other.Id, other.Name, other.Glyph, other.IsActive);
 }
 
-/// <summary>What the audio flyout shows: the volume, and the devices that what is open can play on.</summary>
+/// <summary>
+/// The volume, and for a Spotify song the devices that it can play on. Or, for casting, only the devices that Windows can
+/// cast to.
+/// </summary>
 public sealed partial class AudioPanel : UserControl
 {
     private const string Here = "";
@@ -45,13 +43,39 @@ public sealed partial class AudioPanel : UserControl
     private CastingDevices? casting;
     private string? connectingTo;
     private bool isSyncing;
+    private readonly bool isForCasting;
 
-    public AudioPanel()
+    public AudioPanel() : this(isForCasting: false) { }
+
+    private AudioPanel(bool isForCasting)
     {
+        this.isForCasting = isForCasting;
         InitializeComponent();
         DeviceList.ItemsSource = devices;
         AutomationProperties.SetName(VolumeSlider, Strings.Get("Audio_Volume"));
     }
+
+    /// <summary>Lets the listener pick a device to cast to.</summary>
+    internal static void ShowCasting(FrameworkElement anchor, PlayerViewModel model)
+    {
+        var panel = new AudioPanel(isForCasting: true);
+        var flyout = new Flyout { Content = panel, FlyoutPresenterStyle = PresenterStyle(), ShouldConstrainToRootBounds = false };
+        flyout.Opening += (_, _) => panel.Start(model);
+        flyout.Closed += (_, _) => panel.Stop();
+        flyout.ShowAt(anchor);
+    }
+
+    /// <summary>As a menu's.</summary>
+    internal static Style PresenterStyle() => new(typeof(FlyoutPresenter))
+    {
+        Setters =
+        {
+            new Setter(FlyoutPresenter.PaddingProperty, new Thickness(4)),
+            new Setter(FlyoutPresenter.CornerRadiusProperty, new CornerRadius(8)),
+            new Setter(MinWidthProperty, 0.0),
+            new Setter(MinHeightProperty, 0.0),
+        },
+    };
 
     /// <param name="device">Null is this computer.</param>
     internal static string GlyphOf(SpotifyDevice? device) => device is null or { IsHere: true } ? "\uE977" : device.Kind switch
@@ -106,12 +130,13 @@ public sealed partial class AudioPanel : UserControl
         isSyncing = false;
         var canChange = model.CanChangeVolume;
         VolumeSlider.IsEnabled = MuteButton.IsEnabled = canChange;
-        VolumeRow.Visibility = (canChange || model.OtherDevice is null).ToVisibility();
+        VolumeRow.Visibility = (!isForCasting && (canChange || model.OtherDevice is null)).ToVisibility();
         VolumeValue.Text = model.Volume.ToString();
         MuteIcon.Glyph = model.MuteGlyph;
         AutomationProperties.SetName(MuteButton, model.MuteText);
         ToolTipService.SetToolTip(MuteButton, model.MuteText);
-        VolumeNote.Visibility = (!canChange && model.OtherDevice is not null).ToVisibility();
+        VolumeNote.Visibility = (!isForCasting && !canChange && model.OtherDevice is not null).ToVisibility();
+        DevicesSeparator.Visibility = (!isForCasting).ToVisibility();
         if (!canChange && model.OtherDevice is { } device) VolumeNote.Text = Strings.Format("Audio_VolumeThere", device);
     }
 
@@ -125,14 +150,13 @@ public sealed partial class AudioPanel : UserControl
     private void ShowDevices()
     {
         if (model is null) return;
-        if (model.IsOnSpotify) ShowSpotifyDevices();
-        else ShowCastingDevices();
+        if (isForCasting) ShowCastingDevices();
+        else if (model.IsOnSpotify) ShowSpotifyDevices();
+        else DevicesArea.Visibility = Visibility.Collapsed;
     }
 
     private void ShowSpotifyDevices()
     {
-        casting?.Dispose();
-        casting = null;
         var items = StreamingShell.Client.SpotifyDevices
             // This computer stays at the top, wherever Spotify has it.
             .OrderByDescending(device => device.IsHere)
@@ -141,30 +165,22 @@ public sealed partial class AudioPanel : UserControl
         if (items.Find(item => item.IsActive)?.Id == connectingTo) connectingTo = null;
         var hasOthers = items.Exists(item => item.Spotify is { IsHere: false });
         if (items.Count == 0) items.Add(ThisDevice(isActive: true));
-        Show(items, "Audio_Playing", isLooking: false, hasOthers ? null : Strings.Get("Devices_None.Text"));
+        Show(items, hasOthers ? null : Strings.Get("Devices_None.Text"));
     }
 
     private void ShowCastingDevices()
     {
-        var path = model!.Properties?.Path;
-        if (!CastingDevices.CanCast(path))
-        {
-            casting?.Dispose();
-            casting = null;
-            DevicesArea.Visibility = Visibility.Collapsed;
-            return;
-        }
         casting ??= new CastingDevices(DispatcherQueue, ShowDevices);
         var items = casting.Found.Select(device => new AudioDeviceItem(device.Id, device.Name, Icons.Cast) { IsActive = device.Id == CastingDevices.ActiveId }).ToList();
         items.Insert(0, ThisDevice(isActive: CastingDevices.ActiveId is null));
-        var note = casting.IsUnavailable ? "Cast_Discovery_Unavailable.Text" : !casting.IsLooking && items.Count == 1 ? "Cast_No_Devices.Text" : null;
-        Show(items, "Audio_Connected", casting.IsLooking, note is null ? null : Strings.Get(note));
+        var note = casting.IsUnavailable ? "Cast_Discovery_Unavailable.Text" : items.Count > 1 ? null : casting.IsLooking ? "Cast_Looking.Text" : "Cast_No_Devices.Text";
+        Show(items, note is null ? null : Strings.Get(note));
     }
 
     private AudioDeviceItem ThisDevice(bool isActive) => new(Here, Strings.Get("Audio_ThisDevice"), GlyphOf(null)) { IsActive = isActive };
 
     // Rows that are already there stay, so the list does not flicker as devices come and go.
-    private void Show(List<AudioDeviceItem> items, string activeStatus, bool isLooking, string? note)
+    private void Show(List<AudioDeviceItem> items, string? note)
     {
         DevicesArea.Visibility = Visibility.Visible;
         for (var i = 0; i < items.Count; i++)
@@ -172,13 +188,12 @@ public sealed partial class AudioPanel : UserControl
             var item = items[i];
             if (i >= devices.Count) devices.Add(item);
             else if (!devices[i].Shows(item) || devices[i].Spotify?.Id != item.Spotify?.Id) devices[i] = item;
-            var row = devices[i];
-            row.IsConnecting = item.Id == connectingTo;
-            row.IsActive = item.IsActive;
-            row.Status = row.IsConnecting ? Strings.Get("Audio_Connecting") : item.IsActive ? Strings.Get(activeStatus) : "";
+            devices[i].IsConnecting = item.Id == connectingTo;
         }
         while (devices.Count > items.Count) devices.RemoveAt(devices.Count - 1);
-        LookingRing.IsActive = isLooking;
+        // One that is being switched to is shown as the one, as it will be in a moment.
+        var at = items.FindIndex(item => connectingTo is null ? item.IsActive : item.Id == connectingTo);
+        DeviceList.SelectedIndex = at;
         DevicesNote.Text = note ?? "";
         DevicesNote.Visibility = (note is not null).ToVisibility();
     }

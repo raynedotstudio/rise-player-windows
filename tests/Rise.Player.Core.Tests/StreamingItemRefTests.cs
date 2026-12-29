@@ -31,6 +31,9 @@ public sealed class StreamingItemRefTests
     [DataRow("https://music.apple.com/us/station/chill/ra.985484166")]
     [DataRow("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb")]
     [DataRow("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")]
+    [DataRow("spotify:episode:4cOdK2wGLETKBW3PvgPWqT")]
+    [DataRow("https://open.spotify.com/episode/4cOdK2wGLETKBW3PvgPWqT")]
+    [DataRow("https://open.spotify.com/show/4cOdK2wGLETKBW3PvgPWqT")]
     [DataRow("https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
     [DataRow("cdda://1")]
     public void TryParse_RejectsEverythingElse(string path)

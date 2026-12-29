@@ -89,6 +89,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.VisualisationChanged += (_, _) => AnimateVisualiserTransition(fadeOut: false);
         ViewModel.PlaybackEnded += OnPlaybackEnded;
         UpdatePanelBackgrounds();
+        LoadVisualiser();
         Loaded += (_, _) =>
         {
             RefreshTheme();
@@ -148,6 +149,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     }
 
     public void AttachRenderer(MpvPlaybackService playback) => VideoView.Attach(playback);
+
+    // It is only there once a visualiser has been chosen.
+    private void LoadVisualiser()
+    {
+        if (ViewModel.IsVisualisationActive && Visualiser is null) FindName(nameof(Visualiser));
+    }
 
     private void TrackFlyout(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase flyout)
     {
@@ -228,6 +235,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             SyncTimers();
             PlaceSidebar();
         }
+        if (args.PropertyName == nameof(PlayerViewModel.VisualiserVisibility)) LoadVisualiser();
         if (args.PropertyName is nameof(PlayerViewModel.IsImmersive) or nameof(PlayerViewModel.IsVisualising))
         {
             keyboardControls = false;
@@ -422,11 +430,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var cardTheme = darkCards ? ElementTheme.Dark : ElementTheme.Default;
 
         sidebar.RequestedTheme = cardTheme;
-        var sidebarTint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, darkCards ? ElementTheme.Dark : WindowLayout.ActualTheme);
+        var sidebarTint = Look.Current.SidebarTint ? ArtistArtColor.WindowTint(ViewModel.ArtworkColour, darkCards ? ElementTheme.Dark : WindowLayout.ActualTheme) : null;
         var sidebarTintOpacity = PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0;
         sidebar.SetTint(sidebarTint, sidebarTintOpacity);
         // The panel of the compact overlay lies under a video and not over it, so it keeps the theme of the app.
-        var panelTint = ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme);
+        var panelTint = Look.Current.PopOutTint ? ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme) : null;
         CompactPanelTint.Fill = panelTint is { } colour ? new SolidColorBrush(colour) : null;
         CompactPanelTint.Opacity = sidebarTintOpacity;
     }
@@ -677,8 +685,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             case "playPause" when ViewModel.HasMedia:
                 TogglePlayPauseWithOverlay();
                 return true;
-            case "cast" when ViewModel.HasMedia:
-                ShowBarFlyoutFromMenu(TransportControl.Volume);
+            case "cast" when ViewModel.CanCast:
+                Controls.AudioPanel.ShowCasting(compactOverlay?.MenuAnchor ?? Transport.OptionsAnchor, ViewModel);
                 return true;
         }
         if (!ViewModel.RunShortcut(id)) return false;
@@ -1549,5 +1557,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         Transport.HideFlyouts();
         menus.Dispose();
         VideoView.Dispose();
+        Visualiser?.Dispose();
     }
 }

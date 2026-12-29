@@ -291,8 +291,10 @@ impl Client {
         let request = Request::get(address).at_most(MOST_TERMS_BYTES);
         let page = self.net.send(&request).await;
         if !page.is_ok() {
-            self.net
-                .log(format!("Spotify's terms could not be read: {}", page.status));
+            self.net.log(format!(
+                "Spotify's terms could not be read: {}",
+                page.status
+            ));
             return Vec::new();
         }
         let html = String::from_utf8_lossy(&page.body);
@@ -312,7 +314,15 @@ struct List {
 fn roman(mut number: usize) -> String {
     let mut text = String::new();
     for (value, sign) in [
-        (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
     ] {
         while number >= value {
             text.push_str(sign);
@@ -342,12 +352,12 @@ fn plain(text: &str) -> String {
         rest = &rest[start..];
         let end = rest.find(';').filter(|end| *end <= 9);
         let name = end.map_or("", |end| &rest[1..end]);
-        let code = name.strip_prefix('#').and_then(|code| {
-            match code.strip_prefix(['x', 'X']) {
+        let code = name
+            .strip_prefix('#')
+            .and_then(|code| match code.strip_prefix(['x', 'X']) {
                 Some(code) => u32::from_str_radix(code, 16).ok(),
                 None => code.parse().ok(),
-            }
-        });
+            });
         let sign = match name {
             "amp" => Some('&'),
             "lt" => Some('<'),
@@ -547,7 +557,10 @@ mod tests {
         let page = |waited: f64| json!({ "host": PAGE_HOST, "waited": waited });
         assert_eq!(stage(page(5_000.0)), KeyStage::Loading);
         assert_eq!(stage(page(25_000.0)), KeyStage::Page);
-        assert_eq!(stage(json!({ "host": PAGE_HOST, "isTwoStep": true })), KeyStage::Page);
+        assert_eq!(
+            stage(json!({ "host": PAGE_HOST, "isTwoStep": true })),
+            KeyStage::Page
+        );
         assert_eq!(stage(json!({})), KeyStage::Loading);
     }
 
@@ -558,7 +571,10 @@ mod tests {
         let found = step(with(agreed.clone(), there));
         assert_eq!((found.stage, found.key.as_str()), (KeyStage::Ready, "abc"));
         assert!(!format!("{found:?}").contains("abc"));
-        for none in [json!({ "status": 404 }), json!({ "status": 200, "value": {} })] {
+        for none in [
+            json!({ "status": 404 }),
+            json!({ "status": 200, "value": {} }),
+        ] {
             assert_eq!(step(with(agreed.clone(), none)).stage, KeyStage::Working);
         }
         // Nor is one made before it is known whether there is one.
@@ -589,7 +605,12 @@ mod tests {
         let found = blocks(html, "https://www.spotify.com/uk/legal/end/");
         let text = |block: &TermsBlock| {
             let parts = block.parts.iter().map(|part| part.text.as_str());
-            (block.heading, block.indent, block.marker.clone(), parts.collect::<String>())
+            (
+                block.heading,
+                block.indent,
+                block.marker.clone(),
+                parts.collect::<String>(),
+            )
         };
         let texts: Vec<_> = found.iter().map(text).collect();
         let line = |heading, indent, marker: &str, text: &str| {

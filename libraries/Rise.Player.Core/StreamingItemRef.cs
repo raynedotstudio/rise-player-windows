@@ -28,7 +28,7 @@ public sealed record StreamingItemRef(StreamingProvider Provider, StreamingRefKi
         : SpotifyTrackUri.Create(Id);
 
     /// <summary>
-    /// Reads a queue path or a service link. Playlists, stations and anything that is not a streaming item give false.
+    /// Reads a queue path or a service link. Playlists, podcasts, stations and anything that is not a streaming item give false.
     /// </summary>
     public static bool TryParse(string? pathOrUrl, [NotNullWhen(true)] out StreamingItemRef? reference)
     {
@@ -38,7 +38,8 @@ public sealed record StreamingItemRef(StreamingProvider Provider, StreamingRefKi
         if (AppleMusicTrackUri.TryGetSongId(pathOrUrl, out var songId))
             reference = new StreamingItemRef(StreamingProvider.AppleMusic, StreamingRefKind.Song, songId);
         else if (SpotifyTrackUri.TryGetTrackId(pathOrUrl, out var trackId))
-            reference = new StreamingItemRef(StreamingProvider.Spotify, StreamingRefKind.Song, trackId);
+            // An episode has no album or artist, so it is no song.
+            reference = SpotifyTrackUri.IsEpisode(trackId) ? null : new StreamingItemRef(StreamingProvider.Spotify, StreamingRefKind.Song, trackId);
         else if (AppleMusicLink.IsWebAddress(pathOrUrl))
             reference = Ask("streaming.parseItemRef", With("pathOrUrl", pathOrUrl), Json.StreamingItemRef);
 

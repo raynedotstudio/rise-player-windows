@@ -40,6 +40,7 @@ objc2-web-kit = { version = "0.3", default-features = false, features = [
 # This version goes with the workspace's `windows`.
 webview2-com = "0.33"
 windows.workspace = true
+windows-core.workspace = true
 
 [lints]
 workspace = true

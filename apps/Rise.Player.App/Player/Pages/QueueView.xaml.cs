@@ -93,7 +93,7 @@ public sealed partial class QueueView : UserControl
         ShowTabCounts();
         ShowTabs();
         SidebarPanelLook.Apply(Root, QueueTools);
-        animator = new QueueListAnimator(QueueList, WaveformBars, DispatcherQueue);
+        animator = new QueueListAnimator(QueueList);
         undoTimer.Tick += (_, _) => HideUndo();
         albumTabTimer.Tick += (_, _) => ShowTabs();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -117,7 +117,7 @@ public sealed partial class QueueView : UserControl
     public Visibility ShuffleRepeatVisibility(bool isWanted) => (isWanted && !isUnderPlayer).ToVisibility();
 
     /// <summary>Runs the bars on the song playing, only while they can be seen moving.</summary>
-    internal void SetWaveformRunning(bool isRunning) => animator.SetWaveformRunning(isRunning);
+    internal void SetWaveformRunning(bool isRunning) => WaveformBars.IsRunning = isRunning;
 
     /// <summary>What the panel looks like each time it opens: the tab the user keeps first, from the top.</summary>
     internal void ShowFromTop()

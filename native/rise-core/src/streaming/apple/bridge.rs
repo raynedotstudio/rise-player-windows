@@ -30,7 +30,7 @@ pub struct Message {
     pub storefront: String,
 }
 
-const KINDS: [&str; 9] = [
+const KINDS: [&str; 10] = [
     "ready",
     "session",
     "state",
@@ -39,6 +39,7 @@ const KINDS: [&str; 9] = [
     "loadFailed",
     "ended",
     "error",
+    "note",
     "warmedUp",
 ];
 

@@ -39,11 +39,12 @@ internal sealed partial class HubMediaBar : UserControl
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         CoverView.AspectChanged += (_, _) => UpdateCardShape();
         ActualThemeChanged += (_, _) => RefreshArtworkTint();
-        var hadTint = Look.Current.BarTint;
+        var hadTint = (Look.Current.BarTint, Look.Current.VideoTint, Look.Current.Tone);
         Look.Current.PropertyChanged += (_, _) =>
         {
-            if (hadTint == Look.Current.BarTint) return;
-            hadTint = Look.Current.BarTint;
+            var hasTint = (Look.Current.BarTint, Look.Current.VideoTint, Look.Current.Tone);
+            if (hadTint == hasTint) return;
+            hadTint = hasTint;
             RefreshArtworkTint();
         };
         Transport.SettingsRequested += OnTransportSettingsRequested;
@@ -224,7 +225,7 @@ internal sealed partial class HubMediaBar : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             if (version != trackVersion) return;
-            var tint = ArtistArtColor.BackgroundTint(Look.Current.BarTint ? rawColor : null, ActualTheme == ElementTheme.Light);
+            var tint = ArtistArtColor.BackgroundTint((properties?.IsVideo == true ? Look.Current.VideoTint : Look.Current.BarTint) ? rawColor : null, ActualTheme == ElementTheme.Light);
             VideoThumbnailImage.Source = uri is null || properties?.IsVideo != true ? null : new BitmapImage(uri) { DecodePixelWidth = 264, DecodePixelType = DecodePixelType.Logical };
             FadeTint(tint);
         });

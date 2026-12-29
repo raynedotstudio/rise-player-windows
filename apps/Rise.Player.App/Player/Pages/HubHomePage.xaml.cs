@@ -110,14 +110,16 @@ public sealed partial class HubHomePage : UserControl
 
     private LibraryHubEntry CreateCard(RecentlyPlayedItem item)
     {
+        var elsewhere = item.Elsewhere ?? [];
         var entry = new LibraryHubEntry
         {
             Title = item.Title,
             Artist = item.Artist,
             Album = item.Album,
             Paths = new[] { item.Path },
+            Elsewhere = elsewhere,
             ArtworkUrl = item.ArtworkUrl,
-            Source = LibraryHubEntries.SourceOfPath(item.Path),
+            Source = elsewhere.Aggregate(LibraryHubEntries.SourceOfPath(item.Path), (all, path) => all | LibraryHubEntries.SourceOfPath(path)),
         };
         entry.PlayCommand = new RelayCommand(() => viewModel.Run(() => viewModel.OpenRecentAsync(item)));
         entry.OpenCommand = new RelayCommand(() => viewModel.Run(() => viewModel.OpenRecentAsync(item)));

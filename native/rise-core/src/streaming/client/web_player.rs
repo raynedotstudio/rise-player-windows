@@ -21,7 +21,7 @@ use crate::streaming::apple::link::{
 };
 use crate::streaming::apple::{bridge as apple_bridge, token};
 use crate::streaming::model::Provider;
-use crate::streaming::spotify::{bridge as spotify_bridge, id_of, TRACK_PREFIX};
+use crate::streaming::spotify::{bridge as spotify_bridge, playable_id};
 use crate::tasks::{both, lock, Shared, Task};
 
 const START_PATIENCE_MS: u64 = 45_000;
@@ -167,6 +167,10 @@ pub struct PlayerSettings {
     pub crossfade_seconds: Option<u32>,
     /// Whether songs louder than most are turned down.
     pub smart_volume: Option<bool>,
+    /// In percent. Only Apple's player can play a song faster or slower.
+    pub speed: Option<u32>,
+    /// Whether voices sound the same at another speed.
+    pub keeps_pitch: Option<bool>,
 }
 
 /// What a path in the queue has a player play.
@@ -182,7 +186,7 @@ impl PlayerItem {
         let station = station_id_of(path).map(|id| Self::Station(id.to_owned()));
         station
             .or_else(|| song_id_of(path).map(|id| Self::AppleSong(id.to_owned())))
-            .or_else(|| id_of(path, TRACK_PREFIX).map(|id| Self::SpotifyTrack(id.to_owned())))
+            .or_else(|| playable_id(path).map(Self::SpotifyTrack))
     }
 
     fn provider(&self) -> Provider {
@@ -317,6 +321,8 @@ struct State {
     is_muted: bool,
     crossfade: u32,
     smart_volume: bool,
+    speed: u32,
+    keeps_pitch: bool,
 }
 
 /// One service's player.
@@ -354,6 +360,8 @@ impl Player {
             is_muted: false,
             crossfade: 0,
             smart_volume: false,
+            speed: 100,
+            keeps_pitch: true,
         }))
     }
 }
@@ -378,6 +386,11 @@ impl State {
 
     fn volume_call(&self) -> String {
         format!("setVolume({})", linear_gain(self.volume, self.is_muted))
+    }
+
+    fn speed_call(&self) -> String {
+        let (whole, rest) = (self.speed / 100, self.speed % 100);
+        format!("setSpeed({whole}.{rest:02}, {})", self.keeps_pitch)
     }
 
     /// Soloist has a volume slider's curve of its own.
@@ -977,11 +990,14 @@ impl Client {
             }
             state.station = None;
             // Told before every item, as the page may have been loaded again since.
-            let settings = [
+            let mut settings = vec![
                 state.volume_call(),
                 format!("setCrossfade({})", state.crossfade),
                 format!("setSmartVolume({})", state.smart_volume),
             ];
+            if state.speed != 100 {
+                settings.push(state.speed_call());
+            }
             (state.last_load, request, settings)
         };
         for call in &settings {
@@ -1290,6 +1306,15 @@ impl Client {
                 state.smart_volume = is_on;
                 calls.push(format!("setSmartVolume({is_on})"));
             }
+            let speed = settings.speed.unwrap_or(state.speed).clamp(10, 400);
+            let keeps_pitch = settings.keeps_pitch.unwrap_or(state.keeps_pitch);
+            if (speed, keeps_pitch) != (state.speed, state.keeps_pitch)
+                && provider == Provider::AppleMusic
+            {
+                (state.speed, state.keeps_pitch) = (speed, keeps_pitch);
+                state.session.set_speed(speed, Instant::now());
+                calls.push(state.speed_call());
+            }
             calls
         };
         for call in &calls {
@@ -1319,23 +1344,31 @@ impl Client {
     }
 
     pub(super) fn report_spotify(&self, position: i64, duration: i64, is_playing: bool) {
-        let has_changed = {
-            let mut state = lock(&self.spotify_player.0);
-            if !state.is_soloist {
-                return;
-            }
+        // Spotify has no preview clips to tell from a song.
+        if lock(&self.spotify_player.0).is_soloist {
+            let _ = self.report(Provider::Spotify, position, duration, is_playing);
+        }
+    }
+
+    /// A player says where it is. False when what it plays is only a preview clip.
+    #[must_use]
+    fn report(&self, provider: Provider, position: i64, duration: i64, is_playing: bool) -> bool {
+        let (is_full, has_changed) = {
+            let mut state = lock(&self.player(provider).0);
             let now = Instant::now();
             let before = state.session.state(now);
-            let _ = state.session.report(position, duration, is_playing, now);
-            before.has_media
-                && (before.is_playing != is_playing
-                    || (before.position - position).abs() > NOTICEABLE_MS)
+            let is_full = state.session.report(position, duration, is_playing, now);
+            // The phone moves songs too, a page only does so for the app.
+            let has_moved = state.is_soloist && (before.position - position).abs() > NOTICEABLE_MS;
+            let is_other = before.is_playing != is_playing || has_moved;
+            (is_full, is_full && before.has_media && is_other)
         };
-        // A shell need not look at a song that is paused.
+        // A shell need not look at a song that is paused, but it can go on by itself, such as once
+        // it has caught up with a slow connection.
         if has_changed {
-            self.shell()
-                .player_event(Provider::Spotify, &PlayerEvent::Changed);
+            self.shell().player_event(provider, &PlayerEvent::Changed);
         }
+        is_full
     }
 
     pub(super) fn hold_spotify(&self, position: i64) {
@@ -1435,13 +1468,8 @@ impl Client {
                     .player_event(provider, &PlayerEvent::NowPlaying { song });
             }
             "state" => {
-                let is_full = lock(&self.player(provider).0).session.report(
-                    message.position_ms,
-                    message.duration_ms,
-                    message.is_playing,
-                    Instant::now(),
-                );
-                if !is_full {
+                let (position, duration) = (message.position_ms, message.duration_ms);
+                if !self.report(provider, position, duration, message.is_playing) {
                     self.net.log(format!(
                         "Apple Music played a {} s preview instead of the full song.",
                         message.duration_ms / 1000
@@ -1558,13 +1586,8 @@ impl Client {
                 self.finish_load(provider, &message.request_id, loaded);
             }
             "state" => {
-                // Spotify has no preview clips to tell from a song.
-                let _ = lock(&self.player(provider).0).session.report(
-                    message.position_ms,
-                    message.duration_ms,
-                    message.is_playing,
-                    Instant::now(),
-                );
+                let (position, duration) = (message.position_ms, message.duration_ms);
+                let _ = self.report(provider, position, duration, message.is_playing);
             }
             "ended" => self.on_ended(provider),
             "error" => {

@@ -83,6 +83,15 @@ public static class SettingKey
     public const string LookRowYear = "Look.RowYear";
     public const string LookRowLength = "Look.RowLength";
     public const string LookServiceLogos = "Look.ServiceLogos";
+    public const string LookTint = "Look.Tint";
+    public const string LookTintColour = "Look.TintColour";
+    public const string LookAlbumTint = "Look.AlbumTint";
+    public const string LookArtistTint = "Look.ArtistTint";
+    public const string LookPlaylistTint = "Look.PlaylistTint";
+    public const string LookHeaderArt = "Look.HeaderArt";
+    public const string LookSidebarTint = "Look.SidebarTint";
+    public const string LookPopOutTint = "Look.PopOutTint";
+    public const string LookVideoTint = "Look.VideoTint";
     public const string LookBarTint = "Look.BarTint";
     public const string LookBarWidth = "Look.BarWidth";
     public const string LookPlayingCover = "Look.PlayingCover";
@@ -136,6 +145,7 @@ public static class SettingKey
     public const string SubtitleFontFamily = "Subtitle.FontFamily";
     public const string AppCheckForUpdates = "App.CheckForUpdates";
     public const string LibraryReadingNotice = "Library.ReadingNotice";
+    public const string StreamingFirstService = "Streaming.FirstService";
     public const string PrivacyShowRecentMedia = "Privacy.ShowRecentMedia";
     public const string PrivacyRecentCount = "Privacy.RecentCount";
     public const string PrivacyPlaybackPositionHistory = "Privacy.PlaybackPositionHistory";

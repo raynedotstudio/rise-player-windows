@@ -30,11 +30,7 @@
                         <player:AlbumArtView Artwork="{x:Bind ViewModel.CurrentQueueItem.Artwork, Mode=OneWay}" CoverAddress="{x:Bind ViewModel.CurrentQueueItem.CoverAddress, Mode=OneWay}" Compact="True" />
                     </Border>
                     <Grid RequestedTheme="Dark" CornerRadius="6" Background="{ThemeResource SmokeFillColorDefaultBrush}">
-                        <StackPanel x:Name="WaveformBars" Orientation="Horizontal" Spacing="3" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
-                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
-                            <Rectangle Width="3" RadiusX="1.5" RadiusY="1.5" Fill="White" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleY="0.4" /></Rectangle.RenderTransform></Rectangle>
-                        </StackPanel>
+                        <playerctl:PlayingBars x:Name="WaveformBars" Spacing="3" Height="18" Fill="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Button x:Name="NowPlayingButton" x:Uid="Queue_PlayPause" Opacity="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource MediaRowPlayButtonStyle}" Command="{x:Bind ViewModel.TogglePauseCommand}" GotFocus="OnNowPlayingButtonFocusChanged" LostFocus="OnNowPlayingButtonFocusChanged" IsTabStop="True">
                             <FontIcon FontFamily="{StaticResource MediaPlayerIcons}" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" FontSize="20" />
                         </Button>

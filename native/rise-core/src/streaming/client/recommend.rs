@@ -16,7 +16,7 @@ use crate::playback::taste::{Liking, Taste};
 use crate::streaming::apple::api;
 use crate::streaming::apple::link::{is_numeric, queue_path, song_id_of};
 use crate::streaming::model::{Provider, Track};
-use crate::streaming::spotify::{id_of, search, TRACK_PREFIX};
+use crate::streaming::spotify::{id_of, is_episode, playable_uri, search, TRACK_PREFIX};
 use crate::tasks::at_once;
 use crate::text::is_blank;
 
@@ -45,10 +45,8 @@ fn by_taste(tracks: Vec<Track>, taste: &Taste, random: &mut XorShift64Star) -> V
                 .as_deref()
                 .and_then(queue_path)
                 .or_else(|| {
-                    track
-                        .spotify_id
-                        .as_ref()
-                        .map(|id| format!("{TRACK_PREFIX}{id}"))
+                    let id = track.spotify_id.as_deref();
+                    id.and_then(playable_uri)
                 });
             let path = path.unwrap_or_default();
             let place = match taste.of(&path, &track.title, &track.artist) {
@@ -134,6 +132,10 @@ impl Client {
         let Some(session) = self.usable(Provider::Spotify) else {
             return Vec::new();
         };
+        // A podcast is not followed by songs.
+        if is_episode(&seed.path) {
+            return Vec::new();
+        }
         let id = match id_of(&seed.path, TRACK_PREFIX) {
             Some(id) => Some(id.to_owned()),
             None if is_blank(&seed.title) => None,

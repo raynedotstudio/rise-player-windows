@@ -1,0 +1,22 @@
+[package]
+name = "rise-visual"
+description = "Shows the visualiser: hears what the app plays, and draws it on a surface of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rise-avs.workspace = true
+rise-core.workspace = true
+rise-eel.workspace = true
+rise-milk.workspace = true
+rise-system.workspace = true
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[lints]
+workspace = true

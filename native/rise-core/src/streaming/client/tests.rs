@@ -295,13 +295,13 @@ fn a_sign_in_saved_by_a_released_version_still_works() {
     assert_eq!(stage.client.session(Provider::Spotify), None);
     assert!(stage.client.has_signed_in(Provider::Spotify));
 
-    stage.client.keep_one_service();
+    let both = [Provider::AppleMusic, Provider::Spotify];
+    assert_eq!(stage.client.signed_in_providers(), both);
+    stage.client.put_first(Provider::Spotify);
     assert_eq!(
-        stage.client.signed_in_provider(),
-        Some(Provider::AppleMusic)
+        stage.client.signed_in_providers(),
+        [Provider::Spotify, Provider::AppleMusic]
     );
-    assert!(!stage.client.has_signed_in(Provider::Spotify));
-    assert_eq!(*lock(&stage.world.changes), [Provider::Spotify]);
 }
 
 #[test]
@@ -499,9 +499,9 @@ fn apples_favourites_are_read_from_their_playlist() {
     stage.reply("tags", 200, playlists);
     stage.reply("p.two/tracks", 200, songs);
     let client = Arc::clone(&stage.client);
-    let liked = stage
-        .run(async move { client.liked_on_service().await })
-        .expect("an answer");
+    let liked = stage.run(async move { client.liked_on_services().await });
+    assert!(liked.unknown.is_empty());
+    let liked = liked.songs;
     assert_eq!(liked.len(), 1);
     assert_eq!(
         (liked[0].path.as_str(), liked[0].title.as_str()),
@@ -511,14 +511,13 @@ fn apples_favourites_are_read_from_their_playlist() {
     // Without an answer nothing is known, which is not the same as no favourites.
     stage.reply("p.two/tracks", 500, "");
     let client = Arc::clone(&stage.client);
-    assert!(stage
-        .run(async move { client.liked_on_service().await })
-        .is_none());
+    let liked = stage.run(async move { client.liked_on_services().await });
+    assert_eq!(liked.unknown, [Provider::AppleMusic]);
     let nobody = Stage::new();
     let client = Arc::clone(&nobody.client);
     assert_eq!(
-        nobody.run(async move { client.liked_on_service().await }),
-        Some(Vec::new())
+        nobody.run(async move { client.liked_on_services().await }),
+        LikedSongs::default()
     );
 }
 
@@ -780,7 +779,7 @@ fn a_home_page_that_refuses_the_sign_in_signs_out() {
     );
     let feed = run!(stage, |client| async move {
         client
-            .home(Provider::AppleMusic, Tab::ListenNow, "gb", &titles())
+            .home(Provider::AppleMusic, Tab::ListenNow, "", "gb", &titles())
             .await
     })
     .expect("feed");
@@ -808,7 +807,7 @@ fn a_shelf_that_is_refused_only_leaves_a_gap() {
         .reply("me/history/heavy-rotation", 403, "");
     let feed = run!(stage, |client| async move {
         client
-            .home(Provider::AppleMusic, Tab::ListenNow, "gb", &titles())
+            .home(Provider::AppleMusic, Tab::ListenNow, "", "gb", &titles())
             .await
     })
     .expect("feed");
@@ -823,7 +822,7 @@ fn public_pages_are_read_as_pages_and_fall_back_to_the_us() {
     let stage = Stage::new();
     let feed = run!(stage, |client| async move {
         client
-            .home(Provider::AppleMusic, Tab::New, "gb", &titles())
+            .home(Provider::AppleMusic, Tab::New, "", "gb", &titles())
             .await
     })
     .expect("feed");

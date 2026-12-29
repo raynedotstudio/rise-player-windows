@@ -66,6 +66,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         ArtistButton.Visibility = isPlaylist ? Visibility.Collapsed : Visibility.Visible;
 
         ApplyDefaultTextColor();
+        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         Hero.SizeChanged += (_, e) =>
@@ -122,7 +123,7 @@ public sealed partial class CollectionDetailsPage : UserControl
     {
         if (!loadedOnce)
         {
-            LibraryHubController.TrackPageTheme(this, settings, OnPageThemeChanged, OnAdaptiveSettingChanged);
+            LibraryHubController.TrackPageTheme(this, settings, OnPageThemeChanged, OnAdaptiveSettingChanged, ApplyPageLook);
             ApplyDefaultTextColor();
             LibraryHubController.StartAlbumArt(AlbumArtFrame);
         }
@@ -304,6 +305,15 @@ public sealed partial class CollectionDetailsPage : UserControl
     private void ApplyPageColours()
     {
         if (sourceColor is not { } source) return;
+        if (!IsTinted)
+        {
+            FadeInBackground(Microsoft.UI.Colors.Transparent);
+            HeroFadeBottom.Color = Microsoft.UI.Colors.Transparent;
+            SetVideoFadeColour(Microsoft.UI.Colors.Transparent);
+            TextBrush.Color = LibraryHubController.PrimaryTextColor(ActualTheme);
+            TintRequested?.Invoke(this, source);
+            return;
+        }
         var (background, text) = ArtistArtColor.ForTheme(source, ActualTheme == ElementTheme.Light);
         // Adaptive theme shows Apple's own colour across the page and window, so the generated variant is not used.
         var pageColour = settings.AdaptiveAppTheme ? source : background;
@@ -322,6 +332,18 @@ public sealed partial class CollectionDetailsPage : UserControl
     }
 
     private void OnAdaptiveSettingChanged(bool enabled) => ApplyPageColours();
+
+    /// <summary>Whether the page takes its colour from its artwork.</summary>
+    internal bool IsTinted => isPlaylist ? Look.Current.PlaylistTint : Look.Current.AlbumTint;
+
+    // The artwork at the top fades into the page's colour, so a page without one only has the still picture there.
+    private bool HasHeaderVideo => IsTinted && Look.Current.HeaderArt;
+
+    private void ApplyPageLook()
+    {
+        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        RestoreWindowThemeAndTint();
+    }
 
     private void OnPageThemeChanged(FrameworkElement sender, object args)
     {
@@ -352,7 +374,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         var alphas = new byte[] { 0, 0x60, 0xC0, 0xFF };
         var stops = HeroVideoFadeBrush.GradientStops;
         for (int i = 0; i < stops.Count && i < alphas.Length; i++)
-            stops[i].Color = Windows.UI.Color.FromArgb(alphas[i], color.R, color.G, color.B);
+            stops[i].Color = Windows.UI.Color.FromArgb(Math.Min(alphas[i], color.A), color.R, color.G, color.B);
     }
 
     // Fades a media surface in once its first frame or cover is ready.

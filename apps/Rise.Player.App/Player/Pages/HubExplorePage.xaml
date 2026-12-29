@@ -18,10 +18,21 @@
 
         <Grid ColumnSpacing="8" SizeChanged="OnHeaderSizeChanged" Visibility="{x:Bind ViewModel.ContentVisibility, Mode=OneWay}">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!-- Only with more than one service to switch between. -->
+            <DropDownButton x:Name="ServiceButton" x:Uid="Explore_Service" VerticalAlignment="Center" Padding="8,4" Visibility="{x:Bind ViewModel.SwitcherVisibility, Mode=OneWay}">
+                <DropDownButton.Content>
+                    <Image Width="20" Height="20" Source="{x:Bind playerctl:ServiceIcons.LogoSource(ViewModel.Logo), Mode=OneWay}" />
+                </DropDownButton.Content>
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="ServiceMenu" Placement="BottomEdgeAlignedLeft" Opening="OnServiceMenuOpening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
             <ScrollViewer
+                Grid.Column="1"
                 HorizontalScrollBarVisibility="Hidden"
                 VerticalScrollBarVisibility="Disabled"
                 HorizontalScrollMode="Auto"
@@ -42,7 +53,7 @@
                     </controls:TokenView.ItemTemplate>
                 </controls:TokenView>
             </ScrollViewer>
-            <Button Grid.Column="1" x:Uid="Explore_Account" VerticalAlignment="Center" Padding="4,4,12,4" Background="Transparent" BorderBrush="Transparent">
+            <Button Grid.Column="2" x:Uid="Explore_Account" VerticalAlignment="Center" Padding="4,4,12,4" Background="Transparent" BorderBrush="Transparent">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <PersonPicture Width="24" Height="24" DisplayName="{x:Bind ViewModel.Profile.Name, Mode=OneWay}" ProfilePicture="{x:Bind ViewModel.ProfilePicture, Mode=OneWay}" />
                     <TextBlock x:Name="AccountText" MaxWidth="160" VerticalAlignment="Center" Text="{x:Bind ViewModel.AccountName, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />

@@ -83,9 +83,9 @@ fn call(
         // Gives how many were not there yet.
         "addFavourites" => return json_buffer(&playlists.add_favourites(a.get("songs")?)?),
         "removeFavourites" => playlists.remove_favourites(&a.get::<Vec<_>>("paths")?)?,
-        // Makes the favourites follow a service's liked `songs`. Gives whether anything changed.
+        // Makes the favourites follow the services' `liked` songs. Gives whether anything changed.
         "followFavourites" => {
-            return json_buffer(&playlists.follow_favourites(a.get("songs")?)?);
+            return json_buffer(&playlists.follow_favourites(a.get("liked")?)?);
         }
         "rename" => playlists.rename(&playlist()?.file_path, a.text("name")?)?,
         "remove" => playlists.remove(&playlist()?.file_path)?,

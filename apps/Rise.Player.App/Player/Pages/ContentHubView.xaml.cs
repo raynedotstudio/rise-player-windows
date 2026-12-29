@@ -132,7 +132,11 @@ public sealed partial class ContentHubView : UserControl
     private static bool IsLibraryPage(string tag) =>
         tag is "home" or "search" or "explore" or "songs" or "albums" or "artists" or "playlists" or "videos";
 
-    private void OnLookChanged(object? sender, PropertyChangedEventArgs e) => ApplyLook();
+    private void OnLookChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        ApplyLook();
+        OnGlazeSettingsChanged();
+    }
 
     private void ApplyLook()
     {
@@ -1072,8 +1076,7 @@ public sealed partial class ContentHubView : UserControl
         HubTitle.Text = Strings.Get("Settings_Title.Text");
         settingsView ??= CreateSettings();
         HubFrame.Content = settingsView;
-        HomeContent.Visibility = Visibility.Collapsed;
-        HubFrame.Visibility = Visibility.Visible;
+        ShowArea(homeVisible: false);
         HubTitle.Visibility = Visibility.Visible;
         UpdateBackButton();
         ApplyCurrentPageBottomInset(CurrentMediaBarInset());
@@ -1116,7 +1119,7 @@ public sealed partial class ContentHubView : UserControl
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
         details.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         details.ShowAlbumRequested += OnShowAlbumRequested;
-        details.TintRequested += (_, color) => SetArtistTint(color);
+        details.TintRequested += (_, color) => SetArtistTint(color, details.IsTinted);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         if (scrollToInfo) details.ScrollToArtistInfoOnLoad();
         ShowHubContent(details, pushCurrent: true);
@@ -1183,7 +1186,7 @@ public sealed partial class ContentHubView : UserControl
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.ShowAlbumRequested += OnShowAlbumRequested;
         details.ShowArtistRequested += OnShowArtistRequested;
-        details.TintRequested += (_, color) => SetArtistTint(color);
+        details.TintRequested += (_, color) => SetArtistTint(color, details.IsTinted);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         return details;
     }
@@ -1322,10 +1325,25 @@ public sealed partial class ContentHubView : UserControl
     // Switches between the home/coming-soon area and the hub frame. Detail pages have their own large title, so the hub title is hidden for them.
     private void ShowChrome(bool homeVisible, bool showHubTitle = true)
     {
-        HomeContent.Visibility = homeVisible ? Visibility.Visible : Visibility.Collapsed;
-        HubFrame.Visibility = homeVisible ? Visibility.Collapsed : Visibility.Visible;
+        ShowArea(homeVisible);
         hubTitleAllowed = showHubTitle;
         HubTitle.Visibility = showHubTitle ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // Long enough for one area to have faded into the other.
+    private static readonly TimeSpan AreaTime = TimeSpan.FromSeconds(2);
+
+    // The area that is not shown is taken out of the window, so that its lists can rest (see RestingList).
+    private async void ShowArea(bool homeVisible)
+    {
+        FrameworkElement shown = homeVisible ? HomeContent : HubFrame;
+        FrameworkElement hidden = homeVisible ? HubFrame : HomeContent;
+        // Not Parent, which is empty until the hub is first in the window.
+        if (!HubPagesContainer.Children.Contains(shown)) HubPagesContainer.Children.Insert(homeVisible ? 0 : HubPagesContainer.Children.Count, shown);
+        shown.Visibility = Visibility.Visible;
+        hidden.Visibility = Visibility.Collapsed;
+        await Task.Delay(AreaTime);
+        if (hidden.Visibility == Visibility.Collapsed) HubPagesContainer.Children.Remove(hidden);
     }
 
     // Slides the incoming page in from the side it is navigating toward, with a fade.
@@ -1413,10 +1431,11 @@ public sealed partial class ContentHubView : UserControl
     }
 
     // Fades the artist colour in behind the navigation view at the window glaze opacity.
-    private void SetArtistTint(Windows.UI.Color color)
+    private void SetArtistTint(Windows.UI.Color color, bool isTinted)
     {
         ArtistTintLayer.Fill = new SolidColorBrush(color);
-        FadeArtistTint(to: GlazeTargetOpacity());
+        pageHasTint = isTinted;
+        FadeArtistTint();
         AccentColourService.UpdateFromPage(color);
     }
 
@@ -1435,7 +1454,7 @@ public sealed partial class ContentHubView : UserControl
         var pageColour = hubSettings.AdaptiveAppTheme
             ? source
             : ArtistArtColor.ForTheme(source, page.ActualTheme == ElementTheme.Light).Background;
-        SetArtistTint(pageColour);
+        SetArtistTint(pageColour, isTinted: true);
         OnAdaptiveAppThemeRequested(ArtistArtColor.IsLight(source) ? ElementTheme.Light : ElementTheme.Dark);
         return JsonSerializer.SerializeToElement($"#{pageColour.R:X2}{pageColour.G:X2}{pageColour.B:X2}", AppJsonContext.Default.String);
     }
@@ -1443,26 +1462,27 @@ public sealed partial class ContentHubView : UserControl
     // Fades the tint back out so the window returns to its normal material.
     private void ClearArtistTint()
     {
-        FadeArtistTint(to: 0);
+        pageHasTint = false;
+        FadeArtistTint();
         AccentColourService.UpdateFromPage(null);
     }
 
-    private double GlazeTargetOpacity() =>
-        hubSettings.WindowGlazeEnabled ? hubSettings.WindowGlazeOpacity / 100.0 : 0;
+    // Whether the page shown gives the window its colour.
+    private bool pageHasTint;
 
-    private void FadeArtistTint(double to)
+    private void FadeArtistTint()
     {
+        var strength = pageHasTint ? hubSettings.WindowGlazeOpacity / 100.0 : 0;
         var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(Animate(ArtistTintLayer, "Opacity", ArtistTintLayer.Opacity, to));
+        storyboard.Children.Add(Animate(ArtistTintLayer, "Opacity", ArtistTintLayer.Opacity, Look.Current.WindowTint ? strength : 0));
         storyboard.Play();
-        sidebar.SetTint((ArtistTintLayer.Fill as SolidColorBrush)?.Color, to);
+        sidebar.SetTint((ArtistTintLayer.Fill as SolidColorBrush)?.Color, Look.Current.SidebarTint ? strength : 0);
     }
 
-    // Re-applies the glaze when the user changes its toggle or intensity while a page is open.
+    // Re-applies the tint when the user changes it while a page is open.
     private void OnGlazeSettingsChanged()
     {
-        if (ArtistTintLayer.Opacity > 0)
-            FadeArtistTint(to: GlazeTargetOpacity());
+        if (pageHasTint) FadeArtistTint();
     }
 
     private int folderDragSessionId;

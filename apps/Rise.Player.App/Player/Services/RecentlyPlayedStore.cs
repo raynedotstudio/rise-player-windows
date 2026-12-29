@@ -6,7 +6,8 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed record RecentlyPlayedItem(string Path, string Title, string Artist, string Album, bool IsVideo, string? ArtworkUrl = null)
+public sealed record RecentlyPlayedItem(string Path, string Title, string Artist, string Album, bool IsVideo, string? ArtworkUrl = null,
+    IReadOnlyList<string>? Elsewhere = null)
 {
     public string Subtitle => string.Join(" \u00B7 ", new[] { Artist, Album }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
@@ -25,7 +26,7 @@ internal static class RecentlyPlayedStore
         try
         {
             return PlayerSettingsStore.File.Recent()
-                .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo, item.ArtworkUrl))
+                .Select(item => new RecentlyPlayedItem(item.Path, item.Title, item.Artist, item.Album, item.IsVideo, item.ArtworkUrl, item.Elsewhere))
                 .ToArray();
         }
         catch (Exception ex)

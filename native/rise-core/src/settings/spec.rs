@@ -315,6 +315,19 @@ static SPECS: &[(&str, Spec)] = &[
     ("Look.RowYear", Spec::Bool(false)),
     ("Look.RowLength", Spec::Bool(true)),
     ("Look.ServiceLogos", Spec::Bool(true)),
+    // Colours from artwork. The first turns all of them off.
+    ("Look.Tint", Spec::Bool(true)),
+    (
+        "Look.TintColour",
+        choice("Normal", &["Soft", "Normal", "Vivid"]),
+    ),
+    ("Look.AlbumTint", Spec::Bool(true)),
+    ("Look.ArtistTint", Spec::Bool(true)),
+    ("Look.PlaylistTint", Spec::Bool(true)),
+    ("Look.HeaderArt", Spec::Bool(true)),
+    ("Look.SidebarTint", Spec::Bool(true)),
+    ("Look.PopOutTint", Spec::Bool(true)),
+    ("Look.VideoTint", Spec::Bool(true)),
     ("Look.BarTint", Spec::Bool(true)),
     ("Look.BarWidth", choice("Centred", &["Centred", "Full"])),
     (
@@ -422,6 +435,10 @@ static SPECS: &[(&str, Spec)] = &[
     // Privacy and internet
     ("App.CheckForUpdates", Spec::Bool(true)),
     ("Library.ReadingNotice", Spec::Bool(true)),
+    (
+        "Streaming.FirstService",
+        choice("AppleMusic", &["AppleMusic", "Spotify"]),
+    ),
     ("Privacy.ShowRecentMedia", Spec::Bool(true)),
     (
         "Privacy.RecentCount",
@@ -456,12 +473,13 @@ static SPECS: &[(&str, Spec)] = &[
     ("Library.Cache.AlbumArt", Spec::Bool(true)),
     ("Library.Cache.VideoThumbnails", Spec::Bool(true)),
     ("Library.AnimatedArt", Spec::Bool(true)),
-    // Whose songs show: 0 is all, 1 this device's, 2 the streaming service's.
+    // Whose songs show: 0 is all, 1 this device's, 2 those of the one streaming service there was, 3 Apple
+    // Music's, 4 Spotify's.
     (
         "Library.SourceFilter",
         Spec::IntChoice {
             default: 0,
-            choices: &[0, 1, 2],
+            choices: &[0, 1, 2, 3, 4],
         },
     ),
     // Lyrics

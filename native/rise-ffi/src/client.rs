@@ -17,13 +17,13 @@ use rise_core::lyrics::services::Service;
 use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
-    ChannelOrder, Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request, Response, Shell,
-    SignInLook, SoloistOrder,
+    ChannelOrder, Client, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent, Request,
+    Response, Shell, SignInLook, SoloistOrder,
 };
 use rise_core::streaming::model::Provider;
 use rise_core::tasks::Task;
-use rise_librespot::{Happened as LibrespotHappened, Librespot};
 use rise_http::{ChannelHappened, Http};
+use rise_librespot::{Happened as LibrespotHappened, Librespot};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -608,14 +608,15 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "setOnline" => {}
         "session" => return json_buffer(&client.session(a.get("provider")?)),
         "hasSignedIn" => return json_buffer(&client.has_signed_in(a.get("provider")?)),
-        "signedInProvider" => return json_buffer(&client.signed_in_provider()),
+        // The one the listener wants first is first, which `putFirst` says.
+        "signedInProviders" => return json_buffer(&client.signed_in_providers()),
+        "putFirst" => client.put_first(a.get("provider")?),
         "signIn" => client.sign_in(a.get("session")?),
         // A sign-in on the service's own page, which the shell shows. `lookAtSignIn` goes with it.
         "beginSignIn" => return json_buffer(&client.begin_sign_in(a.get("provider")?)),
         "leaveSignInPage" => client.leave_sign_in_page(),
         "renew" => client.renew(a.get("session")?),
         "signOut" => client.sign_out(a.get("provider")?),
-        "keepOneService" => client.keep_one_service(),
         "keepSetUp" => client.keep_set_up(),
         "ytDlp" => return json_buffer(&client.yt_dlp_info()),
         "readyStream" => return json_buffer(&client.ready_stream(a.text("url")?)),
@@ -624,7 +625,8 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         // The fused library. The first time, this reads the library that was saved.
         "fuseLibrary" => client.fuse_library(a.get("isOn")?, a.get("coverFolder")?),
         "libraryStatus" => return json_buffer(&client.library_status()),
-        "fusedProvider" => return json_buffer(&client.fused_provider()),
+        "libraryStatuses" => return json_buffer(&client.library_statuses()),
+        "fusedProviders" => return json_buffer(&client.fused_providers()),
         "libraryCover" => return json_buffer(&client.library_cover(a.text("path")?)),
         // What songs without a file are called, by path.
         "setTrackDetails" => client.set_track_details(a.text("path")?, a.get("details")?),
@@ -975,6 +977,11 @@ impl Question<'_> {
                         .await
                 })
             }
+            "smallCover" => {
+                let (cover, pixels) = (text("cover")?, a.get("pixels")?);
+                let folder = a.get("folder")?;
+                self.run(async move { c.small_cover(&cover, pixels, folder).await })
+            }
 
             // The whole catalogue.
             "search" => {
@@ -1047,15 +1054,16 @@ impl Question<'_> {
             "home" => {
                 let (provider, tab) = (a.get("provider")?, a.get("tab")?);
                 let (country, titles) = (text("country")?, a.get::<HomeTitles>("titles")?);
-                self.try_run(async move { c.home(provider, tab, &country, &titles).await })
+                let chip = text("chip")?;
+                self.try_run(async move { c.home(provider, tab, &chip, &country, &titles).await })
             }
             "account" => {
                 let provider = a.get("provider")?;
                 self.run(async move { c.account(provider).await })
             }
             "libraryPlaylists" => self.run(async move { c.library_playlists().await }),
-            // What the service has as liked, or as favourites. Null while that is not known.
-            "likedSongs" => self.run(async move { c.liked_on_service().await }),
+            // What the services have as liked, or as favourites, and which of them did not say.
+            "likedSongs" => self.run(async move { c.liked_on_services().await }),
             "lookAtSignIn" => {
                 let (provider, look): (Provider, SignInLook) = (a.get("provider")?, a.get("look")?);
                 self.run(async move { c.look_at_sign_in(provider, &look).await })
@@ -1275,9 +1283,12 @@ mod tests {
     #[test]
     fn a_question_ends_with_one_event() {
         let stage = Stage::new("ends");
-        assert_eq!(stage.call("signedInProvider", &json!({})), Value::Null);
+        assert_eq!(stage.call("signedInProviders", &json!({})), json!([]));
         stage.call("signIn", &session());
-        assert_eq!(stage.call("signedInProvider", &json!({})), "appleMusic");
+        assert_eq!(
+            stage.call("signedInProviders", &json!({})),
+            json!(["appleMusic"])
+        );
 
         assert_eq!(
             stage.start(1, "libraryPlaylists", &json!({})),
@@ -1314,7 +1325,10 @@ mod tests {
             "artwork": { "url": "https://a.example/1.jpg" } } }], "meta": { "total": 1 } });
         stage.answer_with(200, page.to_string().as_bytes());
         assert!(stage.heard.library_changes.load(Ordering::SeqCst) > before);
-        assert_eq!(stage.call("fusedProvider", &json!({})), "appleMusic");
+        assert_eq!(
+            stage.call("fusedProviders", &json!({})),
+            json!(["appleMusic"])
+        );
         let path = json!({ "path": "applemusic://song/i.1" });
         assert_eq!(stage.call("trackDetails", &path)["artist"], "Sky");
 

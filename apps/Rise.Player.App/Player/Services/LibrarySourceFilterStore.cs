@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
@@ -9,8 +10,10 @@ public enum LibrarySourceFilter
     All,
     /// <summary>Only files on this device.</summary>
     Local,
-    /// <summary>Only songs in the streaming service's library.</summary>
+    /// <summary>What was kept for the one service there could be, whichever that was.</summary>
     Streaming,
+    AppleMusic,
+    Spotify,
 }
 
 /// <summary>
@@ -26,9 +29,25 @@ internal static class LibrarySourceFilterStore
 
     internal static LibrarySourceFilter Current => current;
 
-    /// <summary>The filter in force: <see cref="Current"/> while the fused library has songs, otherwise all.</summary>
-    internal static LibrarySourceFilter Effective =>
-        StreamingLibraryStore.ActiveProvider is null ? LibrarySourceFilter.All : current;
+    /// <summary>The filter in force: <see cref="Current"/> while what it asks for is in the library, otherwise all.</summary>
+    internal static LibrarySourceFilter Effective
+    {
+        get
+        {
+            if (current == LibrarySourceFilter.All) return current;
+            var providers = StreamingLibraryStore.Providers;
+            return current switch
+            {
+                _ when providers.Count == 0 => LibrarySourceFilter.All,
+                LibrarySourceFilter.Local => current,
+                LibrarySourceFilter.Streaming => Of(providers[0]),
+                _ => providers.Any(provider => Of(provider) == current) ? current : LibrarySourceFilter.All,
+            };
+        }
+    }
+
+    internal static LibrarySourceFilter Of(StreamingProvider provider) =>
+        provider == StreamingProvider.Spotify ? LibrarySourceFilter.Spotify : LibrarySourceFilter.AppleMusic;
 
     internal static void Set(LibrarySourceFilter filter)
     {
@@ -42,7 +61,8 @@ internal static class LibrarySourceFilterStore
     internal static HubScope? Scope => Effective switch
     {
         LibrarySourceFilter.Local => new HubScope(Source: HubSource.Local),
-        LibrarySourceFilter.Streaming => new HubScope(Source: HubSource.Streaming),
+        LibrarySourceFilter.AppleMusic => new HubScope(Source: HubSource.AppleMusic),
+        LibrarySourceFilter.Spotify => new HubScope(Source: HubSource.Spotify),
         _ => null,
     };
 }

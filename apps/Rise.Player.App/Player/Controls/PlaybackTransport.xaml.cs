@@ -249,7 +249,7 @@ public sealed partial class PlaybackTransport : UserControl
         if (isVideo && model.CanChooseQuality) allowed |= TransportControl.Quality;
         if (model.CanSetVideoFit) allowed |= TransportControl.Fit;
         if (model.CanFullScreen) allowed |= TransportControl.FullScreen | TransportControl.CompactOverlay;
-        if (model.CanUseAdvanced) allowed |= TransportControl.Speed;
+        if (model.CanChangeSpeed) allowed |= TransportControl.Speed;
         if (model.CanShareCurrent) allowed |= TransportControl.Share;
         if (model.CanOpenFileLocation) allowed |= TransportControl.OpenFileLocation;
         return allowed;
@@ -367,6 +367,8 @@ public sealed partial class PlaybackTransport : UserControl
     public FrameworkElement OpenAnchor => slots[TransportControl.Open].Element;
 
     public FrameworkElement TracksAnchor => tracksButton;
+
+    public FrameworkElement OptionsAnchor => optionsButton;
 
     public void FocusPlayPause() => playButton.Focus(FocusState.Keyboard);
 }

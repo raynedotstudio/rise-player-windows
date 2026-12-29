@@ -7,36 +7,11 @@ using System.Threading.Tasks;
 
 namespace Rise.App.Player.Extensions;
 
-// Forwards per-frame and palette requests to whichever loaded extension renders visualisations.
+// Forwards requests about how a visualiser looks to whichever loaded extension has visualisations.
 // The request names and JSON shapes belong to that extension; this class only forwards them.
 internal static class FrameRendererFacade
 {
-    internal static bool IsAvailable => ExtensionRegistry.Handles(VisualiserRequests.Draw);
-
-    internal static bool UsesFrequencyData(string effectId) =>
-        Call(VisualiserRequests.UsesFrequencyData, new JsonObject { ["effectId"] = effectId }) is { ValueKind: JsonValueKind.True };
-
-    internal static int OutputWidth => OutputSize("width");
-
-    internal static int OutputHeight => OutputSize("height");
-
-    // Renders one frame. The buffers are passed by address so no frame data is serialised.
-    // The caller must keep both buffers pinned until this returns.
-    internal static int Draw(string effectId, IntPtr frequencyImage, int frequencyLength, IntPtr output, int outputLength, int width, int height, int stride)
-    {
-        var request = new JsonObject
-        {
-            ["effectId"] = effectId,
-            ["frequencyAddress"] = frequencyImage.ToInt64(),
-            ["frequencyLength"] = frequencyLength,
-            ["outputAddress"] = output.ToInt64(),
-            ["outputLength"] = outputLength,
-            ["width"] = width,
-            ["height"] = height,
-            ["stride"] = stride,
-        };
-        return Call(VisualiserRequests.Draw, request) is { ValueKind: JsonValueKind.Number } length ? length.GetInt32() : 0;
-    }
+    internal static bool IsAvailable => ExtensionRegistry.Handles(VisualiserRequests.Menu);
 
     internal static void SetTransparentBackground(bool transparent) =>
         Call(VisualiserRequests.SetTransparentBackground, new JsonObject { ["transparent"] = transparent });
@@ -70,12 +45,7 @@ internal static class FrameRendererFacade
         return (name.GetString()!, extension);
     }
 
-    private static int OutputSize(string property) =>
-        Call(VisualiserRequests.OutputSize, new JsonObject()) is { ValueKind: JsonValueKind.Object } size && size.TryGetProperty(property, out var value)
-            ? value.GetInt32()
-            : 0;
-
-    // Runs on the caller's thread and blocks for the result. The per-frame draw path depends on that.
+    // Runs on the caller's thread and blocks for the result.
     private static JsonElement? Call(string request, JsonObject payload) =>
         ExtensionRegistry.InvokeFirst(request, JsonSerializer.SerializeToElement(payload, AppJsonContext.Default.JsonObject)).GetAwaiter().GetResult();
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
 namespace Rise.App.Player;
@@ -30,11 +31,39 @@ public sealed class LibraryCardState : INotifyPropertyChanged
     private Visibility ratingVisibility = Visibility.Collapsed;
     private Visibility detailsVisibility = Visibility.Collapsed;
     private Visibility playButtonVisibility = Visibility.Visible;
+    private bool hasPlayButton;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     // For x:Load, so a card does not build the lines the View menu has turned off. A rating alone is dozens of controls.
     public static bool IsShown(Visibility visibility) => visibility == Visibility.Visible;
+
+    // An icon keeps what it was drawn from for as long as it has a glyph, seen or not.
+    public static string GlyphIn(Visibility visibility, string glyph) => visibility == Visibility.Visible ? glyph : "";
+
+    /// <summary>The height of two lines of title and one below it, which cards with less text have too.</summary>
+    public static double LeastTextHeight => leastTextHeight ??= HeightOf(BodySize, "\n", TitleLineHeight) + HeightOf(CaptionSize, "", 0);
+
+    // Measured when first asked for, as cards are also made on threads that cannot measure text.
+    private static double? leastTextHeight;
+
+    private const double BodySize = 14;
+    private const double CaptionSize = 12;
+    private const double TitleLineHeight = 20;
+
+    private static double HeightOf(double size, string text, double lineHeight)
+    {
+        var line = new TextBlock { FontSize = size, LineHeight = lineHeight, Text = text };
+        line.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return line.DesiredSize.Height;
+    }
+
+    /// <summary>The play button shows while the pointer is over its card, and is made then. It takes as much memory as the rest of the card.</summary>
+    public bool HasPlayButton
+    {
+        get => hasPlayButton;
+        set => Set(ref hasPlayButton, value);
+    }
 
     // Set once a card's art has been fetched, so a template swap does not fetch it again.
     public bool ArtLoaded { get; set; }
@@ -80,6 +109,9 @@ public sealed class LibraryCardState : INotifyPropertyChanged
         })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
+
+    /// <summary>Where the cover comes from, for a card that has let go of it while it is off the screen.</summary>
+    internal (System.Uri Uri, int Width)? Picture { get; set; }
 
     public ImageSource? Cover
     {

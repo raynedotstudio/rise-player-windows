@@ -3,67 +3,46 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:player="using:Rise.App.Player"
     xmlns:playerctl="using:Rise.App.Player.Controls">
-    <StackPanel Width="320">
-        <TextBlock x:Uid="Audio_Title" Margin="8,4,8,12" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-        <Border Padding="8" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <StackPanel>
-                <Grid x:Name="VolumeRow" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Button x:Name="MuteButton" Width="40" Height="40" Padding="0" CornerRadius="6" Style="{StaticResource PlayerControlButtonStyle}" Click="OnMuteClick">
-                        <FontIcon x:Name="MuteIcon" FontSize="16" />
-                    </Button>
-                    <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" VerticalAlignment="Center" ValueChanged="OnVolumeChanged" />
-                    <TextBlock x:Name="VolumeValue" Grid.Column="2" MinWidth="28" Margin="0,0,4,0" TextAlignment="Right" VerticalAlignment="Center" />
-                </Grid>
-                <TextBlock x:Name="VolumeNote" Margin="8" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
-            </StackPanel>
-        </Border>
-        <StackPanel x:Name="DevicesArea">
-            <Grid Margin="8,16,8,6" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Uid="Devices_Title" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                <ProgressRing x:Name="LookingRing" Grid.Column="1" Width="16" Height="16" MinWidth="16" MinHeight="16" IsActive="False" />
-            </Grid>
-            <ListView x:Name="DeviceList" MaxHeight="280" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnDeviceClick">
+    <StackPanel Width="248">
+        <Grid x:Name="VolumeRow" Height="36" ColumnSpacing="8" Padding="4,0,8,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="MuteButton" Width="32" Height="32" Padding="0" CornerRadius="4" Style="{StaticResource PlayerControlButtonStyle}" Click="OnMuteClick">
+                <FontIcon x:Name="MuteIcon" FontSize="16" />
+            </Button>
+            <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" VerticalAlignment="Center" ValueChanged="OnVolumeChanged" />
+            <TextBlock x:Name="VolumeValue" Grid.Column="2" MinWidth="26" TextAlignment="Right" VerticalAlignment="Center" />
+        </Grid>
+        <TextBlock x:Name="VolumeNote" Margin="12,8" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+        <StackPanel x:Name="DevicesArea" Visibility="Collapsed">
+            <MenuFlyoutSeparator x:Name="DevicesSeparator" Padding="0,4" Margin="-4,0" />
+            <ListView x:Name="DeviceList" MaxHeight="216" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnDeviceClick">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                        <Setter Property="Padding" Value="8,0" />
-                        <Setter Property="MinHeight" Value="56" />
+                        <Setter Property="Padding" Value="12,0,8,0" />
+                        <Setter Property="MinHeight" Value="36" />
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     </Style>
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="playerctl:AudioDeviceItem">
-                        <Grid ColumnSpacing="12" Padding="0,6" AutomationProperties.Name="{x:Bind Name}">
+                        <Grid ColumnSpacing="12" AutomationProperties.Name="{x:Bind Name}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Border Width="40" Height="40" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                <Grid>
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Visibility="{x:Bind player:PlayerPage.ToCollapsed(IsActive), Mode=OneWay}" />
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsActive), Mode=OneWay}" />
-                                </Grid>
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind player:PlayerPage.ToCollapsed(IsActive), Mode=OneWay}" />
-                                <TextBlock Text="{x:Bind Name}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind player:PlayerPage.ToVisibility(IsActive), Mode=OneWay}" />
-                                <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind player:PlayerPage.ToVisibility(HasStatus), Mode=OneWay}" />
-                            </StackPanel>
-                            <ProgressRing Grid.Column="2" Width="20" Height="20" MinWidth="20" MinHeight="20" IsActive="{x:Bind IsConnecting, Mode=OneWay}" />
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <ProgressRing Grid.Column="2" Width="16" Height="16" MinWidth="16" MinHeight="16" IsActive="{x:Bind IsConnecting, Mode=OneWay}" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <TextBlock x:Name="DevicesNote" Margin="8,6,8,4" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+            <TextBlock x:Name="DevicesNote" Margin="12,4,12,6" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
         </StackPanel>
     </StackPanel>
 </UserControl>

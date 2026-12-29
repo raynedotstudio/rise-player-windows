@@ -11,10 +11,14 @@ public enum ExploreTab
     New,
     Radio,
     Charts,
-    /// <summary>Spotify's Home.</summary>
-    Home,
-    LikedSongs
+    /// <summary>Spotify's Home, whole or narrowed to one of its chips.</summary>
+    Home
 }
+
+/// <summary>What Spotify lets the listener narrow its Home to, such as podcasts.</summary>
+/// <param name="Id">What to ask for.</param>
+/// <param name="Name">In the listener's language; empty for a page the app has its own word for.</param>
+public sealed record StreamingChip(string Id, string Name);
 
 public static class ExploreTabs
 {

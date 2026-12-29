@@ -13,7 +13,7 @@ use super::spec::{
 use crate::error::{CoreError, CoreResult};
 use crate::media::source::{self, is};
 use crate::playback::session::{resume_start, resume_update, ResumeStart, ResumeUpdate};
-use crate::playback::{RecentItem, RecentList};
+use crate::playback::{RecentEntry, RecentItem, RecentList};
 
 const RECENTLY_PLAYED: &str = "Player.RecentlyPlayed";
 const SHOW_RECENTLY_PLAYED: &str = "Privacy.ShowRecentMedia";
@@ -250,13 +250,11 @@ impl Store {
     }
 
     /// What was played lately, newest first; nothing while the listener does not want that shown.
-    pub fn recent(&self) -> RecentList {
+    pub fn recent(&self) -> Vec<RecentEntry> {
         if self.is_on(SHOW_RECENTLY_PLAYED) {
-            let mut list = self.recent_entries();
-            list.shorten(self.recent_count());
-            list
+            self.recent_entries().entries(self.recent_count())
         } else {
-            RecentList::default()
+            Vec::new()
         }
     }
 
@@ -285,7 +283,7 @@ impl Store {
         let mut list = self.recent_entries();
         match path {
             None => list = RecentList::default(),
-            Some(path) if !list.remove(path) => return Ok(()),
+            Some(path) if !list.remove_song(path) => return Ok(()),
             Some(_) => {}
         }
         self.store_recent(&list)
@@ -436,7 +434,7 @@ mod tests {
     fn the_recent_list_is_as_long_as_was_chosen() {
         let temp = Temp::new("recent-count");
         let (mut store, _) = Store::open(&temp.file()).expect("a store");
-        let shown = |store: &Store| store.recent().items().len();
+        let shown = |store: &Store| store.recent().len();
         for (count, kept) in [(24, 24), (6, 6)] {
             store
                 .set(RECENTLY_PLAYED_COUNT, &json!(count))
@@ -467,8 +465,8 @@ mod tests {
             store.recent_record(played(path)).expect("recorded");
         }
         let titles = |store: &Store| -> Vec<String> {
-            let list = store.recent();
-            list.items().iter().map(|i| i.title.clone()).collect()
+            let list = store.recent().into_iter();
+            list.map(|entry| entry.item.title).collect()
         };
         let streams = ["Apple Music", "https://radio.example/live"];
         assert_eq!(titles(&store), [streams[0], streams[1], "b", "a"]);

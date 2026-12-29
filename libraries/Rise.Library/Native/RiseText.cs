@@ -7,7 +7,7 @@ public enum StreamingLinkService { AppleMusic, Spotify }
 
 /// <summary>
 /// A recognised streaming link. For Apple Music, <see cref="Id"/> is the iTunes lookup id (null
-/// when the link has none); for Spotify, <see cref="SpotifyKind"/> is track, album, artist or playlist.
+/// when the link has none); for Spotify, <see cref="SpotifyKind"/> is track, album, artist, playlist, show or episode.
 /// </summary>
 public sealed record StreamingLink(StreamingLinkService Service, string? Id, string? SpotifyKind);
 

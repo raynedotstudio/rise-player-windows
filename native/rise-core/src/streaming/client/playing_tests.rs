@@ -393,6 +393,25 @@ fn a_kept_page_and_picture_need_no_request() {
     assert_eq!(lock(&stage.world.asked).len(), 1);
 }
 
+#[test]
+fn a_cover_is_fetched_once_for_its_small_copy() {
+    let stage = Stage::new();
+    let small = stage.folder.join("small");
+    let cover = |address: &str| {
+        let (address, small) = (address.to_owned(), small.clone());
+        run!(stage, |client| client.small_cover(&address, 80, small))
+    };
+    stage.reply("https://i/cover.jpg", 200, "picture");
+    let first = cover("https://i/cover.jpg").expect("a file");
+    assert_eq!(fs::read(&first).expect("read"), b"picture");
+    assert_eq!(cover("https://i/cover.jpg").as_ref(), Some(&first));
+    assert_eq!(lock(&stage.world.asked).len(), 1);
+
+    // One in a file that is small already is shown from there.
+    assert_eq!(cover(&first.to_string_lossy()), Some(first));
+    assert_eq!(cover("nowhere"), None);
+}
+
 pub(super) fn library_song(id: &str, album: &str, artwork: Option<&str>) -> serde_json::Value {
     json!({ "id": id, "type": "library-songs", "attributes": {
         "name": id, "artistName": "Band", "albumName": album,
@@ -426,18 +445,24 @@ fn the_library_is_saved_with_covers_that_last() {
     assert!(cover.starts_with("file:"), "{cover}");
     assert_eq!(songs[1].artwork_url, None);
 
-    let saved = stage.client.saved_library().expect("a library");
+    let saved = stage
+        .client
+        .saved_library(Provider::AppleMusic)
+        .expect("a library");
     assert_eq!((saved.songs, saved.is_outdated), (songs, false));
 
     // Clearing the artwork means looking again.
     fs::remove_dir_all(&covers).expect("remove");
-    let saved = stage.client.saved_library().expect("a library");
+    let saved = stage
+        .client
+        .saved_library(Provider::AppleMusic)
+        .expect("a library");
     assert!(saved.is_outdated && saved.songs[0].artwork_url.is_none());
 
     stage.client.forget_library(Provider::Spotify);
-    assert!(stage.client.saved_library().is_some());
+    assert!(stage.client.saved_library(Provider::AppleMusic).is_some());
     stage.client.forget_library(Provider::AppleMusic);
-    assert_eq!(stage.client.saved_library(), None);
+    assert_eq!(stage.client.saved_library(Provider::AppleMusic), None);
 }
 
 #[test]
@@ -454,7 +479,7 @@ fn a_library_forgotten_while_it_is_read_is_not_saved() {
     stage.client.forget_library(Provider::AppleMusic);
     stage.serve();
     assert!(lock(&answer).take().is_some());
-    assert_eq!(stage.client.saved_library(), None);
+    assert_eq!(stage.client.saved_library(Provider::AppleMusic), None);
 }
 
 #[test]
@@ -463,7 +488,10 @@ fn a_library_saved_by_a_released_version_is_read() {
     let released = r#"{"Provider":0,"FetchedAt":"2020-12-22T10:20:59.4682628+00:00","Songs":[{"Path":"applemusic://song/i.1","Title":"One","Album":"A","Artist":"B","Genre":"","Year":0,"TrackNumber":13,"DurationMs":331207,"AddedMs":0,"ArtworkUrl":null}],"Format":2,"Coverless":["x"],"CoverlessUntil":"2020-01-01T00:00:00+00:00"}"#;
     fs::create_dir_all(&stage.folder).expect("folder");
     fs::write(stage.folder.join("streaming-library.json"), released).expect("write");
-    let saved = stage.client.saved_library().expect("a library");
+    let saved = stage
+        .client
+        .saved_library(Provider::AppleMusic)
+        .expect("a library");
     assert_eq!(saved.songs[0].track_number, 13);
     assert!(saved.is_outdated);
 }

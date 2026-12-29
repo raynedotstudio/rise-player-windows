@@ -22,6 +22,7 @@ pub mod imaging;
 pub mod library;
 pub mod lyrics;
 pub mod media;
+pub mod pictures;
 pub mod playback;
 pub mod playlists;
 pub mod settings;

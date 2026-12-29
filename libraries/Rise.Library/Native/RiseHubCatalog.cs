@@ -39,15 +39,25 @@ public sealed record HubEntry(
     string FileName,
     string[] Paths,
     bool IsVideo,
-    string? ArtworkUrl);
+    string? ArtworkUrl)
+{
+    /// <summary>
+    /// The song's copies in the other places that have it, such as a streaming service's library. For an album, artist
+    /// or genre it is one song from each place that <see cref="Paths"/> has none of.
+    /// </summary>
+    // Left out by the library when there are none, which reads as null.
+    public string[] Elsewhere { get => field ?? []; init; }
+}
 
 /// <summary>Where songs are.</summary>
 public enum HubSource
 {
     /// <summary>Files on this computer.</summary>
     Local,
-    /// <summary>The listener's library on a streaming service.</summary>
+    /// <summary>The listener's libraries on streaming services.</summary>
     Streaming,
+    AppleMusic,
+    Spotify,
 }
 
 /// <summary>

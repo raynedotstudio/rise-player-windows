@@ -1,12 +1,9 @@
 namespace Rise.App.Player.Extensions;
 
-// The request names an extension uses to render visualisations. The visualiser extension handles these;
+// The request names an extension uses for visualisations. The visualiser extension handles these;
 // the player calls them only when some loaded extension has registered them.
 internal static class VisualiserRequests
 {
-    internal const string Draw = "visualiser.draw";
-    internal const string UsesFrequencyData = "visualiser.usesFrequencyData";
-    internal const string OutputSize = "visualiser.outputSize";
     internal const string SetTransparentBackground = "visualiser.setTransparentBackground";
     internal const string SetUseAlbumArtColours = "visualiser.setUseAlbumArtColours";
     internal const string SetPaletteFromSource = "visualiser.setPaletteFromSource";

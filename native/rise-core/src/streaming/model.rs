@@ -53,9 +53,7 @@ impl Item {
             (ItemKind::Track, Provider::AppleMusic) if link::is_song_id(&self.id) => {
                 link::queue_path(&self.id)
             }
-            (ItemKind::Track, Provider::Spotify) if spotify::is_id(&self.id) => {
-                Some(format!("{}{}", spotify::TRACK_PREFIX, self.id))
-            }
+            (ItemKind::Track, Provider::Spotify) => spotify::playable_uri(&self.id),
             _ => None,
         }
     }

@@ -98,6 +98,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         if (PlayerSettingsStore.Instance.StreamingEnabled) Catalog.Prefetch();
         heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
         ArtistName.Text = artistName;
+        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
         ShowLibrary(libraryItems);
         ContentSwitch.SelectionChanged += OnContentSwitchChanged;
         SectionReveal.Attach(Sections);
@@ -176,7 +177,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
-        LibraryHubController.TrackPageTheme(this, settings, OnPageThemeChanged, OnAdaptiveSettingChanged);
+        LibraryHubController.TrackPageTheme(this, settings, OnPageThemeChanged, OnAdaptiveSettingChanged, ApplyPageLook);
         ApplyDefaultTextColor();
         loadCts?.Cancel();
         loadCts?.Dispose();
@@ -403,7 +404,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         var stops = HeroVideoFadeBrush.GradientStops;
         for (int i = 0; i < stops.Count && i < alphas.Length; i++)
         {
-            stops[i].Color = Windows.UI.Color.FromArgb(alphas[i], color.R, color.G, color.B);
+            stops[i].Color = Windows.UI.Color.FromArgb(Math.Min(alphas[i], color.A), color.R, color.G, color.B);
         }
     }
 
@@ -439,7 +440,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
         if (colour is null && photo is not null) colour = await ArtistArtColor.DominantAsync(photo);
         if (!IsLoaded) return;
         if (colour is { } background) SetPageBackground(background);
-        if (media?.Video is { } video) StartHeroVideo(video);
+        // The video fades into the page's colour, so a page without one keeps the photo.
+        if (media?.Video is { } video && IsTinted && Look.Current.HeaderArt) StartHeroVideo(video);
     }
 
     // Plays the header video, with the photo kept until the first frame is ready so there is no blank hero meanwhile.
@@ -470,6 +472,13 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void ApplyPageColours()
     {
         if (sourceColor is not { } source) return;
+        if (!IsTinted)
+        {
+            FadeInBackground(Microsoft.UI.Colors.Transparent);
+            TextBrush.Color = LibraryHubController.PrimaryTextColor(ActualTheme);
+            TintRequested?.Invoke(this, source);
+            return;
+        }
         var (background, text) = ArtistArtColor.ForTheme(source, ActualTheme == ElementTheme.Light);
         // Adaptive theme shows Apple's own colour across the page and window, so the generated variant is not used.
         var pageColour = settings.AdaptiveAppTheme ? source : background;
@@ -486,6 +495,15 @@ public sealed partial class HubArtistDetailsPage : UserControl
     }
 
     private void OnAdaptiveSettingChanged(bool enabled) => ApplyPageColours();
+
+    /// <summary>Whether the page takes its colour from the artist's photo.</summary>
+    internal bool IsTinted => Look.Current.ArtistTint;
+
+    private void ApplyPageLook()
+    {
+        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        RestoreWindowThemeAndTint();
+    }
 
     private void OnPageThemeChanged(FrameworkElement sender, object args)
     {

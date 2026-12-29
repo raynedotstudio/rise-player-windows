@@ -107,6 +107,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
     private async Task LaunchAsync(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        LightText.Use(Resources);
         ApplyFont();
         // Defer background shell registration so it never contends with cold-start or "Open with" I/O.
         _ = System.Threading.Tasks.Task.Run(async () =>

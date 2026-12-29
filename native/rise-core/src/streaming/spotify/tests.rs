@@ -4,6 +4,7 @@ use super::account::{parse_plan, plan_of, Plan};
 use super::artist::ReleaseType;
 use super::*;
 use crate::streaming::model::{ArtistRef, CatalogAlbum, Item, ItemKind, Provider, SectionLayout};
+use serde_json::json;
 
 const TRACK: &str = "1111111111111111111111";
 const ALBUM: &str = "2222222222222222222222";
@@ -434,7 +435,7 @@ fn the_home_page_has_its_shelves() {
     }
   }
 }"#;
-    let sections = home::parse_sections(json.as_bytes()).expect("readable");
+    let (sections, _) = home::parse_home(json.as_bytes()).expect("readable");
     let [shorts, recent] = sections.as_slice() else {
         panic!("two shelves")
     };
@@ -457,43 +458,6 @@ fn the_home_page_has_its_shelves() {
         ("Adele", 2012)
     );
     assert_eq!(recent.items[1].kind, ItemKind::Artist);
-}
-
-#[test]
-fn the_library_is_read_by_kind() {
-    let json = r#"{
-  "data": {
-    "me": {
-      "library": {
-        "tracks": {
-          "items": [
-            {
-              "track": {
-                "_uri": "spotify:track:t1",
-                "data": {
-                  "name": "Liked Track",
-                  "duration": { "totalMilliseconds": 200000 },
-                  "artists": { "items": [ { "profile": { "name": "Band" } } ] },
-                  "albumOfTrack": { "name": "Record", "coverArt": { "sources": [ { "width": 300, "url": "https://img/t1.jpg" } ] } }
-                }
-              }
-            }
-          ]
-        }
-      }
-    }
-  }
-}"#;
-    let tracks = home::parse_library_tracks(json.as_bytes()).expect("readable");
-    assert_eq!(titles(&tracks), ["Liked Track"]);
-    assert_eq!(
-        (tracks[0].subtitle.as_str(), tracks[0].duration),
-        ("Band", 200_000)
-    );
-    assert_eq!(
-        tracks[0].external_url.as_deref(),
-        Some("https://open.spotify.com/track/t1")
-    );
 }
 
 #[test]
@@ -583,4 +547,91 @@ fn a_canvas_response_may_be_damaged_or_have_more_fields() {
     assert_eq!(count(&whole), 1);
     assert_eq!(count(&whole[..whole.len() - 6]), 0);
     assert_eq!(count(&[0xFF]), 0);
+}
+
+#[test]
+fn cards_with_a_shelf_each_are_put_together() {
+    let shelf = |kind: &str, title: &str, ids: &[&str]| {
+        let cards = ids.iter().map(|id| {
+            json!({ "content": { "__typename": "PodcastOrAudiobookResponseWrapper", "data": {
+                "__typename": "Audiobook", "name": format!("Book {id}"),
+                "uri": format!("spotify:show:{id}"), "authorsV2": [{ "name": "A" }, { "name": "B" }],
+            } } })
+        });
+        json!({
+            "data": { "__typename": kind, "title": { "transformedLabel": title } },
+            "sectionItems": { "items": cards.collect::<Vec<_>>() },
+        })
+    };
+    let loose = "HomeFeedBaselineSectionData";
+    let json = json!({ "data": { "home": {
+        "homeChips": [
+            { "id": "music-chip", "label": { "transformedLabel": "Musik" }, "subChips": [] },
+            { "id": "", "label": { "transformedLabel": "Nothing" } },
+        ],
+        "sectionContainer": { "sections": { "items": [
+            shelf(loose, "", &["0"]),
+            shelf(loose, "For you", &["1"]),
+            shelf(loose, "", &["2"]),
+            shelf("HomeGenericSectionData", "Shared", &["3", "4"]),
+            shelf(loose, "For you", &["1", "5"]),
+            shelf(loose, "", &["6"]),
+        ] } },
+    } } });
+    let (sections, chips) = home::parse_home(json.to_string().as_bytes()).expect("readable");
+    let shelves: Vec<_> = sections
+        .iter()
+        .map(|s| (s.title.as_str(), titles(&s.items)))
+        .collect();
+    assert_eq!(
+        shelves,
+        [
+            ("For you", vec!["Book 1", "Book 2", "Book 5", "Book 6"]),
+            ("Shared", vec!["Book 3", "Book 4"]),
+        ]
+    );
+    let book = &sections[0].items[0];
+    assert_eq!(
+        (book.kind, book.subtitle.as_str()),
+        (ItemKind::Playlist, "A, B")
+    );
+    assert_eq!(
+        book.external_url.as_deref(),
+        Some("https://open.spotify.com/show/1")
+    );
+    assert_eq!(chips.len(), 1);
+    assert_eq!(
+        (chips[0].id.as_str(), chips[0].name.as_str()),
+        ("music-chip", "Musik")
+    );
+}
+
+#[test]
+fn an_episode_plays_as_a_song_does() {
+    let id = "31mLUsrYaczKexDR7FZ9vP";
+    let json = json!({ "data": { "podcastUnionV2": {
+        "name": "The Show",
+        "coverArt": { "sources": [{ "url": "https://img/show.jpg", "width": 300 }] },
+        "episodesV2": { "items": [
+            { "entity": { "_uri": "spotify:episode:x", "data": { "__typename": "RestrictedContent" } } },
+            { "entity": { "_uri": format!("spotify:episode:{id}"), "data": {
+                "name": "One", "duration": { "totalMilliseconds": 6_577_200 },
+                "releaseDate": { "isoString": "2026-12-27T22:00:00Z" },
+            } } },
+        ] },
+    } } });
+    let episodes = catalog::parse_episodes(json.to_string().as_bytes());
+    let [episode] = episodes.as_slice() else {
+        panic!("one episode")
+    };
+    assert_eq!((episode.album.as_str(), episode.year), ("The Show", 2026));
+    assert_eq!(episode.artwork_url.as_deref(), Some("https://img/show.jpg"));
+    let path = episode.queue_path().expect("it plays");
+    assert_eq!(path, format!("spotify:episode:{id}"));
+    assert_eq!(playable_id(&path).as_deref(), Some(episode.id.as_str()));
+    assert_eq!(
+        web_page_of(&path),
+        Some(format!("https://open.spotify.com/episode/{id}"))
+    );
+    assert_eq!(playable_uri("episode:short"), None);
 }

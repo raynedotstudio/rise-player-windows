@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,7 +17,7 @@ internal static class StreamingLibraryStatusText
 }
 
 /// <summary>
-/// The songs saved in the signed-in streaming service's library, which the fused library adds to the local one. The
+/// The songs saved in the libraries of the streaming services, which the fused library adds to the local one. The
 /// shared client reads and keeps them; this tells it what the settings say, and tells the pages on the UI thread.
 /// </summary>
 internal static class StreamingLibraryStore
@@ -49,8 +50,8 @@ internal static class StreamingLibraryStore
     /// <summary>Changes whenever the fused songs may have, so the catalog knows to rebuild.</summary>
     internal static int Version => Volatile.Read(ref version);
 
-    /// <summary>The service whose songs are in the library now, or null when the fused library adds none.</summary>
-    internal static StreamingProvider? ActiveProvider => StreamingShell.Client.FusedProvider;
+    /// <summary>The services whose songs are in the library now; empty when the fused library adds none.</summary>
+    internal static IReadOnlyList<StreamingProvider> Providers => StreamingShell.Client.FusedProviders;
 
     /// <summary>The cover of a fused song, for rows that only know its path.</summary>
     internal static string? CoverOf(string path) => StreamingShell.Client.LibraryCover(path);
@@ -74,7 +75,7 @@ internal static class StreamingLibraryStore
     private static bool IsOn => PlayerSettingsStore.Instance.StreamingEnabled;
 
     /// <summary>True while the library has a service's songs, and so its playlists, in it.</summary>
-    internal static bool HasService => IsOn && StreamingSessionStore.SignedInProvider is not null;
+    internal static bool HasService => IsOn && StreamingSessionStore.First is not null;
 
     private static void OnLibraryChanged(object? sender, EventArgs e)
     {

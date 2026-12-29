@@ -2181,6 +2181,12 @@ Song by {1}</value>
   <data name="Ui_Cancel.Text" xml:space="preserve">
     <value>Cancel</value>
   </data>
+  <data name="Menu_Cast.Text" xml:space="preserve">
+    <value>Cast</value>
+  </data>
+  <data name="Cast_Looking.Text" xml:space="preserve">
+    <value>Looking for devices…</value>
+  </data>
   <data name="Cast_No_Devices.Text" xml:space="preserve">
     <value>No casting devices found nearby.</value>
   </data>
@@ -2332,10 +2338,10 @@ Song by {1}</value>
     <value>On launch</value>
   </data>
   <data name="Settings_WindowGlaze.Header" xml:space="preserve">
-    <value>Window glaze</value>
+    <value>Window</value>
   </data>
   <data name="Settings_WindowGlaze.Description" xml:space="preserve">
-    <value>Tints the window with the artist colour on artist pages</value>
+    <value>Follows the page that is open</value>
   </data>
   <data name="Settings_LibraryLocations.Header" xml:space="preserve">
     <value>Library locations</value>
@@ -2579,19 +2585,16 @@ Song by {1}</value>
     <value>Reading your {0} library… {1} songs so far</value>
   </data>
   <data name="Settings_StreamingLibrary_Failed" xml:space="preserve">
-    <value>Couldn't read your {0} library just now. Showing the copy saved last time. It will be read again next time you open the app.</value>
+    <value>Couldn't read your library just now. Showing the copy saved last time.</value>
   </data>
   <data name="Settings_StreamingLibrary_Ready" xml:space="preserve">
-    <value>{0} songs from your {1} library are in your library</value>
+    <value>Signed in, {0} songs in your library</value>
   </data>
   <data name="SourcePill_Online.Text" xml:space="preserve">
     <value>Online</value>
   </data>
   <data name="SourcePill_Streaming.Text" xml:space="preserve">
     <value>In your {0} library, not on this device</value>
-  </data>
-  <data name="SourcePill_PartlyLocal.Text" xml:space="preserve">
-    <value>Some songs are on this device, the rest are in your {0} library</value>
   </data>
   <data name="SourcePill_PlaysFrom.Text" xml:space="preserve">
     <value>Plays from {0}</value>
@@ -2724,12 +2727,6 @@ Song by {1}</value>
   </data>
   <data name="Explore_Tab_Charts.Text" xml:space="preserve">
     <value>Charts</value>
-  </data>
-  <data name="Explore_Tab_Home.Text" xml:space="preserve">
-    <value>Home</value>
-  </data>
-  <data name="Explore_Tab_LikedSongs.Text" xml:space="preserve">
-    <value>Liked songs</value>
   </data>
   <data name="Explore_Featured.Text" xml:space="preserve">
     <value>Featured</value>
@@ -2978,7 +2975,7 @@ Song by {1}</value>
     <value>Sign in</value>
   </data>
   <data name="Settings_StreamingAccounts.Header" xml:space="preserve">
-    <value>Streaming account</value>
+    <value>Streaming accounts</value>
   </data>
   <data name="Settings_StreamingAccounts_SignedIn" xml:space="preserve">
     <value>Signed in to {0}</value>
@@ -3680,7 +3677,7 @@ Song by {1}</value>
     <value>Number of items</value>
   </data>
   <data name="Settings_WindowGlazeStrength.Header" xml:space="preserve">
-    <value>Glaze strength</value>
+    <value>Window strength</value>
   </data>
   <data name="Settings_AppFont.Header" xml:space="preserve">
     <value>Font</value>
@@ -3830,7 +3827,7 @@ Song by {1}</value>
     <value>Shrink the cover while paused</value>
   </data>
   <data name="Settings_PlayingTint.Header" xml:space="preserve">
-    <value>Tint the background from the cover</value>
+    <value>Now playing</value>
   </data>
   <data name="Settings_PlayingSong.Header" xml:space="preserve">
     <value>Song and cover</value>
@@ -3845,7 +3842,7 @@ Song by {1}</value>
     <value>Full width</value>
   </data>
   <data name="Settings_BarTint.Header" xml:space="preserve">
-    <value>Tint from the cover</value>
+    <value>Media bar</value>
   </data>
   <data name="Settings_MediaBar.Header" xml:space="preserve">
     <value>Media bar</value>
@@ -4165,9 +4162,6 @@ Song by {1}</value>
   <data name="Soloist_Pairing_Text" xml:space="preserve">
     <value>Your phone and computer need to be on the same network.</value>
   </data>
-  <data name="Devices_Title.Text" xml:space="preserve">
-    <value>Devices</value>
-  </data>
   <data name="Devices_PlayingOn.Text" xml:space="preserve">
     <value>Playing on {0}</value>
   </data>
@@ -4176,9 +4170,6 @@ Song by {1}</value>
   </data>
   <data name="Devices_Failed.Text" xml:space="preserve">
     <value>Couldn’t switch to {0}.</value>
-  </data>
-  <data name="Audio_Title.Text" xml:space="preserve">
-    <value>Audio</value>
   </data>
   <data name="Audio_Volume" xml:space="preserve">
     <value>Volume</value>
@@ -4189,16 +4180,94 @@ Song by {1}</value>
   <data name="Audio_ThisDevice" xml:space="preserve">
     <value>Rise Media Player</value>
   </data>
-  <data name="Audio_Playing" xml:space="preserve">
-    <value>Playing</value>
-  </data>
-  <data name="Audio_Connected" xml:space="preserve">
-    <value>Casting</value>
-  </data>
-  <data name="Audio_Connecting" xml:space="preserve">
-    <value>Connecting…</value>
-  </data>
   <data name="Audio_AndDevices" xml:space="preserve">
     <value>Audio and devices</value>
+  </data>
+  <data name="Settings_StreamingAccount_SignedIn" xml:space="preserve">
+    <value>Signed in</value>
+  </data>
+  <data name="Settings_StreamingAccount_SignedOut" xml:space="preserve">
+    <value>Not signed in</value>
+  </data>
+  <data name="Settings_StreamingAccount_SignIn" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Settings_StreamingAccount_SignOut" xml:space="preserve">
+    <value>Sign out</value>
+  </data>
+  <data name="Settings_FirstService.Header" xml:space="preserve">
+    <value>Show first</value>
+  </data>
+  <data name="Settings_FirstService.Description" xml:space="preserve">
+    <value>Used for search, and for music that is on both services</value>
+  </data>
+  <data name="Explore_Tab_All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Explore_Tab_Music" xml:space="preserve">
+    <value>Music</value>
+  </data>
+  <data name="Explore_Tab_Podcasts" xml:space="preserve">
+    <value>Podcasts</value>
+  </data>
+  <data name="Explore_Tab_Audiobooks" xml:space="preserve">
+    <value>Audiobooks</value>
+  </data>
+  <data name="Explore_Tab_Fitness" xml:space="preserve">
+    <value>Fitness</value>
+  </data>
+  <data name="Explore_Tab_Wrapped" xml:space="preserve">
+    <value>Wrapped</value>
+  </data>
+  <data name="Explore_Service.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Streaming service</value>
+  </data>
+  <data name="Explore_Service.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Streaming service</value>
+  </data>
+  <data name="Settings_Tint.Header" xml:space="preserve">
+    <value>Colour tinting</value>
+  </data>
+  <data name="Settings_Tint.Description" xml:space="preserve">
+    <value>Colours taken from artwork</value>
+  </data>
+  <data name="Settings_TintColour.Header" xml:space="preserve">
+    <value>Colour</value>
+  </data>
+  <data name="Settings_TintColour_Soft.Content" xml:space="preserve">
+    <value>Subtle</value>
+  </data>
+  <data name="Settings_TintColour_Normal.Content" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="Settings_TintColour_Vivid.Content" xml:space="preserve">
+    <value>Vivid</value>
+  </data>
+  <data name="Settings_AlbumTint.Header" xml:space="preserve">
+    <value>Album pages</value>
+  </data>
+  <data name="Settings_ArtistTint.Header" xml:space="preserve">
+    <value>Artist pages</value>
+  </data>
+  <data name="Settings_PlaylistTint.Header" xml:space="preserve">
+    <value>Playlist pages</value>
+  </data>
+  <data name="Settings_VideoTint.Header" xml:space="preserve">
+    <value>Media bar while a video plays</value>
+  </data>
+  <data name="Settings_SidebarTint.Header" xml:space="preserve">
+    <value>Queue and lyrics</value>
+  </data>
+  <data name="Settings_PopOutTint.Header" xml:space="preserve">
+    <value>Queue and lyrics in the pop-out player</value>
+  </data>
+  <data name="Settings_HeaderArt.Header" xml:space="preserve">
+    <value>Artwork behind the top of pages</value>
+  </data>
+  <data name="MediaRow_Playing" xml:space="preserve">
+    <value>Playing</value>
+  </data>
+  <data name="Menu_PlayFrom" xml:space="preserve">
+    <value>Play from</value>
   </data>
 </root>

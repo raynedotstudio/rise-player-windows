@@ -28,7 +28,11 @@ impl Stage {
     }
 
     fn fused_count(&self) -> usize {
-        self.client.fused_songs().map_or(0, |f| f.songs.len())
+        self.client
+            .fused_songs()
+            .iter()
+            .map(|f| f.songs.len())
+            .sum()
     }
 
     fn library_changes(&self) -> usize {
@@ -52,7 +56,7 @@ fn the_library_joins_while_it_is_on_and_signed_in() {
         ..LibraryStatus::default()
     };
     assert_eq!(stage.client.library_status(), ready);
-    assert_eq!(stage.client.fused_provider(), Some(Provider::AppleMusic));
+    assert_eq!(stage.client.fused_providers(), [Provider::AppleMusic]);
     assert!(stage.library_changes() > 0);
     let details = stage.client.track_details(&path_of("i.1"));
     assert_eq!(details.expect("details").album, "Album");
@@ -69,7 +73,7 @@ fn the_library_joins_while_it_is_on_and_signed_in() {
     stage.client.sign_out(Provider::AppleMusic);
     assert_eq!(stage.fused_count(), 0);
     assert_eq!(stage.client.library_status(), LibraryStatus::default());
-    assert!(!stage.folder.join("streaming-library.json").exists());
+    assert!(!stage.folder.join("apple-music-library.json").exists());
     assert!(stage.client.known_song(&path_of("i.1")).is_some());
 }
 
@@ -88,7 +92,7 @@ fn the_saved_library_is_there_at_once_and_read_again_only_when_it_is_old() {
     assert_eq!(next.asked("me/library/songs"), 0);
     assert_eq!(asked, 1);
 
-    let file = stage.folder.join("streaming-library.json");
+    let file = stage.folder.join("apple-music-library.json");
     let text = fs::read_to_string(&file).expect("a library");
     fs::write(&file, text.replace("\"Format\":2", "\"Format\":1")).expect("write");
     let old = Stage::reopen(&stage);
@@ -128,7 +132,7 @@ fn signing_out_stops_a_read() {
     stage.serve();
     assert_eq!(stage.fused_count(), 0);
     assert_eq!(stage.client.library_status(), LibraryStatus::default());
-    assert!(!stage.folder.join("streaming-library.json").exists());
+    assert!(!stage.folder.join("apple-music-library.json").exists());
 
     // Another service's sign-in reads that one's.
     stage.client.sign_in(spotify_session());
@@ -215,8 +219,9 @@ fn the_pages_show_streamed_songs_with_their_covers() {
     stage.reply("me/library/songs", 200, songs(&["i.1", "i.2"]));
     stage.fuse(true);
     stage.serve();
-    let fused = stage.client.fused_songs().expect("songs");
-    let catalog = HubCatalog::fused(Vec::new(), &fused.songs, &[path_of("i.2").to_uppercase()]);
+    let fused = stage.client.fused_songs();
+    let lists = [(fused[0].provider, &fused[0].songs[..])];
+    let catalog = HubCatalog::fused(Vec::new(), &lists, &[path_of("i.2").to_uppercase()]);
     let albums = catalog.entries(HubKind::Albums);
     assert_eq!(albums[0].paths, [path_of("i.1")]);
     assert_eq!(
@@ -234,4 +239,56 @@ fn the_pages_show_streamed_songs_with_their_covers() {
         (count(HubSource::Local), count(HubSource::Streaming)),
         (0, 1)
     );
+}
+
+#[test]
+fn the_libraries_of_two_services_are_there_at_once() {
+    let stage = Stage::apple();
+    stage.reply("me/library/songs", 200, songs(&["i.1"]));
+    stage.reply(
+        "pathfinder",
+        200,
+        json!({ "data": { "me": { "library": { "tracks": {
+        "totalCount": 1,
+        "items": [{ "track": { "_uri": "spotify:track:4cOdK2wGLETKBW3PvgPWqT", "data": {
+            "name": "Theirs", "albumOfTrack": { "name": "Album" },
+        } } }],
+    } } } } }),
+    );
+    stage.fuse(true);
+    stage.client.sign_in(spotify_session());
+    stage.serve();
+    let services = [Provider::AppleMusic, Provider::Spotify];
+    assert_eq!(stage.client.fused_providers(), services);
+    assert_eq!(stage.fused_count(), 2);
+    assert_eq!(stage.client.library_statuses().len(), 2);
+    assert!(stage.folder.join("spotify-library.json").exists());
+
+    stage.library_changes();
+    stage.client.put_first(Provider::Spotify);
+    assert_eq!(stage.client.fused_providers()[0], Provider::Spotify);
+    assert_eq!(stage.library_changes(), 1);
+    // The songs of the other stay.
+    stage.client.sign_out(Provider::Spotify);
+    assert_eq!(stage.client.fused_providers(), [Provider::AppleMusic]);
+    assert!(stage.folder.join("apple-music-library.json").exists());
+}
+
+#[test]
+fn a_library_saved_while_there_was_only_one_moves_to_its_own_file() {
+    let stage = Stage::apple();
+    stage.reply("me/library/songs", 200, songs(&["i.1"]));
+    stage.fuse(true);
+    stage.serve();
+    let own = stage.folder.join("apple-music-library.json");
+    let only = stage.folder.join("streaming-library.json");
+    fs::rename(&own, &only).expect("rename");
+    let next = Stage::reopen(&stage);
+    next.reply("me/library/songs", 200, songs(&["i.1", "i.2"]));
+    next.fuse(true);
+    assert_eq!(next.fused_count(), 1);
+    next.client.sign_in(apple_session());
+    next.serve();
+    assert_eq!(next.fused_count(), 2);
+    assert!(own.exists() && !only.exists());
 }

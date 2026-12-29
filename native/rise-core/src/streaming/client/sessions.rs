@@ -102,7 +102,7 @@ impl Stored {
 
 type All = BTreeMap<String, Stored>;
 
-/// The services in the order in which one is kept when several are signed in to.
+/// The services in the order in which they are shown when the listener has not said.
 const PROVIDERS: [Provider; 2] = [Provider::AppleMusic, Provider::Spotify];
 
 fn name(provider: Provider) -> &'static str {
@@ -154,10 +154,12 @@ impl Sessions {
             .contains_key(name(provider))
     }
 
-    /// The one service that is signed in to.
-    pub fn provider(&self, shell: &dyn Shell) -> Option<Provider> {
+    /// The services that are signed in to.
+    pub fn providers(&self, shell: &dyn Shell) -> Vec<Provider> {
         let all = self.all(&mut lock(&self.read), shell);
-        PROVIDERS.into_iter().find(|p| all.contains_key(name(*p)))
+        let mut providers = PROVIDERS.to_vec();
+        providers.retain(|provider| all.contains_key(name(*provider)));
+        providers
     }
 
     /// Signs in.
@@ -186,26 +188,6 @@ impl Sessions {
             shell.session_changed(provider);
         }
         was_signed_in
-    }
-
-    /// Keeps one service signed in, and gives the ones it signed out of. Early versions allowed
-    /// both at once.
-    pub fn keep_one(&self, shell: &dyn Shell) -> Vec<Provider> {
-        let mut signed_out = Vec::new();
-        let Some(kept) = self.provider(shell) else {
-            return signed_out;
-        };
-        for provider in PROVIDERS {
-            if provider != kept && self.has_signed_in(provider, shell) {
-                shell.log(&format!(
-                    "Signed out of {}: only one streaming service can be signed in at a time.",
-                    name(provider)
-                ));
-                self.clear(provider, shell);
-                signed_out.push(provider);
-            }
-        }
-        signed_out
     }
 
     fn change(&self, shell: &dyn Shell, change: impl FnOnce(&mut All) -> bool) -> bool {

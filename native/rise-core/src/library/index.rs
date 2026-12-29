@@ -23,7 +23,7 @@ const SCHEMA_VERSION: i32 = 2;
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 
 /// One indexed media file. Times are Unix epoch milliseconds (UTC).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedItem {
     pub path: String,

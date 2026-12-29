@@ -56,6 +56,8 @@ pub struct WebSession {
     preview_checked: bool,
     /// A finished song can be reported twice: as the song ends, and as the queue does.
     awaits_end: bool,
+    /// In percent.
+    speed: u32,
 }
 
 impl WebSession {
@@ -70,7 +72,14 @@ impl WebSession {
             full_length: 0,
             preview_checked: false,
             awaits_end: false,
+            speed: 100,
         }
+    }
+
+    /// How fast songs play, in percent of their own speed.
+    pub fn set_speed(&mut self, speed: u32, now: Instant) {
+        self.set_clock(self.position(now), self.clock.since.is_some(), now);
+        self.speed = speed;
     }
 
     pub fn state(&self, now: Instant) -> WebState {
@@ -82,7 +91,11 @@ impl WebSession {
 
     /// Another item is about to be opened, or playback stops.
     pub fn close(&mut self) {
-        *self = Self::new(self.service);
+        let speed = self.speed;
+        *self = Self {
+            speed,
+            ..Self::new(self.service)
+        };
     }
 
     /// The player has started an item by itself. It counts as playing already, so that nothing
@@ -207,7 +220,8 @@ impl WebSession {
         let Some(since) = self.clock.since else {
             return self.clock.position;
         };
-        let advanced = self.clock.position + millis(now.saturating_duration_since(since));
+        let passed = millis(now.saturating_duration_since(since));
+        let advanced = self.clock.position + passed.saturating_mul(self.speed.into()) / 100;
         if self.state.duration > 0 {
             advanced.min(self.state.duration)
         } else {
@@ -296,6 +310,18 @@ mod tests {
         let state = session.state(after(start, 9_500));
         assert!(state.is_playing);
         assert_eq!(state.position, 2_000);
+    }
+
+    #[test]
+    fn the_clock_goes_as_fast_as_the_song() {
+        let (mut session, start) = playing(WebService::AppleMusic);
+        session.set_speed(150, after(start, 2_000));
+        assert_eq!(session.state(after(start, 4_000)).position, 5_000);
+        session.opened(200_000, false);
+        assert!(session.report(0, 200_000, true, after(start, 4_000)));
+        assert_eq!(session.state(after(start, 6_000)).position, 3_000);
+        session.set_speed(100, after(start, 6_000));
+        assert_eq!(session.state(after(start, 7_000)).position, 4_000);
     }
 
     #[test]

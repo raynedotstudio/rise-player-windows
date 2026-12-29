@@ -36,8 +36,8 @@ use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
-    HWND_MESSAGE, MSG, PM_NOREMOVE, WM_APP,
+    DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, HWND_MESSAGE, MSG,
+    PM_NOREMOVE, WM_APP,
 };
 
 use super::{Done, Happened, Listener};
@@ -45,8 +45,10 @@ use super::{Done, Happened, Listener};
 /// Songs start from the app, not from a click in the page, and the media keys stay with the app.
 /// The browser runs as few processes as it can. Nobody sees a page but to sign in, so there is no
 /// graphics process either. The scripts are compiled as usual, as a song starts much later without.
+/// A page can clean up after itself (`gc`), and holds a minute of a song, not all of it.
 pub const ARGUMENTS: &str = "--autoplay-policy=no-user-gesture-required \
---js-flags=--optimize-for-size --disable-extensions --in-process-gpu --disable-gpu \
+--js-flags=\"--optimize-for-size --expose-gc\" --mse-audio-buffer-size-limit-mb=2 \
+--disable-extensions --in-process-gpu --disable-gpu \
 --renderer-process-limit=1 --disk-cache-size=67108864 --disable-breakpad --disable-sync \
 --disable-features=HardwareMediaKeyHandling,SpareRendererForSitePerProcess,AudioServiceOutOfProcess \
 --enable-features=NetworkServiceInProcess2";

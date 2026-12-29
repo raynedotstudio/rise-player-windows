@@ -60,7 +60,6 @@ public sealed partial class CollectionDetailsPage
         }
         // An album opened from the service has only its link to say where it plays from.
         SourceLogo.Source = isRemoteAlbum ? LibraryHubEntries.SourceOfPath(album.Paths[0]) : album.Source;
-        SourceLogo.PartlyLocal = album.PartlyLocal;
         SourceLogo.InLibrary = !isRemoteAlbum && album.InLibrary;
         if (isDisc)
         {
@@ -236,7 +235,7 @@ public sealed partial class CollectionDetailsPage
             StartCoverVideo(video, AlbumArtImage);
 
         var heroVideo = await canvasTask ?? media?.Video;
-        if (IsLoaded && heroVideo is not null)
+        if (IsLoaded && heroVideo is not null && HasHeaderVideo)
             StartHeroVideo(heroVideo);
     }
 

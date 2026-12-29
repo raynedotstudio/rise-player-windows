@@ -125,7 +125,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     // streaming service's, or else libmpv. With a service signed in, libmpv and its 30 MB wait for the first local file.
     public void WarmPlayback()
     {
-        var isStreaming = StreamingSessionStore.SignedInProvider is not null;
+        var isStreaming = StreamingSessionStore.First is not null;
         // Each service's player takes a lot of memory, so with both signed in only the one that was used last is started.
         var last = isStreaming
             ? RecentlyPlayedStore.Load().Select(item => streamingPlayback.FirstOrDefault(engine => engine.Plays(item.Path))).FirstOrDefault(engine => engine is not null)
@@ -172,7 +172,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
         else if (eventName == PlayerEvents.ReopenAsAlbumArt)
         {
-            dispatcher.Enqueue(() => Run(OnReopenAsAlbumArtRequestedAsync));
+            dispatcher.Enqueue(() => Visualisation = AudioVisualisation.AlbumArt);
         }
         else if (eventName == PlayerEvents.CloseSidebar)
         {
@@ -351,7 +351,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
     [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
+    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
@@ -369,6 +369,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(HasNext))]
     [NotifyPropertyChangedFor(nameof(CanShuffle))]
     [NotifyPropertyChangedFor(nameof(CanUseAdvanced))]
+    [NotifyPropertyChangedFor(nameof(CanChangeSpeed))]
     [NotifyPropertyChangedFor(nameof(CanMute))]
     [NotifyPropertyChangedFor(nameof(CanRepeat))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
@@ -389,6 +390,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(HasNext))]
     [NotifyPropertyChangedFor(nameof(CanShuffle))]
     [NotifyPropertyChangedFor(nameof(CanUseAdvanced))]
+    [NotifyPropertyChangedFor(nameof(CanChangeSpeed))]
     [NotifyPropertyChangedFor(nameof(CanMute))]
     [NotifyPropertyChangedFor(nameof(CanRepeat))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
@@ -499,7 +501,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
     [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
+    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
@@ -515,6 +517,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(TrackArtistAlbum))]
     [NotifyPropertyChangedFor(nameof(FullTrackInfoSummary))]
     [NotifyPropertyChangedFor(nameof(CanUseAdvanced))]
+    [NotifyPropertyChangedFor(nameof(CanChangeSpeed))]
     [NotifyPropertyChangedFor(nameof(CanMute))]
     [NotifyPropertyChangedFor(nameof(CanRepeat))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
@@ -681,11 +684,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     };
     public string MuteText => IsSilent ? Strings.Get("Vm_Unmute.Text") : Strings.Get("Vm_Mute.Text");
     public bool CanUseAdvanced => CanControl && playback is IAdvancedPlaybackService && Properties != null;
+    // A radio station may be live.
+    public bool CanChangeSpeed => CanUseAdvanced ||
+        (CanControl && Properties != null && playback is ISpeedPlayback && playback is not IContinuousPlayback { CanSkip: true });
     public bool CanMute => CanSetVolume;
 
     /// <summary>
     /// True while the item plays through an engine that never hands the app its audio (Apple Music plays inside Apple's
-    /// protected web player), so visualisers, sound profiles and playback effects cannot apply to it.
+    /// protected web player), so sound profiles and playback effects cannot apply to it.
     /// </summary>
     public bool AreEffectsUnavailable => CanControl && Properties != null && playback is not IAdvancedPlaybackService;
     public bool CanRepeat => CanControl;
@@ -838,15 +844,35 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [RelayCommand]
     private void SelectSpeed(string option)
     {
-        if (!CanUseAdvanced) return;
+        if (!CanChangeSpeed) return;
         if (!double.TryParse(option, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) || speed <= 0) return;
-        UseAdvanced(service =>
+        if (playback is ISpeedPlayback service)
         {
-            service.WriteProperty("speed", speed.ToString("0.##", CultureInfo.InvariantCulture));
-            PlaybackSpeed = speed;
-            // Used the next time the app starts, if it is to be kept.
-            PlayerSettingsStore.Instance.Put(SettingKey.PlayerSpeedPercent, (int)Math.Round(speed * 100));
-        });
+            service.SetSpeed(speed, IsPitchPreserved);
+            hasOtherSpeed = true;
+            KeepSpeed(speed);
+        }
+        else
+        {
+            UseAdvanced(advanced =>
+            {
+                WriteSpeed(advanced, speed);
+                KeepSpeed(speed);
+            });
+        }
+    }
+
+    // Set while mpv does not know the speed that was chosen for a streamed song.
+    private bool hasOtherSpeed;
+
+    private static void WriteSpeed(IAdvancedPlaybackService service, double speed) =>
+        service.WriteProperty("speed", speed.ToString("0.##", CultureInfo.InvariantCulture));
+
+    private void KeepSpeed(double speed)
+    {
+        PlaybackSpeed = speed;
+        // Used the next time the app starts, if it is to be kept.
+        PlayerSettingsStore.Instance.Put(SettingKey.PlayerSpeedPercent, (int)Math.Round(speed * 100));
     }
 
     [RelayCommand]
@@ -863,6 +889,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             });
         }
         IsPitchPreserved = next;
+        if (playback is ISpeedPlayback streamed) streamed.SetSpeed(PlaybackSpeed, next);
     }
 
     public async Task RefreshEqualiserStatusAsync()
@@ -1160,19 +1187,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool HasNext => CanControl && (IsContinuousItemPlaying || queue.CanStepNext(RepeatsAll, IsShuffling));
 
     private bool IsContinuousItemPlaying => playback is IContinuousPlayback { CanSkip: true };
-    private bool SupportsVisualisation => playback is IVisualisationPlaybackService && Properties is { IsVideo: false };
+    // They follow what this computer plays, so a song on another device has nothing for them.
+    private bool SupportsVisualisation => Properties is { IsVideo: false } && OtherDevice is null;
     private bool UsesVisualisation => SupportsVisualisation && EffectiveVisualisation != AudioVisualisation.AlbumArt;
 
     // Without the visualiser extension, every visualisation falls back to album art.
     public AudioVisualisation EffectiveVisualisation =>
         VisualiserExtensionLoaded ? Visualisation : AudioVisualisation.AlbumArt;
     public bool IsVisualisationActive => HasMedia && UsesVisualisation;
+    public Visibility VisualiserVisibility => IsVisualisationActive.ToVisibility();
     public bool IsVisualising => HasMedia && UsesVisualisation && VisualiserMode;
     public bool IsImmersive => HasMedia && (Properties?.IsVideo == true || UsesVisualisation);
     public bool EffectiveTransparentVisualiserBackground => !VisualiserMode;
     public bool UsesDarkVisualiserOverlay => HasMedia && UsesVisualisation && VisualiserMode;
     public bool CanOpenFileLocation => HasMedia && queue.Count > 0
         && MediaSource.Allows(queue.Current, MediaActions.ShowInExplorer) && File.Exists(queue.Current);
+
+    /// <summary>Whether Windows can give what is open to a device nearby.</summary>
+    public bool CanCast => HasMedia && CastingDevices.CanCast(Properties?.Path);
 
     public bool CanShareCurrent => HasMedia && CanShareMedia(Properties?.Path);
 
@@ -1200,7 +1232,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public Visibility VideoControlsVisibility => (HasMedia && Properties?.IsVideo == true).ToVisibility();
     public Visibility MusicControlsVisibility => IsMusic.ToVisibility();
-    public bool VisualiserExtensionLoaded => ExtensionRegistry.Handles(VisualiserRequests.Draw);
+    public bool VisualiserExtensionLoaded => FrameRendererFacade.IsAvailable;
 
     public bool CanVisualise => CanControl && SupportsVisualisation && VisualiserExtensionLoaded;
 
@@ -1209,7 +1241,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
     [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
+    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(EffectiveTransparentVisualiserBackground))]
     [NotifyPropertyChangedFor(nameof(UsesDarkVisualiserOverlay))]
@@ -1230,7 +1262,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
     [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive))]
+    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(UsesDarkVisualiserOverlay))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
@@ -1259,40 +1291,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             Visualisation = selected;
             return;
         }
-        IsBusy = true;
-        Error = "";
         VisualisationChanging?.Invoke(this, EventArgs.Empty);
         await Task.Delay(160);
-        try
-        {
-            var state = playback.GetState();
-            Properties = KeepLoadedDetails(await ((IVisualisationPlaybackService)playback).OpenAsync(Properties!.Path, selected,
-                state.IsSeekable ? state.Position : 0, !state.IsPlaying));
-            Visualisation = selected;
-            if (!string.IsNullOrEmpty(Properties.ArtworkError)) Error = Properties.ArtworkError;
-        }
-        catch (Exception ex)
-        {
-            HasMedia = false;
-            Properties = null;
-            Report(ex);
-        }
-        finally
-        {
-            IsBusy = false;
-            Refresh();
-            VisualisationChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    // Reopening the item on show (to change its visualiser) keeps what was learned after it first opened: a stream's
-    // artwork and metadata load later, and the engine's reopen does not have them, so the cover would go blank.
-    private MediaProperties KeepLoadedDetails(MediaProperties reopened)
-    {
-        if (Properties is not { } current || !string.Equals(current.Path, reopened.Path, StringComparison.OrdinalIgnoreCase))
-            return reopened;
-        var kept = reopened with { AlbumArt = reopened.AlbumArt ?? current.AlbumArt };
-        return current.IsStream ? kept with { Title = current.Title, Artist = current.Artist, Album = current.Album } : kept;
+        Visualisation = selected;
+        VisualisationChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // The imported external preset (.milk / .avs), or null when none is stored.
@@ -1860,8 +1862,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         try
         {
             MediaProperties reloaded;
-            if (playback is IVisualisationPlaybackService vis)
-                reloaded = await vis.OpenAsync(path, EffectiveVisualisation, state.Position, !state.IsPlaying);
+            if (playback is MpvPlaybackService mpv)
+                reloaded = await mpv.OpenAsync(path, state.Position, !state.IsPlaying);
             else
             {
                 reloaded = await playback.OpenAsync(path);
@@ -2095,9 +2097,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         OnPropertyChanged(nameof(CanOpenProperties));
         OnPropertyChanged(nameof(VisualiserExtensionLoaded));
         RefreshCustomVisualiser();
+        NotifyVisualiser();
+    }
+
+    private void NotifyVisualiser()
+    {
         OnPropertyChanged(nameof(CanVisualise));
         OnPropertyChanged(nameof(EffectiveVisualisation));
         OnPropertyChanged(nameof(IsVisualisationActive));
+        OnPropertyChanged(nameof(VisualiserVisibility));
         OnPropertyChanged(nameof(IsVisualising));
         OnPropertyChanged(nameof(IsImmersive));
         OnPropertyChanged(nameof(UsesDarkVisualiserOverlay));
@@ -2130,21 +2138,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                     new PlaybackPositionPayload(state.Position, state.IsPlaying),
                     AppJsonContext.Default.PlaybackPositionPayload));
         }
-    }
-
-    // Reopens the current track in album-art mode. Extensions call this to clear a frame their visualiser left behind.
-    private async Task OnReopenAsAlbumArtRequestedAsync()
-    {
-        Visualisation = AudioVisualisation.AlbumArt;
-        if (Properties == null || !HasMedia) return;
-        try
-        {
-            var state = playback.GetState();
-            Properties = KeepLoadedDetails(await ((IVisualisationPlaybackService)playback).OpenAsync(Properties.Path, AudioVisualisation.AlbumArt,
-                state.IsSeekable ? state.Position : 0, !state.IsPlaying));
-        }
-        catch (Exception ex) { Report(ex); }
-        finally { Refresh(); RaiseExtensionState(); }
     }
 
     [RelayCommand]
@@ -2921,6 +2914,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 engine.Volume = volume;
                 engine.IsMuted = IsMuted;
             });
+        if (engine is ISpeedPlayback speeded) speeded.SetSpeed(PlaybackSpeed, IsPitchPreserved);
         await previous.StopAsync();
     }
 

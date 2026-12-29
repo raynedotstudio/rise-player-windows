@@ -106,11 +106,13 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "colour.pageColours" => json_buffer(&colour::page_colours(
             a.get::<Colour>("colour")?.0,
             a.get("lightTheme")?,
+            a.get::<Option<_>>("tone")?.unwrap_or_default(),
         )),
         "colour.isLight" => json_buffer(&colour::is_light(a.get::<Colour>("colour")?.0)),
         "colour.barTint" => json_buffer(&Colour(colour::bar_tint(
             a.get::<Option<Colour>>("colour")?.map(|c| c.0),
             a.get("lightTheme")?,
+            a.get::<Option<_>>("tone")?.unwrap_or_default(),
         ))),
         "colour.accentShades" => json_buffer(&colour::accent_shades(a.get::<Colour>("colour")?.0)),
 

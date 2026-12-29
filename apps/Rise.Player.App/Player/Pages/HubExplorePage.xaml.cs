@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
-/// <summary>What the streaming service signed in to suggests, in the tabs its own app has.</summary>
+/// <summary>What a streaming service signed in to suggests, in the tabs its own app has.</summary>
 public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
 {
     // Set while the view model's tab is shown on the selector, so showing it does not choose it again.
@@ -44,12 +45,29 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         Unloaded += (_, _) => { if (!IsLoaded) KeepViews(1); };
     }
 
+    private void OnServiceMenuOpening(object? sender, object e)
+    {
+        ServiceMenu.Items.Clear();
+        foreach (var service in ViewModel.Services)
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = StreamingProviderNames.Of(service),
+                Icon = ServiceIcons.FromLogo(StreamingLogos.For(service)),
+                GroupName = "ExploreService",
+                IsChecked = service == ViewModel.Service,
+            };
+            item.Click += (_, _) => ViewModel.Show(service);
+            ServiceMenu.Items.Add(item);
+        }
+    }
+
     private void OnAccountActionClick(object sender, RoutedEventArgs e) => AccountFlyout.Hide();
 
     private void ShowFeed()
     {
         foreach (var other in feedViews)
-            if (other.ViewModel != ViewModel.Feed) other.Visibility = Visibility.Collapsed;
+            if (other.ViewModel != ViewModel.Feed) FeedHost.Children.Remove(other);
         if (ViewModel.Feed is not { } feed)
         {
             KeepViews(0);
@@ -67,7 +85,7 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         else
         {
             feedViews.Remove(view);
-            view.Visibility = Visibility.Visible;
+            if (!FeedHost.Children.Contains(view)) FeedHost.Children.Add(view);
             view.ScrollToTop();
             view.ShowMore();
         }

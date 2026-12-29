@@ -215,6 +215,8 @@ internal sealed partial class SettingsViewModel : ObservableObject
         SettingKey.PlayerWheel, SettingKey.PlayerVideoClick, SettingKey.PlayerVideoDoubleClick, SettingKey.PlayerVideoFill, SettingKey.PlayerDiscStart,
         SettingKey.PlayerVideoHardware, SettingKey.PlayerTimeRemaining, SettingKey.PlayerSidebarLightDismiss,
         SettingKey.HubWindowGlazeEnabled, SettingKey.HubWindowGlazeOpacity, SettingKey.LookAnimations,
+        SettingKey.LookTint, SettingKey.LookTintColour, SettingKey.LookAlbumTint, SettingKey.LookArtistTint, SettingKey.LookPlaylistTint,
+        SettingKey.LookHeaderArt, SettingKey.LookVideoTint, SettingKey.LookSidebarTint, SettingKey.LookPopOutTint,
         SettingKey.LookCoverCorners, SettingKey.LookArtistShape, SettingKey.LookRowHeight, SettingKey.LookShadeRows,
         SettingKey.LookRowCovers, SettingKey.LookRowArtist, SettingKey.LookRowAlbum, SettingKey.LookRowGenre,
         SettingKey.LookRowYear, SettingKey.LookRowLength, SettingKey.LookServiceLogos, SettingKey.LookBarTint,

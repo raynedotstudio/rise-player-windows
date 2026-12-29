@@ -2,11 +2,14 @@
 //! browsable sections built from it, and search.
 
 mod artists;
+mod copies;
 pub mod hub;
 mod index;
 pub mod search;
 pub mod service;
 
+pub(crate) use artists::ArtistNames;
+pub(crate) use copies::song_id;
 pub(crate) use hub::fold_case;
 pub use hub::{
     FilterChoices, HubCatalog, HubEntry, HubFilter, HubKind, HubScope, SearchFilter, SearchRequest,

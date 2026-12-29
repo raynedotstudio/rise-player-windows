@@ -69,6 +69,10 @@ public enum ApplePicture
 /// <param name="Provider">Whose library it is; null while it adds nothing.</param>
 public sealed record StreamingLibraryStatus(StreamingProvider? Provider, int SongCount, bool IsReading, bool ReadFailed, int Total = 0);
 
+/// <summary>The songs the listener has liked on the services they are signed in to.</summary>
+/// <param name="Unknown">The services that did not say, whose songs are not among these.</param>
+public sealed record LikedSongs(PlaylistSong[] Songs, StreamingProvider[] Unknown);
+
 /// <summary>A version of the app, and the page to get it from.</summary>
 public sealed record AppRelease(string Version, string PageUrl);
 
@@ -150,8 +154,14 @@ public sealed class StreamingClient : IDisposable
     /// <summary>Whether somebody signed in, even if the token has run out since and has to be renewed.</summary>
     public bool HasSignedIn(StreamingProvider provider) => client.Call("hasSignedIn", Of(provider), Json.Boolean);
 
-    /// <summary>The one service that is signed in to. Signing in to another first needs a sign-out.</summary>
-    public StreamingProvider? SignedInProvider => client.Call("signedInProvider", null, Json.NullableStreamingProvider);
+    /// <summary>The services that are signed in to, with the one that is to come first in front.</summary>
+    public IReadOnlyList<StreamingProvider> SignedInProviders => client.Call("signedInProviders", null, Json.StreamingProviderArray) ?? [];
+
+    /// <summary>
+    /// Says which service comes before the others: a song that several have is shown and played from it, and it is the
+    /// one that is searched. A file on this computer still comes first.
+    /// </summary>
+    public void PutFirst(StreamingProvider provider) => Do("putFirst", Of(provider));
 
     public void SignIn(StreamingSession session) => Do("signIn", With("session", session, Json.StreamingSession));
 
@@ -161,9 +171,6 @@ public sealed class StreamingClient : IDisposable
     public void Renew(StreamingSession session) => Do("renew", With("session", session, Json.StreamingSession));
 
     public void SignOut(StreamingProvider provider) => Do("signOut", Of(provider));
-
-    /// <summary>Keeps one service signed in. Early versions allowed both at once.</summary>
-    public void KeepOneService() => Do("keepOneService", null);
 
     /// <summary>Signs out of Spotify unless its player is set up.</summary>
     public void KeepSetUp() => Do("keepSetUp", null);
@@ -357,10 +364,17 @@ public sealed class StreamingClient : IDisposable
         AskAsync("artistPicture", With("name", name).Add("picture", picture, Json.ApplePicture).Add("id", id)
             .Add("priority", priority, Json.RequestPriority).Add("folder", folder).Add("pagesFolder", pagesFolder), Json.String, CancellationToken.None);
 
+    /// <summary>
+    /// The file of a small copy of a cover, which fills a square of <paramref name="pixels"/>. The cover is a web address
+    /// or a file. Null when it cannot be had.
+    /// </summary>
+    public Task<string?> SmallCoverAsync(string cover, int pixels, string folder) =>
+        AskAsync("smallCover", With("cover", cover).Add("pixels", pixels).Add("folder", folder), Json.String, CancellationToken.None);
+
     /// <summary>Forgets the pages and pictures read this session, after the ones on disk were cleared.</summary>
     public void ForgetPages() => Do("forgetPages", null);
 
-    // The whole catalogue of the service signed in to.
+    // The whole catalogue of the service that comes first.
 
     public Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken = default) =>
         AskAsync("search", With("term", term), Json.StreamingSearchResults, cancellationToken);
@@ -405,36 +419,39 @@ public sealed class StreamingClient : IDisposable
 
     // The listener's own pages, library and account.
 
-    /// <summary>What a tab of the Explore page shows. <paramref name="country"/> is for the public pages. Throws as the class says.</summary>
+    /// <summary>What a tab of the Explore page shows. Throws as the class says.</summary>
+    /// <param name="chip">The <see cref="StreamingChip.Id"/> that Spotify's Home is narrowed to; empty for all of it.</param>
+    /// <param name="country">For the public pages.</param>
     public async Task<StreamingHomeFeed> HomeAsync(
-        StreamingProvider provider, ExploreTab tab, string country, StreamingHomeTitles titles, CancellationToken cancellationToken = default) =>
-        (await AskAsync("home", Of(provider).Add("tab", tab, Json.ExploreTab).Add("country", country).Add("titles", titles, Json.StreamingHomeTitles),
+        StreamingProvider provider, ExploreTab tab, string chip, string country, StreamingHomeTitles titles, CancellationToken cancellationToken = default) =>
+        (await AskAsync("home", Of(provider).Add("tab", tab, Json.ExploreTab).Add("chip", chip).Add("country", country).Add("titles", titles, Json.StreamingHomeTitles),
             Json.StreamingHomeFeed, cancellationToken).ConfigureAwait(false))!;
 
     /// <summary>
-    /// Turns the fused library on or off: the songs saved in the signed-in service's library, which join the app's own.
+    /// Turns the fused library on or off: the songs saved in the libraries of the services signed in to, which join the app's own.
     /// They are read in the background and kept for the next start. The first call reads the ones that were kept, so
     /// make it off the UI thread.
     /// </summary>
     /// <param name="coverFolder">Where to keep pictures whose links would stop working.</param>
     public void FuseLibrary(bool isOn, string coverFolder) => Do("fuseLibrary", With("isOn", isOn, Json.Boolean).Add("coverFolder", coverFolder));
 
+    /// <summary>What it does with the library that is being read, or else with the first.</summary>
     public StreamingLibraryStatus LibraryStatus => client.Call("libraryStatus", null, Json.StreamingLibraryStatus)!;
 
-    /// <summary>The service whose songs are in the library now, or null when the fused library adds none.</summary>
-    public StreamingProvider? FusedProvider => client.Call("fusedProvider", null, Json.NullableStreamingProvider);
+    /// <summary>What it does with the library of each service, in the order of <see cref="SignedInProviders"/>.</summary>
+    public IReadOnlyList<StreamingLibraryStatus> LibraryStatuses => client.Call("libraryStatuses", null, Json.StreamingLibraryStatusArray) ?? [];
+
+    /// <summary>The services whose songs are in the library now; empty when the fused library adds none.</summary>
+    public IReadOnlyList<StreamingProvider> FusedProviders => client.Call("fusedProviders", null, Json.StreamingProviderArray) ?? [];
 
     /// <summary>The cover of a song that is or was in the fused library.</summary>
     public string? LibraryCover(string path) => client.Call("libraryCover", At(path), Json.String);
 
-    /// <summary>
-    /// The songs the listener has liked on the service they are signed in to: Spotify's Liked Songs, or Apple Music's
-    /// favourites. Empty when signed out, and null when that is not known for now.
-    /// </summary>
-    public async Task<PlaylistSong[]?> LikedSongsAsync(CancellationToken cancellationToken = default) =>
-        await AskAsync("likedSongs", null, Json.PlaylistSongArray, cancellationToken).ConfigureAwait(false);
+    /// <summary>The songs the listener has liked: Spotify's Liked Songs, and Apple Music's favourites.</summary>
+    public async Task<LikedSongs> LikedSongsAsync(CancellationToken cancellationToken = default) =>
+        (await AskAsync("likedSongs", null, Json.LikedSongs, cancellationToken).ConfigureAwait(false))!;
 
-    /// <summary>The playlists in the listener's library on the service they are signed in to, in its order.</summary>
+    /// <summary>The playlists in the listener's libraries on the services they are signed in to, in their order.</summary>
     public async Task<IReadOnlyList<StreamingHomeItem>?> LibraryPlaylistsAsync(CancellationToken cancellationToken = default) =>
         await AskAsync("libraryPlaylists", null, Json.StreamingHomeItemArray, cancellationToken).ConfigureAwait(false);
 

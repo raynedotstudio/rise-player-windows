@@ -49,9 +49,6 @@ public sealed record RiseLoadRequest(string Path)
     /// <summary>Whether a disc starts with its menu, if it has one, and not with its longest film.</summary>
     public bool DiscMenu { get; init; }
 
-    /// <summary>Whether to give a moving spectrum as the picture of a sound.</summary>
-    public bool Spectrum { get; init; }
-
     public long PositionMs { get; init; }
     public bool Paused { get; init; }
 

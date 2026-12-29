@@ -62,7 +62,9 @@ pub fn parse(path_or_url: &str) -> Option<ItemRef> {
         SpotifyLinkKind::Track => RefKind::Song,
         SpotifyLinkKind::Album => RefKind::Album,
         SpotifyLinkKind::Artist => RefKind::Artist,
-        SpotifyLinkKind::Playlist => return None,
+        SpotifyLinkKind::Playlist | SpotifyLinkKind::Show | SpotifyLinkKind::Episode => {
+            return None
+        }
     };
     if !spotify::is_id(id) {
         return None;

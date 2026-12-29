@@ -55,7 +55,7 @@
                 <TextBlock
                     Grid.Row="2"
                     Text="{x:Bind StatusDescription, Mode=OneWay}"
-                    Visibility="{x:Bind local:WelcomePage.StatusVisibility(IsSignedIn, BlockedBy), Mode=OneWay}"
+                    Visibility="{x:Bind local:WelcomePage.StatusVisibility(IsSignedIn), Mode=OneWay}"
                     HorizontalAlignment="Center"
                     TextAlignment="Center"
                     Style="{ThemeResource CaptionTextBlockStyle}"

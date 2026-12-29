@@ -14,6 +14,7 @@ namespace Rise.App.Player.ViewModels;
 public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 {
     private readonly ExploreTab tab;
+    private readonly string chip;
     private readonly Action<StreamingHomeItem> onPlayItem;
     private readonly Action<LibraryHubEntry> onOpenAlbum;
     private readonly Action<StreamingHomeItem> onOpenPlaylist;
@@ -23,12 +24,14 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     internal StreamingProviderHomeViewModel(
         StreamingProvider provider,
         ExploreTab tab,
+        string chip,
         Action<StreamingHomeItem> onPlayItem,
         Action<LibraryHubEntry> onOpenAlbum,
         Action<StreamingHomeItem> onOpenPlaylist)
     {
         Provider = provider;
         this.tab = tab;
+        this.chip = chip;
         this.onPlayItem = onPlayItem;
         this.onOpenAlbum = onOpenAlbum;
         this.onOpenPlaylist = onOpenPlaylist;
@@ -38,6 +41,9 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     public string ProviderTitle => Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
 
     public ObservableCollection<StreamingSectionViewModel> Sections { get; } = new();
+
+    /// <summary>What the page can be narrowed to, once it has been read.</summary>
+    public IReadOnlyList<StreamingChip> Chips { get; private set; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadingVisibility))]
@@ -86,7 +92,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
         try
         {
-            var feed = await StreamingShell.Client.HomeAsync(Provider, tab, Country, Titles, cts.Token);
+            var feed = await StreamingShell.Client.HomeAsync(Provider, tab, chip, Country, Titles, cts.Token);
             if (cts.IsCancellationRequested) return;
 
             // Build section view models off the UI thread so switching or refreshing stays smooth.
@@ -139,6 +145,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
 
     private void ApplyFeed(StreamingHomeFeed feed, IReadOnlyList<StreamingSectionViewModel> builtSections)
     {
+        Chips = feed.Chips;
         StatusNotice = feed.Notice is { } notice ? TextOf(notice) : null;
 
         Sections.Clear();

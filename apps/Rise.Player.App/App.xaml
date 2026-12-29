@@ -17,6 +17,13 @@
             <FontFamily x:Key="TextControlThemeFontFamily">Segoe UI Variable</FontFamily>
             <FontFamily x:Key="MediaPlayerIcons">ms-appx:///Assets/App/MediaPlayerIcons.ttf#Media Player Fluent Icons</FontFamily>
 
+            <!-- See LightText. -->
+            <Style TargetType="TextBlock">
+                <Setter Property="CharacterSpacing" Value="1" />
+            </Style>
+            <Style TargetType="ContentPresenter">
+                <Setter Property="CharacterSpacing" Value="1" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

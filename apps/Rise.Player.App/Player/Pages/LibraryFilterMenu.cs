@@ -158,27 +158,28 @@ internal sealed class LibraryFilterMenu
     /// <summary>The choice of source, or null while all there is comes from this device.</summary>
     internal static MenuFlyoutSubItem? SourceSubMenu()
     {
-        if (StreamingLibraryStore.ActiveProvider is not { } service) return null;
+        var providers = StreamingLibraryStore.Providers;
+        if (providers.Count == 0) return null;
         var menu = new MenuFlyoutSubItem { Text = Strings.Get("Hub_Source"), Icon = MenuIcons.Create(Icons.Source) };
-        foreach (var filter in Enum.GetValues<LibrarySourceFilter>())
+        var chosen = LibrarySourceFilterStore.Effective;
+        Add(LibrarySourceFilter.All, null);
+        Add(LibrarySourceFilter.Local, null);
+        foreach (var provider in providers) Add(LibrarySourceFilterStore.Of(provider), ServiceIcons.FromLogo(StreamingLogos.For(provider)));
+        return menu;
+
+        void Add(LibrarySourceFilter filter, IconElement? icon)
         {
-            var item = new RadioMenuFlyoutItem
-            {
-                Text = SourceText(filter),
-                GroupName = "Filter_Source",
-                IsChecked = filter == LibrarySourceFilterStore.Current,
-                Icon = filter == LibrarySourceFilter.Streaming ? ServiceIcons.FromLogo(StreamingLogos.For(service)) : null,
-            };
+            var item = new RadioMenuFlyoutItem { Text = SourceText(filter), GroupName = "Filter_Source", IsChecked = filter == chosen, Icon = icon };
             item.Click += (_, _) => LibrarySourceFilterStore.Set(filter);
             menu.Items.Add(item);
         }
-        return menu;
     }
 
     internal static string SourceText(LibrarySourceFilter filter) => filter switch
     {
         LibrarySourceFilter.Local => Strings.Get("Hub_Source_Local.Text"),
-        LibrarySourceFilter.Streaming when StreamingLibraryStore.ActiveProvider is { } service => StreamingProviderNames.Of(service),
+        LibrarySourceFilter.AppleMusic => StreamingProviderNames.Of(StreamingProvider.AppleMusic),
+        LibrarySourceFilter.Spotify => StreamingProviderNames.Of(StreamingProvider.Spotify),
         _ => Strings.Get("Hub_Source_All.Text"),
     };
 

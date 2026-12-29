@@ -57,7 +57,7 @@ public sealed partial class WelcomePage : UserControl
 
     internal static Visibility PastStart(int current) => (current > 0).ToVisibility();
 
-    internal static Visibility StatusVisibility(bool isSignedIn, string? blockedBy) => (isSignedIn || blockedBy is not null).ToVisibility();
+    internal static Visibility StatusVisibility(bool isSignedIn) => isSignedIn.ToVisibility();
 
     internal static string ServiceActionName(string action, string service) => $"{action}, {service}";
 

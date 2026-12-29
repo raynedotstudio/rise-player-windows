@@ -8,7 +8,7 @@ use super::disc_image;
 use super::formats::{self, SourceKind};
 use crate::streaming::apple::link::{self, DEFAULT_STOREFRONT};
 use crate::streaming::links;
-use crate::streaming::spotify::{id_of, TRACK_PREFIX};
+use crate::streaming::spotify::{playable_id, web_page_of};
 use crate::text::decode_component;
 
 /// What a path is, as bits: one path can be several things.
@@ -60,7 +60,7 @@ pub fn kinds_of(path: &str) -> u32 {
     if link::song_id_of(path).is_some() || link::station_id_of(path).is_some() {
         return is::APPLE_MUSIC | is::SUPPORTED;
     }
-    if id_of(path, TRACK_PREFIX).is_some() {
+    if playable_id(path).is_some() {
         return is::SPOTIFY | is::SUPPORTED;
     }
     match formats::classify_source(path) {
@@ -188,8 +188,8 @@ pub fn public_link(path: &str) -> Option<String> {
     if let Some(id) = link::song_id_of(path) {
         return Some(link::song_url(id, DEFAULT_STOREFRONT));
     }
-    if let Some(id) = id_of(path, TRACK_PREFIX) {
-        return Some(format!("https://open.spotify.com/track/{id}"));
+    if let Some(page) = web_page_of(path) {
+        return Some(page);
     }
     let is_public = links::is_apple_music_url(path)
         || links::try_parse_spotify_url(path).is_some()

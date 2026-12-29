@@ -310,7 +310,7 @@ pub unsafe extern "C" fn rise_settings_recent(
         // SAFETY: caller contract.
         let list = unsafe { with_store(settings, |s| Ok(s.recent())) }?;
         // SAFETY: caller contract.
-        unsafe { write_out(out, json_buffer(list.items())?, "out") }
+        unsafe { write_out(out, json_buffer(&list)?, "out") }
     })
 }
 

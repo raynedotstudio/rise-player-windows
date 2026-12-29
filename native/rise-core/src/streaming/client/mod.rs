@@ -42,13 +42,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-pub use connect::{ChannelOrder, SpotifyDevice};
 pub use catalog::{AlbumSongs, ArtistStart, SearchCategory};
+pub use connect::{ChannelOrder, SpotifyDevice};
 pub use details::TrackDetails;
 pub use extensions::Offered;
 pub use fused::{FusedSongs, LibraryStatus};
 pub use home::{Feed, HomeTitles, Notice, Tab};
-pub use library::CoverAnswer;
+pub use library::{CoverAnswer, LikedSongs};
 pub use lyrics::LyricsQuestion;
 pub use net::{Priority, Request, Response, Shell};
 pub use pages::Picture;
@@ -56,10 +56,10 @@ pub use playback::{DirectStream, OpenedStream, StreamFailure, StreamInfo, YtDlpI
 pub use recommend::Seed;
 pub use sessions::Session;
 pub use sign_in::{SignInLook, SignInPage, SignInStage, SignInStep};
-pub use soloist_key::{KeyPage, KeyStage, KeyStep, TermsBlock, TermsPart};
 pub use soloist::{
     Approval, LibrespotStart, SoloistOrder, SoloistProblem, SoloistStatus, SpotifySignIn,
 };
+pub use soloist_key::{KeyPage, KeyStage, KeyStep, TermsBlock, TermsPart};
 pub use updates::Release;
 pub use web_player::{NowPlaying, Order, PlayerEvent, PlayerOpened, PlayerProblem, PlayerSettings};
 
@@ -72,7 +72,7 @@ use super::yt_dlp::YtDlp;
 use crate::cd_metadata::LookupRelease;
 use crate::error::{CoreError, CoreResult};
 use crate::extensions::store::Listing;
-use crate::tasks::{lock, Found, Lookups, Shared};
+use crate::tasks::{lock, Found, Lookups, Shared, Slots};
 
 /// Why a question was not answered.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -175,6 +175,8 @@ pub struct Client {
 
     pages: Cache<Arc<Page>>,
     pictures: Cache<PathBuf>,
+    small_covers: Cache<PathBuf>,
+    shrinking: Slots,
     public_albums: Cache<Vec<CatalogAlbum>>,
     artwork_streams: Cache<String>,
 
@@ -196,9 +198,9 @@ pub struct Client {
     offered: Mutex<HashMap<String, Listing>>,
     discs: Cache<LookupRelease>,
     song_credits: lyrics::KnownCredits,
-    /// Counts the times the library was read or forgotten, so that a read that was stopped is not
+    /// Counts the times each service's library was read or forgotten, so that a read that was stopped is not
     /// saved. It is held while the file is used.
-    library_reads: Mutex<u64>,
+    library_reads: Mutex<[u64; 2]>,
     fused: Mutex<fused::Fused>,
     /// What the songs from elsewhere are called, by path.
     track_details: Mutex<HashMap<String, TrackDetails>>,
@@ -207,6 +209,7 @@ pub struct Client {
     spotify_player: web_player::Player,
     soloist: soloist::Soloist,
     signing_in: Mutex<sign_in::SignIn>,
+    first_service: Mutex<Option<Provider>>,
     folder: PathBuf,
     cache_folder: PathBuf,
 }
@@ -244,6 +247,9 @@ impl Client {
             collections: Lookups::new(64),
             pages: Lookups::new(512),
             pictures: Lookups::new(2048),
+            small_covers: Lookups::new(1024),
+            // Opening a large picture takes much memory for a moment.
+            shrinking: Slots::new(2),
             public_albums: Lookups::new(64),
             artwork_streams: Lookups::new(128),
             yt_dlp,
@@ -268,6 +274,7 @@ impl Client {
             spotify_player: web_player::Player::new(Provider::Spotify),
             soloist: soloist::Soloist::default(),
             signing_in: Mutex::default(),
+            first_service: Mutex::default(),
             folder,
             cache_folder,
         })
@@ -308,9 +315,25 @@ impl Client {
         self.sessions.has_signed_in(provider, self.shell())
     }
 
-    /// The one service that is signed in to. Signing in to another first needs a sign-out.
+    /// The services that are signed in to, with the one the listener wants first.
+    pub fn signed_in_providers(&self) -> Vec<Provider> {
+        let mut providers = self.sessions.providers(self.shell());
+        let first = *lock(&self.first_service);
+        providers.sort_by_key(|provider| Some(*provider) != first);
+        providers
+    }
+
+    /// The first of the services that are signed in to.
     pub fn signed_in_provider(&self) -> Option<Provider> {
-        self.sessions.provider(self.shell())
+        self.signed_in_providers().first().copied()
+    }
+
+    /// Says which service comes first where several have the same thing, or only one can be shown.
+    pub fn put_first(&self, provider: Provider) {
+        let before = lock(&self.first_service).replace(provider);
+        if before != Some(provider) && self.signed_in_providers().len() > 1 {
+            self.shell().library_changed();
+        }
     }
 
     pub fn sign_in(self: &Arc<Self>, session: Session) {
@@ -330,12 +353,6 @@ impl Client {
             self.forget_soloist();
         }
         if self.sessions.clear(provider, self.shell()) {
-            self.library_follows(provider);
-        }
-    }
-
-    pub fn keep_one_service(self: &Arc<Self>) {
-        for provider in self.sessions.keep_one(self.shell()) {
             self.library_follows(provider);
         }
     }

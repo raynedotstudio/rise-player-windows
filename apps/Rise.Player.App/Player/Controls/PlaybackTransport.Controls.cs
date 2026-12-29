@@ -236,12 +236,8 @@ public sealed partial class PlaybackTransport
         presenterStyle.Setters.Add(new Setter(FlyoutPresenter.PaddingProperty, new Thickness(6, 6, 6, 6)));
         presenterStyle.Setters.Add(new Setter(FlyoutPresenter.CornerRadiusProperty, new CornerRadius(8)));
 
-        var audioStyle = new Style(typeof(FlyoutPresenter));
-        audioStyle.Setters.Add(new Setter(FlyoutPresenter.PaddingProperty, new Thickness(12)));
-        audioStyle.Setters.Add(new Setter(FlyoutPresenter.CornerRadiusProperty, new CornerRadius(8)));
-        audioStyle.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, 360.0));
         // It can be taller than a compact overlay, so it may reach over the edges of the window.
-        volumeFlyout = new Flyout { Content = audioPanel = new AudioPanel(), FlyoutPresenterStyle = audioStyle, ShouldConstrainToRootBounds = false };
+        volumeFlyout = new Flyout { Content = audioPanel = new AudioPanel(), FlyoutPresenterStyle = AudioPanel.PresenterStyle(), ShouldConstrainToRootBounds = false };
         volumeFlyout.Closed += (_, _) => audioPanel.Stop();
         volumeButton.Flyout = volumeFlyout;
 

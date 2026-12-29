@@ -47,7 +47,7 @@ internal sealed partial class CatalogSearchViewModel(IContentHubHost host, Searc
     /// </summary>
     public async Task SearchAsync(string query, SearchCategory filter)
     {
-        var provider = PlayerSettingsStore.Instance.StreamingEnabled ? StreamingSessionStore.SignedInProvider : null;
+        var provider = PlayerSettingsStore.Instance.StreamingEnabled ? StreamingSessionStore.First : null;
         if (provider is null) query = string.Empty;
         wantedFilter = filter;
         if (query == searchedQuery && provider == Provider)

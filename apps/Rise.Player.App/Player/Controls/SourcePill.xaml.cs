@@ -7,20 +7,18 @@ using Rise.App.Player.Services;
 namespace Rise.App.Player.Controls;
 
 /// <summary>
-/// Marks an item that plays from a streaming service with that service's logo, placed at the bottom left of the
-/// item's artwork (song rows show it beside the title instead). Hidden for items on this device.
+/// Marks an item with the logo of every place it can be played from, at the bottom left of the item's artwork (song rows
+/// show them beside the title instead). Hidden for an item that is only on this device.
 /// </summary>
 public sealed partial class SourcePill : UserControl
 {
     // How far the Apple Music logo's corners are rounded, as a share of its width, so the hairline follows its outline.
     private const double AppleMusicCornerShare = 0.225;
-    private const double OnlineGlyphShare = 0.55;
+    private const double GlyphShare = 0.55;
+    private const double GapShare = 0.15;
 
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
         nameof(Source), typeof(LibraryItemSource), typeof(SourcePill), new PropertyMetadata(LibraryItemSource.Local, OnChanged));
-
-    public static readonly DependencyProperty PartlyLocalProperty = DependencyProperty.Register(
-        nameof(PartlyLocal), typeof(bool), typeof(SourcePill), new PropertyMetadata(false, OnChanged));
 
     public static readonly DependencyProperty InLibraryProperty = DependencyProperty.Register(
         nameof(InLibrary), typeof(bool), typeof(SourcePill), new PropertyMetadata(true, OnChanged));
@@ -46,13 +44,6 @@ public sealed partial class SourcePill : UserControl
         set => SetValue(SourceProperty, value);
     }
 
-    /// <summary>Some of the item's songs are on this device and the rest in the streaming service.</summary>
-    public bool PartlyLocal
-    {
-        get => (bool)GetValue(PartlyLocalProperty);
-        set => SetValue(PartlyLocalProperty, value);
-    }
-
     /// <summary>False for an album or playlist opened from the service itself, which is not in the user's library.</summary>
     public bool InLibrary
     {
@@ -74,41 +65,61 @@ public sealed partial class SourcePill : UserControl
     private void Update()
     {
         var source = Look.Current.ServiceLogos ? Source : LibraryItemSource.Local;
-        Visibility = source == LibraryItemSource.Local ? Visibility.Collapsed : Visibility.Visible;
-        if (source == LibraryItemSource.Local) return;
+        var isShown = (source & ~LibraryItemSource.Local) != LibraryItemSource.None;
+        Visibility = isShown.ToVisibility();
+        if (!isShown) return;
         if (Root is null) FindName(nameof(Root));
+        Root.Spacing = IconSize * GapShare;
 
-        StreamingProvider? service = source switch
-        {
-            LibraryItemSource.AppleMusic => StreamingProvider.AppleMusic,
-            LibraryItemSource.Spotify => StreamingProvider.Spotify,
-            _ => null,
-        };
-        var size = IconSize;
-        var round = new CornerRadius(size / 2);
-        Root.Width = size;
-        Root.Height = size;
+        ShowDisc(DeviceMark, nameof(DeviceMark), source.HasFlag(LibraryItemSource.Local));
+        if (Shows(AppleMusicMark, nameof(AppleMusicMark), source.HasFlag(LibraryItemSource.AppleMusic)))
+            ShowLogo(AppleMusicMark, AppleMusicLogo, StreamingProvider.AppleMusic);
+        if (Shows(SpotifyMark, nameof(SpotifyMark), source.HasFlag(LibraryItemSource.Spotify)))
+            ShowLogo(SpotifyMark, SpotifyLogo, StreamingProvider.Spotify);
+        ShowDisc(OnlineMark, nameof(OnlineMark), source.HasFlag(LibraryItemSource.Online));
 
-        LogoImage.Source = service is { } provider ? ServiceIcons.LogoSource(StreamingLogos.For(provider)) : null;
-        LogoImage.Visibility = service is null ? Visibility.Collapsed : Visibility.Visible;
-        LogoEdge.Visibility = LogoImage.Visibility;
-        // Spotify's logo is a disc and Apple Music's a rounded square.
-        LogoEdge.CornerRadius = service == StreamingProvider.AppleMusic ? new CornerRadius(size * AppleMusicCornerShare) : round;
-        OnlineDisc.Visibility = service is null ? Visibility.Visible : Visibility.Collapsed;
-        OnlineDisc.CornerRadius = round;
-        OnlineIcon.FontSize = size * OnlineGlyphShare;
-
-        var description = Describe(service);
+        var description = Describe(source);
         ToolTipService.SetToolTip(this, description);
         AutomationProperties.SetName(this, description);
     }
 
-    private string Describe(StreamingProvider? service)
+    // Makes a mark the first time it is wanted.
+    private bool Shows(FrameworkElement? mark, string name, bool isWanted)
     {
-        if (service is not { } provider) return Strings.Get("SourcePill_Online.Text");
-        var name = StreamingProviderNames.Of(provider);
-        return !InLibrary ? Strings.Format("SourcePill_PlaysFrom.Text", name)
-            : PartlyLocal ? Strings.Format("SourcePill_PartlyLocal.Text", name)
-            : Strings.Format("SourcePill_Streaming.Text", name);
+        if (isWanted) mark ??= (FrameworkElement)FindName(name);
+        if (mark is not null) mark.Visibility = isWanted.ToVisibility();
+        return isWanted;
     }
+
+    private void ShowDisc(Border? disc, string name, bool isWanted)
+    {
+        if (!Shows(disc, name, isWanted)) return;
+        disc ??= (Border)FindName(name);
+        var size = IconSize;
+        disc.Width = disc.Height = size;
+        disc.CornerRadius = new CornerRadius(size / 2);
+        ((FontIcon)disc.Child).FontSize = size * GlyphShare;
+    }
+
+    private void ShowLogo(Grid mark, Image logo, StreamingProvider service)
+    {
+        var size = IconSize;
+        mark.Width = mark.Height = size;
+        logo.Source ??= ServiceIcons.LogoSource(StreamingLogos.For(service));
+        // Spotify's logo is a disc and Apple Music's a rounded square.
+        ((Border)mark.Children[1]).CornerRadius = new CornerRadius(size * (service == StreamingProvider.AppleMusic ? AppleMusicCornerShare : 0.5));
+    }
+
+    private string Describe(LibraryItemSource source)
+    {
+        if (source == LibraryItemSource.Online) return Strings.Get("SourcePill_Online.Text");
+        var names = LibraryGroups.SourceKey(source);
+        return source.HasFlag(LibraryItemSource.Local) || !IsOne(source) ? names
+            : Strings.Format(InLibrary ? "SourcePill_Streaming.Text" : "SourcePill_PlaysFrom.Text", names);
+    }
+
+    private static bool IsOne(LibraryItemSource source) => System.Numerics.BitOperations.IsPow2((int)source);
+
+    /// <summary>On a round photo there is only room for one logo on the rim. Several go along its lower edge.</summary>
+    internal static int SpanOf(LibraryItemSource source) => IsOne(source) ? 1 : 2;
 }

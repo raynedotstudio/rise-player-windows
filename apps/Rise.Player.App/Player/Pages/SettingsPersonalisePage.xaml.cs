@@ -83,7 +83,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
             ComboBoxTagHelper.SelectByTag(WindowBackgroundCombo, Preferences.HubMaterial, selectFirstWhenMissing: true);
             AcrylicOpacitySlider.Value = Preferences.AcrylicOpacity;
             UpdateAcrylicOpacityVisibility();
-            WindowGlazeToggle.IsOn = Preferences.WindowGlazeEnabled;
             FillFonts();
             ShowControlsWhenPausedToggle.IsOn = Preferences.ControlsShowWhenPaused;
             ComboBoxTagHelper.SelectByTag(DismissControlsCombo, Preferences.ControlsDismissSeconds.ToString(), selectFirstWhenMissing: true);
@@ -317,12 +316,6 @@ public sealed partial class SettingsPersonalisePage : UserControl
         if (initializing || AppFontCombo.SelectedItem is not ComboBoxItem { Tag: string family }) return;
         PlayerSettingsStore.Instance.Put(SettingKey.AppFont, family);
         ViewModel.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));
-    }
-
-    private void OnWindowGlazeToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.WindowGlazeEnabled = WindowGlazeToggle.IsOn;
     }
 
     private void OnShowControlsWhenPausedToggled(object sender, RoutedEventArgs e)

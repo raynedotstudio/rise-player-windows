@@ -17,7 +17,7 @@ using Rise.Library;
 
 namespace Rise.App.Player;
 
-/// <summary>A playlist on the Playlists page: one saved in the app, or one in the streaming service's library.</summary>
+/// <summary>A playlist on the Playlists page: one saved in the app, or one in a streaming service's library.</summary>
 public sealed class PlaylistCard
 {
     public PlaylistCard(PlaylistSummary summary)
@@ -60,7 +60,7 @@ public sealed class PlaylistCard
 
     public string RuntimeText { get; }
 
-    public LibraryItemSource Source { get; }
+    public LibraryItemSource Source { get; } = LibraryItemSource.Local;
 
     /// <summary>The service's own picture. A saved playlist's is made by its cover view instead.</summary>
     public ImageSource? Cover { get; }
@@ -86,6 +86,9 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     private CancellationTokenSource? streamedCts;
     private bool sortDescending = HubViews.IsOn("Playlists.Descending", false);
     private LibraryGrouping grouping = HubViews.Get("Playlists.Group", LibraryGrouping.None);
+    private bool groupsDescend = HubViews.IsOn("Playlists.GroupDescending", false);
+    private RadioMenuFlyoutItem? groupAscendingItem;
+    private RadioMenuFlyoutItem? groupDescendingItem;
     private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
     private readonly ContentUnavailableView noMatches;
     private bool isEmpty = true;
@@ -174,7 +177,12 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
     {
         FilterButton.Visibility = (streamedCards.Count > 0).ToVisibility();
         FilterText.Text = Source == LibrarySourceFilter.All ? Strings.Get("Hub_Filter_None") : LibraryFilterMenu.SourceText(Source);
-        var all = (Source == LibrarySourceFilter.Streaming ? [] : savedCards).Concat(Source == LibrarySourceFilter.Local ? [] : streamedCards);
+        var all = Source switch
+        {
+            LibrarySourceFilter.All => savedCards.Concat(streamedCards),
+            LibrarySourceFilter.Local => savedCards,
+            var one => streamedCards.Where(card => LibrarySourceFilterStore.Of(card.Streamed!.Provider) == one),
+        };
         // The favourites are first whichever way the rest go.
         var favouritesFirst = all.OrderByDescending(card => card.IsFavourites);
         var cards = (sortDescending
@@ -183,9 +191,9 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         PlaylistGrid.ItemsSource = Grouping switch
         {
             LibraryGrouping.Title => Grouped(cards.GroupBy(card => LibraryGroups.FirstCharacter(card.Name))
-                .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase), sortDescending),
-            LibraryGrouping.Source => Grouped(cards.GroupBy(card => LibraryGroups.SourceKey(card.Source, partlyLocal: false))
-                .OrderBy(group => group.First().Source), isReversed: false),
+                .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase), groupsDescend),
+            LibraryGrouping.Source => Grouped(cards.GroupBy(card => LibraryGroups.SourceKey(card.Source))
+                .OrderBy(group => group.First().Source), groupsDescend),
             _ => cards,
         };
         var isFilteredOut = cards.Length == 0 && savedCards.Count + streamedCards.Count > 0;
@@ -254,9 +262,20 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
             groupBy.Items.Add(item);
             groupItems[by] = item;
         }
+        groupBy.Items.Add(new MenuFlyoutSeparator());
+        groupAscendingItem = Direction("Hub_Sort_Ascending", false);
+        groupDescendingItem = Direction("Hub_Sort_Descending", true);
         flyout.Items.Add(groupBy);
         flyout.Opening += (_, _) => SyncSortMenu();
         return flyout;
+
+        RadioMenuFlyoutItem Direction(string text, bool isDescending)
+        {
+            var item = new RadioMenuFlyoutItem { Text = Strings.Get(text), GroupName = "PlaylistGroupDirection", IsChecked = groupsDescend == isDescending };
+            item.Click += (_, _) => { HubViews.Set("Playlists.GroupDescending", groupsDescend = isDescending); ShowCards(); };
+            groupBy.Items.Add(item);
+            return item;
+        }
     }
 
     private void SyncSortMenu()
@@ -264,6 +283,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware
         if (ascendingSortItem is not null) ascendingSortItem.IsChecked = !sortDescending;
         if (descendingSortItem is not null) descendingSortItem.IsChecked = sortDescending;
         foreach (var (by, item) in groupItems) item.IsChecked = by == Grouping;
+        if (groupAscendingItem is not null) (groupAscendingItem.IsChecked, groupAscendingItem.IsEnabled) = (!groupsDescend, Grouping != LibraryGrouping.None);
+        if (groupDescendingItem is not null) (groupDescendingItem.IsChecked, groupDescendingItem.IsEnabled) = (groupsDescend, Grouping != LibraryGrouping.None);
         groupItems[LibraryGrouping.Source].Visibility = (streamedCards.Count > 0).ToVisibility();
     }
 

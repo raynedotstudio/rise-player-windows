@@ -96,6 +96,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<StreamingRefKind>),
         typeof(NamedConverter<StreamingSectionLayout>),
         typeof(NamedConverter<StreamingSignInStep.StageName>),
+        typeof(NamedConverter<TintTone>),
     ])]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
@@ -159,10 +160,14 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ReleaseDto[]))]
 [JsonSerializable(typeof(RemoteTrackInfo))]
 [JsonSerializable(typeof(RequestPriority))]
+[JsonSerializable(typeof(TintTone))]
 [JsonSerializable(typeof(SavedPlaylist))]
 [JsonSerializable(typeof(SavedPlaylist[]))]
 [JsonSerializable(typeof(NewPlaylist))]
 [JsonSerializable(typeof(PlaylistSong[]))]
+[JsonSerializable(typeof(LikedSongs))]
+[JsonSerializable(typeof(StreamingProvider[]))]
+[JsonSerializable(typeof(StreamingLibraryStatus[]))]
 [JsonSerializable(typeof(CreatedPlaylist))]
 [JsonSerializable(typeof(PlaylistSummary[]))]
 [JsonSerializable(typeof(SearchCategory))]

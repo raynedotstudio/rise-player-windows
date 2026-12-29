@@ -138,7 +138,7 @@ impl Client {
             return self.read_collection(url).await;
         }
         // What a service gives depends on who is signed in.
-        let key = format!("{:?}\n{url}", self.signed_in_provider());
+        let key = format!("{:?}\n{url}", self.signed_in_providers());
         let (client, wanted) = (Arc::clone(self), url.to_owned());
         let album = self
             .collections
@@ -178,9 +178,8 @@ impl Client {
         if track.is_video {
             return self.find_video(&track).await.or_else(|| preview_of(&track));
         }
-        if let Some(id) = track.spotify_id.as_deref().filter(|id| spotify::is_id(id)) {
+        if let Some(path) = track.spotify_id.as_deref().and_then(spotify::playable_uri) {
             if self.spotify_plays() && self.has_signed_in(Provider::Spotify) {
-                let path = format!("{}{id}", spotify::TRACK_PREFIX);
                 lock(&self.service_tracks).insert(path.clone(), track);
                 return Some(path);
             }

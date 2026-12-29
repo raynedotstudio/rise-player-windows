@@ -45,7 +45,7 @@ internal static class FavouritesStore
         });
     }
 
-    // The songs liked on the streaming service are among the favourites. Call on the UI thread.
+    // The songs liked on the streaming services are among the favourites. Call on the UI thread.
     private static void Follow()
     {
         // With streaming off they stay as they are.
@@ -57,7 +57,7 @@ internal static class FavouritesStore
             try
             {
                 var liked = await StreamingShell.Client.LikedSongsAsync(cts.Token);
-                if (liked is null || cts.IsCancellationRequested) return;
+                if (cts.IsCancellationRequested) return;
                 if (PlaylistStore.Instance.FollowFavourites(liked)) Reload();
             }
             catch (OperationCanceledException)

@@ -8,7 +8,11 @@ public enum SpotifyLinkKind
     Track,
     Album,
     Artist,
-    Playlist
+    Playlist,
+    /// <summary>A podcast or an audiobook.</summary>
+    Show,
+    /// <summary>An episode of a podcast, or a chapter of an audiobook.</summary>
+    Episode
 }
 
 public readonly record struct SpotifyLink(SpotifyLinkKind Kind, string Id);

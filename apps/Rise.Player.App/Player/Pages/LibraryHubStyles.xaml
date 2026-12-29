@@ -323,26 +323,20 @@
             </Grid.RowDefinitions>
             <Grid Height="{x:Bind Card.ArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                <FontIcon Glyph="&#xE8D6;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
-                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE8D6;'), Mode=OneWay}" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
-            <Grid Grid.Row="1">
-                <StackPanel Padding="4,0" IsHitTestVisible="False" Opacity="0">
-                    <TextBlock FontSize="{ThemeResource BodyTextBlockFontSize}" LineHeight="20" Text="&#x0A;" />
-                    <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
-                </StackPanel>
-                <StackPanel Padding="4,0" Spacing="0">
-                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                    <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.ArtistVisibility, Mode=OneWay}" />
-                    <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <TextBlock x:Name="YearLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.YearVisibility), Mode=OneWay}" Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <RatingControl x:Name="RatingLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RatingVisibility), Mode=OneWay}" IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" />
-                </StackPanel>
-            </Grid>
+            <StackPanel Grid.Row="1" MinHeight="{x:Bind local:LibraryCardState.LeastTextHeight}" Padding="4,0" Spacing="0">
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Artist}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind Card.ArtistVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <TextBlock x:Name="YearLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.YearVisibility), Mode=OneWay}" Text="{x:Bind YearText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <RatingControl x:Name="RatingLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RatingVisibility), Mode=OneWay}" IsReadOnly="True" MaxRating="5" Value="{x:Bind RatingValue, Mode=OneTime}" />
+            </StackPanel>
         </Grid>
     </DataTemplate>
 
@@ -394,22 +388,16 @@
             </Grid.RowDefinitions>
             <Grid Height="{x:Bind Card.VideoArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
-                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE8B2;'), Mode=OneWay}" FontSize="{x:Bind Card.VideoPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="8" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
-            <Grid Grid.Row="1">
-                <StackPanel Padding="4,0" IsHitTestVisible="False" Opacity="0">
-                    <TextBlock FontSize="{ThemeResource BodyTextBlockFontSize}" LineHeight="20" Text="&#x0A;" />
-                    <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
-                </StackPanel>
-                <StackPanel Padding="4,0" Spacing="0">
-                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                    <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" />
-                </StackPanel>
-            </Grid>
+            <StackPanel Grid.Row="1" MinHeight="{x:Bind local:LibraryCardState.LeastTextHeight}" Padding="4,0" Spacing="0">
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="RuntimeLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.RuntimeVisibility), Mode=OneWay}" Text="{x:Bind LengthText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="NoWrap" />
+            </StackPanel>
         </Grid>
     </DataTemplate>
 
@@ -421,9 +409,9 @@
             </Grid.ColumnDefinitions>
             <Grid Width="{x:Bind Card.VideoHorizontalArtWidth, Mode=OneWay}" Height="{x:Bind Card.VideoHorizontalArtHeight, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                <FontIcon Glyph="&#xE8B2;" FontSize="{x:Bind Card.VideoHorizontalPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
-                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE8B2;'), Mode=OneWay}" FontSize="{x:Bind Card.VideoHorizontalPlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
@@ -442,9 +430,9 @@
             </Grid.ColumnDefinitions>
             <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" BorderThickness="1" CornerRadius="{x:Bind local:Look.Current.CoverCorners, Mode=OneWay}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                 <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                <FontIcon Glyph="&#xE8D6;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
-                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE8D6;'), Mode=OneWay}" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                <playerctl:SourcePill Margin="4" IconSize="16" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
+                <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                 </Button>
             </Grid>
@@ -468,7 +456,7 @@
             <Grid Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}">
                 <Grid x:Name="ArtRoot" Width="{x:Bind Card.VerticalArtSize, Mode=OneWay}" Height="{x:Bind Card.VerticalArtSize, Mode=OneWay}" CornerRadius="{x:Bind local:Look.Current.ArtistCorners, Mode=OneWay}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                    <FontIcon Glyph="&#xE77B;" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                    <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE77B;'), Mode=OneWay}" FontSize="{x:Bind Card.PlaceholderFontSize, Mode=OneWay}" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
                 </Grid>
                 <!-- A round photo has no corner, so the logo sits on its rim: the corner cell is centred where the
                      circle's edge crosses the diagonal, at any card size. When the Artists page hides photos this
@@ -482,23 +470,17 @@
                         <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="7*" />
                     </Grid.ColumnDefinitions>
-                    <playerctl:SourcePill Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                    <playerctl:SourcePill Grid.Row="1" Grid.ColumnSpan="{x:Bind playerctl:SourcePill.SpanOf(Source)}" HorizontalAlignment="Center" VerticalAlignment="Center" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
                 </Grid>
-                <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
+                <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="40" Height="40" Margin="0,0,8,8" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}" Visibility="{x:Bind Card.PlayButtonVisibility, Mode=OneWay}">
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="16" />
                 </Button>
             </Grid>
-            <Grid Grid.Row="1">
-                <StackPanel Padding="4,0" IsHitTestVisible="False" Opacity="0">
-                    <TextBlock FontSize="{ThemeResource BodyTextBlockFontSize}" LineHeight="20" Text="&#x0A;" />
-                    <TextBlock FontSize="{ThemeResource CaptionTextBlockFontSize}" />
-                </StackPanel>
-                <StackPanel Padding="4,0" Spacing="0" HorizontalAlignment="Stretch">
-                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
-                    <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="40" Margin="0,4,0,0" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
-                    <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" />
-                </StackPanel>
-            </Grid>
+            <StackPanel Grid.Row="1" MinHeight="{x:Bind local:LibraryCardState.LeastTextHeight}" Padding="4,0" Spacing="0" HorizontalAlignment="Stretch">
+                <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" LineHeight="20" MaxLines="2" TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Visibility="{x:Bind Card.TitleVisibility, Mode=OneWay}" />
+                <Image Source="{x:Bind Card.Logo, Mode=OneWay}" Height="40" Margin="0,4,0,0" Stretch="Uniform" Visibility="{x:Bind Card.LogoVisibility, Mode=OneWay}" />
+                <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextAlignment="Center" />
+            </StackPanel>
         </Grid>
     </DataTemplate>
 
@@ -512,8 +494,8 @@
             <Grid Visibility="{x:Bind Card.ArtContainerVisibility, Mode=OneWay}">
                 <Grid Width="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" Height="{x:Bind Card.HorizontalArtSize, Mode=OneWay}" CornerRadius="{x:Bind local:Look.Current.ArtistCorners, Mode=OneWay}" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
                     <Image Source="{x:Bind Card.Cover, Mode=OneWay}" Stretch="UniformToFill" Visibility="{x:Bind Card.ArtVisibility, Mode=OneWay}" />
-                    <FontIcon Glyph="&#xE77B;" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
-                    <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
+                    <FontIcon Glyph="{x:Bind local:LibraryCardState.GlyphIn(Card.PlaceholderVisibility, '&#xE77B;'), Mode=OneWay}" FontSize="32" Opacity="0.6" Visibility="{x:Bind Card.PlaceholderVisibility, Mode=OneWay}" />
+                    <Button x:Name="PlayButton" x:Load="{x:Bind Card.HasPlayButton, Mode=OneWay}" x:Uid="MediaRow_Play" Width="32" Height="32" Margin="4" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="99" Opacity="0" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind PlayCommand}">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="14" />
                     </Button>
                 </Grid>
@@ -526,7 +508,7 @@
                         <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="7*" />
                     </Grid.ColumnDefinitions>
-                    <playerctl:SourcePill Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                    <playerctl:SourcePill Grid.Row="1" Grid.ColumnSpan="{x:Bind playerctl:SourcePill.SpanOf(Source)}" HorizontalAlignment="Center" VerticalAlignment="Center" IconSize="16" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
                 </Grid>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
@@ -535,7 +517,7 @@
                 <TextBlock x:Name="TrackCountLine" x:Load="{x:Bind local:LibraryCardState.IsShown(Card.TrackCountVisibility), Mode=OneWay}" Text="{x:Bind TrackCountText}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                 <!-- When the Artists page hides photos this card has no art column, so the logo goes under the name. -->
                 <Border HorizontalAlignment="Left" Visibility="{x:Bind Card.InlineSourceVisibility, Mode=OneWay}">
-                    <playerctl:SourcePill Margin="0,4,0,0" IconSize="16" Source="{x:Bind Source}" PartlyLocal="{x:Bind PartlyLocal}" InLibrary="{x:Bind InLibrary}" />
+                    <playerctl:SourcePill Margin="0,4,0,0" IconSize="16" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
                 </Border>
             </StackPanel>
         </Grid>

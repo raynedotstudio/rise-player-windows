@@ -5,6 +5,7 @@
 pub mod cd;
 pub mod devices;
 pub mod folders;
+pub mod hearing;
 pub mod proxy;
 pub mod secrets;
 pub mod soloist;

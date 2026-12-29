@@ -2,6 +2,7 @@
 //! devices there are and what the active one plays, and takes orders for it; so it does here. While
 //! another device plays, the app shows and controls that one as it does Soloist.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use super::spotify::as_web_player;
 use super::web_player::PlayerEvent;
 use super::Client;
 use crate::streaming::model::Provider;
-use crate::streaming::spotify::TRACK_PREFIX;
+use crate::streaming::spotify::{catalog, is_episode, playable_id, TRACK_PREFIX};
 use crate::tasks::lock;
 
 const DEALER: &str = "wss://dealer.spotify.com/";
@@ -176,7 +177,7 @@ fn queue_in(cluster: &Value, asked: impl Fn(&str) -> String) -> Vec<String> {
     // A song played by itself comes again after the queue. That is not part of the queue.
     let is_one_song = player["context_uri"]
         .as_str()
-        .is_some_and(|uri| uri.starts_with(TRACK_PREFIX));
+        .is_some_and(|uri| playable_id(uri).is_some());
     let playing = &player["track"]["uri"];
     player["next_tracks"]
         .as_array()
@@ -187,7 +188,7 @@ fn queue_in(cluster: &Value, asked: impl Fn(&str) -> String) -> Vec<String> {
         })
         .filter(|track| track["provider"] != "autoplay" && track["metadata"]["hidden"] != "true")
         .filter_map(|track| track["uri"].as_str())
-        .filter(|uri| uri.starts_with(TRACK_PREFIX))
+        .filter(|uri| playable_id(uri).is_some())
         .map(asked)
         .collect()
 }
@@ -550,8 +551,9 @@ impl Client {
             if state.upcoming == songs {
                 return;
             }
-            let theirs = &state.connect.theirs;
-            state.connect.is_queue_same &= is_queue_of(theirs, &songs);
+            // A change further on than Spotify's part of the queue is none to it.
+            let start = |queue: &[String]| queue[..queue.len().min(LONGEST_QUEUE)].to_vec();
+            state.connect.is_queue_same &= start(&state.upcoming) == start(&songs);
             state.upcoming = songs;
         }
         self.send_spotify_queue();
@@ -584,15 +586,20 @@ impl Client {
             return None;
         }
         let to = connect.devices.iter().find(|device| device.is_active)?;
+        // Spotify knows the entries of a queue by their uid: when those are the same in the same
+        // order, it takes the queue for the one it has. So a song keeps its own wherever it goes.
+        let mut seen: HashMap<&str, usize> = HashMap::new();
         let songs: Vec<Value> = state
             .upcoming
             .iter()
             .take(LONGEST_QUEUE)
-            .enumerate()
-            .map(|(place, uri)| {
+            .map(|uri| {
+                let times = seen.entry(uri).or_default();
+                *times += 1;
+                let id = uri.rsplit(':').next().unwrap_or_default();
                 json!({
                     "uri": uri,
-                    "uid": format!("q{place}"),
+                    "uid": format!("{id}-{times}"),
                     "metadata": { "is_queued": "true" },
                     "provider": "queue",
                 })
@@ -785,11 +792,24 @@ impl Client {
     }
 
     async fn spotify_song(self: &Arc<Self>, uri: &str) -> Option<Song> {
+        let session = self.usable(Provider::Spotify)?;
+        let variables = json!({ "uri": uri });
+        if is_episode(uri) {
+            let query = "getEpisodeOrChapter";
+            let json = self.spotify_or_none(&session, query, variables).await?;
+            let episode = catalog::parse_episode(&json)?;
+            return Some(Song {
+                title: episode.title,
+                artist: episode.subtitle,
+                album: episode.album,
+                artwork: episode.artwork_url,
+                duration: episode.duration,
+                ..Song::default()
+            });
+        }
         if !uri.starts_with(TRACK_PREFIX) {
             return None;
         }
-        let session = self.usable(Provider::Spotify)?;
-        let variables = json!({ "uri": uri });
         let json = self.spotify_or_none(&session, "getTrack", variables).await;
         song_in(&json?)
     }

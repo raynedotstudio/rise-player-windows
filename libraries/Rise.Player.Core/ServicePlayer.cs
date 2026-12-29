@@ -56,7 +56,8 @@ public sealed record ServicePlayerStop(bool IsPreview, string Detail);
 
 internal sealed record PlayerOrderDto(StreamingProvider Provider, string Kind, string? Url, string? Script, bool StartsItem);
 internal sealed record PlayerEventDto(StreamingProvider Provider, string Kind, string? Detail, StationSong? Song, bool IsElsewhere = false);
-internal sealed record PlayerSettingsDto(int? Volume = null, bool? IsMuted = null, int? CrossfadeSeconds = null, bool? SmartVolume = null);
+internal sealed record PlayerSettingsDto(int? Volume = null, bool? IsMuted = null, int? CrossfadeSeconds = null, bool? SmartVolume = null,
+    int? Speed = null, bool? KeepsPitch = null);
 
 /// <summary>
 /// A streaming service's own player. When its page is opened, reloaded and closed, who is signed in to it, and where
@@ -120,6 +121,9 @@ public sealed class ServicePlayer : IDisposable
 
     /// <summary>Whether songs louder than most are turned down.</summary>
     public void SetSmartVolume(bool isOn) => SetUp(new(SmartVolume: isOn));
+
+    /// <summary>Only Apple's player can play a song faster or slower. It does so without changing the pitch, unless told to.</summary>
+    public void SetSpeed(double speed, bool keepsPitch) => SetUp(new(Speed: (int)Math.Round(speed * 100), KeepsPitch: keepsPitch));
 
     /// <summary>For the view: a page has loaded.</summary>
     public void PageLoaded(string url) => Do("player.pageLoaded", Mine().Add("url", url));

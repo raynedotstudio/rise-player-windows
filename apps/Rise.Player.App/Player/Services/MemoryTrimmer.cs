@@ -28,7 +28,8 @@ internal static class MemoryTrimmer
             return;
         }
         Volatile.Write(ref isWanted, 0);
-        // In the background, and only if .NET agrees that it is worth it.
-        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+        // In the background. The heap is a few megabytes, so it takes a few milliseconds, and .NET itself would not think it
+        // worth it: it does not know how much the small objects hold on to.
+        GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
     }
 }

@@ -27,7 +27,7 @@ use super::web_player::{Loaded, NowPlaying, PlayerEvent};
 use super::{now_ms, Client, TrackDetails};
 use crate::extensions::archive::Archive;
 use crate::streaming::model::Provider;
-use crate::streaming::spotify::TRACK_PREFIX;
+use crate::streaming::spotify::{playable_id, playable_uri, TRACK_PREFIX};
 use crate::tasks::{lock, Shared};
 use crate::text::encode_base64;
 
@@ -339,7 +339,7 @@ fn secret() -> String {
 }
 
 fn uri_of(id: &str) -> String {
-    format!("{TRACK_PREFIX}{id}")
+    playable_uri(id).unwrap_or_else(|| format!("{TRACK_PREFIX}{id}"))
 }
 
 /// Windows on ARM runs the program for other processors.
@@ -452,7 +452,7 @@ impl State {
     pub(super) fn note_release(&mut self, played: &str, asked: &str) {
         let is_wanted_itself = self.load.as_ref().is_some_and(|load| load.uri == played)
             || self.held.as_deref() == Some(played);
-        if played != asked && asked.starts_with(TRACK_PREFIX) && !is_wanted_itself {
+        if played != asked && playable_id(asked).is_some() && !is_wanted_itself {
             if self.asked_as.len() >= MOST_RELEASES {
                 self.asked_as.clear();
             }
@@ -1758,7 +1758,7 @@ impl Client {
             }
             if is_here && state.is_foreign && is_running {
                 state.is_foreign = false;
-                if state.song.uri.starts_with(TRACK_PREFIX) {
+                if playable_id(&state.song.uri).is_some() {
                     state.is_remote = true;
                     state.turns += 1;
                     state.offered = Some(state.song.uri.clone());

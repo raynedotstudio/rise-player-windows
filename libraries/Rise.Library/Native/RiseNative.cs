@@ -57,16 +57,14 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_video_loop_next(nint video, byte* pixels, nuint length, out long timeMs);
 
     // Visualiser
-    [LibraryImport(Lib)] internal static partial RiseStatus rise_visualiser_open(out nint visualiser);
-    [LibraryImport(Lib)] internal static partial void rise_visualiser_close(nint visualiser);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_visual_open(out nint visual, out nint surface);
+    [LibraryImport(Lib)] internal static partial void rise_visual_close(nint visual);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_visualiser_change(nint visualiser, string changesJson);
+    internal static partial RiseStatus rise_visual_change(nint visual, string changesJson);
 
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_visualiser_draw(
-        nint visualiser, string effect, byte* frequencies, nuint frequenciesLength, nuint width, nuint height, nuint stride,
-        byte* output, nuint outputLength, out nuint drawn);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_visual_resize(nint visual, float width, float height, float scale);
+    [LibraryImport(Lib)] internal static partial ulong rise_visual_frames(nint visual);
 
     // Conversion
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

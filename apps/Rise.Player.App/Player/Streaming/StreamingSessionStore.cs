@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -20,21 +23,25 @@ internal static class StreamingSessionStore
 
     internal static void Save(StreamingSession session) => StreamingShell.Client.SignIn(session);
 
-    /// <summary>
-    /// The one streaming service the user is signed in to, or null. Rise uses one service at a time, so signing in
-    /// to another first needs a sign-out.
-    /// </summary>
-    internal static StreamingProvider? SignedInProvider => StreamingShell.Client.SignedInProvider;
+    /// <summary>The services the listener is signed in to, with the one they want first in front.</summary>
+    internal static IReadOnlyList<StreamingProvider> SignedIn => StreamingShell.Client.SignedInProviders;
 
-    /// <summary>
-    /// Keeps one streaming service signed in. Earlier versions allowed both at once; Apple Music is kept, as the
-    /// service listed first.
-    /// </summary>
-    internal static void EnforceSingleProvider()
+    /// <summary>The service that is used where there is only room for one, or null.</summary>
+    internal static StreamingProvider? First => SignedIn is [var first, ..] ? first : null;
+
+    /// <summary>Call once at startup.</summary>
+    internal static void Start()
     {
-        StreamingShell.Client.KeepOneService();
+        PutChosenFirst();
+        PlayerSettingsStore.Instance.Changed += key =>
+        {
+            if (key == SettingKey.StreamingFirstService) PutChosenFirst();
+        };
         StreamingShell.Client.KeepSetUp();
     }
+
+    private static void PutChosenFirst() => StreamingShell.Client.PutFirst(
+        Enum.Parse<StreamingProvider>(PlayerSettingsStore.Instance.Choice(SettingKey.StreamingFirstService)));
 
     /// <summary>True when the user signed in, even if the saved token has since expired and needs refreshing.</summary>
     internal static bool HasSignedIn(StreamingProvider provider) => StreamingShell.Client.HasSignedIn(provider);

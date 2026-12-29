@@ -4,9 +4,12 @@
 //! Everything here is a pure decision. Shells carry the decision out on their engine and keep
 //! the stored data wherever their platform keeps settings.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{PlaybackQueue, RepeatMode};
+use crate::library::{song_id, ArtistNames};
 use crate::media::source;
 use crate::streaming::apple::link::station_id_of;
 
@@ -136,6 +139,17 @@ pub struct RecentItem {
     pub artwork_url: Option<String>,
 }
 
+/// Something in the recently played list, as it is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentEntry {
+    #[serde(flatten)]
+    pub item: RecentItem,
+    /// The paths of the same song in the other places it was played from.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<String>,
+}
+
 /// The recently played list, newest first, stored as one line of tab-separated fields per entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecentList(Vec<RecentItem>);
@@ -162,6 +176,31 @@ impl RecentList {
 
     pub fn items(&self) -> &[RecentItem] {
         &self.0
+    }
+
+    /// The list with every song in it once, wherever it was played from, and the oldest entries past
+    /// `most` left out.
+    pub fn entries(&self, most: usize) -> Vec<RecentEntry> {
+        let names = ArtistNames::learn(self.0.iter().map(|item| item.artist.as_str()));
+        let mut known: HashMap<(String, String), usize> = HashMap::new();
+        let mut entries: Vec<RecentEntry> = Vec::new();
+        for item in &self.0 {
+            let song = Some(item).filter(|item| !item.is_video);
+            let song = song.and_then(|item| song_id(&item.title, &item.artist, &names));
+            if let Some(&at) = song.as_ref().and_then(|song| known.get(song)) {
+                entries[at].elsewhere.push(item.path.clone());
+                continue;
+            }
+            if let Some(song) = song {
+                known.insert(song, entries.len());
+            }
+            entries.push(RecentEntry {
+                item: item.clone(),
+                elsewhere: Vec::new(),
+            });
+        }
+        entries.truncate(most);
+        entries
     }
 
     /// Puts `item` first, dropping any older entry for the same path and anything past `most`.
@@ -191,6 +230,21 @@ impl RecentList {
     pub fn update(&mut self, item: RecentItem) -> bool {
         let known = self.0.iter_mut().find(|e| same_path(&e.path, &item.path));
         known.map(|entry| *entry = item).is_some()
+    }
+
+    /// Removes the song at `path`, wherever it was played from.
+    pub fn remove_song(&mut self, path: &str) -> bool {
+        let is_it = |entry: &RecentEntry| {
+            let mut paths = entry.elsewhere.iter().chain([&entry.item.path]);
+            paths.any(|known| same_path(known, path))
+        };
+        let Some(entry) = self.entries(RECENT_MAX_ITEMS).into_iter().find(is_it) else {
+            return false;
+        };
+        for path in entry.elsewhere.iter().chain([&entry.item.path]) {
+            self.remove(path);
+        }
+        true
     }
 
     /// Removes the entry for `path`. Paths compare without regard to case, as Windows does.
@@ -424,6 +478,36 @@ mod tests {
         assert!(!list.update(item("c.mp3", "C")));
         let titles: Vec<_> = list.items().iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["B", "New"]);
+    }
+
+    #[test]
+    fn a_song_from_several_places_is_shown_once() {
+        let song = |path: &str, title: &str, artist: &str| RecentItem {
+            artist: artist.into(),
+            ..item(path, title)
+        };
+        let mut list = RecentList::default();
+        for played in [
+            song("spotify:track:1", "Mama", "Jonas Blue, William Singe"),
+            song("C:\\other.mp3", "Mama", "Spice Girls"),
+            song("C:\\mama.mp3", "Mama (feat. William Singe)", "Jonas Blue"),
+            song("C:\\nameless.mp3", "Mama", ""),
+        ] {
+            list.record(played, 12);
+        }
+        let shown = |list: &RecentList| -> Vec<(String, usize)> {
+            let entries = list.entries(12).into_iter();
+            entries.map(|e| (e.item.path, e.elsewhere.len())).collect()
+        };
+        let others = [
+            ("C:\\nameless.mp3".to_owned(), 0),
+            ("C:\\other.mp3".to_owned(), 0),
+        ];
+        let both = ("C:\\mama.mp3".to_owned(), 1);
+        assert_eq!(shown(&list), [others[0].clone(), both, others[1].clone()]);
+        assert!(list.remove_song("SPOTIFY:track:1"));
+        assert_eq!(shown(&list), others);
+        assert!(!list.remove_song("C:\\mama.mp3"));
     }
 
     #[test]

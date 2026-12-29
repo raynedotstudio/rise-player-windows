@@ -120,6 +120,34 @@ pub fn accent(image: &BgraImage<'_>) -> Option<Rgb> {
     best.map(|(_, c)| c)
 }
 
+/// How much of a picture's colour its tints have.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tone {
+    Soft,
+    #[default]
+    Normal,
+    Vivid,
+}
+
+impl Tone {
+    /// The same colour as light as it was, with less or more of its hue.
+    fn of(self, source: Rgb) -> Rgb {
+        let strength = match self {
+            Self::Soft => 0.45,
+            Self::Normal => return source,
+            Self::Vivid => 1.6,
+        };
+        let shade = Oklab::from(source);
+        Oklab {
+            a: shade.a * strength,
+            b: shade.b * strength,
+            ..shade
+        }
+        .at(shade.l)
+    }
+}
+
 /// A page's colours in one theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PageColours {
@@ -128,7 +156,8 @@ pub struct PageColours {
 }
 
 /// A pale tint with black text for the light theme, a deep shade with white text for the dark one.
-pub fn page_colours(source: Rgb, light_theme: bool) -> PageColours {
+pub fn page_colours(source: Rgb, light_theme: bool, tone: Tone) -> PageColours {
+    let source = tone.of(source);
     let (toward, amount, text) = if light_theme {
         (WHITE, LIGHT_TINT, BLACK)
     } else {
@@ -154,7 +183,7 @@ pub fn is_light(c: Rgb) -> bool {
 }
 
 /// The tint behind a bar that shows what is playing; plain grey without a colour to go by.
-pub fn bar_tint(source: Option<Rgb>, light_theme: bool) -> Rgb {
+pub fn bar_tint(source: Option<Rgb>, light_theme: bool, tone: Tone) -> Rgb {
     let Some(source) = source else {
         let grey = if light_theme { 240 } else { 32 };
         return Rgb {
@@ -163,7 +192,7 @@ pub fn bar_tint(source: Option<Rgb>, light_theme: bool) -> Rgb {
             b: grey,
         };
     };
-    let shade = Oklab::from(source);
+    let shade = Oklab::from(tone.of(source));
     shade.at(if light_theme {
         (shade.l + 0.22).clamp(0.78, 0.88)
     } else {
@@ -300,20 +329,26 @@ mod tests {
             all.map(|c| hex(c.0)),
             ["3a9bfa", "76b8ff", "9ccbff", "006bbf", "005ea9", "004e8e"]
         );
-        assert_eq!(hex(bar_tint(Some(rgb(0x00E8_1123)), true)), "ffa59c");
-        assert_eq!(hex(bar_tint(Some(rgb(0x00E8_1123)), false)), "790009");
-        assert_eq!(hex(bar_tint(None, true)), "f0f0f0");
-        assert_eq!(hex(bar_tint(None, false)), "202020");
+        assert_eq!(
+            hex(bar_tint(Some(rgb(0x00E8_1123)), true, Tone::Normal)),
+            "ffa59c"
+        );
+        assert_eq!(
+            hex(bar_tint(Some(rgb(0x00E8_1123)), false, Tone::Normal)),
+            "790009"
+        );
+        assert_eq!(hex(bar_tint(None, true, Tone::Vivid)), "f0f0f0");
+        assert_eq!(hex(bar_tint(None, false, Tone::Soft)), "202020");
     }
 
     #[test]
     fn a_page_goes_with_its_theme() {
-        let light = page_colours(rgb(0x0064_3219), true);
+        let light = page_colours(rgb(0x0064_3219), true, Tone::Normal);
         assert_eq!(
             (hex(light.background.0), hex(light.text.0)),
             ("e0d6d1".into(), "000000".into())
         );
-        let dark = page_colours(rgb(0x0064_3219), false);
+        let dark = page_colours(rgb(0x0064_3219), false, Tone::Normal);
         assert_eq!(
             (hex(dark.background.0), hex(dark.text.0)),
             ("28140a".into(), "ffffff".into())
@@ -338,5 +373,17 @@ mod tests {
         let grey = [(0xFF80_8080, 60), (0xFF10_1010, 9)];
         assert_eq!(look(&grey, accent), None);
         assert_eq!(look(&grey, page_background), None);
+    }
+
+    #[test]
+    fn a_tone_changes_how_much_colour_there_is_and_not_how_light_it_is() {
+        let brown = rgb(0x0064_3219);
+        let (soft, vivid) = (Tone::Soft.of(brown), Tone::Vivid.of(brown));
+        assert!(chroma(soft) < chroma(brown) && chroma(brown) < chroma(vivid));
+        for toned in [soft, vivid] {
+            assert!((Oklab::from(toned).l - Oklab::from(brown).l).abs() < 0.02);
+        }
+        let grey = rgb(0x0080_8080);
+        assert_eq!(hex(Tone::Vivid.of(grey)), "808080");
     }
 }

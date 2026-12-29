@@ -60,6 +60,7 @@ public static class Icons
     public const string Rating = "\uE734";
     public const string Duration = "\uE916";
     public const string Source = "\uE8F1";
+    public const string Device = "\uE977";
     public const string ClearFilter = "\uE894";
     public const string Back = "\uE72B";
 }

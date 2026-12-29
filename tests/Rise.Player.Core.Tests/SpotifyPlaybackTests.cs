@@ -18,8 +18,22 @@ public sealed class SpotifyPlaybackTests
     }
 
     [TestMethod]
+    public void EpisodeUri_RoundTrips()
+    {
+        const string episode = "episode:" + TrackId;
+        var path = SpotifyTrackUri.Create(episode);
+        Assert.AreEqual("spotify:episode:" + TrackId, path);
+        Assert.IsTrue(SpotifyTrackUri.TryGetTrackId(path, out var id));
+        Assert.AreEqual(episode, id);
+        Assert.AreEqual("https://open.spotify.com/episode/" + TrackId, SpotifyTrackUri.WebUrl(episode));
+    }
+
+    [TestMethod]
     public void TrackUri_RejectsOtherPaths()
     {
+        Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:show:" + TrackId));
+        Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:episode:short"));
+        Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:track:episode:" + TrackId));
         Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:album:" + TrackId));
         Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:track:short"));
         Assert.IsFalse(SpotifyTrackUri.IsSpotifyTrack("spotify:track:4uLU6hMCjMI75M1A2tKU/C"));

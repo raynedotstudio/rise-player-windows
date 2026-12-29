@@ -7,8 +7,8 @@ namespace Rise.App.Player;
 /// <summary>
 /// Plays a streaming service's songs in full, for a signed-in listener, through the service's own web player running
 /// out of sight. The shared core has the player and what it runs in (see <see cref="ServicePlayer"/>); this has the words
-/// for what goes wrong. The sound is protected inside the browser, out of reach of the app
-/// (Windows also silences it in loopback capture), so visualisers and the equaliser cannot work with it.
+/// for what goes wrong. The sound never passes through the app, so the equaliser cannot work with it. Visualisers can, as
+/// they listen to what the computer plays.
 /// </summary>
 internal abstract class ServicePlaybackService :
     IStreamingPlayback, IPlaybackWarmUp, IPlaybackCompletionSource, ICrossfadePlayback, INextItemPlayback, ISmartVolumePlayback
@@ -132,7 +132,7 @@ internal abstract class ServicePlaybackService :
 /// Apple Music songs (<c>applemusic://song/{id}</c>) and radio stations (<c>applemusic://station/{id}</c>). A station is
 /// one queue item that reports each song it moves on to.
 /// </summary>
-internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback
+internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IContinuousPlayback, ISpeedPlayback
 {
     internal AppleMusicPlaybackService() : base(StreamingProvider.AppleMusic) =>
         Player.StationSongChanged += (_, song) => NowPlayingChanged?.Invoke(this, ChangeTo(song));
@@ -140,6 +140,8 @@ internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IConti
     public event EventHandler<NowPlayingChange>? NowPlayingChanged;
 
     public override bool Plays(string path) => MediaSource.IsAppleMusic(path);
+
+    public void SetSpeed(double speed, bool keepsPitch) => Player.SetSpeed(speed, keepsPitch);
 
     public bool CanSkip => Player.State is { HasMedia: true, IsStation: true };
 

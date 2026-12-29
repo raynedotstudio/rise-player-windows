@@ -21,22 +21,13 @@ internal static class CoreServices
     /// <summary>May ask online services first: a line in <c>native/rise-ffi/src/client.rs</c>.</summary>
     internal const string Ask = "core.ask";
 
-    /// <summary>
-    /// Draws the next frame of <c>effectId</c> between the pinned buffers at the addresses it is given, and answers with
-    /// how many bytes it drew. It runs for every frame, on the caller's thread.
-    /// </summary>
-    internal const string VisualiserDraw = "core.visualiser.draw";
-
-    /// <summary>Changes how frames are drawn. See <c>Changes</c> in <c>native/rise-core/src/visualiser</c>.</summary>
+    /// <summary>Changes how the visualiser draws. See <c>Changes</c> in <c>native/rise-visual</c>.</summary>
     internal const string VisualiserChange = "core.visualiser.change";
 
     // The parts meant for extensions. The rest is the player's own and may change with any version.
     private static readonly string[] Areas = ["lyrics.", "devices.", "tags.", "tracks.", "visualiser."];
 
     private static readonly Dictionary<string, CancellationTokenSource> Asked = new(StringComparer.Ordinal);
-
-    // Made when an extension first draws, as it keeps two frames.
-    private static readonly Lazy<RiseVisualiser> Visualiser = new();
 
     internal static void Register()
     {
@@ -52,25 +43,11 @@ internal static class CoreServices
 
         services[Ask] = AskAsync;
 
-        services[VisualiserDraw] = request => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(Draw(request), AppJsonContext.Default.Int32));
-
         services[VisualiserChange] = request =>
         {
-            if (request is { } changes) Visualiser.Value.Change(changes.GetRawText());
+            if (request is { } changes) VisualiserLook.Change(changes);
             return Task.FromResult<JsonElement?>(null);
         };
-    }
-
-    // The player names its own buffers in its request to the extension, and keeps them pinned until it is answered.
-    private static unsafe int Draw(JsonElement? request)
-    {
-        if (request is not { ValueKind: JsonValueKind.Object } frame) throw new ArgumentException("The request describes no frame.");
-        var frequencies = new ReadOnlySpan<byte>((void*)(nint)frame.GetProperty("frequencyAddress").GetInt64(), Number("frequencyLength"));
-        var output = new Span<byte>((void*)(nint)frame.GetProperty("outputAddress").GetInt64(), Number("outputLength"));
-        var effect = frame.GetProperty("effectId").GetString() ?? "";
-        return Visualiser.Value.Draw(effect, frequencies, Number("width"), Number("height"), Number("stride"), output);
-
-        int Number(string name) => frame.GetProperty(name).GetInt32();
     }
 
     // With "replacesLast", an earlier question to the same method is given up: the listener has moved on to another song.

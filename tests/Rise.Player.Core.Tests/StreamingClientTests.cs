@@ -66,7 +66,7 @@ public sealed class StreamingClientTests
         {
             var changes = new List<StreamingProvider>();
             client.SessionChanged += (_, provider) => changes.Add(provider);
-            Assert.IsNull(client.SignedInProvider);
+            Assert.AreEqual(0, client.SignedInProviders.Count);
             Assert.IsNull(client.Session(StreamingProvider.AppleMusic));
 
             client.SignIn(Apple);
@@ -80,11 +80,24 @@ public sealed class StreamingClientTests
         using (var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell))
         {
             Assert.AreEqual(Apple with { AccessToken = "newer" }, client.Session(StreamingProvider.AppleMusic));
-            Assert.AreEqual(StreamingProvider.AppleMusic, client.SignedInProvider);
+            Assert.AreEqual(StreamingProvider.AppleMusic, client.SignedInProviders.Single());
             Assert.IsFalse(client.HasSignedIn(StreamingProvider.Spotify));
             client.SignOut(StreamingProvider.AppleMusic);
-            Assert.IsNull(client.SignedInProvider);
+            Assert.AreEqual(0, client.SignedInProviders.Count);
         }
+    }
+
+    [TestMethod]
+    public void SignIn_ToSeveralServicesPutsTheChosenOneFirst()
+    {
+        using var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell);
+        client.SignIn(Apple);
+        client.SignIn(Apple with { Provider = StreamingProvider.Spotify });
+
+        client.PutFirst(StreamingProvider.Spotify);
+        CollectionAssert.AreEqual(new[] { StreamingProvider.Spotify, StreamingProvider.AppleMusic }, client.SignedInProviders.ToArray());
+        client.PutFirst(StreamingProvider.AppleMusic);
+        CollectionAssert.AreEqual(new[] { StreamingProvider.AppleMusic, StreamingProvider.Spotify }, client.SignedInProviders.ToArray());
     }
 
     // The names and the numbers are what every released version wrote, so nobody has to sign in again.
@@ -161,7 +174,8 @@ public sealed class StreamingClientTests
     {
         using var client = await NewFusedClient();
         Assert.AreEqual(new StreamingLibraryStatus(StreamingProvider.AppleMusic, 2, IsReading: false, ReadFailed: false), client.LibraryStatus);
-        Assert.AreEqual(StreamingProvider.AppleMusic, client.FusedProvider);
+        Assert.AreEqual(StreamingProvider.AppleMusic, client.FusedProviders.Single());
+        Assert.AreEqual(client.LibraryStatus, client.LibraryStatuses.Single());
         Assert.AreEqual("https://a.example/1.jpg", client.LibraryCover("applemusic://song/i.1"));
         var headers = shell.Requests.First().Headers.ToDictionary(pair => pair[0], pair => pair[1]);
         Assert.AreEqual("Bearer developer", headers["Authorization"]);
@@ -171,7 +185,7 @@ public sealed class StreamingClientTests
         client.LibraryChanged += (_, _) => changes++;
         client.SignOut(StreamingProvider.AppleMusic);
         Assert.AreEqual(1, changes);
-        Assert.IsNull(client.FusedProvider);
+        Assert.AreEqual(0, client.FusedProviders.Count);
         Assert.IsNull(client.LibraryStatus.Provider);
     }
 

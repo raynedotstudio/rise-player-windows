@@ -10,8 +10,8 @@ use std::task::{Poll, Waker};
 
 use serde::{Deserialize, Serialize};
 
-use super::sessions::Session;
 use super::connect::ChannelOrder;
+use super::sessions::Session;
 use super::soloist::SoloistOrder;
 use super::web_player::{Order, PlayerEvent};
 use super::Failure;
@@ -97,6 +97,9 @@ pub struct Request {
 pub enum Priority {
     Page,
     List,
+    /// The covers in what is open. There are many, and each is small.
+    #[serde(skip)]
+    Cover,
 }
 
 /// Some public pages are served whole only to a desktop browser.
@@ -162,6 +165,7 @@ pub(super) struct Net {
     // up the page that is open.
     pages: Slots,
     lists: Slots,
+    covers: Slots,
     waiting: Mutex<HashMap<u64, Arc<Slot>>>,
     last: AtomicU64,
 }
@@ -193,6 +197,7 @@ impl Net {
             shell,
             pages: Slots::new(8),
             lists: Slots::new(4),
+            covers: Slots::new(12),
             waiting: Mutex::default(),
             last: AtomicU64::new(0),
         }
@@ -294,6 +299,7 @@ impl Net {
         let places = match priority {
             Priority::Page => &self.pages,
             Priority::List => &self.lists,
+            Priority::Cover => &self.covers,
         };
         let _place = places.take().await;
         let mut request = Request::get(url).header("User-Agent", BROWSER);

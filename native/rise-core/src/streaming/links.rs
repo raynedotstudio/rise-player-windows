@@ -10,6 +10,10 @@ pub enum SpotifyLinkKind {
     Album = 1,
     Artist = 2,
     Playlist = 3,
+    /// A podcast or an audiobook.
+    Show = 4,
+    /// An episode of a podcast, or a chapter of an audiobook.
+    Episode = 5,
 }
 
 fn split_scheme_and_rest(url: &str) -> Option<(&str, &str)> {
@@ -96,16 +100,14 @@ pub fn try_parse_spotify_url(url: &str) -> Option<(SpotifyLinkKind, &str)> {
         return None;
     }
 
-    let kind = if segments[index].eq_ignore_ascii_case("track") {
-        SpotifyLinkKind::Track
-    } else if segments[index].eq_ignore_ascii_case("album") {
-        SpotifyLinkKind::Album
-    } else if segments[index].eq_ignore_ascii_case("artist") {
-        SpotifyLinkKind::Artist
-    } else if segments[index].eq_ignore_ascii_case("playlist") {
-        SpotifyLinkKind::Playlist
-    } else {
-        return None;
+    let kind = match segments[index].to_ascii_lowercase().as_str() {
+        "track" => SpotifyLinkKind::Track,
+        "album" => SpotifyLinkKind::Album,
+        "artist" => SpotifyLinkKind::Artist,
+        "playlist" => SpotifyLinkKind::Playlist,
+        "show" => SpotifyLinkKind::Show,
+        "episode" => SpotifyLinkKind::Episode,
+        _ => return None,
     };
 
     let id = segments[index + 1];
@@ -163,6 +165,10 @@ mod tests {
         );
         assert_eq!(
             try_parse_spotify_url("https://open.spotify.com/show/abc"),
+            Some((SpotifyLinkKind::Show, "abc"))
+        );
+        assert_eq!(
+            try_parse_spotify_url("https://open.spotify.com/concert/abc"),
             None
         );
         // Multi-byte segment: must not panic slicing mid-character.

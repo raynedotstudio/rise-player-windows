@@ -81,6 +81,61 @@ pub fn read_artist(artist: Node<'_>, uri: &str) -> Option<Item> {
     )
 }
 
+/// Reads a podcast or an audiobook, which is opened as a playlist is.
+pub fn read_show(show: Node<'_>, uri: &str) -> Option<Item> {
+    let authors: Vec<&str> = show
+        .list("authorsV2")
+        .filter_map(|author| author.filled("name"))
+        .collect();
+    create(
+        ItemKind::Playlist,
+        "show",
+        show,
+        uri,
+        show.text("name"),
+        Details {
+            subtitle: if authors.is_empty() {
+                show.object("publisher").text("name").to_owned()
+            } else {
+                authors.join(", ")
+            },
+            artwork: read_image(show.object("coverArt")),
+            track_count: 0,
+            year: 0,
+            duration: 0,
+        },
+    )
+}
+
+/// Reads an episode of a podcast, or a chapter of an audiobook, which plays as a song does.
+pub fn read_episode(episode: Node<'_>, uri: &str) -> Option<Item> {
+    let show = [["podcastV2", "data"], ["audiobookV2", "data"]]
+        .iter()
+        .find_map(|path| episode.path(path).present());
+    let name = show.map_or("", |show| show.text("name"));
+    let artwork = read_image(episode.object("coverArt"))
+        .or_else(|| show.and_then(|show| read_image(show.object("coverArt"))));
+    let item = create(
+        ItemKind::Track,
+        "episode",
+        episode,
+        uri,
+        episode.text("name"),
+        Details {
+            subtitle: name.to_owned(),
+            artwork,
+            track_count: 0,
+            year: read_year(episode.object("releaseDate")),
+            duration: episode.object("duration").int("totalMilliseconds"),
+        },
+    )?;
+    Some(Item {
+        id: super::episode_id(&item.id),
+        album: name.to_owned(),
+        ..item
+    })
+}
+
 pub fn read_track(track: Node<'_>, uri: &str) -> Option<Item> {
     let album = track.object("albumOfTrack");
     let artists = artist_names(track);

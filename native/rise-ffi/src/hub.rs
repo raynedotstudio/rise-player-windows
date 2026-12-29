@@ -71,9 +71,13 @@ pub unsafe extern "C" fn rise_hub_catalog_open(
             )
         };
         let items = library.0.all_items()?;
-        let fused = client.and_then(|client| client.client.fused_songs());
-        let streamed = fused.as_ref().map_or(&[][..], |fused| &fused.songs);
-        let catalog = HubCatalog::fused(items, streamed, &hidden);
+        let fused = client.map(|client| client.client.fused_songs());
+        let fused = fused.unwrap_or_default();
+        let streamed: Vec<_> = fused
+            .iter()
+            .map(|fused| (fused.provider, fused.songs.as_slice()))
+            .collect();
+        let catalog = HubCatalog::fused(items, &streamed, &hidden);
         let catalog = Box::new(RiseHubCatalog(Mutex::new(catalog)));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(catalog), "out") }
@@ -94,8 +98,9 @@ pub unsafe extern "C" fn rise_hub_catalog_close(catalog: *mut RiseHubCatalog) {
 
 /// Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 /// trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-/// isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
-/// source?, filter?}}`, where a source is `local|streaming` and a filter `{among?, genre?, decade?,
+/// elsewhere?, isVideo, artworkUrl?}`, where `elsewhere` has the song's copies in other places.
+/// `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
+/// source?, filter?}}`, where a source is `local|streaming|appleMusic|spotify` and a filter `{among?, genre?, decade?,
 /// addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
 /// kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 /// modified|length`. Without a sort entries keep index order.

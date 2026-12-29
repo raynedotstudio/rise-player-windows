@@ -34,9 +34,6 @@ const FADE_OUT_CHECK: Duration = Duration::from_secs(1);
 const SEEK_CHECK: Duration = Duration::from_millis(100);
 const GAIN_STEP: Duration = Duration::from_millis(40);
 const GAIN_STEPS: u32 = 20;
-const SPECTRUM: &str = "[aid1]asplit=2[audio][viz];[audio]anull[ao];[viz]showfreqs=s=80x64:r=60:\
-                        mode=bar:fscale=log:ascale=sqrt:colors=white,format=bgr0[vo]";
-
 const OPTIONS: &[(&str, &str)] = &[
     ("config", "no"),
     ("terminal", "no"),
@@ -163,8 +160,6 @@ pub struct LoadRequest {
     pub device: Option<String>,
     /// Whether a disc starts with its menu, if it has one, and not with its longest film.
     pub disc_menu: bool,
-    /// Whether to give a moving spectrum as the picture of a sound.
-    pub spectrum: bool,
     pub position_ms: i64,
     pub paused: bool,
     /// Preferred languages, as mpv's `alang` and `slang`. `None` leaves them as they are.
@@ -1109,13 +1104,6 @@ impl Shared {
             "flatten-editions",
             if is_flat { "yes" } else { "no" },
         );
-        let sound_only = match request.kind {
-            Kind::File => !formats::is_picture_file(&request.path),
-            Kind::Music | Kind::AudioCd => true,
-            // Known once it is open.
-            Kind::Stream | Kind::Disc => false,
-        };
-        self.set_spectrum(session, request.spectrum && sound_only);
         let disc = matches!(request.kind, Kind::Disc | Kind::AudioCd);
         // Reading a scratched disc can stall briefly, so its sound gets a larger buffer, and it is
         // read ahead like a stream. "auto" does so for network sources only.
@@ -1177,9 +1165,6 @@ impl Shared {
             if session.online.is_some() && self.mpv.text("vid") == "no" {
                 features.video = 0;
             }
-        }
-        if request.kind == Kind::Stream && request.spectrum && features.video == 0 {
-            self.set_spectrum(session, true);
         }
         if request.position_ms > 0 && features.seekable {
             self.go_to(request.position_ms)?;
@@ -1832,10 +1817,6 @@ impl Shared {
         if known != value && self.mpv.set_property(name, value).is_ok() {
             session.set.insert(name, value.to_owned());
         }
-    }
-
-    fn set_spectrum(&self, session: &mut Session, on: bool) {
-        self.set(session, "lavfi-complex", if on { SPECTRUM } else { "" });
     }
 
     fn set_paused(&self, paused: bool) -> Result<(), MpvError> {

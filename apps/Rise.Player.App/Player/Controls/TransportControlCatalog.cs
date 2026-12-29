@@ -150,7 +150,7 @@ internal static class TransportControlCatalog
         new(TransportControl.Quality, TransportButtonKind.Button, TransportContentKind.Quality,
             LabelKey: "Transport_Quality.AutomationProperties.Name", Enabled: model => model.CanChooseQuality),
         new(TransportControl.Speed, TransportButtonKind.Button, Glyph: "\uEC57",
-            LabelKey: "Transport_Speed.AutomationProperties.Name", Enabled: model => model.CanUseAdvanced),
+            LabelKey: "Transport_Speed.AutomationProperties.Name", Enabled: model => model.CanChangeSpeed),
         new(TransportControl.Share, TransportButtonKind.Button, Glyph: "\uE72D",
             LabelKey: "Transport_Share.AutomationProperties.Name", Enabled: model => model.CanShareCurrent),
         new(TransportControl.Open, TransportButtonKind.Button, Glyph: "\uE8E5",

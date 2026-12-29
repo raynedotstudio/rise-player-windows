@@ -13,7 +13,7 @@ use crate::streaming::apple::{home as apple, link};
 use crate::streaming::model::{
     AccountProfile, CardSize, Item, ItemKind, Provider, Section, SectionLayout,
 };
-use crate::streaming::spotify::home as spotify;
+use crate::streaming::spotify::home::{self as spotify, Chip};
 use crate::tasks::{at_once, both};
 
 use CardSize::{Large, Medium, Small};
@@ -27,9 +27,8 @@ pub enum Tab {
     New,
     Radio,
     Charts,
-    /// Spotify's Home.
+    /// Spotify's Home, whole or narrowed to one of its chips.
     Home,
-    LikedSongs,
 }
 
 impl Tab {
@@ -38,11 +37,17 @@ impl Tab {
     pub fn of(signed_in: Option<Provider>) -> &'static [Self] {
         match signed_in {
             Some(Provider::AppleMusic) => &[Self::ListenNow, Self::New, Self::Radio, Self::Charts],
-            Some(Provider::Spotify) => &[Self::Home, Self::LikedSongs],
+            Some(Provider::Spotify) => &[Self::Home],
             None => &[],
         }
     }
 }
+
+/// How the address of one of Spotify's own pages starts.
+const PAGE: &str = "spotify:page:";
+const FITNESS: &str = "spotify:page:0JQ5DAqbMKFJ6dHNHTv6Mx";
+/// More are not asked for at once.
+const MOST_PAGES: usize = 4;
 
 /// Something to tell the listener about a page. The shell has the words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,6 +77,8 @@ pub struct Feed {
     pub sections: Vec<Section>,
     pub is_personalized: bool,
     pub notice: Option<Notice>,
+    /// What Home can be narrowed to; only with the whole of it.
+    pub chips: Vec<Chip>,
 }
 
 fn section(
@@ -110,6 +117,7 @@ fn personal(provider: Provider, sections: Vec<Section>) -> Feed {
         notice: sections.is_empty().then_some(Notice::LibraryEmpty),
         sections,
         is_personalized: true,
+        chips: Vec::new(),
     }
 }
 
@@ -131,12 +139,14 @@ impl Client {
         }
     }
 
-    /// What a tab shows. A sign-in the service no longer accepts is signed out of. `country` is the
-    /// computer's, for a listener who is not signed in.
+    /// What a tab shows; `chip` is the id of one of Spotify's, or empty. A sign-in the service no
+    /// longer accepts is signed out of. `country` is the computer's, for a listener who is not signed
+    /// in.
     pub async fn home(
         self: &Arc<Self>,
         provider: Provider,
         tab: Tab,
+        chip: &str,
         country: &str,
         titles: &HomeTitles,
     ) -> Result<Feed, Failure> {
@@ -150,8 +160,10 @@ impl Client {
         };
         let feed = match (provider, tab) {
             (Provider::AppleMusic, _) => self.listen_now(&session).await,
-            (Provider::Spotify, Tab::LikedSongs) => self.liked_songs(&session).await,
-            (Provider::Spotify, _) => self.spotify_home(&session).await,
+            (Provider::Spotify, _) if chip.starts_with(PAGE) => {
+                self.spotify_pages(&session, chip).await
+            }
+            (Provider::Spotify, _) => self.spotify_home(&session, chip).await,
         };
         match feed {
             Err(Failure::SignedOut(_)) => {
@@ -172,6 +184,7 @@ impl Client {
             sections,
             is_personalized: false,
             notice: Some(notice),
+            chips: Vec::new(),
         })
     }
 
@@ -312,6 +325,7 @@ impl Client {
             notice: sections.is_empty().then_some(Notice::Unavailable),
             sections,
             is_personalized: false,
+            chips: Vec::new(),
         }
     }
 
@@ -429,55 +443,122 @@ impl Client {
         None
     }
 
-    async fn spotify_home(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {
-        // The profile says whether the sign-in still works; the other only adds to the page.
+    async fn spotify_home(
+        self: &Arc<Self>,
+        session: &Session,
+        chip: &str,
+    ) -> Result<Feed, Failure> {
+        // The profile says whether the sign-in still works; the others only add to the page.
         let (none, home) = (
             json!({}),
             json!({
                 "timeZone": "UTC",
                 "sp_t": "",
-                "facet": "",
+                "facet": chip,
                 "sectionItemsLimit": 10,
                 "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
             }),
         );
-        let (profile, home) = both(
+        let pages = async {
+            match chip {
+                "" => self.page_chips(session).await,
+                _ => Vec::new(),
+            }
+        };
+        let (profile, (home, pages)) = both(
             self.spotify(session, "profileAttributes", &none),
-            self.spotify_or_none(session, "home", home),
+            both(self.spotify_or_none(session, "home", home), pages),
         )
         .await;
         profile?;
-        let sections = match home {
-            Some(json) => spotify::parse_sections(&json)?,
-            None => Vec::new(),
+        let (sections, mut chips) = match home {
+            Some(json) => spotify::parse_home(&json)?,
+            None => Default::default(),
         };
         if sections.is_empty() {
             return self
                 .public_feed(Provider::Spotify, Notice::NothingPersonal)
                 .await;
         }
-        Ok(personal(Provider::Spotify, sections))
+        if chip.is_empty() {
+            chips.extend(pages);
+        } else {
+            chips.clear();
+        }
+        Ok(Feed {
+            chips,
+            ..personal(Provider::Spotify, sections)
+        })
     }
 
-    async fn liked_songs(self: &Arc<Self>, session: &Session) -> Result<Feed, Failure> {
-        let variables = json!({ "offset": 0, "limit": 50 });
-        let mut all = Vec::new();
-        if let Some(json) = self
-            .spotify(session, "fetchLibraryTracks", &variables)
-            .await?
-        {
-            let songs = spotify::parse_library_tracks(&json)?;
-            add(
-                &mut all,
-                "Liked Songs",
-                "Saved in Your Library",
-                TrackList,
-                &songs,
-                Small,
-            );
+    /// The chips for what Spotify has whole pages of: workouts, and the year's Wrapped while there is
+    /// one. The shell names them.
+    async fn page_chips(self: &Arc<Self>, session: &Session) -> Vec<Chip> {
+        let variables = json!({
+            "pagePagination": { "offset": 0, "limit": 10 },
+            "sectionPagination": { "offset": 0, "limit": 99 },
+            "browseEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+        });
+        let answer = self.spotify_or_none(session, "browseAll", variables).await;
+        let pages = answer.and_then(|json| spotify::parse_pages(&json).ok());
+        let pages = pages.unwrap_or_default();
+        let mut chips = Vec::new();
+        if pages.iter().any(|page| page.id == FITNESS) {
+            chips.push(Chip {
+                id: FITNESS.to_owned(),
+                name: String::new(),
+            });
         }
-        Ok(personal(Provider::Spotify, all))
+        // Wrapped is spread over a page for each kind of thing: "2026 in Music", "2026 in Podcasts".
+        let of_year: Vec<&str> = pages
+            .iter()
+            .filter(|page| page.id.starts_with(PAGE) && names_a_year(&page.name))
+            .map(|page| page.id.as_str())
+            .collect();
+        if !of_year.is_empty() {
+            chips.push(Chip {
+                id: of_year.join(","),
+                name: String::new(),
+            });
+        }
+        chips
     }
+
+    async fn spotify_pages(
+        self: &Arc<Self>,
+        session: &Session,
+        pages: &str,
+    ) -> Result<Feed, Failure> {
+        let pages = pages.split(',').map(|uri| {
+            let variables = json!({
+                "uri": uri,
+                "pagePagination": { "offset": 0, "limit": 20 },
+                "sectionPagination": { "offset": 0, "limit": 20 },
+                "browseEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+            });
+            async move { self.spotify(session, "browsePage", &variables).await }
+        });
+        let mut sections = Vec::new();
+        for answer in at_once(MOST_PAGES, pages).await {
+            if let Some(json) = answer? {
+                sections.extend(spotify::parse_page(&json)?);
+            }
+        }
+        Ok(Feed {
+            provider: Provider::Spotify,
+            notice: sections.is_empty().then_some(Notice::Unavailable),
+            sections,
+            is_personalized: false,
+            chips: Vec::new(),
+        })
+    }
+}
+
+/// Whether a title has a year in it, as "2026 in Music".
+fn names_a_year(title: &str) -> bool {
+    title
+        .split(|c: char| !c.is_ascii_digit())
+        .any(|number| number.len() == 4 && number.starts_with("20"))
 }
 
 type Shelf = (

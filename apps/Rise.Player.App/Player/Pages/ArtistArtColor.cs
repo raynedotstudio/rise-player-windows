@@ -17,23 +17,23 @@ internal static class ArtistArtColor
     // Light theme gets a pale tint of the colour with black text; dark theme gets a deep shade with white text.
     public static (Color Background, Color Text) ForTheme(Color source, bool lightTheme)
     {
-        var colours = ArtworkColours.ForPage(ToRgb(source), lightTheme);
+        var colours = ArtworkColours.ForPage(ToRgb(source), lightTheme, Look.Current.Tone);
         return (FromRgb(colours.Background), FromRgb(colours.Text));
     }
 
     /// <summary>
     /// What to tint a window with for the song playing: the shade a page would have, which the theme's text can be read
-    /// on. Null when there is no colour, or the user has turned the window's tint off.
+    /// on. Null when there is no colour.
     /// </summary>
     public static Color? WindowTint(Color? artwork, ElementTheme theme) =>
-        artwork is { } colour && PlayerSettingsStore.Instance.WindowGlazeEnabled ? ForTheme(colour, theme == ElementTheme.Light).Background : null;
+        artwork is { } colour ? ForTheme(colour, theme == ElementTheme.Light).Background : null;
 
     // Whether the artwork reads as light or dark.
     public static bool IsLight(Color color) => ArtworkColours.IsLight(ToRgb(color));
 
     // Light tint in light mode (dark text), dark tint in dark mode (light text).
     public static Color BackgroundTint(Color? source, bool lightTheme) =>
-        FromRgb(ArtworkColours.BarTint(source is { } color ? ToRgb(color) : null, lightTheme));
+        FromRgb(ArtworkColours.BarTint(source is { } color ? ToRgb(color) : null, lightTheme, Look.Current.Tone));
 
     internal static int ToRgb(Color color) => color.R << 16 | color.G << 8 | color.B;
 

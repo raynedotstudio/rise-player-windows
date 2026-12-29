@@ -65,7 +65,11 @@ internal static class CoverCollage
 
         var pictures = new ImageSource[covers.Count];
         for (var i = 0; i < covers.Count; i++)
-            pictures[i] = new BitmapImage(LibraryHubController.InSize(covers[i], decodePixelWidth)) { DecodePixelWidth = decodePixelWidth };
+        {
+            var picture = new BitmapImage { DecodePixelWidth = decodePixelWidth };
+            SmallCovers.Show(picture, covers[i], decodePixelWidth);
+            pictures[i] = picture;
+        }
 
         for (var i = 0; i < cellCount; i++)
         {

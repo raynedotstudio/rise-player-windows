@@ -152,13 +152,6 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         set { Write(SettingKey.PlayerAccentColour, value); AccentColourChanged?.Invoke(AccentColour); }
     }
 
-    public bool WindowGlazeEnabled
-    {
-        get => Bool(SettingKey.HubWindowGlazeEnabled);
-        set => Write(SettingKey.HubWindowGlazeEnabled, value);
-    }
-
-    // A whole percentage, whose limit keeps the glaze from covering the content completely.
     public int WindowGlazeOpacity
     {
         get => Int(SettingKey.HubWindowGlazeOpacity);
@@ -394,7 +387,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     {
         Try(change);
         Instance.Changed?.Invoke(key);
-        if (key is SettingKey.HubWindowGlazeEnabled or SettingKey.HubWindowGlazeOpacity) Instance.WindowGlazeChanged?.Invoke();
+        if (key == SettingKey.HubWindowGlazeOpacity) Instance.WindowGlazeChanged?.Invoke();
     }
 
     private static void LogFailure(Exception ex) => AppLog.Append(LogFile, ex.ToString());

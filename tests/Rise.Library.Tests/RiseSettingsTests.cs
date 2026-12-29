@@ -91,7 +91,7 @@ public sealed class RiseSettingsTests
         using var settings = RiseSettings.Open(FilePath, out _);
         var film = new RecentItem("C:\\film.mkv", "Film – ü", "", "", IsVideo: true);
         settings.RecentRecord(film);
-        var streamed = new RecentItem("applemusic://song/1", "Song", "Band", "Album", IsVideo: false, "https://a.example/1.jpg");
+        var streamed = new RecentItem("applemusic://song/1", "Streamed", "Band", "Album", IsVideo: false, "https://a.example/1.jpg");
         settings.RecentRecord(streamed);
         settings.RecentRecord(new RecentItem("cdda://1", "Track 1", "", "", IsVideo: false));
         settings.RecentRecord(new RecentItem("C:\\song.mp3", "", "Band", "Album", IsVideo: false));
@@ -99,6 +99,20 @@ public sealed class RiseSettingsTests
         settings.RecentClear("c:\\SONG.mp3");
         CollectionAssert.AreEqual(new[] { streamed, film }, settings.Recent());
         settings.RecentClear();
+        Assert.AreEqual(0, settings.Recent().Length);
+    }
+
+    [TestMethod]
+    public void RecentlyPlayed_ShowsASongFromSeveralPlacesOnce()
+    {
+        using var settings = RiseSettings.Open(FilePath, out _);
+        settings.RecentRecord(new RecentItem("applemusic://song/1", "Song", "Band", "Album", IsVideo: false));
+        settings.RecentRecord(new RecentItem("C:\\song.mp3", "Song", "Band", "Album", IsVideo: false));
+        Assert.AreEqual(1, settings.Recent().Length);
+        var shown = settings.Recent()[0];
+        Assert.AreEqual("C:\\song.mp3", shown.Path);
+        CollectionAssert.AreEqual(new[] { "applemusic://song/1" }, shown.Elsewhere);
+        settings.RecentClear("C:\\song.mp3");
         Assert.AreEqual(0, settings.Recent().Length);
     }
 }

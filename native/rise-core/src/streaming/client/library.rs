@@ -3,12 +3,13 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::net::Request;
 use super::{Answer, Client, Failure, SearchCategory};
 use crate::cd_metadata::{parse_disc_lookup, LookupRelease};
+use crate::playback::smart::song_key;
 use crate::playlists::service::PlaylistSong;
 use crate::streaming::apple::library as apple;
 use crate::streaming::apple::link::queue_path;
@@ -16,6 +17,7 @@ use crate::streaming::covers::{self, CoverSource};
 use crate::streaming::model::{Item, LibrarySong, Provider, Track};
 use crate::streaming::quality::single_file_of;
 use crate::streaming::spotify::home as spotify;
+use crate::tasks::at_once;
 use crate::text::encode_component;
 
 const MOST_SONGS: usize = 20_000;
@@ -31,6 +33,15 @@ pub struct CoverAnswer {
     /// Whether the service could be asked at all.
     pub answered: bool,
     pub cover: Option<String>,
+}
+
+/// What the services have as liked, or as favourites.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LikedSongs {
+    pub songs: Vec<PlaylistSong>,
+    /// The services that did not say, whose songs are then left as they were.
+    #[serde(default)]
+    pub unknown: Vec<Provider>,
 }
 
 fn as_liked(song: &LibrarySong) -> PlaylistSong {
@@ -108,31 +119,51 @@ impl Client {
         Ok(Some(songs))
     }
 
-    /// Every playlist in the library of the service the listener is signed in to; `None` when there
-    /// was no answer.
+    /// Every playlist in the libraries of the services the listener is signed in to; `None` when none
+    /// of them answered.
     pub async fn library_playlists(self: &Arc<Self>) -> Option<Vec<Item>> {
-        match self.signed_in_provider()? {
-            Provider::AppleMusic => self.apple_library_playlists().await,
-            Provider::Spotify => self.spotify_library_playlists().await,
-        }
+        let services = self.signed_in_providers().into_iter();
+        let lists = services.map(|provider| async move {
+            match provider {
+                Provider::AppleMusic => self.apple_library_playlists().await,
+                Provider::Spotify => self.spotify_library_playlists().await,
+            }
+        });
+        let lists: Vec<_> = at_once(usize::MAX, lists).await;
+        let mut lists = lists.into_iter().flatten().peekable();
+        lists.peek()?;
+        Some(lists.flatten().collect())
     }
 
-    /// The songs the listener has marked as liked on the service they are signed in to: Spotify's
-    /// Liked Songs, or Apple Music's favourites. None of them once signed out; `None` when that is not
-    /// known for now.
-    pub async fn liked_on_service(self: &Arc<Self>) -> Option<Vec<PlaylistSong>> {
-        match self.signed_in_provider() {
-            None => Some(Vec::new()),
-            // Spotify's library is its Liked Songs, which are here already.
-            Some(Provider::Spotify) => {
-                let songs = self.fused_songs()?;
-                Some(songs.songs.iter().map(as_liked).collect())
-            }
-            Some(Provider::AppleMusic) => {
-                let songs = self.apple_favourites().await?;
-                Some(songs.into_iter().filter_map(as_favourite).collect())
-            }
+    /// The songs the listener has marked as liked on the services they are signed in to: Spotify's
+    /// Liked Songs, and Apple Music's favourites. A song liked on both is there once.
+    pub async fn liked_on_services(self: &Arc<Self>) -> LikedSongs {
+        let mut liked = LikedSongs::default();
+        let mut known = HashSet::new();
+        for provider in self.signed_in_providers() {
+            let songs: Option<Vec<PlaylistSong>> = match provider {
+                // Spotify's library is its Liked Songs, which are here already.
+                Provider::Spotify => self
+                    .fused_songs_of(provider)
+                    .map(|songs| songs.songs.iter().map(as_liked).collect()),
+                Provider::AppleMusic => self
+                    .apple_favourites()
+                    .await
+                    .map(|songs| songs.into_iter().filter_map(as_favourite).collect()),
+            };
+            let Some(songs) = songs else {
+                liked.unknown.push(provider);
+                continue;
+            };
+            // Only the services are compared: one may well have a song twice.
+            let new: Vec<PlaylistSong> = songs
+                .into_iter()
+                .filter(|song| !known.contains(&song_key(&song.title, &song.artist)))
+                .collect();
+            known.extend(new.iter().map(|song| song_key(&song.title, &song.artist)));
+            liked.songs.extend(new);
         }
+        liked
     }
 
     async fn spotify_library_playlists(self: &Arc<Self>) -> Option<Vec<Item>> {

@@ -17,7 +17,7 @@ use crate::streaming::model::{Item, Origin, PlaylistDetails, Provider, Track};
 use crate::streaming::node::{read_or_default, Node};
 use crate::streaming::spotify::account::{self, Plan};
 use crate::streaming::spotify::{canvas, catalog, id_of, is_id, scripts, search, TRACK_PREFIX};
-use crate::tasks::{at_once, lock, Shared};
+use crate::tasks::{at_once, both, lock, Shared};
 use crate::text::{case_key, encode_component, filled, is_blank, owned};
 
 const QUERIES: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
@@ -30,8 +30,9 @@ const WEB_PLAYER: &str = "https://open.spotify.com/";
 
 const UNKNOWN_QUERY: &str = "PersistedQueryNotFound";
 
-/// The scripts that define the queries the main one does not: those of the search and artist pages.
-const PAGE_SCRIPTS: [&str; 2] = ["xpui-routes-search", "xpui-routes-artist"];
+/// The scripts that define the queries the main one does not: those of the search, artist and
+/// browse pages.
+const PAGE_SCRIPTS: [&str; 3] = ["xpui-routes-search", "xpui-routes-artist", "browse-v2"];
 
 /// The page is small; its script is several megabytes and defines the queries all through it.
 const MOST_PAGE_BYTES: usize = 2 * 1024 * 1024;
@@ -46,7 +47,10 @@ const ALBUM_SONGS: usize = 50;
 const MOST_MATCHED: usize = 25;
 const MATCHED_AT_ONCE: usize = 8;
 
-const HASHES: [(&str, &str); 13] = [
+/// The first songs, episodes or chapters of a list that is not an album.
+const LIST_SONGS: usize = 50;
+
+const HASHES: [(&str, &str); 19] = [
     (
         "profileAttributes",
         "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0",
@@ -98,6 +102,30 @@ const HASHES: [(&str, &str); 13] = [
     (
         "queryArtistRelatedVideos",
         "7c391a047143eff8a698121b8b55e92cdc2c862f92870f10899bd3ed7d1a9f01",
+    ),
+    (
+        "browseAll",
+        "dbd8b55e09a58afc52eab438bc228ba28fd72ac2f2148c6c26354980e4579001",
+    ),
+    (
+        "browsePage",
+        "b59fec47e2f28e739e0932e3213132c4feea2d7b0c931872d7d636e83f9d4796",
+    ),
+    (
+        "queryPodcastEpisodes",
+        "3539d746cf882f3909660de40b4ef472b3f5893a0761d617c282541de5d412c5",
+    ),
+    (
+        "queryBookChapters",
+        "8f342d1c624755901657fa65cbb80dd3bacbcca2f6d802f570ae3269d59a403e",
+    ),
+    (
+        "getEpisodeOrChapter",
+        "ba44ed60ac53e1dee63e6a9afd961ed14ecfd222fe5a1c0d8864172be1508266",
+    ),
+    (
+        "queryShowMetadataV2",
+        "7bf63b90dd8f0390e0973bf9ad40ee340732153ee45d942d251183aaa35d4714",
     ),
 ];
 
@@ -334,6 +362,17 @@ impl Client {
         let Some((kind, id)) = links::try_parse_spotify_url(url) else {
             return Resolution::failed(Problem::NotSupported);
         };
+        // Neither Apple Music nor the page for other sites has these as Spotify does.
+        if matches!(kind, SpotifyLinkKind::Show | SpotifyLinkKind::Episode) {
+            let tracks = self.linked_songs(kind, id).await;
+            return match tracks.is_empty() {
+                false => Resolution::of(tracks),
+                true if self.usable(Provider::Spotify).is_none() => {
+                    Resolution::failed(Problem::SignIn)
+                }
+                true => Resolution::failed(Problem::NoTracks),
+            };
+        }
         let mut tracks = self.linked_songs(kind, id).await;
         if tracks.is_empty() {
             tracks = self.embedded_songs(kind, id).await;
@@ -366,12 +405,35 @@ impl Client {
         let songs = match kind {
             SpotifyLinkKind::Album => self.spotify_album_songs(&session, id).await,
             SpotifyLinkKind::Playlist => self
-                .playlist_answer(&session, id, 50)
+                .playlist_answer(&session, id, LIST_SONGS)
                 .await
                 .map_or_else(Vec::new, |json| catalog::parse_playlist_songs(&json)),
+            SpotifyLinkKind::Show => self.show_songs(&session, id).await,
+            SpotifyLinkKind::Episode => {
+                let variables = json!({ "uri": format!("spotify:episode:{id}") });
+                let json = self
+                    .spotify_or_none(&session, "getEpisodeOrChapter", variables)
+                    .await;
+                let episode = json.and_then(|json| catalog::parse_episode(&json));
+                episode.into_iter().collect()
+            }
             SpotifyLinkKind::Track | SpotifyLinkKind::Artist => return Vec::new(),
         };
         songs.iter().map(Item::to_track).collect()
+    }
+
+    /// The episodes of a podcast or the chapters of an audiobook. Its link does not say which it is.
+    async fn show_songs(self: &Arc<Self>, session: &Session, id: &str) -> Vec<Item> {
+        let uri = format!("spotify:show:{id}");
+        let variables = json!({ "uri": uri, "offset": 0, "limit": LIST_SONGS });
+        let (episodes, chapters) = both(
+            self.spotify_or_none(session, "queryPodcastEpisodes", variables.clone()),
+            self.spotify_or_none(session, "queryBookChapters", variables),
+        )
+        .await;
+        let lists = [episodes, chapters].into_iter().flatten();
+        let mut lists = lists.map(|json| catalog::parse_episodes(&json));
+        lists.find(|list| !list.is_empty()).unwrap_or_default()
     }
 
     /// The songs the page made for other sites lists, which needs no sign-in.
@@ -381,6 +443,8 @@ impl Client {
             SpotifyLinkKind::Album => "album",
             SpotifyLinkKind::Artist => "artist",
             SpotifyLinkKind::Playlist => "playlist",
+            SpotifyLinkKind::Show => "show",
+            SpotifyLinkKind::Episode => "episode",
         };
         let url = format!("https://open.spotify.com/embed/{kind}/{id}");
         let html = self
@@ -447,10 +511,16 @@ impl Client {
         url: &str,
     ) -> Option<PlaylistDetails> {
         let (kind, id) = links::try_parse_spotify_url(url)?;
+        let session = self.usable(Provider::Spotify)?;
+        if kind == SpotifyLinkKind::Show {
+            let variables = json!({ "uri": format!("spotify:show:{id}") });
+            let query = "queryShowMetadataV2";
+            let json = self.spotify_or_none(&session, query, variables).await?;
+            return catalog::parse_show_details(&json);
+        }
         if kind != SpotifyLinkKind::Playlist {
             return None;
         }
-        let session = self.usable(Provider::Spotify)?;
         let json = self.playlist_answer(&session, id, 1).await?;
         catalog::parse_playlist_details(&json)
     }

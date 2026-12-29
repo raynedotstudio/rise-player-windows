@@ -140,7 +140,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware
     // Covers load for each album as its card is realised, so only visible albums decode art.
     private void OnAlbumContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (args.InRecycleQueue || !LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
+        if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
 
         Attach(entry);
         if (entry.Card.ArtLoaded) return;

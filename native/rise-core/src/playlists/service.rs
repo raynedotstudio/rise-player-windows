@@ -13,6 +13,8 @@ use crate::error::{CoreError, CoreResult};
 use crate::library::service::Library;
 use crate::media::source;
 use crate::settings::Store;
+use crate::streaming::client::LikedSongs;
+use crate::streaming::model::Provider;
 use crate::tasks::lock;
 use crate::text::same_ignoring_case;
 
@@ -328,9 +330,9 @@ impl<'a> Playlists<'a> {
         self.save_favourites(&kept, Vec::new())
     }
 
-    /// Makes the favourites have the songs a streaming service has as liked, besides the listener's
+    /// Makes the favourites have the songs the streaming services have as liked, besides the listener's
     /// own. A liked song the listener takes out stays out. Gives whether anything changed.
-    pub fn follow_favourites(&self, liked: Vec<PlaylistSong>) -> CoreResult<bool> {
+    pub fn follow_favourites(&self, liked: LikedSongs) -> CoreResult<bool> {
         let _changing = lock(&CHANGING);
         let file = self.folder.join(FOLLOWED);
         let before: Followed =
@@ -346,7 +348,22 @@ impl<'a> Playlists<'a> {
         let still_out = before.removed.iter().filter(|path| !here.contains(*path));
         now.removed.extend(still_out.cloned());
 
-        let wanted: HashSet<String> = liked.iter().map(|song| song.path.to_lowercase()).collect();
+        let LikedSongs {
+            songs: liked,
+            unknown,
+        } = liked;
+        let mut wanted: HashSet<String> =
+            liked.iter().map(|song| song.path.to_lowercase()).collect();
+        // A service that did not say may well have the same as before.
+        let is_unknown = |path: &str| {
+            let kinds = source::kinds_of(path);
+            unknown.iter().any(|provider| match provider {
+                Provider::AppleMusic => kinds & source::is::APPLE_MUSIC != 0,
+                Provider::Spotify => kinds & source::is::SPOTIFY != 0,
+            })
+        };
+        let of_unknown = paths.iter().filter(|path| is_unknown(path));
+        wanted.extend(of_unknown.map(|path| path.to_lowercase()));
         let is_stale = |path: &str| before.added.contains(path) && !wanted.contains(path);
         let count = paths.len();
         paths.retain(|path| !is_stale(&path.to_lowercase()));
@@ -785,8 +802,11 @@ mod tests {
             ..PlaylistSong::default()
         };
         let follow = |ids: &[&str]| {
-            let songs = ids.iter().map(|id| song(id)).collect();
-            playlists.follow_favourites(songs).expect("followed")
+            let liked = LikedSongs {
+                songs: ids.iter().map(|id| song(id)).collect(),
+                unknown: Vec::new(),
+            };
+            playlists.follow_favourites(liked).expect("followed")
         };
         let now = || {
             let paths = playlists.favourite_paths().expect("paths");

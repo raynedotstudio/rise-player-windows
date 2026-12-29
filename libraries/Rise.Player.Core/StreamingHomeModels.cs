@@ -120,4 +120,8 @@ public sealed record StreamingHomeFeed(
     StreamingProvider Provider,
     IReadOnlyList<StreamingHomeSection> Sections,
     bool IsPersonalized,
-    StreamingNotice? Notice = null);
+    StreamingNotice? Notice = null)
+{
+    /// <summary>What the whole of Spotify's Home can be narrowed to; empty for anything else.</summary>
+    public IReadOnlyList<StreamingChip> Chips { get; init; } = [];
+}

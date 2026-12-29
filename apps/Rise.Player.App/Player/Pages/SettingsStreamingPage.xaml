@@ -41,6 +41,12 @@
                             Command="{x:Bind StreamingServices.Spotify.ToggleAuthCommand}"
                             IsEnabled="{x:Bind StreamingServices.Spotify.CanToggleAuth, Mode=OneWay}" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_FirstService">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Streaming.FirstService">
+                            <ComboBoxItem Content="Apple Music" Tag="AppleMusic" />
+                            <ComboBoxItem Content="Spotify" Tag="Spotify" />
+                        </ComboBox>
+                    </controls:SettingsCard>
                     <controls:SettingsCard x:Uid="Settings_PlannedService" Header="YouTube Music" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.YouTubeMusic)}">
                         <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
                     </controls:SettingsCard>

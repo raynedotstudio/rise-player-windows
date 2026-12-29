@@ -1,6 +1,6 @@
 //! Songs, albums and playlists from the web player's `getTrack`, `getAlbum` and `fetchPlaylist`.
 
-use super::entity::{read_image, read_track, read_year};
+use super::entity::{read_episode, read_image, read_show, read_track, read_year};
 use super::id_of;
 use crate::streaming::model::{ArtistRef, CatalogAlbum, Item, Origin, PlaylistDetails, Provider};
 use crate::streaming::node::{read_or_default, Node};
@@ -62,6 +62,50 @@ pub fn parse_playlist_songs(json: &[u8]) -> Vec<Item> {
             .list("items")
             .filter_map(|item| read_track(item.path(&["itemV2", "data"]), ""))
             .collect()
+    })
+}
+
+/// The episodes of a podcast, or the chapters of an audiobook, in the order their page lists them.
+/// Those the listener may not hear have no name, and are left out.
+pub fn parse_episodes(json: &[u8]) -> Vec<Item> {
+    read_union(json, "podcastUnionV2", |show| {
+        let list = ["episodesV2", "chaptersV2"]
+            .iter()
+            .find_map(|name| show.object(name).present());
+        let Some(list) = list else { return Vec::new() };
+        let cover = read_image(show.object("coverArt"));
+        list.list("items")
+            .filter_map(|item| {
+                let entity = item.object("entity");
+                read_episode(entity.object("data"), entity.text("_uri"))
+            })
+            .map(|mut episode| {
+                if episode.album.is_empty() {
+                    show.text("name").clone_into(&mut episode.album);
+                    episode.subtitle.clone_from(&episode.album);
+                }
+                episode.artwork_url = episode.artwork_url.or_else(|| cover.clone());
+                episode
+            })
+            .collect()
+    })
+}
+
+/// One episode or chapter.
+pub fn parse_episode(json: &[u8]) -> Option<Item> {
+    read_union(json, "episodeUnionV2", |episode| read_episode(episode, ""))
+}
+
+/// What a podcast or an audiobook says about itself.
+pub fn parse_show_details(json: &[u8]) -> Option<PlaylistDetails> {
+    read_union(json, "podcastUnionV2", |show| {
+        let item = read_show(show, "")?;
+        Some(PlaylistDetails {
+            name: item.title,
+            curator: item.subtitle,
+            description: decode_html(&strip_tags(show.text("description"))),
+            artwork_url: item.artwork_url,
+        })
     })
 }
 

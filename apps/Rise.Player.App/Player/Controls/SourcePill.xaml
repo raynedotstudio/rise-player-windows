@@ -7,23 +7,23 @@
     Visibility="Collapsed">
 
     <!-- Made only for an item that has a logo: most cards do not, and every card has one of these.
-         The service's logo alone, with no chip or name. The logos are opaque shapes, so they read over any cover;
-         the hairline keeps a white logo visible on a white cover. -->
-    <Grid x:Name="Root" x:Load="False" Width="20" Height="20">
-        <Image x:Name="LogoImage" Stretch="Uniform" Visibility="Collapsed" />
-        <Border
-            x:Name="LogoEdge"
-            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            Visibility="Collapsed" />
-        <!-- A source with no logo of its own (another online address) gets a glyph on a small disc. -->
-        <Border
-            x:Name="OnlineDisc"
-            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            Visibility="Collapsed">
-            <FontIcon x:Name="OnlineIcon" Glyph="&#xE753;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+         The logos are opaque shapes, so they read over any cover; the hairline keeps a white logo visible on a white
+         cover. Each is made when the first item that needs it is shown. -->
+    <StackPanel x:Name="Root" x:Load="False" Orientation="Horizontal">
+        <Border x:Name="DeviceMark" x:Load="False" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
         </Border>
-    </Grid>
+        <Grid x:Name="AppleMusicMark" x:Load="False">
+            <Image x:Name="AppleMusicLogo" Stretch="Uniform" />
+            <Border BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1" />
+        </Grid>
+        <Grid x:Name="SpotifyMark" x:Load="False">
+            <Image x:Name="SpotifyLogo" Stretch="Uniform" />
+            <Border BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1" />
+        </Grid>
+        <!-- A source with no logo of its own (another online address) gets a glyph on a small disc. -->
+        <Border x:Name="OnlineMark" x:Load="False" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <FontIcon Glyph="&#xE753;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+        </Border>
+    </StackPanel>
 </UserControl>

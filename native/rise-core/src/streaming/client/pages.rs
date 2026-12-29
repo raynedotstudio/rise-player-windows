@@ -13,6 +13,7 @@ use url::Url;
 use super::net::Priority;
 use super::{is_same_name, Client};
 use crate::files;
+use crate::pictures;
 use crate::streaming::apple::itunes;
 use crate::streaming::apple::link::is_numeric;
 use crate::streaming::apple::page::{fill_template, parse_page, Page};
@@ -340,6 +341,60 @@ impl Client {
             Ok(client.keep_picture(&url, priority, file).await)
         });
         found.await.ok().flatten()
+    }
+
+    /// The file of a small copy of a cover, which fills a square of `pixels`. The cover is at a web
+    /// address or in a file, and the copy is kept in `folder`. A file that is small already is given
+    /// itself. `None` when the cover cannot be had.
+    pub async fn small_cover(
+        self: &Arc<Self>,
+        cover: &str,
+        pixels: u32,
+        folder: PathBuf,
+    ) -> Option<PathBuf> {
+        let client = Arc::clone(self);
+        let address = cover.to_owned();
+        let found = self
+            .small_covers
+            .get(format!("{pixels}|{cover}"), || async move {
+                Ok(client.make_small_cover(&address, pixels, &folder).await)
+            });
+        let file = found.await.ok().flatten()?;
+        if file.is_file() {
+            return Some(file);
+        }
+        // Cleared meanwhile, so it is made afresh the next time.
+        self.small_covers.remove(&format!("{pixels}|{cover}"));
+        None
+    }
+
+    async fn make_small_cover(&self, cover: &str, pixels: u32, folder: &Path) -> Option<PathBuf> {
+        let is_online = cover.starts_with("https://") || cover.starts_with("http://");
+        let key = if is_online {
+            cover.to_owned()
+        } else {
+            files::media_key(cover).ok()?
+        };
+        let key = files::name_for(&format!("{pixels}|{key}"));
+        let file = folder.join(format!("{key}.img"));
+        if file.is_file() {
+            return Some(file);
+        }
+        let picture = if is_online {
+            let picture = self.net.page(cover, Priority::Cover).await?;
+            (!picture.is_empty()).then_some(picture)?
+        } else {
+            fs::read(cover).ok()?
+        };
+        let small = {
+            let _place = self.shrinking.take().await;
+            pictures::small_copy(&picture, pixels)
+        };
+        if small.is_none() && !is_online {
+            return Some(PathBuf::from(cover));
+        }
+        files::write_whole(&file, &small.unwrap_or(picture)).ok()?;
+        Some(file)
     }
 
     /// Downloads a picture to a file.

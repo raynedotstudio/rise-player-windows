@@ -83,6 +83,7 @@ public static class LibraryContextMenu
         if (Allows(MediaActions.Play))
         {
             flyout.Items.Add(Item(Strings.Get(isSingle ? "Menu_Play.Text" : "Menu_PlayAll.Text"), Icons.Play, () => viewModel.Run(() => viewModel.OpenAsync(entry.Paths, scanFolder: false))));
+            if (isSong && entry.Elsewhere.Count > 0) flyout.Items.Add(PlayFromSubMenu(entry, viewModel));
             if (!isSingle) flyout.Items.Add(Item(Strings.Get("Menu_Shuffle.Text"), Icons.Shuffle, () => viewModel.Run(() => viewModel.OpenShuffledAsync(entry.Paths))));
             flyout.Items.Add(new MenuFlyoutSeparator());
         }
@@ -139,6 +140,27 @@ public static class LibraryContextMenu
         if (RemoveSubMenu(entry, actions, viewModel, xamlRoot, removeFromRecent) is { } remove) flyout.Items.Add(remove);
         RemoveRedundantSeparators(flyout);
         return flyout;
+    }
+
+    // A song that is in several places plays from the first of them unless another is chosen here.
+    private static MenuFlyoutSubItem PlayFromSubMenu(LibraryHubEntry entry, IContentHubHost viewModel)
+    {
+        var menu = new MenuFlyoutSubItem { Text = Strings.Get("Menu_PlayFrom"), Icon = MenuIcons.Create(Icons.Source) };
+        foreach (var path in entry.Paths.Concat(entry.Elsewhere))
+        {
+            var place = LibraryHubEntries.SourceOfPath(path);
+            StreamingProvider? service = place switch
+            {
+                LibraryItemSource.AppleMusic => StreamingProvider.AppleMusic,
+                LibraryItemSource.Spotify => StreamingProvider.Spotify,
+                _ => null,
+            };
+            void Play() => viewModel.Run(() => viewModel.OpenAsync([path], scanFolder: false));
+            menu.Items.Add(service is { } provider
+                ? ServiceItem(StreamingProviderNames.Of(provider), StreamingLogos.For(provider), Play)
+                : Item(LibraryGroups.SourceKey(place), Icons.Device, Play));
+        }
+        return menu;
     }
 
     // Drops separators that lead or end the menu or follow another separator, left where optional items were skipped.

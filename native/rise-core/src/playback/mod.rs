@@ -24,7 +24,7 @@ pub mod web;
 
 pub use gathering::Gathered;
 pub use queue::{PlaybackQueue, QueueSnapshot};
-pub use session::{RecentItem, RecentList, ResumeStart, ResumeUpdate, TrackEndAction};
+pub use session::{RecentEntry, RecentItem, RecentList, ResumeStart, ResumeUpdate, TrackEndAction};
 
 use serde::{Deserialize, Serialize};
 

@@ -12,10 +12,13 @@ midly.workspace = true
 rustysynth.workspace = true
 claxon.workspace = true
 flate2.workspace = true
+image-webp.workspace = true
+jpeg-encoder.workspace = true
 lofty.workspace = true
 memchr.workspace = true
 notify.workspace = true
 percent-encoding.workspace = true
+png.workspace = true
 quick-xml.workspace = true
 rayon.workspace = true
 regex.workspace = true
@@ -29,6 +32,7 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 walkdir.workspace = true
+zune-jpeg.workspace = true
 
 [lints]
 workspace = true

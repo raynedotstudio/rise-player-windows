@@ -40,12 +40,15 @@ public sealed class LibraryHubController
     private volatile bool isOutOfDate;
     private bool descending;
     private LibraryGrouping grouping;
+    private bool groupsDescend;
     private bool isEmpty = true;
     private Dictionary<LibrarySortField, string> sortLabels = new();
     private readonly Dictionary<LibrarySortField, RadioMenuFlyoutItem> sortItems = new();
     private RadioMenuFlyoutItem? ascendingItem;
     private RadioMenuFlyoutItem? descendingItem;
     private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
+    private RadioMenuFlyoutItem? groupAscendingItem;
+    private RadioMenuFlyoutItem? groupDescendingItem;
     private LibraryFilterMenu? filter;
     private ContentUnavailableView? noMatches;
     private IReadOnlyList<LibraryHubEntry> entries = Array.Empty<LibraryHubEntry>();
@@ -77,6 +80,7 @@ public sealed class LibraryHubController
         sortField = HubViews.Get($"{kind}.Sort", defaultSort);
         descending = HubViews.IsOn($"{kind}.Descending", false);
         grouping = HubViews.Get($"{kind}.Group", defaultGrouped ? LibraryGroups.Of(sortField) : LibraryGrouping.None);
+        groupsDescend = HubViews.IsOn($"{kind}.GroupDescending", GroupsStartDescending(grouping));
         this.zoom = zoom;
         this.zoomedIn = zoomedIn;
         this.zoomedOut = zoomedOut;
@@ -150,20 +154,34 @@ public sealed class LibraryHubController
         foreach (var (label, field) in fields) Add(label, LibraryGroups.Of(field));
         if (fields.Any(field => field.Field == LibrarySortField.Year)) Add(Strings.Get("Hub_Filter_Decade"), LibraryGrouping.Decade);
         if (kind != LibraryHubKind.Videos) Add(Strings.Get("Hub_Source"), LibraryGrouping.Source);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        groupAscendingItem = Direction("Hub_Sort_Ascending", false);
+        groupDescendingItem = Direction("Hub_Sort_Descending", true);
         return menu;
+
+        RadioMenuFlyoutItem Direction(string text, bool isDescending)
+        {
+            var item = new RadioMenuFlyoutItem { Text = Strings.Get(text), GroupName = $"GroupDirection_{kind}", IsChecked = groupsDescend == isDescending };
+            item.Click += (_, _) => SetGrouping(grouping, isDescending);
+            menu.Items.Add(item);
+            return item;
+        }
 
         void Add(string text, LibraryGrouping by)
         {
             var item = new RadioMenuFlyoutItem { Text = text, GroupName = $"GroupBy_{kind}", IsChecked = by == grouping };
-            item.Click += (_, _) => SetGrouping(by);
+            item.Click += (_, _) => SetGrouping(by, GroupsStartDescending(by));
             menu.Items.Add(item);
             groupItems[by] = item;
         }
     }
 
+    // Groups that are ranges of the sorted list start out going the same way as the list.
+    private bool GroupsStartDescending(LibraryGrouping by) => by == LibraryGroups.Of(sortField) ? descending : LibraryGroups.StartsDescending(by);
+
     // While all there is comes from this device, there is one source and nothing to group by it.
     private LibraryGrouping Grouping =>
-        grouping == LibraryGrouping.Source && StreamingLibraryStore.ActiveProvider is null ? LibraryGrouping.None : grouping;
+        grouping == LibraryGrouping.Source && StreamingLibraryStore.Providers.Count == 0 ? LibraryGrouping.None : grouping;
 
     private void SyncSortMenu()
     {
@@ -171,8 +189,10 @@ public sealed class LibraryHubController
         if (ascendingItem is not null) ascendingItem.IsChecked = !descending;
         if (descendingItem is not null) descendingItem.IsChecked = descending;
         foreach (var (by, item) in groupItems) item.IsChecked = by == Grouping;
+        if (groupAscendingItem is not null) (groupAscendingItem.IsChecked, groupAscendingItem.IsEnabled) = (!groupsDescend, Grouping != LibraryGrouping.None);
+        if (groupDescendingItem is not null) (groupDescendingItem.IsChecked, groupDescendingItem.IsEnabled) = (groupsDescend, Grouping != LibraryGrouping.None);
         if (groupItems.TryGetValue(LibraryGrouping.Source, out var bySource))
-            bySource.Visibility = (StreamingLibraryStore.ActiveProvider is not null).ToVisibility();
+            bySource.Visibility = (StreamingLibraryStore.Providers.Count > 0).ToVisibility();
     }
 
     // Adds Small / Medium / Large radio options to a View menu and keeps them in sync with the current size.
@@ -240,12 +260,20 @@ public sealed class LibraryHubController
     public void ShowContextMenu(RightTappedRoutedEventArgs e, UIElement anchor, LibraryHubKind menuKind, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist) =>
         LibraryContextMenu.Show(e, anchor, menuKind, viewModel, showAlbum, showArtist);
 
-    // Wires a detail page to theme and adaptive-colour changes, and removes the settings hook when the page unloads.
-    internal static void TrackPageTheme(FrameworkElement page, IPlayerSettings settings, TypedEventHandler<FrameworkElement, object> onThemeChanged, Action<bool> onAdaptiveChanged)
+    // Wires a detail page to theme, look and adaptive-colour changes, and removes the settings hooks when the page unloads.
+    internal static void TrackPageTheme(FrameworkElement page, IPlayerSettings settings, TypedEventHandler<FrameworkElement, object> onThemeChanged,
+        Action<bool> onAdaptiveChanged, Action onLookChanged)
     {
         page.ActualThemeChanged += onThemeChanged;
         settings.AdaptiveAppThemeChanged += onAdaptiveChanged;
-        page.Unloaded += (_, _) => settings.AdaptiveAppThemeChanged -= onAdaptiveChanged;
+        Look.Current.PropertyChanged += OnLook;
+        page.Unloaded += (_, _) =>
+        {
+            settings.AdaptiveAppThemeChanged -= onAdaptiveChanged;
+            Look.Current.PropertyChanged -= OnLook;
+        };
+
+        void OnLook(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => page.DispatcherQueue.TryEnqueue(() => onLookChanged());
     }
 
     // Resolves TextFillColorPrimaryBrush for the given theme from MergedDictionaries so runtime theme switches update text colour.
@@ -365,7 +393,8 @@ public sealed class LibraryHubController
     // returns true only in the phase where the card's content should be loaded.
     public static bool PrepareCard(ContainerContentChangingEventArgs args)
     {
-        if (args.Phase != 0) return false;
+        CardCovers.Follow(args);
+        if (args.InRecycleQueue || args.Phase != 0) return false;
         if (args.ItemContainer is { Tag: null } container)
         {
             container.Tag = true;
@@ -384,6 +413,7 @@ public sealed class LibraryHubController
     private static void ApplyCover(LibraryCardState card, Uri uri, int decodeWidth, bool mayRetry)
     {
         var picture = ToBitmap(uri, decodeWidth);
+        card.Picture = (uri, decodeWidth);
         card.Cover = picture;
         card.PlaceholderVisibility = Visibility.Collapsed;
         if (picture.PixelWidth > 0) return;
@@ -392,6 +422,7 @@ public sealed class LibraryHubController
         picture.ImageFailed += async (_, _) =>
         {
             if (!ReferenceEquals(card.Cover, picture)) return;
+            card.Picture = null;
             card.Cover = null;
             card.PlaceholderVisibility = card.ArtVisibility;
             card.ArtLoaded = false;
@@ -405,7 +436,7 @@ public sealed class LibraryHubController
 
     // Covers that left the screen are kept for going back to them. A card's takes twenty times the memory of a row's, so
     // what counts is how many pixels they have together. Each pixel is 4 bytes.
-    private const long MaxCachedPixels = 6_000_000;
+    private const long MaxCachedPixels = 4_000_000;
     private static long cachedPixels;
     private static readonly Dictionary<(string Uri, int Width), BitmapImage> BitmapCache = new();
     private static readonly LinkedList<(string Uri, int Width)> BitmapOrder = new();
@@ -425,7 +456,9 @@ public sealed class LibraryHubController
     internal static bool HasBitmap(Uri uri, int decodeWidth) => BitmapCache.ContainsKey((uri.AbsoluteUri, decodeWidth));
 
     /// <summary>A service's cover in the size it is shown in, which takes far less to fetch and to decode than the full one.</summary>
-    internal static Uri InSize(Uri uri, int width) => CoverSizes.Fit(uri, (int)Math.Ceiling(width * GetDpiForWindow(App.CurrentWindowHandle) / 96d));
+    internal static Uri InSize(Uri uri, int width) => CoverSizes.Fit(uri, PixelsAcross(width));
+
+    internal static int PixelsAcross(int width) => (int)Math.Ceiling(width * GetDpiForWindow(App.CurrentWindowHandle) / 96d);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetDpiForWindow(IntPtr window);
@@ -441,13 +474,13 @@ public sealed class LibraryHubController
         {
             DecodePixelType = DecodePixelType.Logical,
             DecodePixelWidth = decodeWidth,
-            UriSource = InSize(uri, decodeWidth),
         };
         // A failed picture stays failed, so keeping it would leave the cover blank until the app is next started.
         bitmap.ImageFailed += (_, _) =>
         {
             if (BitmapCache.TryGetValue(key, out var kept) && ReferenceEquals(kept, bitmap)) Forget(key);
         };
+        SmallCovers.Show(bitmap, uri, decodeWidth);
         BitmapCache[key] = bitmap;
         BitmapOrder.AddLast(key);
         cachedPixels += PixelsOf(decodeWidth);
@@ -462,10 +495,13 @@ public sealed class LibraryHubController
         cachedPixels -= PixelsOf(key.Width);
     }
 
+    // However small, a picture takes the room of about this many pixels besides its own.
+    private const long PixelsBesides = 8192;
+
     private static long PixelsOf(int width)
     {
-        var side = width * (long)GetDpiForWindow(App.CurrentWindowHandle) / 96;
-        return side * side;
+        long side = PixelsAcross(width);
+        return side * side + PixelsBesides;
     }
 
     // Fades a card's play button in while the pointer is over the card.
@@ -479,7 +515,9 @@ public sealed class LibraryHubController
     // Fades the PlayButton inside a card in or out. Used by hover handlers that are wired in XAML.
     public static void SetPlayButtonOpacity(object? card, double opacity)
     {
-        if (card is not DependencyObject root || FindPlayButton(root) is not { } play) return;
+        if (card is not DependencyObject root) return;
+        if (opacity > 0.5 && (card as ContentControl)?.Content is LibraryHubEntry entry) entry.Card.HasPlayButton = true;
+        if (FindPlayButton(root) is not { } play) return;
         if (opacity > 0.5) HoverAnimation.FadeIn(play);
         else HoverAnimation.FadeOut(play);
     }
@@ -497,21 +535,27 @@ public sealed class LibraryHubController
 
     private void SetSort(LibrarySortField field, bool isDescending)
     {
-        // Groups that are ranges of the sorted list stay so.
-        if (grouping == LibraryGroups.Of(sortField)) grouping = LibraryGroups.Of(field);
+        // Groups that are ranges of the sorted list stay so, and go the same way.
+        if (grouping == LibraryGroups.Of(sortField)) (grouping, groupsDescend) = (LibraryGroups.Of(field), isDescending);
         sortField = field;
         descending = isDescending;
         HubViews.Set($"{kind}.Sort", sortField);
         HubViews.Set($"{kind}.Descending", descending);
-        HubViews.Set($"{kind}.Group", grouping);
+        KeepGrouping();
         SyncSortMenu();
         Refresh();
     }
 
-    private void SetGrouping(LibraryGrouping by)
+    private void KeepGrouping()
     {
-        grouping = by;
         HubViews.Set($"{kind}.Group", grouping);
+        HubViews.Set($"{kind}.GroupDescending", groupsDescend);
+    }
+
+    private void SetGrouping(LibraryGrouping by, bool isDescending)
+    {
+        (grouping, groupsDescend) = (by, isDescending);
+        KeepGrouping();
         SyncSortMenu();
         Refresh();
     }
@@ -530,10 +574,10 @@ public sealed class LibraryHubController
         zoom.CanChangeViews = by != LibraryGrouping.None;
         if (by != LibraryGrouping.None)
         {
-            var groups = LibraryGroups.Build(entries, by, kind, followsSort: by == LibraryGroups.Of(sortField));
+            var groups = LibraryGroups.Build(entries, by, kind, groupsDescend);
             var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
             zoomedIn.ItemsSource = source.View;
-            zoomedOut.ItemsSource = by == LibraryGrouping.Title ? AlphabetGroups(groups) : groups;
+            zoomedOut.ItemsSource = by == LibraryGrouping.Title ? AlphabetGroups(groups, groupsDescend) : groups;
         }
         else
         {
@@ -548,9 +592,10 @@ public sealed class LibraryHubController
     }
 
     // &, # then A-Z for the title sort. Letters with no items are kept so they can be shown disabled.
-    private static List<LibraryHubGroup> AlphabetGroups(List<LibraryHubGroup> groups)
+    private static List<LibraryHubGroup> AlphabetGroups(List<LibraryHubGroup> groups, bool isDescending)
     {
         var keys = new[] { "&", "#" }.Concat(Enumerable.Range('A', 26).Select(c => ((char)c).ToString())).ToList();
+        if (isDescending) keys.Reverse();
         return keys
             .Select(key => groups.FirstOrDefault(g => string.Equals(g.Key, key, StringComparison.OrdinalIgnoreCase))
                 ?? new LibraryHubGroup(key, Array.Empty<LibraryHubEntry>()) { IsEmpty = true })

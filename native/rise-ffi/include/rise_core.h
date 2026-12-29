@@ -275,7 +275,7 @@ typedef struct RiseSink RiseSink;
 typedef struct RiseVideoLoop RiseVideoLoop;
 
 // A visualiser. Opaque to callers.
-typedef struct RiseVisualiser RiseVisualiser;
+typedef struct RiseVisual RiseVisual;
 
 // Bytes allocated by Rust and handed to the caller, who must release them with
 // `rise_buffer_free`. Text is UTF-8 without a terminator; `data` is null when `len` is 0.
@@ -489,8 +489,9 @@ void rise_hub_catalog_close(RiseHubCatalog *catalog);
 
 // Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 // trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-// isVideo, artworkUrl?}`. `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
-// source?, filter?}}`, where a source is `local|streaming` and a filter `{among?, genre?, decade?,
+// elsewhere?, isVideo, artworkUrl?}`, where `elsewhere` has the song's copies in other places.
+// `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
+// source?, filter?}}`, where a source is `local|streaming|appleMusic|spotify` and a filter `{among?, genre?, decade?,
 // addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
 // kind `songs|albums|artists|videos` and sort `title|album|artist|genre|trackCount|year|created|
 // modified|length`. Without a sort entries keep index order.
@@ -1234,43 +1235,43 @@ RiseStatus rise_video_loop_next(const RiseVideoLoop *video,
                                 size_t len,
                                 int64_t *out_time_ms);
 
-// Makes a visualiser, to be released with `rise_visualiser_close`.
+// Makes a visualiser, to be released with `rise_visual_close`. It takes a moment, so not on the
+// thread of the page. `out_surface` is what the page is to show: on Windows an `IDXGISwapChain1`,
+// which is only borrowed and has to be off the page before the visualiser is released.
 //
 // # Safety
-// `out` must be writable.
-RiseStatus rise_visualiser_open(RiseVisualiser **out);
+// `out` and `out_surface` must be writable.
+RiseStatus rise_visual_open(RiseVisual **out, void **out_surface);
 
-// Releases a visualiser. Null is ignored.
+// Releases a visualiser, after waiting for the frame it is drawing. Null is ignored.
 //
 // # Safety
-// `visualiser` must be null or a handle from `rise_visualiser_open` that no other call is using
-// and that is not used again.
-void rise_visualiser_close(RiseVisualiser *visualiser);
+// `visual` must be null or a handle from `rise_visual_open` that no other call is using and that is
+// not used again.
+void rise_visual_close(RiseVisual *visual);
 
-// Changes how it draws. `changes_json` may have `transparentBackground`, `usePalette`, `palette`
-// (a list of `0xRRGGBB`), `preset` (a path, or empty for none) and `reload`.
+// Changes what it draws. `changes_json` may have `effect`, `transparentBackground`, `usePalette`,
+// `palette` (a list of `0xRRGGBB`), `preset` (a path, or empty for none), `reload`, `isPlaying` and
+// `isShown`. It is done for the next frame.
 //
 // # Safety
-// `visualiser` must be a live handle and `changes_json` a valid string.
-RiseStatus rise_visualiser_change(const RiseVisualiser *visualiser, const char *changes_json);
+// `visual` must be a live handle and `changes_json` a valid string.
+RiseStatus rise_visual_change(const RiseVisual *visual, const char *changes_json);
 
-// Draws the next frame of `effect` into `output`: 640 by 360 pixels, tightly packed BGRA.
-// `frequencies` is a BGRA picture of the frequencies, with `stride` bytes to a row. Writes how many
-// bytes were drawn, 0 when the effect is not one the visualiser draws or `output` is too small.
+// Tells it how large it is on the page, and how many of the screen's pixels are in one of the page's.
 //
 // # Safety
-// `visualiser` must be a live handle, `effect` a valid string, `frequencies` valid for
-// `frequencies_len` bytes, `output` for `output_len`, and `out_drawn` writable.
-RiseStatus rise_visualiser_draw(const RiseVisualiser *visualiser,
-                                const char *effect,
-                                const uint8_t *frequencies,
-                                size_t frequencies_len,
-                                size_t width,
-                                size_t height,
-                                size_t stride,
-                                uint8_t *output,
-                                size_t output_len,
-                                size_t *out_drawn);
+// `visual` must be a live handle.
+RiseStatus rise_visual_resize(const RiseVisual *visual,
+                              float width,
+                              float height,
+                              float scale);
+
+// How many frames have been shown.
+//
+// # Safety
+// `visual` must be null or a live handle.
+uint64_t rise_visual_frames(const RiseVisual *visual);
 
 // Writes what the player of `service`, a `RiseWebService`, is doing now. The position goes on
 // between the player's own reports, but only while there is sound.

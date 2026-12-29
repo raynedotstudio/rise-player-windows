@@ -31,8 +31,8 @@ public sealed partial class PlayerViewModel
             case "nextChapter" when HasChapters: SeekToChapter(1); return true;
             case "shuffle" when CanShuffle: ToggleShuffleCommand.Execute(null); return true;
             case "repeat" when CanRepeat: ToggleRepeatCommand.Execute(null); return true;
-            case "slower" when CanUseAdvanced: StepSpeed(-1); return true;
-            case "faster" when CanUseAdvanced: StepSpeed(1); return true;
+            case "slower" when CanChangeSpeed: StepSpeed(-1); return true;
+            case "faster" when CanChangeSpeed: StepSpeed(1); return true;
             case "volumeUp" when HasMedia: Volume = Math.Clamp(Volume + VolumeStep, 0, 100); return true;
             case "volumeDown" when HasMedia: Volume = Math.Clamp(Volume - VolumeStep, 0, 100); return true;
             case "mute" when HasMedia: ToggleMuteCommand.Execute(null); return true;

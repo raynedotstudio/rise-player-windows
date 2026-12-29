@@ -19,7 +19,7 @@ namespace Rise.App.Player;
 /// (<see cref="RisePlayer"/>); this adds what is particular to Windows: the Direct3D picture, artwork,
 /// and looking up a stream's address.
 /// </summary>
-public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisationPlaybackService, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService, ICrossfadePlayback, ISmartVolumePlayback
+public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService, ICrossfadePlayback, ISmartVolumePlayback
 {
     private const string DefaultTracks = "mpv audio/video tracks";
 
@@ -34,7 +34,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     private CancellationTokenSource? openCancellation;
     private volatile int renderWidth = 640;
     private volatile int renderHeight = 480;
-    internal AudioVisualisation RenderVisualisation { get; private set; }
     // Only made for the first thing it plays (see RendererCreated).
     private RisePlayer? player;
     private IntPtr renderContext;
@@ -288,8 +287,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
     }
 
     /// <summary>
-    /// The renderer exists. It takes tens of megabytes, so it is only there while something with a picture is open: a
-    /// video, or the spectrum a visualiser draws from. Comes on any thread, and handlers must not wait for another one.
+    /// The renderer exists. It takes tens of megabytes, so it is only there while a video is open. Comes on any thread, and
+    /// handlers must not wait for another one.
     /// </summary>
     internal event EventHandler? RendererCreated;
 
@@ -440,7 +439,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         height = renderHeight;
     }
 
-    public Task<MediaProperties> OpenAsync(string path) => OpenAsync(path, AudioVisualisation.AlbumArt);
+    public Task<MediaProperties> OpenAsync(string path) => OpenAsync(path, 0);
 
     // Creates libmpv ahead of the first open, so the first file does not pay for initialisation.
     public void WarmUp() => Task.Run(() =>
@@ -456,9 +455,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         catch (Exception ex) { Debug.WriteLine(ex); }
     });
 
-    public async Task<MediaProperties> OpenAsync(string path, AudioVisualisation visualisation, long position = 0, bool paused = false)
+    public async Task<MediaProperties> OpenAsync(string path, long position, bool paused = false)
     {
-        if (!Enum.IsDefined(visualisation)) throw new ArgumentOutOfRangeException(nameof(visualisation));
         if (!MediaSource.IsSupported(path) || MediaSource.PlaysInService(path)) throw new NotSupportedException("Unsupported media source.");
         if (MediaSource.IsStream(path)) path = MediaSource.ValidateStream(path);
         var request = Interlocked.Increment(ref openRequest);
@@ -470,7 +468,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
             // Stream resolution runs before the open gate, so it overlaps the previous track's
             // load and a newer open cancels it instead of waiting behind it.
             var source = MediaSource.IsStream(path) ? await PrepareStreamAsync(path, cancellation.Token).ConfigureAwait(false) : null;
-            return await Task.Run(() => Open(path, source, request, visualisation, position, paused)).ConfigureAwait(false);
+            return await Task.Run(() => Open(path, source, request, position, paused)).ConfigureAwait(false);
         }
         finally
         {
@@ -510,7 +508,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         return new PreparedStream(resolved.MediaUrl, resolved.RefererUrl, null);
     }
 
-    private MediaProperties Open(string path, PreparedStream? source, int request, AudioVisualisation visualisation, long position, bool paused)
+    private MediaProperties Open(string path, PreparedStream? source, int request, long position, bool paused)
     {
         // An open that had not begun to load when it was cancelled is cancelled again.
         while (!openGate.Wait(100)) CancelLoad(request);
@@ -518,7 +516,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             // A newer open arrived while this one waited: leave the player to it.
             if (!IsNewest(request)) throw new OperationCanceledException("Playback load was superseded.");
-            var opened = OpenCore(path, source, visualisation, position, paused);
+            var opened = OpenCore(path, source, position, paused);
             ReadState();
             return opened;
         }
@@ -533,7 +531,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         finally { openGate.Release(); }
     }
 
-    private MediaProperties OpenCore(string path, PreparedStream? source, AudioVisualisation visualisation, long position, bool paused)
+    private MediaProperties OpenCore(string path, PreparedStream? source, long position, bool paused)
     {
         var stream = MediaSource.IsStream(path);
         var file = stream || MediaSource.IsDisc(path) ? null : new FileInfo(path);
@@ -545,7 +543,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         var item = PlaybackPlan.ItemOf(file?.FullName ?? path);
         var request = Describe(file?.FullName ?? path, item, source) with
         {
-            Spectrum = visualisation != AudioVisualisation.AlbumArt,
             PositionMs = position,
             Paused = paused,
             Quality = QualityLimit,
@@ -569,9 +566,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             ThrowIfDisposed();
             engine = EnsurePlayer();
-            RenderVisualisation = isVideo || kind == RiseMediaKind.Stream ? AudioVisualisation.AlbumArt : visualisation;
             // A stream has to be opened to know whether it has a picture.
-            if (isVideo || kind == RiseMediaKind.Stream || visualisation != AudioVisualisation.AlbumArt) EnsureRenderer(engine);
+            if (isVideo || kind == RiseMediaKind.Stream) EnsureRenderer(engine);
             else ReleaseRenderer();
             // Before the first frame, so it never shows flat.
             SetSphericalView(sphere is { } layout ? SphericalView.Front(layout) : null);
@@ -610,11 +606,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IVisualisat
         {
             isVideo = loaded.Features.Video > 0;
             if (!isVideo)
-            {
-                RenderVisualisation = visualisation;
-                if (visualisation == AudioVisualisation.AlbumArt)
-                    lock (gate) ReleaseRenderer();
-            }
+                lock (gate) ReleaseRenderer();
         }
         var known = loaded.Metadata;
         return new MediaProperties(request.Path,

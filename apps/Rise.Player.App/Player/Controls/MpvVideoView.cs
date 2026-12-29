@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Rise.App.Player.Extensions;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -30,7 +29,6 @@ public partial class MpvVideoView : UserControl, IDisposable
     // Null until mpv has started.
     private MpvPlaybackService? playback;
     private volatile GpuPresentSurface? presentSurface;
-    private GpuReadbackTarget? readbackTarget;
     private bool presentingOnGpu;
     private Thread? gpuRenderThread;
     private DispatcherQueue? uiDispatcher;
@@ -39,27 +37,17 @@ public partial class MpvVideoView : UserControl, IDisposable
     private byte[] nativeFrame = Array.Empty<byte>();
     private byte[] bitmapFrame = Array.Empty<byte>();
     private GCHandle frameHandle;
-    private byte[] classicFrame = Array.Empty<byte>();
-    private GCHandle classicHandle;
     private int width;
     private int height;
     private int stride;
     private bool disposed;
     private WriteableBitmap? bitmap;
-    private string? lastEffectId;
-    private bool usesFrequencyData;
-    private int classicOutputWidth;
-    private int classicOutputHeight;
 
     internal long PresentedFrames { get; private set; }
     private long gpuFrames;
     /// <summary>Counts the pictures shown, whichever way they are drawn.</summary>
     internal long ShownFrames => PresentedFrames + Interlocked.Read(ref gpuFrames);
     internal double RenderMilliseconds { get; private set; }
-
-    public static readonly DependencyProperty FillWindowProperty = DependencyProperty.Register(
-        nameof(FillWindow), typeof(bool), typeof(MpvVideoView), new PropertyMetadata(false,
-            (sender, args) => ((MpvVideoView)sender).UpdateStretch()));
 
     public static readonly DependencyProperty FitModeProperty = DependencyProperty.Register(
         nameof(FitMode), typeof(VideoFitMode), typeof(MpvVideoView), new PropertyMetadata(VideoFitMode.Fit,
@@ -75,24 +63,17 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         image.Stretch = Stretch.Fill;
         UpdateImageLayout();
-        playback?.ApplyVideoFit(FillWindow ? VideoFitMode.Fill : FitMode);
+        playback?.ApplyVideoFit(FitMode);
     }
 
     private void UpdateImageLayout()
     {
-        var mode = FillWindow ? VideoFitMode.Fill : FitMode;
         var (targetWidth, targetHeight) = VideoLayout.GetSize(ActualWidth, ActualHeight,
-            bitmap?.PixelWidth ?? ActualWidth, bitmap?.PixelHeight ?? ActualHeight, mode);
+            bitmap?.PixelWidth ?? ActualWidth, bitmap?.PixelHeight ?? ActualHeight, FitMode);
         image.Width = targetWidth;
         image.Height = targetHeight;
         Canvas.SetLeft(image, (ActualWidth - targetWidth) / 2);
         Canvas.SetTop(image, (ActualHeight - targetHeight) / 2);
-    }
-
-    public bool FillWindow
-    {
-        get => (bool)GetValue(FillWindowProperty);
-        set => SetValue(FillWindowProperty, value);
     }
 
     public MpvVideoView()
@@ -159,17 +140,13 @@ public partial class MpvVideoView : UserControl, IDisposable
         playback = null;
         presentSurface?.Dispose();
         presentSurface = null;
-        readbackTarget?.Dispose();
-        readbackTarget = null;
         image.Source = null;
         bitmapStream?.Dispose();
         bitmapStream = null;
         bitmap = null;
         if (frameHandle.IsAllocated) frameHandle.Free();
-        if (classicHandle.IsAllocated) classicHandle.Free();
-        nativeFrame = bitmapFrame = classicFrame = [];
+        nativeFrame = bitmapFrame = [];
         width = height = 0;
-        lastEffectId = null;
     }
 
     private void StartRendering(MpvPlaybackService service)
@@ -179,7 +156,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         playback = service;
         renderTimer.Interval = TimeSpan.FromMilliseconds(service.RendersOnGpu ? 16 : 33);
         UpdatePresentSurface();
-        service.ApplyVideoFit(FillWindow ? VideoFitMode.Fill : FitMode);
+        service.ApplyVideoFit(FitMode);
         StartGpuRenderThread();
         UpdateRenderTimer();
     }
@@ -275,26 +252,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         {
             service.GetRenderSize(out var renderWidth, out var renderHeight);
             if (renderWidth <= 0 || renderHeight <= 0) return;
-            var effectId = service.RenderVisualisation.ToString();
-            if (!string.Equals(effectId, lastEffectId, StringComparison.Ordinal) || (!usesFrequencyData && FrameRendererFacade.IsAvailable))
-            {
-                if (FrameRendererFacade.IsAvailable)
-                {
-                    lastEffectId = effectId;
-                    usesFrequencyData = FrameRendererFacade.UsesFrequencyData(effectId);
-                    if (usesFrequencyData)
-                    {
-                        classicOutputWidth = FrameRendererFacade.OutputWidth;
-                        classicOutputHeight = FrameRendererFacade.OutputHeight;
-                    }
-                }
-                else
-                {
-                    usesFrequencyData = false;
-                }
-            }
-            var classic = usesFrequencyData;
-            if (service.RendersOnGpu && !classic)
+            if (service.RendersOnGpu)
             {
                 if (presentSurface == null) UpdatePresentSurface();
                 SetPresenting(true);
@@ -303,44 +261,20 @@ public partial class MpvVideoView : UserControl, IDisposable
 
             SetPresenting(false);
             if (renderWidth != width || renderHeight != height) ConfigureFrame(renderWidth, renderHeight);
+            renderParameters[3] = new MpvNative.RenderParam(20, frameHandle.AddrOfPinnedObject());
+            if (!service.Render(renderParameters)) return;
+            if (!Rise.Library.Native.RiseImaging.TryCopyBgraOpaque(nativeFrame, stride, bitmapFrame, width, height)) return;
 
-            if (service.RendersOnGpu)
-            {
-                if (!ReadBackFrame(service)) return;
-            }
-            else
-            {
-                renderParameters[3] = new MpvNative.RenderParam(20, frameHandle.AddrOfPinnedObject());
-                if (!service.Render(renderParameters)) return;
-            }
-            ReadOnlySpan<byte> frame;
-            var outputWidth = width;
-            var outputHeight = height;
-            if (classic)
-            {
-                outputWidth = classicOutputWidth > 0 ? classicOutputWidth : 640;
-                outputHeight = classicOutputHeight > 0 ? classicOutputHeight : 360;
-                EnsureClassicFrame(outputWidth * outputHeight * 4);
-                var drawn = FrameRendererFacade.Draw(effectId, frameHandle.AddrOfPinnedObject(), nativeFrame.Length,
-                    classicHandle.AddrOfPinnedObject(), classicFrame.Length, width, height, stride);
-                frame = classicFrame.AsSpan(0, Math.Min(drawn, classicFrame.Length));
-            }
-            else
-            {
-                if (!Rise.Library.Native.RiseImaging.TryCopyBgraOpaque(nativeFrame, stride, bitmapFrame, width, height)) return;
-                frame = bitmapFrame;
-            }
-
-            if (bitmap == null || bitmap.PixelWidth != outputWidth || bitmap.PixelHeight != outputHeight)
+            if (bitmap == null || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
             {
                 bitmapStream?.Dispose();
-                bitmap = new WriteableBitmap(outputWidth, outputHeight);
+                bitmap = new WriteableBitmap(width, height);
                 bitmapStream = bitmap.PixelBuffer.AsStream();
                 image.Source = bitmap;
                 UpdateImageLayout();
             }
             bitmapStream!.Position = 0;
-            bitmapStream.Write(frame);
+            bitmapStream.Write(bitmapFrame);
             bitmap.Invalidate();
             PresentedFrames++;
         }
@@ -355,28 +289,13 @@ public partial class MpvVideoView : UserControl, IDisposable
         }
     }
 
-    // Copies the frame that mpv rendered on the GPU into nativeFrame, for the software visualisers.
-    private bool ReadBackFrame(MpvPlaybackService service)
-    {
-        var device = service.GpuDevice;
-        if (device == null) return false;
-        if (readbackTarget == null || readbackTarget.Owner != device || readbackTarget.Width != width || readbackTarget.Height != height)
-        {
-            readbackTarget?.Dispose();
-            readbackTarget = new GpuReadbackTarget(device, width, height);
-        }
-        if (!service.RenderToTexture(device, readbackTarget.Texture, false)) return false;
-        readbackTarget.CopyTo(nativeFrame, stride);
-        return true;
-    }
-
     private void SetPresenting(bool onGpu)
     {
         if (presentingOnGpu == onGpu) return;
         presentingOnGpu = onGpu;
         gpuPresentActive = onGpu && onScreen.IsOnScreen;
-        // A video is drawn on a thread of its own, and this only looks whether a visualiser has taken its place.
-        renderTimer.Interval = TimeSpan.FromMilliseconds(onGpu ? 200 : playback?.RendersOnGpu == true ? 16 : 33);
+        // A video is drawn on a thread of its own, and this only looks whether that still is so.
+        renderTimer.Interval = TimeSpan.FromMilliseconds(onGpu ? 1000 : playback?.RendersOnGpu == true ? 16 : 33);
         presenter.Visibility = onGpu ? Visibility.Visible : Visibility.Collapsed;
         image.Visibility = onGpu ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -396,15 +315,6 @@ public partial class MpvVideoView : UserControl, IDisposable
             ImageHeight: image.Height,
             Tint: tint);
         return Rise.Library.Native.RiseImaging.CaptionNeedsLightForeground(bitmapFrame, width, height, region);
-    }
-
-    // Host-owned output buffer for the visualiser. Pinned so the extension can write to it by address.
-    private void EnsureClassicFrame(int length)
-    {
-        if (classicFrame.Length == length) return;
-        if (classicHandle.IsAllocated) classicHandle.Free();
-        classicFrame = new byte[length];
-        classicHandle = GCHandle.Alloc(classicFrame, GCHandleType.Pinned);
     }
 
     private void ConfigureFrame(int newWidth, int newHeight)
@@ -441,10 +351,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         gpuRenderThread = null;
         presentSurface?.Dispose();
         presentSurface = null;
-        readbackTarget?.Dispose();
-        readbackTarget = null;
         if (frameHandle.IsAllocated) frameHandle.Free();
-        if (classicHandle.IsAllocated) classicHandle.Free();
         renderSizeHandle.Free();
         renderStrideHandle.Free();
         Marshal.FreeCoTaskMem(renderFormat);
@@ -453,7 +360,6 @@ public partial class MpvVideoView : UserControl, IDisposable
         bitmapStream = null;
         nativeFrame = Array.Empty<byte>();
         bitmapFrame = Array.Empty<byte>();
-        classicFrame = Array.Empty<byte>();
         image.Source = null;
         bitmap = null;
     }

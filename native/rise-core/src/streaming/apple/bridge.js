@@ -34,6 +34,18 @@
         if (!warming) music.volume = volume * fade * songGain;
     };
 
+    // The listener's speed. The browser forgets it with each song. A station may be live, so that stays as it is.
+    let speed = 1;
+    let keepsPitch = true;
+    const applySpeed = () => {
+        const rate = fades ? speed : 1;
+        if (music.playbackRate !== rate) music.playbackRate = rate;
+        for (const media of document.querySelectorAll('audio, video')) {
+            media.preservesPitch = keepsPitch;
+            if (media.playbackRate !== rate) media.playbackRate = rate;
+        }
+    };
+
     const lightPage = window.location.pathname === '/robots.txt';
 
     // MusicKit's own playhead can be rounded to the second. The audio element it plays through is exact, so its time is
@@ -388,8 +400,18 @@
         }
     };
 
-    // Held for the page's lifetime: once collected, the browser may shut its DRM module down again.
+    // Held until a song plays, which has keys of its own: once collected, the browser may shut its DRM module down again.
     let warmMediaKeys = null;
+
+    // Starting a song leaves tens of megabytes behind that the browser is in no hurry to collect.
+    const TidyAfterMs = 5000;
+    let tidyTimer = 0;
+    const tidyLater = () => {
+        warmMediaKeys = null;
+        if (typeof window.gc !== 'function') return;
+        window.clearTimeout(tidyTimer);
+        tidyTimer = window.setTimeout(() => window.gc({ type: 'major', execution: 'async' }), TidyAfterMs);
+    };
 
     // Set while the warm-up plays a song silently. The listener's volume is put back when the warm-up ends.
     let warming = null;
@@ -610,6 +632,7 @@
                 }
                 fades = kind === 'song';
                 fadingIn = fades && crossfadeSeconds > 0;
+                applySpeed();
                 updateFade();
                 const started = performance.now();
                 const diagnostics = finishWatching();
@@ -627,6 +650,7 @@
                     ...describeItem(item),
                 });
                 postState();
+                tidyLater();
             } catch (error) {
                 stopFading();
                 run(applyVolume);
@@ -681,6 +705,7 @@
             smartVolume = on;
             if (music && music.nowPlayingItem && !warming) levelSong(music.nowPlayingItem);
         },
+        setSpeed: (rate, preservesPitch) => run(() => { speed = rate; keepsPitch = preservesPitch; applySpeed(); }),
         // 0 turns the fades off, also for the song that is playing.
         setCrossfade: (seconds) => run(() => { crossfadeSeconds = seconds; updateFade(); }),
     };

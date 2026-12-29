@@ -905,6 +905,36 @@ fn the_release_that_plays_is_shown_when_soloist_names_the_one_asked_for() {
 }
 
 #[test]
+fn a_rearranged_queue_is_a_new_one_to_spotify() {
+    let stage = Stage::on_phone();
+    let sent = |songs: &[&str]| -> Vec<(String, String)> {
+        let songs = songs.iter().map(|uri| (*uri).to_owned()).collect();
+        stage.client.set_spotify_queue(songs);
+        stage.wait_over(400..=400);
+        let asked = std::mem::take(&mut *lock(&stage.world.asked));
+        let queue = asked
+            .iter()
+            .filter_map(|r| serde_json::from_slice::<Value>(&r.body).ok())
+            .find(|body| body["command"]["endpoint"] == "set_queue")
+            .expect("sent");
+        let text = |value: &Value| value.as_str().expect("text").to_owned();
+        let songs = queue["command"]["next_tracks"].as_array().expect("songs");
+        songs
+            .iter()
+            .map(|song| (text(&song["uri"]), text(&song["uid"])))
+            .collect()
+    };
+    let first = sent(&[TWO, THREE, TWO]);
+    assert_ne!(first[0].1, first[2].1, "the same song twice");
+    // It only looks at the uids, so each has to move with its song.
+    let second = sent(&[THREE, TWO, TWO]);
+    assert_eq!(
+        second,
+        [first[1].clone(), first[0].clone(), first[2].clone()]
+    );
+}
+
+#[test]
 fn the_queue_is_the_same_on_both() {
     let stage = Stage::on_phone();
     stage

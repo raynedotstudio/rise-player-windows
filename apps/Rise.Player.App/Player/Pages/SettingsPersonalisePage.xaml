@@ -59,11 +59,55 @@
                     <controls:SettingsCard x:Name="AcrylicOpacityCard" x:FieldModifier="internal" x:Uid="Settings_AcrylicOpacity" Visibility="Collapsed">
                         <Slider x:Name="AcrylicOpacitySlider" x:FieldModifier="internal" Width="180" Minimum="0" Maximum="100" StepFrequency="5" ValueChanged="OnAcrylicOpacityChanged" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_WindowGlaze">
-                        <ToggleSwitch x:Name="WindowGlazeToggle" x:FieldModifier="internal" Toggled="OnWindowGlazeToggled" />
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <!-- Its toggle turns every colour below off, and the artwork behind pages stays its own choice. -->
+            <controls:SettingsExpander x:Uid="Settings_Tint">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="TintToggle" playerctl:Setting.Key="Look.Tint" />
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_TintColour" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ComboBox MinWidth="180" playerctl:Setting.Key="Look.TintColour">
+                            <ComboBoxItem x:Uid="Settings_TintColour_Soft" Tag="Soft" />
+                            <ComboBoxItem x:Uid="Settings_TintColour_Normal" Tag="Normal" />
+                            <ComboBoxItem x:Uid="Settings_TintColour_Vivid" Tag="Vivid" />
+                        </ComboBox>
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_WindowGlazeStrength">
+                    <controls:SettingsCard x:Uid="Settings_WindowGlaze" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Hub.WindowGlaze.Enabled" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_WindowGlazeStrength" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
                         <Slider Width="180" StepFrequency="5" playerctl:Setting.Key="Hub.WindowGlaze.Opacity" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_AlbumTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.AlbumTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_ArtistTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.ArtistTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlaylistTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PlaylistTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PlayingTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PlayingTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_BarTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.BarTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_VideoTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.VideoTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_SidebarTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.SidebarTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_PopOutTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                        <ToggleSwitch playerctl:Setting.Key="Look.PopOutTint" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_HeaderArt">
+                        <ToggleSwitch playerctl:Setting.Key="Look.HeaderArt" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
@@ -211,9 +255,6 @@
                     <controls:SettingsCard x:Uid="Settings_ShrinkWhenPaused">
                         <ToggleSwitch playerctl:Setting.Key="Look.ShrinkWhenPaused" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_PlayingTint">
-                        <ToggleSwitch playerctl:Setting.Key="Look.PlayingTint" />
-                    </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
@@ -299,9 +340,6 @@
                             <ComboBoxItem x:Uid="Settings_BarWidth_Centred" Tag="Centred" />
                             <ComboBoxItem x:Uid="Settings_BarWidth_Full" Tag="Full" />
                         </ComboBox>
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_BarTint">
-                        <ToggleSwitch playerctl:Setting.Key="Look.BarTint" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>

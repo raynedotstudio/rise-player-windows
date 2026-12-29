@@ -637,6 +637,38 @@ fn a_song_goes_on_when_its_page_is_lost() {
 }
 
 #[test]
+fn a_song_plays_at_the_listeners_speed() {
+    let stage = Stage::playing();
+    stage.orders();
+    let speed = |speed| PlayerSettings {
+        speed: Some(speed),
+        ..PlayerSettings::default()
+    };
+    stage.client.set_up_player(APPLE, &speed(150));
+    stage.client.set_up_player(APPLE, &speed(150));
+    assert_eq!(stage.orders(), ["setSpeed(1.50, true)"]);
+    // Told again before the next song, as the page may be a new one by then.
+    let _opened = stage.open(SONG);
+    assert!(stage.orders().contains(&"setSpeed(1.50, true)".to_owned()));
+    let spotify = Stage::spotify_playing();
+    spotify.client.set_up_player(SPOTIFY, &speed(150));
+    assert!(spotify.orders().is_empty());
+}
+
+#[test]
+fn a_song_that_waits_for_the_connection_is_seen_to_go_on() {
+    let stage = Stage::spotify_playing();
+    let state = |is_playing| json!({ "type": "state", "positionMs": 60_000, "durationMs": 200_000, "playing": is_playing });
+    stage.say(SPOTIFY, &state(true));
+    assert!(stage.events().is_empty());
+    stage.say(SPOTIFY, &state(false));
+    assert!(!stage.client.player_state(SPOTIFY).is_playing);
+    stage.say(SPOTIFY, &state(true));
+    assert!(stage.client.player_state(SPOTIFY).is_playing);
+    assert_eq!(stage.events(), [PlayerEvent::Changed, PlayerEvent::Changed]);
+}
+
+#[test]
 fn a_paused_song_whose_page_is_lost_waits_for_the_listener() {
     let stage = Stage::spotify_playing();
     stage.client.toggle_player(SPOTIFY);

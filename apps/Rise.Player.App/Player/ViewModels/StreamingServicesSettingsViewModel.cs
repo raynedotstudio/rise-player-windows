@@ -34,7 +34,7 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
 
     public StreamingProviderAccountViewModel Spotify => Providers.First(account => account.Provider == StreamingProvider.Spotify);
 
-    /// <summary>Which service is signed in to and how its library is coming along, shown without opening the list of them.</summary>
+    /// <summary>Which services are signed in to and how their libraries are coming along, shown without opening the list of them.</summary>
     [ObservableProperty]
     public partial string AccountDescription { get; set; } = string.Empty;
 
@@ -72,20 +72,18 @@ public sealed partial class StreamingServicesSettingsViewModel : ObservableObjec
     private void OnLibraryStatusChanged(object? sender, EventArgs e) =>
         Describe();
 
-    private void Describe() => AccountDescription = StreamingLibraryStore.Status switch
+    // Of a library that is being read, or else of all of them.
+    private void Describe()
     {
-        { IsReading: true, Provider: not null } status => status.ReadingText(),
-        { Provider: { } provider, ReadFailed: true } =>
-            Strings.Format("Settings_StreamingLibrary_Failed", StreamingProviderNames.Of(provider)),
-        { Provider: { } provider } status =>
-            Strings.Format("Settings_StreamingLibrary_Ready", status.SongCount.ToString("N0"), StreamingProviderNames.Of(provider)),
-        _ when Providers.FirstOrDefault(provider => provider.IsSignedIn) is { } active => Strings.Format("Settings_StreamingAccounts_SignedIn", active.Name),
-        _ => Strings.Get("Settings_StreamingAccounts_SignedOut"),
-    };
+        var signedIn = Providers.Where(provider => provider.IsSignedIn).Select(provider => provider.Name).ToArray();
+        AccountDescription = StreamingLibraryStore.Status is { IsReading: true, Provider: not null } reading ? reading.ReadingText()
+            : signedIn.Length == 0 ? Strings.Get("Settings_StreamingAccounts_SignedOut")
+            : Strings.Format("Settings_StreamingAccounts_SignedIn", string.Join(", ", signedIn));
+        foreach (var provider in Providers) provider.Describe();
+    }
 
     private void SetError(string? message) => ErrorMessage = message;
 
-    // Signing in or out of one service changes whether the other can be signed in to, so every card refreshes.
     private void OnSessionChanged(object? sender, StreamingProvider provider) => dispatcher.Enqueue(Refresh);
 }
 
@@ -114,7 +112,6 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
     public string Logo => StreamingLogos.For(Provider);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusDescription))]
     [NotifyPropertyChangedFor(nameof(ActionButtonText))]
     public partial bool IsSignedIn { get; set; }
 
@@ -122,27 +119,27 @@ public sealed partial class StreamingProviderAccountViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanToggleAuth))]
     public partial bool IsBusy { get; set; }
 
-    /// <summary>The other service the user is signed in to, which has to be signed out of before this one can be used.</summary>
+    /// <summary>Whether the service is signed in to, and how many songs of its library are here.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusDescription))]
-    [NotifyPropertyChangedFor(nameof(CanToggleAuth))]
-    public partial string? BlockedBy { get; set; }
+    public partial string StatusDescription { get; private set; } = string.Empty;
 
-    public string StatusDescription =>
-        IsSignedIn ? "Signed in"
-        : BlockedBy is { } other ? $"Sign out of {other} to use {Name}. You can only be signed in to one at a time."
-        : "Not signed in";
-
-    public string ActionButtonText => IsSignedIn ? "Sign out" : "Sign in";
-    public bool CanToggleAuth => !IsBusy && (IsSignedIn || BlockedBy is null);
+    public string ActionButtonText => Strings.Get(IsSignedIn ? "Settings_StreamingAccount_SignOut" : "Settings_StreamingAccount_SignIn");
+    public bool CanToggleAuth => !IsBusy;
 
     public void Refresh()
     {
         IsSignedIn = authService.GetSession(Provider) is not null;
-        BlockedBy = !IsSignedIn && StreamingSessionStore.SignedInProvider is { } active && active != Provider
-            ? StreamingProviderNames.Of(active)
-            : null;
+        Describe();
     }
+
+    internal void Describe() => StatusDescription = !IsSignedIn ? Strings.Get("Settings_StreamingAccount_SignedOut")
+        : StreamingShell.Client.LibraryStatuses.FirstOrDefault(status => status.Provider == Provider) switch
+        {
+            { IsReading: true } status => status.ReadingText(),
+            { ReadFailed: true } => Strings.Get("Settings_StreamingLibrary_Failed"),
+            { SongCount: > 0 } status => Strings.Format("Settings_StreamingLibrary_Ready", status.SongCount.ToString("N0")),
+            _ => Strings.Get("Settings_StreamingAccount_SignedIn"),
+        };
 
     [RelayCommand]
     private async Task ToggleAuthAsync()

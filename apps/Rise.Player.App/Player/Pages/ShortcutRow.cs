@@ -121,7 +121,7 @@ public sealed partial class ShortcutRow : ObservableObject
             "compactOverlay" => (Icons.CompactOverlay, false),
             "queue" => ("\uE90B", false),
             "lyrics" => (Icons.Lyrics, false),
-            "cast" => ("\uE995", false),
+            "cast" => (Icons.Cast, false),
             "openFiles" => (Icons.OpenFiles, false),
             "openFolder" => (Icons.OpenFolder, false),
             _ => (Icons.Settings, false),

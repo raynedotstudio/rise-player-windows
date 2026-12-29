@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use super::entity::{self, read_track};
+use serde::Serialize;
+
+use super::entity;
 use super::{id_of, TRACK_PREFIX};
 use crate::error::CoreResult;
 use crate::streaming::model::{
@@ -12,7 +14,8 @@ use crate::streaming::model::{
 use crate::streaming::node::{parse, Node};
 use crate::text::{is_blank, owned, time_ms, year_of};
 
-const MOST_SECTIONS: usize = 12;
+const MOST_SECTIONS: usize = 16;
+const MOST_ITEMS: usize = 40;
 
 /// A page of the playlists in the listener's library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,66 +94,136 @@ pub fn parse_player_profile(json: &[u8]) -> CoreResult<Option<AccountProfile>> {
         }))
 }
 
-/// The shelves of the web player's home page.
-pub fn parse_sections(json: &[u8]) -> CoreResult<Vec<Section>> {
+/// What the listener can narrow Spotify's Home to, as Spotify's own Home offers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Chip {
+    /// What to ask Home for. A page of Spotify's own is asked for by its address.
+    pub id: String,
+    /// In the listener's language. The shell has the word when this is empty.
+    pub name: String,
+}
+
+/// The web player's home page: its shelves, and the chips above them.
+pub fn parse_home(json: &[u8]) -> CoreResult<(Vec<Section>, Vec<Chip>)> {
     let root = parse(json)?;
-    let mut sections: Vec<Section> = Vec::new();
+    let home = Node::of(&root).path(&["data", "home"]);
+    let chips = home
+        .list("homeChips")
+        .filter_map(|chip| {
+            Some(Chip {
+                id: chip.filled("id")?.to_owned(),
+                name: chip.object("label").filled("transformedLabel")?.to_owned(),
+            })
+        })
+        .collect();
+    let shelves = home.path(&["sectionContainer", "sections"]);
+    Ok((read_shelves(shelves), chips))
+}
+
+/// The shelves of one of the pages Spotify's search page leads to.
+pub fn parse_page(json: &[u8]) -> CoreResult<Vec<Section>> {
+    let root = parse(json)?;
+    let shelves = Node::of(&root).path(&["data", "browse", "sections"]);
+    Ok(read_shelves(shelves))
+}
+
+/// The pages Spotify's search page leads to, by address and name.
+pub fn parse_pages(json: &[u8]) -> CoreResult<Vec<Chip>> {
+    let root = parse(json)?;
+    let mut pages = Vec::new();
     for shelf in Node::of(&root)
-        .path(&["data", "home", "sectionContainer", "sections"])
+        .path(&["data", "browseStart", "sections"])
         .list("items")
     {
+        for card in shelf.object("sectionItems").list("items") {
+            let title = card
+                .path(&["content", "data", "data", "cardRepresentation", "title"])
+                .filled("transformedLabel");
+            if let (Some(id), Some(name)) = (card.filled("uri"), title) {
+                pages.push(Chip {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(pages)
+}
+
+/// Shelves with the same name are one: Spotify gives many cards a shelf each, and only some of those
+/// a name.
+fn read_shelves(shelves: Node<'_>) -> Vec<Section> {
+    struct Shelf {
+        section: Section,
+        /// Made only of cards that had a shelf each.
+        is_loose: bool,
+    }
+    let mut all: Vec<Shelf> = Vec::new();
+    let mut last_loose = None;
+    for shelf in shelves.list("items") {
         let data = shelf.object("data");
         let kind = data.text("__typename");
         let is_shortcuts = kind == "HomeShortsSectionData";
-        let Some(title) = data
-            .object("title")
-            .filled("transformedLabel")
-            .or_else(|| is_shortcuts.then_some("Jump back in"))
-        else {
-            continue;
-        };
-        let items: Vec<Item> = shelf
+        let is_loose = kind == "HomeFeedBaselineSectionData";
+        let items = shelf
             .object("sectionItems")
             .list("items")
-            .filter_map(|entry| read_wrapped(entry.object("content")))
-            .collect();
-        // A shelf of one card is a promotion, not worth a row once there are proper shelves.
-        let is_promotion =
-            kind == "HomeFeedBaselineSectionData" && items.len() == 1 && sections.len() >= 4;
-        if items.is_empty() || is_promotion {
-            continue;
-        }
-        let (layout, card_size) = if is_shortcuts {
-            (SectionLayout::Grid, CardSize::Small)
-        } else {
-            (SectionLayout::HorizontalCards, CardSize::Medium)
+            .filter_map(|entry| read_wrapped(entry.object("content")));
+        let title = data
+            .object("title")
+            .filled("transformedLabel")
+            .or_else(|| is_shortcuts.then_some("Jump back in"));
+        let place = match title {
+            Some(_) if is_shortcuts => None,
+            Some(title) => all.iter().position(|Shelf { section, .. }| {
+                section.layout != SectionLayout::Grid && section.title == title
+            }),
+            None if is_loose => last_loose,
+            None => None,
         };
-        sections.push(Section {
-            title: title.to_owned(),
-            subtitle: None,
-            layout,
-            items,
-            card_size,
-        });
-        if sections.len() >= MOST_SECTIONS {
-            break;
+        let place = match (place, title) {
+            (Some(place), _) => place,
+            (None, None) => continue,
+            (None, Some(title)) => {
+                let (layout, card_size) = if is_shortcuts {
+                    (SectionLayout::Grid, CardSize::Small)
+                } else {
+                    (SectionLayout::HorizontalCards, CardSize::Medium)
+                };
+                let subtitle = data.object("subtitle").text("transformedLabel");
+                all.push(Shelf {
+                    section: Section {
+                        title: title.to_owned(),
+                        subtitle: owned(subtitle),
+                        layout,
+                        items: Vec::new(),
+                        card_size,
+                    },
+                    is_loose,
+                });
+                all.len() - 1
+            }
+        };
+        if is_loose {
+            last_loose = Some(place);
+        }
+        let shelf = &mut all[place];
+        shelf.is_loose &= is_loose;
+        for item in items {
+            let is_there = |known: &Item| known.id == item.id && known.kind == item.kind;
+            if shelf.section.items.len() < MOST_ITEMS && !shelf.section.items.iter().any(is_there) {
+                shelf.section.items.push(item);
+            }
         }
     }
-    Ok(sections)
-}
-
-/// Liked Songs as items, each once.
-pub fn parse_library_tracks(json: &[u8]) -> CoreResult<Vec<Item>> {
-    let root = parse(json)?;
-    let mut seen = HashSet::new();
-    Ok(library_tracks(Node::of(&root))
-        .list("items")
-        .filter_map(|entry| {
-            let wrapper = entry.object("track");
-            read_track(wrapper.object("data"), wrapper.text("_uri"))
-        })
-        .filter(|track| track.id.is_empty() || seen.insert(track.id.clone()))
-        .collect())
+    all.retain(|shelf| !shelf.section.items.is_empty());
+    // A card or two are a promotion, not worth a row once there are proper shelves.
+    let is_small = |shelf: &Shelf| shelf.is_loose && shelf.section.items.len() < 3;
+    if all.iter().filter(|shelf| !is_small(shelf)).count() >= 4 {
+        all.retain(|shelf| !is_small(shelf));
+    }
+    all.truncate(MOST_SECTIONS);
+    all.into_iter().map(|shelf| shelf.section).collect()
 }
 
 fn library_tracks(root: Node<'_>) -> Node<'_> {
@@ -184,6 +257,8 @@ fn read_wrapped(wrapper: Node<'_>) -> Option<Item> {
         "PlaylistResponseWrapper" => entity::read_playlist(data, uri),
         "AlbumResponseWrapper" => entity::read_album(data, uri, ""),
         "ArtistResponseWrapper" => entity::read_artist(data, uri),
+        "PodcastOrAudiobookResponseWrapper" => entity::read_show(data, uri),
+        "EpisodeOrChapterResponseWrapper" => entity::read_episode(data, uri),
         _ => None,
     }
 }

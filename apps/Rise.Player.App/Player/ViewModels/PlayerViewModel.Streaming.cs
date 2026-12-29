@@ -258,9 +258,7 @@ public sealed partial class PlayerViewModel
             }
             var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
             var openStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            var props = playback is IVisualisationPlaybackService visualPlayback
-                ? await visualPlayback.OpenAsync(path, EffectiveVisualisation)
-                : await playback.OpenAsync(path);
+            var props = await playback.OpenAsync(path);
             PerfLog.Measure($"open {(MediaSource.IsYouTubeMusic(path) ? "youtube music" : MediaSource.IsStream(path) ? "stream" : "local")}", openStarted);
             if (disposed || openVersion != currentOpenVersion) return;
             // Recently played has a station under its own name, whatever song is on.
@@ -317,6 +315,8 @@ public sealed partial class PlayerViewModel
                 // The equaliser state file is read in parallel with open; only the profile is applied here.
                 var advanced = (IAdvancedPlaybackService)playback;
                 var repeatOne = RepeatMode == RepeatMode.One;
+                if (hasOtherSpeed) WriteSpeed(advanced, PlaybackSpeed);
+                hasOtherSpeed = false;
                 var eqState = await eqTask;
                 lastEqualiserRevision = eqState.Revision;
                 if (Enum.TryParse<SoundProfile>(eqState.Profile, out var syncedProfile) && Enum.IsDefined(syncedProfile))
@@ -705,6 +705,7 @@ public sealed partial class PlayerViewModel
         OnPropertyChanged(nameof(CanChangeVolume));
         OnPropertyChanged(nameof(MaxVolume));
         NotifyVolume();
+        NotifyVisualiser();
     }
 
     private void OnSpotifyDevicesChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
@@ -718,7 +719,7 @@ public sealed partial class PlayerViewModel
     // Nothing looks at where a paused song is, so one that goes on by itself has to be looked at.
     private void OnPlayerChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
     {
-        if (!disposed && IsOnSpotify) Refresh();
+        if (!disposed) Refresh();
     });
 
     public async Task PlaySpotifyOnAsync(SpotifyDevice device)

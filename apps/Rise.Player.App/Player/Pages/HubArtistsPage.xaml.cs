@@ -145,7 +145,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
     // Artist images come from Apple Music (iTunes Search) only when the Internet artist art setting is on.
     private void OnArtistContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (args.InRecycleQueue || !LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
+        if (!LibraryHubController.PrepareCard(args) || args.Item is not LibraryHubEntry entry) return;
         Attach(entry);
         ApplyCardState(entry);
         // Art already loaded for this entry survives a template swap, so only fetch what's still missing.
@@ -167,6 +167,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware
             {
                 foreach (var entry in hub.Entries)
                 {
+                    entry.Card.Picture = null;
                     entry.Card.Cover = null;
                     entry.Card.Logo = null;
                     entry.Card.ArtLoaded = false;

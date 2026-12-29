@@ -5,6 +5,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.App.Player.Services;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -50,7 +51,10 @@ public sealed class StreamingTrackRowViewModel
     public BitmapImage? EnsureArtwork()
     {
         if (artwork is null && Uri.TryCreate(Item.ArtworkUrl, UriKind.Absolute, out var uri))
-            artwork = new BitmapImage(LibraryHubController.InSize(uri, 72)) { DecodePixelWidth = 72 };
+        {
+            artwork = new BitmapImage { DecodePixelWidth = 72 };
+            SmallCovers.Show(artwork, uri, 72);
+        }
         return artwork;
     }
 }

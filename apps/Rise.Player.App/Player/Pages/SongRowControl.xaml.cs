@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -37,8 +38,21 @@ public sealed partial class SongRowControl : UserControl
             Look.Current.PropertyChanged -= OnLookChanged;
             Look.Current.PropertyChanged += OnLookChanged;
             ApplyLook();
+            if (container is not null)
+            {
+                container.GotFocus -= OnRowGotFocus;
+                container.GotFocus += OnRowGotFocus;
+            }
+            PlayingSong.Changed -= ShowPlaying;
+            PlayingSong.Changed += ShowPlaying;
+            ShowPlaying();
         };
-        Unloaded += (_, _) => Look.Current.PropertyChanged -= OnLookChanged;
+        Unloaded += (_, _) =>
+        {
+            Look.Current.PropertyChanged -= OnLookChanged;
+            if (container is not null) container.GotFocus -= OnRowGotFocus;
+            PlayingSong.Changed -= ShowPlaying;
+        };
         PointerPressed += OnRowPointerPressed;
         PointerReleased += OnRowPointerReleased;
         PointerCanceled += OnRowPointerReleased;
@@ -84,7 +98,7 @@ public sealed partial class SongRowControl : UserControl
         var show = HasArt;
         ArtSlot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         IndicatorColumn.Width = show ? new GridLength(32) : new GridLength(0);
-        Grid.SetColumn(RowPlayButton, show ? 0 : 1);
+        PlacePlayButton();
         if (entry is not null) _ = LoadArtAsync(entry);
     }
 
@@ -97,9 +111,21 @@ public sealed partial class SongRowControl : UserControl
         if (ArtSlot.CornerRadius != look.RowCoverCorners) ArtSlot.CornerRadius = look.RowCoverCorners;
         if (ShowArt && (ArtSlot.Visibility == Visibility.Visible) != look.RowCovers) PlaceArt();
         if (level >= 0) ApplyLevel(level);
-        if (VisualTreeHelpers.FindAncestor<ListViewItem>(this) is not { } container) return;
+        FindContainer();
+        if (container is null) return;
         if (look.RowHeight is { } height) container.MinHeight = height;
         else container.ClearValue(MinHeightProperty);
+    }
+
+    private ListViewItem? container;
+
+    // A row can be shown again in another container.
+    private void FindContainer()
+    {
+        var found = VisualTreeHelpers.FindAncestor<ListViewItem>(this);
+        if (ReferenceEquals(found, container)) return;
+        if (container is not null) container.GotFocus -= OnRowGotFocus;
+        container = found;
     }
 
     public LibraryHubEntry? Entry
@@ -130,13 +156,13 @@ public sealed partial class SongRowControl : UserControl
         if (d is not SongRowControl row || e.NewValue is not Brush brush) return;
         row.TitleText.Foreground = brush;
         row.TrackNumberText.Foreground = brush;
-        row.RowPlayButton.Foreground = brush;
-        row.ColourMoveButtons();
+        if (row.PlayingMark is not null) row.PlayingMark.Fill = brush;
+        row.ColourButtons();
         row.DurationText.Foreground = brush;
         row.GenreText.Foreground = brush;
         row.YearText.Foreground = brush;
-        row.ArtistText.Foreground = brush;
-        row.AlbumText.Foreground = brush;
+        row.ArtistLabel.Foreground = brush;
+        row.AlbumLabel.Foreground = brush;
     }
 
     private void UpdateText()
@@ -145,14 +171,13 @@ public sealed partial class SongRowControl : UserControl
         TrackNumberText.Text = entry.TrackNumberText;
         TitleText.Text = entry.Title;
         SourceLogo.Source = entry.Source;
-        SourceLogo.PartlyLocal = entry.PartlyLocal;
         SourceLogo.InLibrary = entry.InLibrary;
-        ArtistText.Text = entry.Artist;
-        AlbumText.Text = entry.Album;
+        ArtistLabel.Text = entry.Artist;
+        AlbumLabel.Text = entry.Album;
         GenreText.Text = entry.Genre;
         YearText.Text = entry.YearText;
         DurationText.Text = entry.LengthText;
-        ArtPlaceholderIcon.Glyph = entry.IsVideo ? VideoPlaceholderGlyph : MusicPlaceholderGlyph;
+        ShowPlaying();
         _ = LoadArtAsync(entry);
     }
 
@@ -162,7 +187,7 @@ public sealed partial class SongRowControl : UserControl
     private async System.Threading.Tasks.Task LoadArtAsync(LibraryHubEntry source)
     {
         ArtImage.Source = null;
-        ArtPlaceholderIcon.Visibility = Visibility.Visible;
+        ShowPlaceholder(HasArt);
         if (!HasArt) return;
         var isOnline = Uri.TryCreate(source.ArtworkUrl, UriKind.Absolute, out var remoteArt);
         if (!isOnline || !LibraryHubController.HasBitmap(remoteArt!, ArtDecodeSize))
@@ -178,13 +203,17 @@ public sealed partial class SongRowControl : UserControl
         if (uri is null || !ReferenceEquals(entry, source)) return;
         var picture = LibraryHubController.ToBitmap(uri, ArtDecodeSize);
         ArtImage.Source = picture;
-        ArtPlaceholderIcon.Visibility = Visibility.Collapsed;
+        ShowPlaceholder(false);
         if (picture.PixelWidth > 0) return;
         picture.ImageFailed += (_, _) =>
         {
-            if (ReferenceEquals(ArtImage.Source, picture)) ArtPlaceholderIcon.Visibility = Visibility.Visible;
+            if (ReferenceEquals(ArtImage.Source, picture)) ShowPlaceholder(true);
         };
     }
+
+    // An icon keeps what it was drawn from for as long as it has a glyph, seen or not.
+    private void ShowPlaceholder(bool isShown) =>
+        ArtPlaceholderIcon.Glyph = !isShown ? "" : entry?.IsVideo == true ? VideoPlaceholderGlyph : MusicPlaceholderGlyph;
 
     // Screenbox nudges the row on press through RootGridTranslateTransform.
     private void OnRowPointerPressed(object sender, PointerRoutedEventArgs e) => RootGridTranslateTransform.Y = 1;
@@ -213,22 +242,95 @@ public sealed partial class SongRowControl : UserControl
             ArtImage.Opacity = show ? 0 : 1;
             ArtPlaceholderIcon.Opacity = show ? 0 : 0.6;
         }
-        else
-        {
-            TrackNumberText.Opacity = show ? 0 : 0.7;
-        }
+        ShowNumber();
+        if (!show && RowPlayButton is null) return;
+        MakeButtons();
         if (show && entry?.MoveCommand is not null && MoveButtons is null)
         {
             FindName(nameof(MoveButtons));
-            ColourMoveButtons();
+            ColourButtons();
         }
         ShowWhatCanMove();
         AnimateButtons(show);
     }
 
-    private void ColourMoveButtons()
+    // The keyboard goes from the row to its buttons, so they have to be there before it does.
+    private void OnRowGotFocus(object sender, RoutedEventArgs e) => MakeButtons();
+
+    private void MakeButtons()
     {
-        if (MoveButtons is null || TextBrush is not { } brush) return;
+        if (RowPlayButton is null)
+        {
+            FindName(nameof(RowPlayButton));
+            PlacePlayButton();
+            ColourButtons();
+        }
+        if (ArtistButton is null && ArtistSlot.Visibility == Visibility.Visible)
+        {
+            FindName(nameof(ArtistButton));
+            TakePlace(ArtistLink!, ArtistSlot, ArtistText);
+        }
+        if (AlbumButton is null && AlbumSlot.Visibility == Visibility.Visible)
+        {
+            FindName(nameof(AlbumButton));
+            TakePlace(AlbumLink!, AlbumSlot, AlbumText);
+        }
+    }
+
+    // A link looks just like the plain text that was in its place.
+    private void TakePlace(TextBlock link, Border slot, TextBlock text)
+    {
+        link.Text = text.Text;
+        if (TextBrush is { } brush) link.Foreground = brush;
+        slot.Visibility = Visibility.Collapsed;
+        text.Text = "";
+    }
+
+    private TextBlock ArtistLabel => ArtistLink ?? ArtistText;
+
+    private TextBlock AlbumLabel => AlbumLink ?? AlbumText;
+
+    private bool isPlayingSong;
+
+    // The song that plays has moving bars where its number would be, and its title stands out.
+    private void ShowPlaying()
+    {
+        var isIt = entry is not null && PlayingSong.Is(entry);
+        if (isIt && PlayingMark is null)
+        {
+            FindName(nameof(PlayingMark));
+            if (TextBrush is { } brush) PlayingMark!.Fill = brush;
+        }
+        if (PlayingMark is not null)
+        {
+            PlayingMark.Visibility = isIt.ToVisibility();
+            PlayingMark.IsRunning = isIt && PlayingSong.IsPlaying;
+        }
+        if (isIt == isPlayingSong) return;
+        isPlayingSong = isIt;
+        TitleText.FontWeight = isIt ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        AutomationProperties.SetItemStatus(this, isIt ? Strings.Get("MediaRow_Playing") : "");
+        ShowNumber();
+    }
+
+    // Without artwork the play button takes the place of the number or the bars while the row is hovered.
+    private void ShowNumber()
+    {
+        var isCovered = isHovered && !HasArt;
+        TrackNumberText.Opacity = isCovered || isPlayingSong ? 0 : 0.7;
+        if (PlayingMark is not null) PlayingMark.Opacity = isCovered ? 0 : 1;
+    }
+
+    private void PlacePlayButton()
+    {
+        if (RowPlayButton is not null) Grid.SetColumn(RowPlayButton, HasArt ? 0 : 1);
+    }
+
+    private void ColourButtons()
+    {
+        if (TextBrush is not { } brush) return;
+        if (RowPlayButton is not null) RowPlayButton.Foreground = brush;
+        if (MoveButtons is null) return;
         MoveUpButton.Foreground = brush;
         MoveDownButton.Foreground = brush;
     }
@@ -268,7 +370,7 @@ public sealed partial class SongRowControl : UserControl
         var targetOpacity = show ? 1.0 : 0.0;
 
         var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        Button[] buttons = MoveButtons is null ? [RowPlayButton] : [RowPlayButton, MoveUpButton, MoveDownButton];
+        Button[] buttons = MoveButtons is null ? [RowPlayButton!] : [RowPlayButton!, MoveUpButton, MoveDownButton];
         foreach (var button in buttons)
         {
             AddAnimation(sb, button, "Opacity", targetOpacity, duration, ease);
@@ -322,8 +424,8 @@ public sealed partial class SongRowControl : UserControl
     private void ApplyLevel(int target)
     {
         var look = Look.Current;
-        Show(ArtistColumn, ArtistButton, look.RowArtist && target >= 1, Shared);
-        Show(AlbumColumn, AlbumButton, look.RowAlbum && ShowAlbum && target >= 2, Shared);
+        Show(ArtistColumn, (FrameworkElement?)ArtistButton ?? ArtistSlot, look.RowArtist && target >= 1, Shared);
+        Show(AlbumColumn, (FrameworkElement?)AlbumButton ?? AlbumSlot, look.RowAlbum && ShowAlbum && target >= 2, Shared);
         Show(GenreColumn, GenreText, look.RowGenre && target >= 3, Shared);
         Show(YearColumn, YearText, look.RowYear && target >= 2, YearWidth);
         Show(LengthColumn, DurationText, look.RowLength, GridLength.Auto);

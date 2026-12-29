@@ -45,10 +45,10 @@ internal static class SongTasteMenu
     }
 
     private static MenuFlyoutItem FavouriteItem(LibraryHubEntry entry, IReadOnlyList<PlaylistSong>? songs, IContentHubHost host) =>
-        songs is not null && FavouritesStore.ContainsAll(songs)
+        songs is not null && IsFavourite(entry, songs)
             ? MenuIcons.Item(Strings.Get("Menu_RemoveFromFavourites"), Icons.FavouriteRemove, () => host.Run(async () =>
             {
-                await FavouritesStore.RemoveAsync(songs);
+                await FavouritesStore.RemoveAsync(entry.Paths.Count == 1 ? [.. songs, .. entry.Elsewhere.Select(path => songs[0] with { Path = path })] : songs);
                 host.ShowStatusNotice(Strings.Get("Favourites_Removed"), Icons.FavouriteRemove);
             }))
             : MenuIcons.Item(Strings.Get("Menu_AddToFavourites"), Icons.Favourite, () => host.Run(async () =>
@@ -57,6 +57,10 @@ internal static class SongTasteMenu
                 await FavouritesStore.AddAsync(all);
                 host.ShowStatusNotice(Strings.Get("Favourites_Added"), Icons.Favourite);
             }));
+
+    // Whichever of a song's copies was marked, the song is a favourite.
+    private static bool IsFavourite(LibraryHubEntry entry, IReadOnlyList<PlaylistSong> songs) =>
+        FavouritesStore.ContainsAll(songs) || (entry.Paths.Count == 1 && songs.Count == 1 && entry.Elsewhere.Any(FavouritesStore.Paths.Contains));
 
     private static async Task SetSuggestAsync(LibraryHubEntry entry, Suggest suggest, IContentHubHost host)
     {

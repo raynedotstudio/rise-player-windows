@@ -12,12 +12,18 @@ namespace Rise.App.Player.Controls;
 /// <summary>
 /// Frees the rows or cards of a list nobody can see, and makes them again where they were when it is next shown. Pages
 /// are kept so that going back to one finds it as it was, but a screenful of cards takes several megabytes. The page
-/// itself, with its search text, sort order and scroll position, stays.
+/// itself, with its search text, sort order and scroll position, stays. A page that is not shown has to be out of the
+/// window: Windows frees nothing of a list that is only hidden.
 /// </summary>
 public sealed class RestingList
 {
     // A page left for less than this comes back as it was, with nothing to make again, which takes long enough to feel.
-    private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(12);
+    // How far off the page a list on it can be and still have its cards, and their covers. It can come into view with
+    // the next turns of the wheel.
+    private const double NearCards = 1400;
+    private const double NearCovers = 700;
+    private static readonly TimeSpan FarTime = TimeSpan.FromSeconds(3);
     private static readonly HashSet<RestingList> Shown = [];
     private static DependencyObject? coveredRoot;
 
@@ -35,16 +41,18 @@ public sealed class RestingList
     private double verticalOffset;
     private double height;
     private bool isHidden;
+    private bool isAway;
+    private double distance;
     private bool isChangingSource;
 
     private RestingList(ListViewBase list)
     {
         this.list = list;
         timer = list.DispatcherQueue.CreateTimer();
-        timer.Interval = QuietTime;
         timer.IsRepeating = false;
         timer.Tick += (_, _) => Rest();
         list.Loaded += (_, _) => OnLoaded();
+        list.EffectiveViewportChanged += (_, args) => OnMoved(args.BringIntoViewDistanceY);
         list.Unloaded += (_, _) => OnUnloaded();
         // An unloaded list no longer knows how tall it was.
         list.SizeChanged += (_, e) =>
@@ -66,11 +74,7 @@ public sealed class RestingList
     {
         if (ReferenceEquals(coveredRoot, root)) return;
         coveredRoot = root;
-        foreach (var shown in new List<RestingList>(Shown))
-        {
-            if (IsCovered(shown.list)) shown.Hide();
-            else shown.Wake();
-        }
+        foreach (var shown in new List<RestingList>(Shown)) shown.GoAway(IsCovered(shown.list));
         CoveredChanged?.Invoke();
     }
 
@@ -82,6 +86,9 @@ public sealed class RestingList
             if (ReferenceEquals(at, coveredRoot)) return true;
         return false;
     }
+
+    /// <summary>Whether the list has put its items aside.</summary>
+    internal static bool IsResting(ListViewBase list) => list.GetValue(StateProperty) is RestingList { source: not null };
 
     /// <summary>Puts the list's items back now, for something that needs one before the list has been shown.</summary>
     internal static void Wake(ListViewBase list) => (list.GetValue(StateProperty) as RestingList)?.Wake();
@@ -107,8 +114,7 @@ public sealed class RestingList
     private void OnLoaded()
     {
         Shown.Add(this);
-        if (IsCovered(list)) Hide();
-        else Wake();
+        GoAway(IsCovered(list));
     }
 
     // Moving a list raises Unloaded after it has been loaded in its new place.
@@ -116,13 +122,38 @@ public sealed class RestingList
     {
         if (list.IsLoaded) return;
         Shown.Remove(this);
-        Hide();
+        GoAway(true);
     }
 
-    private void Hide()
+    private void GoAway(bool isNow)
     {
+        isAway = isNow;
+        Update();
+    }
+
+    private void Update()
+    {
+        var isFar = distance > NearCards;
+        if (!isAway && !isFar)
+        {
+            Wake();
+            return;
+        }
         isHidden = true;
+        timer.Interval = isAway ? QuietTime : FarTime;
         timer.Start();
+    }
+
+    // A list that scrolls with its page makes its cards wherever on the page it is.
+    private void OnMoved(double newDistance)
+    {
+        var (wasNear, isNear) = (distance < NearCovers, newDistance < NearCovers);
+        var isFarChanged = distance > NearCards != newDistance > NearCards;
+        distance = newDistance;
+        if (isFarChanged) Update();
+        if (wasNear == isNear) return;
+        if (isNear) CardCovers.TakeBackIn(list);
+        else CardCovers.LetGoIn(list);
     }
 
     // The page has given the list something else to show, which replaces what was put aside.
@@ -147,7 +178,15 @@ public sealed class RestingList
         // A list inside a scrolling page keeps its height, so that the page stays where it was scrolled to.
         if (height > 0) list.MinHeight = height;
         source = items;
+        CardCovers.LetGoIn(list);
         SetSource(null);
+        if (!list.IsLoaded)
+        {
+            // A list out of the window keeps what was in its cards, until it is told that they will look different.
+            var template = list.ItemTemplate;
+            list.ItemTemplate = null;
+            list.ItemTemplate = template;
+        }
         MemoryTrimmer.TrimSoon();
     }
 

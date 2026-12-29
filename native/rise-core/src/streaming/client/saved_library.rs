@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -74,7 +74,6 @@ fn number_of(provider: Provider) -> u8 {
 /// The library that was saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SavedLibrary {
-    pub provider: Provider,
     pub songs: Vec<LibrarySong>,
     /// Whether it should be read from the service again: it is a while old, say.
     pub is_outdated: bool,
@@ -129,12 +128,27 @@ impl Library {
 }
 
 impl Client {
-    fn library_file(&self) -> PathBuf {
+    fn library_file(&self, provider: Provider) -> PathBuf {
+        self.folder.join(match provider {
+            Provider::AppleMusic => "apple-music-library.json",
+            Provider::Spotify => "spotify-library.json",
+        })
+    }
+
+    /// Where the library was kept while there could only be one.
+    fn only_library_file(&self) -> PathBuf {
         self.folder.join("streaming-library.json")
     }
 
-    fn load_library(&self) -> Option<Stored> {
-        let json = fs::read(self.library_file()).ok()?;
+    fn load_library(&self, provider: Provider) -> Option<Stored> {
+        let library = self.load_from(&self.library_file(provider));
+        library
+            .or_else(|| self.load_from(&self.only_library_file()))
+            .filter(|stored| stored.provider == number_of(provider))
+    }
+
+    fn load_from(&self, file: &Path) -> Option<Stored> {
+        let json = fs::read(file).ok()?;
         serde_json::from_slice(&json)
             .map_err(|error| {
                 self.net
@@ -143,11 +157,32 @@ impl Client {
             .ok()
     }
 
-    /// The library that was saved last, whoever is signed in now.
-    pub(super) fn saved_library(&self) -> Option<SavedLibrary> {
+    fn delete_library(&self, file: &Path) {
+        match fs::remove_file(file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => self
+                .net
+                .log(format!("The saved library could not be deleted: {error}")),
+            _ => {}
+        }
+    }
+
+    /// Deletes the file that could hold only one library, if it is this service's.
+    fn delete_only_library(&self, provider: Provider) {
+        let file = self.only_library_file();
+        if file.exists()
+            && self
+                .load_from(&file)
+                .is_some_and(|stored| stored.provider == number_of(provider))
+        {
+            self.delete_library(&file);
+        }
+    }
+
+    /// The library of a service that was saved last.
+    pub(super) fn saved_library(&self, provider: Provider) -> Option<SavedLibrary> {
         let stored = {
             let _held = lock(&self.library_reads);
-            self.load_library()?
+            self.load_library(provider)?
         };
         let mut songs: Vec<_> = stored.songs.into_iter().map(|song| song.0).collect();
         // Covers kept as files go when the listener clears saved artwork.
@@ -168,47 +203,35 @@ impl Client {
                 song.artwork_url = None;
             }
         }
-        let provider = if stored.provider == number_of(Provider::Spotify) {
-            Provider::Spotify
-        } else {
-            Provider::AppleMusic
-        };
         Some(SavedLibrary {
-            provider,
             songs,
             is_outdated: lost.into_values().any(|is_lost| is_lost)
                 || stored.format != FORM
-                || now_ms() - time_ms(&stored.fetched_at) > RECENT_MS
-                || self.signed_in_provider() != Some(provider),
+                || now_ms() - time_ms(&stored.fetched_at) > RECENT_MS,
         })
     }
 
-    /// Deletes the saved library if it is this service's. One that is being read is not saved
-    /// after this.
+    /// Deletes a service's saved library. One that is being read is not saved after this.
     pub(super) fn forget_library(&self, provider: Provider) {
         let mut reads = lock(&self.library_reads);
-        *reads += 1;
-        let is_its = self
-            .load_library()
-            .is_some_and(|stored| stored.provider == number_of(provider));
-        if is_its {
-            if let Err(error) = fs::remove_file(self.library_file()) {
-                self.net
-                    .log(format!("The saved library could not be deleted: {error}"));
-            }
-        }
+        reads[provider as usize] += 1;
+        self.delete_library(&self.library_file(provider));
+        self.delete_only_library(provider);
     }
 
     /// Saves a library that was read as the `read`th; `false` when that was stopped meanwhile.
     fn keep_library(&self, read: u64, library: Library) -> bool {
+        let provider = library.provider;
         let reads = lock(&self.library_reads);
-        if *reads != read {
+        if reads[provider as usize] != read {
             return false;
         }
         let json = serde_json::to_vec(&library.into_stored()).unwrap_or_default();
-        if let Err(error) = files::write_whole(&self.library_file(), &json) {
-            self.net
-                .log(format!("The library could not be saved: {error}"));
+        match files::write_whole(&self.library_file(provider), &json) {
+            Ok(()) => self.delete_only_library(provider),
+            Err(error) => self
+                .net
+                .log(format!("The library could not be saved: {error}")),
         }
         true
     }
@@ -224,8 +247,8 @@ impl Client {
     ) -> Answer<Vec<LibrarySong>> {
         let read = {
             let mut reads = lock(&self.library_reads);
-            *reads += 1;
-            *reads
+            reads[provider as usize] += 1;
+            reads[provider as usize]
         };
         let songs = self
             .library(provider, |count, total| {
@@ -239,9 +262,8 @@ impl Client {
 
         let before = {
             let _held = lock(&self.library_reads);
-            self.load_library()
+            self.load_library(provider)
         };
-        let before = before.filter(|stored| stored.provider == number_of(provider));
         let mut library = Library {
             provider,
             fetched_at: now_ms(),
@@ -322,12 +344,7 @@ impl Client {
     }
 
     /// Keeps a picture as a file while its link works, and gives the file's address.
-    async fn keep_cover(
-        &self,
-        album: &CoverSource,
-        key: &str,
-        folder: &std::path::Path,
-    ) -> Option<String> {
+    async fn keep_cover(&self, album: &CoverSource, key: &str, folder: &Path) -> Option<String> {
         let url = album.artwork_url.as_deref()?;
         if Url::parse(url).ok()?.scheme() == "file" {
             return None;
