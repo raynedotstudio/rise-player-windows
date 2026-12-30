@@ -16,6 +16,7 @@ use super::soloist::{Song, DEVICE_NAME};
 use super::spotify::as_web_player;
 use super::web_player::PlayerEvent;
 use super::Client;
+use crate::playback::elsewhere::LONGEST_QUEUE;
 use crate::streaming::model::Provider;
 use crate::streaming::spotify::{catalog, is_episode, playable_id, TRACK_PREFIX};
 use crate::tasks::lock;
@@ -34,8 +35,6 @@ const MOST_ASKS: usize = 7;
 /// Songs that are added one after the other are sent together.
 const QUEUE_RESTS_MS: u64 = 400;
 const QUEUE_TAKEN_MS: u64 = 2_500;
-/// Spotify's own apps do not show more of a queue either.
-const LONGEST_QUEUE: usize = 50;
 /// How long Spotify may take to say what comes after a song that was put on elsewhere.
 const QUEUE_PATIENCE_MS: u64 = 2_000;
 /// How Spotify counts the volume.

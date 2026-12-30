@@ -1,6 +1,6 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
@@ -41,8 +41,10 @@ internal static class MemoryTrimmer
 
     private static void Trim()
     {
-        var isInFront = IsInFront();
-        var isQuiet = !isInFront || UserInput.Since >= QuietTime;
+        var use = RiseDesktop.Use;
+        // The mouse and keyboard may be busy in another app, which this one does not slow down.
+        var isInFront = use.IsInFront;
+        var isQuiet = !isInFront || use.IdleMs is not { } idle || idle >= QuietTime.TotalMilliseconds;
         if (!isQuiet && Environment.TickCount64 - Volatile.Read(ref wantedAt) < LongestWait.TotalMilliseconds)
         {
             Timer.Change(QuietTime, Timeout.InfiniteTimeSpan);
@@ -64,7 +66,7 @@ internal static class MemoryTrimmer
             // The rest can be felt: it holds up every thread, and what is given back has to be fetched again. It waits
             // until the listener is in another app, which is also when that app can use the memory.
             GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
-            GiveBackHeaps();
+            RiseDesktop.GiveBackHeaps();
             Volatile.Write(ref owesFullTrim, 1);
         }
         else
@@ -83,7 +85,7 @@ internal static class MemoryTrimmer
 
     private static void TrimWhenAway()
     {
-        if (!IsInFront() && Interlocked.Exchange(ref owesFullTrim, 0) != 0) TrimFully();
+        if (!RiseDesktop.Use.IsInFront && Interlocked.Exchange(ref owesFullTrim, 0) != 0) TrimFully();
     }
 
     private static void TrimFully()
@@ -91,52 +93,9 @@ internal static class MemoryTrimmer
         Volatile.Write(ref owesFullTrim, 0);
         // Large pictures leave gaps between them that .NET otherwise keeps.
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GiveBackHeaps();
-        if (PerformancePlan.Current.OffersPages) GiveBackPages();
+        // Windows keeps freed blocks of its own heaps, where the controls are, to hand out again.
+        RiseDesktop.GiveBackHeaps();
+        // Most of what the app has read and written so far is not needed again: what starting up used, and pages now closed.
+        if (PerformancePlan.Current.OffersPages) RiseDesktop.GiveBackPages();
     }
-
-    // The mouse and keyboard may be busy in another app, which this one does not slow down.
-    private static bool IsInFront()
-    {
-        GetWindowThreadProcessId(GetForegroundWindow(), out var process);
-        return process == Environment.ProcessId;
-    }
-
-    // Windows keeps freed blocks of its own heaps, where the controls are, to hand out again. This has it give them back.
-    private static void GiveBackHeaps()
-    {
-        var how = new HeapOptimizeResources { Version = 1 };
-        HeapSetInformation(IntPtr.Zero, HeapOptimizeResourcesClass, ref how, (nuint)Marshal.SizeOf<HeapOptimizeResources>());
-    }
-
-    // Most of what the app has read and written so far is not needed again: what starting up used, and pages now closed.
-    // Windows only takes it back when it runs short, so it is offered. What is still in use comes straight back, which takes
-    // a moment.
-    private static void GiveBackPages() => SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetProcessWorkingSetSize(IntPtr process, nint minimum, nint maximum);
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern IntPtr GetCurrentProcess();
-
-    private const int HeapOptimizeResourcesClass = 3;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HeapOptimizeResources
-    {
-        public uint Version;
-        public uint Flags;
-    }
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool HeapSetInformation(IntPtr heap, int information, ref HeapOptimizeResources value, nuint size);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 }

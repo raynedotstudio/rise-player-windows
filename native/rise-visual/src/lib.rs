@@ -6,6 +6,8 @@ mod easel;
 mod listen;
 mod magnetosphere;
 mod performer;
+#[cfg(unix)]
+mod shared;
 #[cfg(not(windows))]
 #[path = "software.rs"]
 mod sys;

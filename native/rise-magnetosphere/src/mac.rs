@@ -3,10 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void, CStr};
 
-extern "C" {
-    fn _aligned_malloc(size: usize, alignment: usize) -> *mut c_void;
-    fn _aligned_free(memory: *mut c_void);
-}
+use crate::system;
 
 #[derive(Clone, Copy)]
 #[repr(C, align(16))]
@@ -174,8 +171,7 @@ sums! {
 }
 
 extern "sysv64" fn allocate(size: usize) -> *mut c_void {
-    // SAFETY: any size is fine, and 16 is a power of two.
-    let memory = unsafe { _aligned_malloc(size.max(1), 16) };
+    let memory = system::allocate(size.max(1), 16);
     if memory.is_null() {
         std::process::abort();
     }
@@ -192,8 +188,8 @@ extern "sysv64" fn allocate_clear(count: usize, size: usize) -> *mut c_void {
 }
 extern "sysv64" fn allocate_aligned(into: &mut *mut c_void, alignment: usize, size: usize) -> i32 {
     const NO_MEMORY: i32 = 12;
-    // SAFETY: the engine asks for powers of two.
-    *into = unsafe { _aligned_malloc(size.max(1), alignment.max(16)) };
+    // The engine asks for powers of two.
+    *into = system::allocate(size.max(1), alignment.max(16));
     if into.is_null() {
         NO_MEMORY
     } else {
@@ -202,7 +198,7 @@ extern "sysv64" fn allocate_aligned(into: &mut *mut c_void, alignment: usize, si
 }
 unsafe extern "sysv64" fn free(memory: *mut c_void) {
     // SAFETY: all memory the engine frees came from the functions above.
-    unsafe { _aligned_free(memory) };
+    unsafe { system::free(memory) };
 }
 
 unsafe extern "sysv64" fn memcpy(to: *mut u8, from: *const u8, size: usize) -> *mut u8 {

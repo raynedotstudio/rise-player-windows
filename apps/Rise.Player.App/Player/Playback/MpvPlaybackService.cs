@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -35,7 +34,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private volatile int renderWidth = 640;
     private volatile int renderHeight = 480;
     // Only made for the first thing it plays (see RendererCreated).
-    private RisePlayer? player;
+    private volatile RisePlayer? player;
     private IntPtr renderContext;
     private GpuRenderDevice? gpuDevice;
     private volatile bool rendersOnGpu;
@@ -54,10 +53,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private int volumeBoostPercent;
     private int crossfadeSeconds;
     private bool smartVolume;
-    // Covers are kept whole, at up to several megabytes each: those of the songs around the one that is playing.
-    private const int MostCovers = 4;
-    private readonly ConcurrentDictionary<string, EmbeddedArtwork.Result> artworkCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentQueue<string> coverOrder = new();
 
     internal MpvPlaybackService(IStreamingService? streaming = null) =>
         this.streaming = streaming ?? StreamingService.Instance;
@@ -156,24 +151,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         PreloadTrack(path);
         var next = string.IsNullOrEmpty(path) ? null : path;
         var direct = next is not null && MediaSource.IsYouTubeMusic(next) ? streaming.CachedDirectAudio(next) : null;
-        var opened = Volatile.Read(ref openRequest);
-        var change = Interlocked.Increment(ref nextChange);
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                lock (gate)
-                {
-                    // Another song was opened, or another put next, before this had its turn.
-                    if (disposed || opened != Volatile.Read(ref openRequest) || change != Volatile.Read(ref nextChange)) return;
-                    player?.SetNext(next, ToRise(direct));
-                }
-            }
-            catch (RiseCoreException ex) { Debug.WriteLine(ex); }
-        });
+        if (disposed) return;
+        // It does not wait for mpv. Nor for the gate, as this is the thread that draws.
+        try { player?.SetNext(next, ToRise(direct)); }
+        catch (Exception ex) when (ex is RiseCoreException or ObjectDisposedException) { Debug.WriteLine(ex); }
     }
-
-    private int nextChange;
 
     private static RiseDirectStream? ToRise(DirectStream? direct) => direct is null ? null : new(direct.Url, direct.UserAgent);
 
@@ -185,31 +167,21 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             _ = streaming.PreparePlaybackAsync(path);
             return;
         }
-        if (MediaSource.IsDisc(path) || IsVideoPath(path) || artworkCache.ContainsKey(path))
-            return;
-
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                if (!File.Exists(path)) return;
-                if (!artworkCache.TryAdd(path, EmbeddedArtwork.Read(path))) return;
-                coverOrder.Enqueue(path);
-                while (artworkCache.Count > MostCovers && coverOrder.TryDequeue(out var oldest)) artworkCache.TryRemove(oldest, out _);
-            }
-            catch { /* Preload is best-effort. */ }
-        });
+        if (disposed) return;
+        try { player?.PreloadCover(path); }
+        catch (Exception ex) when (ex is RiseCoreException or ObjectDisposedException) { Debug.WriteLine(ex); }
     }
 
     // Builds MediaProperties for the track the player already has loaded, without reopening it.
     public MediaProperties CurrentProperties(string path)
     {
-        RiseMetadata known;
+        RisePlayer engine;
         lock (gate)
         {
             ThrowIfDisposed();
-            known = EnsurePlayer().Metadata;
+            engine = EnsurePlayer();
         }
+        var known = engine.Metadata;
         var tracks = TracksText(known);
         if (AudioCdRegistry.TryGetTrack(path, out var cd))
         {
@@ -232,13 +204,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         var stream = MediaSource.IsStream(path) || MediaSource.IsDisc(path);
         var file = stream ? null : new FileInfo(path);
         var title = FirstNonEmpty(known.Title, known.MediaTitle, MediaSource.DisplayName(path));
-        var artwork = stream ? new EmbeddedArtwork.Result(null, null, "") : artworkCache.TryGetValue(path, out var ready) ? ready : EmbeddedArtwork.Read(path);
         return new MediaProperties(path, title, known.Artist, known.Album, file is { Exists: true } ? file.Length : 0, tracks)
         {
             IsVideo = false,
             IsStream = stream,
-            AlbumArt = artwork.Data,
-            ArtworkError = artwork.Error
+            AlbumArt = engine.Cover(path),
         };
     }
 
@@ -254,8 +224,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
                 RaiseCompleted();
                 break;
             case RisePlayerEventKind.Advanced:
-                // Not here: this is the thread that mpv is heard on.
-                _ = Task.Run(ReadState);
                 RaiseTrackAdvanced(happened.Path);
                 break;
             case RisePlayerEventKind.Failed:
@@ -462,7 +430,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         var request = Interlocked.Increment(ref openRequest);
         var cancellation = new CancellationTokenSource();
         Interlocked.Exchange(ref openCancellation, cancellation)?.Cancel();
-        CancelLoad(request);
+        BeginOpen(request);
         try
         {
             // Stream resolution runs before the open gate, so it overlaps the previous track's
@@ -477,6 +445,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     }
 
     private bool IsNewest(int request) => request == Volatile.Read(ref openRequest);
+
+    private void BeginOpen(int request)
+    {
+        lock (gate)
+            if (!disposed && IsNewest(request)) player?.BeginOpen();
+    }
 
     // Makes an older open that still waits for its file give up, unless a newer one than this has come already.
     private void CancelLoad(int request)
@@ -516,9 +490,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         {
             // A newer open arrived while this one waited: leave the player to it.
             if (!IsNewest(request)) throw new OperationCanceledException("Playback load was superseded.");
-            var opened = OpenCore(path, source, position, paused);
-            ReadState();
-            return opened;
+            return OpenCore(path, source, position, paused);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -541,25 +513,23 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         RenderDiagnostics.Write($"open begin {displayName}");
         var direct = source?.Direct;
         var item = PlaybackPlan.ItemOf(file?.FullName ?? path);
-        var request = Describe(file?.FullName ?? path, item, source) with
+        // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
+        var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
+        var request = new RiseLoadRequest(file?.FullName ?? path)
         {
+            Found = source is null ? null : new(source.MediaUrl, source.Referer),
+            Direct = ToRise(direct),
+            DiscMenu = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerDiscStart) == "Menu",
+            AudioLanguages = audio,
+            SubtitleLanguages = subtitles,
             PositionMs = position,
             Paused = paused,
             Quality = QualityLimit,
         };
-        var kind = request.Kind;
+        var kind = item.Kind;
         AudioCdTrackMetadata? cdMetadata = null;
-        if (kind == RiseMediaKind.AudioCd) AudioCdRegistry.TryGetTrack(request.Path, out cdMetadata);
+        if (kind == RiseMediaKind.AudioCd) AudioCdRegistry.TryGetTrack(item.Path, out cdMetadata);
         var isVideo = item.IsVideo;
-        // Embedded artwork is read while mpv opens the file, unless it was read ahead of time.
-        EmbeddedArtwork.Result? cachedArtwork = null;
-        Task<EmbeddedArtwork.Result>? artworkTask = null;
-        if (kind == RiseMediaKind.File && !isVideo)
-        {
-            if (artworkCache.TryGetValue(request.Path, out var hit)) cachedArtwork = hit;
-            else artworkTask = Task.Run(() => EmbeddedArtwork.Read(request.Path));
-        }
-
         var sphere = isVideo && file is not null ? SphericalView.LayoutOf(file.FullName) : null;
         RisePlayer engine;
         lock (gate)
@@ -598,57 +568,19 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             lock (gate) SetSphericalView(SphericalView.Front(told));
         }
 
-        var artwork = kind == RiseMediaKind.AudioCd
-            ? new EmbeddedArtwork.Result(false, cdMetadata?.Artwork, "")
-            : cachedArtwork ?? artworkTask?.GetAwaiter().GetResult() ?? new EmbeddedArtwork.Result(null, null, "");
-        if (kind == RiseMediaKind.File && artwork.IsVideo == true) isVideo = true;
-        if (kind == RiseMediaKind.Stream)
-        {
-            isVideo = loaded.Features.Video > 0;
-            if (!isVideo)
-                lock (gate) ReleaseRenderer();
-        }
+        isVideo = loaded.IsVideo;
+        if (kind == RiseMediaKind.Stream && !isVideo)
+            lock (gate) ReleaseRenderer();
         var known = loaded.Metadata;
-        return new MediaProperties(request.Path,
-            cdMetadata?.Title ?? FirstNonEmpty(known.Title, stream ? "" : known.MediaTitle, displayName),
+        return new MediaProperties(loaded.Path,
+            cdMetadata?.Title ?? loaded.Title,
             cdMetadata?.Artist ?? known.Artist, cdMetadata?.Album ?? known.Album, file?.Length ?? 0, TracksText(known))
         {
             IsVideo = isVideo,
             IsStream = stream,
             SphereLayout = isVideo ? sphere : null,
-            AlbumArt = isVideo ? null : artwork.Data,
-            ArtworkError = artwork.Error
+            AlbumArt = isVideo ? null : kind == RiseMediaKind.AudioCd ? cdMetadata?.Artwork : engine.Cover(loaded.Path),
         };
-    }
-
-    // What mpv opens for an item.
-    private static RiseLoadRequest Describe(string path, MediaItem item, PreparedStream? source)
-    {
-        var request = new RiseLoadRequest(item.Path) { Kind = item.Kind, Device = item.Device };
-        // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
-        var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
-        switch (item.Kind)
-        {
-            // A YouTube Music track keeps its watch URL as its identity; the direct URL only plays it.
-            case RiseMediaKind.Music:
-                return request with { Direct = ToRise(source?.Direct) };
-            case RiseMediaKind.Stream when source is not null:
-                return request with { Path = source.MediaUrl, Referrer = source.Referer ?? "" };
-            case RiseMediaKind.Disc:
-                return request with
-                {
-                    // The disc is known by what was opened, and mpv opens it by a short address.
-                    Path = path,
-                    Url = item.Path,
-                    DiscMenu = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerDiscStart) == "Menu",
-                    AudioLanguages = audio,
-                    SubtitleLanguages = subtitles,
-                };
-            case RiseMediaKind.File:
-                return request with { AudioLanguages = audio, SubtitleLanguages = subtitles };
-            default:
-                return request;
-        }
     }
 
     private static RiseLoaded Load(RisePlayer engine, RiseLoadRequest request, string displayName)
@@ -830,6 +762,20 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         return value;
     }
 
+    public RiseReadings GetReadings(bool isVideo)
+    {
+        RiseReadings? readings = null;
+        lock (gate) Advanced("read what is playing", engine => readings = engine.Readings(isVideo));
+        return readings!;
+    }
+
+    public double GetVideoAspect()
+    {
+        var aspect = 0.0;
+        lock (gate) Advanced("read the shape of the picture", engine => aspect = engine.VideoAspect);
+        return aspect;
+    }
+
     public IReadOnlyList<ChapterItem> GetChapters(double durationMs)
     {
         RiseChapter[] chapters = [];
@@ -924,73 +870,19 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
 
     // One list, so the cookies setting adds to the base options instead of replacing them. yt-dlp
     // keeps its player cache between runs, which saves a download and a challenge solve per track.
-    // mpv answers between its other work, and the app asks from the thread that draws. So what is known is kept here, that
-    // thread is given it at once, and it is read again in the background.
-    private readonly object stateGate = new();
-    private PlaybackState known;
-    private double knownRate;
-    private long knownAt;
-    // Goes up with every seek, so that a state read before one does not take its place.
-    private int seeks;
-    private (long Position, int Opened)? seekTo;
-    private bool isSeeking;
-    private bool isReadingState;
-
+    // It never waits for mpv, so it can be asked from the thread that draws. Not under the gate: that may be held for longer.
     public PlaybackState GetState()
     {
-        PlaybackState state;
-        lock (stateGate)
-        {
-            state = StateNow();
-            if (isReadingState || isSeeking) return state;
-            isReadingState = true;
-        }
-        _ = Task.Run(() =>
-        {
-            ReadState();
-            lock (stateGate) isReadingState = false;
-        });
-        return state;
-    }
-
-    // Under stateGate. It has played on since it was read.
-    private PlaybackState StateNow()
-    {
-        if (!known.IsPlaying || isSeeking) return known;
-        var position = known.Position + (long)(Stopwatch.GetElapsedTime(knownAt).TotalMilliseconds * knownRate);
-        return known with { Position = known.Duration > 0 ? Math.Min(position, Math.Max(known.Position, known.Duration)) : position };
-    }
-
-    // Waits for mpv, so never on the interface thread.
-    private void ReadState()
-    {
-        int seeksBefore;
-        lock (stateGate) seeksBefore = seeks;
-        PlaybackState read = default;
-        var rate = 0d;
+        if (disposed || player is not { } engine) return default;
         try
         {
-            lock (gate)
-            {
-                if (player is { } engine && !disposed)
-                {
-                    var state = engine.State;
-                    read = new(state.Playing, state.Seekable, state.PositionMs, state.DurationMs);
-                    // It stands still while a stream has to wait for more.
-                    if (state.Playing && !MpvValues.IsEnabled(engine.Get("core-idle")))
-                        rate = MpvValues.ParsePositive(engine.Get("speed"));
-                }
-            }
+            var state = engine.State;
+            return new(state.Playing, state.Seekable, state.PositionMs, state.DurationMs);
         }
-        catch (RiseCoreException ex)
+        catch (Exception ex) when (ex is RiseCoreException or ObjectDisposedException)
         {
             Debug.WriteLine(ex);
-            return;
-        }
-        lock (stateGate)
-        {
-            if (seeks != seeksBefore) return;
-            (known, knownRate, knownAt) = (read, rate, Stopwatch.GetTimestamp());
+            return default;
         }
     }
 
@@ -1001,7 +893,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             ThrowIfDisposed();
             EnsurePlayer().TogglePause();
         }
-        ReadState();
     });
 
     public Task StopAsync() => Task.Run(() =>
@@ -1011,51 +902,15 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             ThrowIfDisposed();
             player?.Stop();
         }
-        ReadState();
     });
 
     // Shown there at once. While the seek bar is dragged, only the latest place is gone to.
     public void Seek(long milliseconds)
     {
         ThrowIfDisposed();
-        var opened = Volatile.Read(ref openRequest);
-        lock (stateGate)
-        {
-            (known, knownAt) = (known with { Position = Math.Max(0, milliseconds) }, Stopwatch.GetTimestamp());
-            seeks++;
-            seekTo = (milliseconds, opened);
-            if (isSeeking) return;
-            isSeeking = true;
-        }
-        _ = Task.Run(FollowSeeks);
+        try { player?.Seek(milliseconds); }
+        catch (Exception ex) when (ex is RiseCoreException or ObjectDisposedException) { Debug.WriteLine(ex); }
     }
-
-    private void FollowSeeks()
-    {
-        while (true)
-        {
-            (long Position, int Opened) to;
-            lock (stateGate)
-            {
-                if (seekTo is not { } next)
-                {
-                    isSeeking = false;
-                    break;
-                }
-                (to, seekTo) = (next, null);
-            }
-            try
-            {
-                lock (gate)
-                    // It was meant for what was open then.
-                    if (!disposed && to.Opened == Volatile.Read(ref openRequest)) player?.Seek(to.Position);
-            }
-            catch (RiseCoreException ex) { Debug.WriteLine(ex); }
-        }
-        ReadState();
-    }
-
-    private static bool IsVideoPath(string path) => RiseMedia.Formats.Picture.Contains(Path.GetExtension(path));
 
     private static string FirstNonEmpty(params string[] values)
     {

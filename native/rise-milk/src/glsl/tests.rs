@@ -15,13 +15,23 @@ fn becomes(statement: &str) -> String {
     );
     let words = words::read(&text).expect("words");
     let mut writer = Writer::new(&words);
-    writer.whole().unwrap_or_else(|problem| panic!("{problem}: {statement}"));
+    writer
+        .whole()
+        .unwrap_or_else(|problem| panic!("{problem}: {statement}"));
     let body = writer.done.lines().skip(1).collect::<Vec<_>>().join(" ");
     let body = body.strip_suffix("}").expect("its end").trim().to_owned();
     // The names are v2 to v7, after the sampler's.
-    [("v2", "a"), ("v3", "b"), ("v4", "c"), ("v5", "d"), ("v6", "i"), ("v7", "m"), ("g1", "s")]
-        .iter()
-        .fold(body, |body, (from, to)| body.replace(from, to))
+    [
+        ("v2", "a"),
+        ("v3", "b"),
+        ("v4", "c"),
+        ("v5", "d"),
+        ("v6", "i"),
+        ("v7", "m"),
+        ("g1", "s"),
+    ]
+    .iter()
+    .fold(body, |body, (from, to)| body.replace(from, to))
 }
 
 #[test]
@@ -53,10 +63,19 @@ fn values_become_what_they_are_used_as() {
 fn what_is_compared_is_compared_for_each_number() {
     for (hlsl, glsl) in [
         ("a = a < 1 ? 2 : 3;", "(a=float(((a<float(1))?2:3)));"),
-        ("c = c < a ? c : 0;", "(c=mix(vec3(0),c,lessThan(c,vec3(a))));"),
+        (
+            "c = c < a ? c : 0;",
+            "(c=mix(vec3(0),c,lessThan(c,vec3(a))));",
+        ),
         ("a = any(c == 0);", "(a=float(any(equal(c,vec3(0)))));"),
-        ("a = a && i || 0;", "(a=float(((bool(a)&&bool(i))||bool(0))));"),
-        ("c = c > 0 && c < 1;", "(c=vec3(both(greaterThan(c,vec3(0)),lessThan(c,vec3(1)))));"),
+        (
+            "a = a && i || 0;",
+            "(a=float(((bool(a)&&bool(i))||bool(0))));",
+        ),
+        (
+            "c = c > 0 && c < 1;",
+            "(c=vec3(both(greaterThan(c,vec3(0)),lessThan(c,vec3(1)))));",
+        ),
     ] {
         assert_eq!(becomes(hlsl), glsl, "{hlsl}");
     }
@@ -67,7 +86,10 @@ fn matrices_are_the_other_way_around() {
     for (hlsl, glsl) in [
         ("c = mul(c, m);", "(c=(m*c));"),
         ("c = mul(m, c);", "(c=(c*m));"),
-        ("b = mul(b, float2x2(a, 1, 2, a));", "(b=(mat2x2(a,1,2,a)*b));"),
+        (
+            "b = mul(b, float2x2(a, 1, 2, a));",
+            "(b=(mat2x2(a,1,2,a)*b));",
+        ),
         ("m = mul(m, transpose(m));", "(m=(transpose(m)*m));"),
         ("m *= m;", "(m=matrixCompMult(m,m));"),
         ("a = m._m01 + m._21;", "(a=(m[0][1]+m[1][0]));"),
@@ -85,12 +107,17 @@ fn functions_are_found() {
     for (hlsl, glsl) in [
         ("c = lerp(c, 0, a);", "(c=mix(c,vec3(0),vec3(a)));"),
         ("c = tex2D(s, d);", "(c=texture(s,d.xy).xyz);"),
-        ("c = tex2Dlod(s, float4(b, 0, 2)).xyz;", "(c=textureLod(s,vec4(b,0,2).xy,vec4(b,0,2).w).xyz);"),
-        ("a = saturate(i);", "(a=clamp(float(i),0.0,1.0));"),
+        (
+            "c = tex2Dlod(s, float4(b, 0, 2)).xyz;",
+            "(c=textureLod(s,vec4(b,0,2).xy,vec4(b,0,2).w).xyz);",
+        ),
+        ("a = saturate(i);", "(a=held(float(i)));"),
         ("i = max(i, 3);", "(i=max(i,3));"),
         ("a = sign(a) / 2;", "(a=float((int(sign(a))/2)));"),
-        ("a = atan2(a, 1);", "(a=atan(a,float(1)));"),
+        ("a = atan2(a, 1);", "(a=turn(a,float(1)));"),
         ("a = round(a) + frac(a);", "(a=(roundEven(a)+fract(a)));"),
+        ("a = pow(a, 3);", "(a=(sign(a)*pow(abs(a),float(3))));"),
+        ("a = pow(a, 0.5);", "(a=power(a,0.5));"),
         ("sincos(a, b.x, b.y);", "(b.x=sin(a),b.y=cos(a),0.0);"),
         ("clip(c - a);", "cut(any(lessThan((c-a),vec3(0.0))));"),
     ] {
@@ -151,10 +178,18 @@ fn a_preset_says_what_it_wants_to_know() {
          ret += mul(tex3D(sampler_noisevol_lq, float3(uv, time)), rot_s1) * texsize_clouds; }",
     )
     .expect("a shader");
-    let names: Vec<_> = glsl.pictures.iter().map(|(name, _, is_cube)| (&**name, *is_cube)).collect();
+    let names: Vec<_> = glsl
+        .pictures
+        .iter()
+        .map(|(name, _, is_cube)| (&**name, *is_cube))
+        .collect();
     assert_eq!(
         names,
-        [("sampler_main", false), ("sampler_noisevol_lq", true), ("sampler_pw_clouds", false)]
+        [
+            ("sampler_main", false),
+            ("sampler_noisevol_lq", true),
+            ("sampler_pw_clouds", false)
+        ]
     );
     assert_eq!(
         glsl.uniforms,
@@ -166,7 +201,10 @@ fn a_preset_says_what_it_wants_to_know() {
         ]
     );
     assert_eq!(glsl.registers, 6);
-    assert_eq!(Uniform::named("texsize_main"), Some(Uniform::Size(Source::Main)));
+    assert_eq!(
+        Uniform::named("texsize_main"),
+        Some(Uniform::Size(Source::Main))
+    );
 }
 
 #[test]
@@ -186,9 +224,18 @@ fn what_is_wrong_is_said() {
         assert!(error.contains(problem), "{text}: {error}");
     }
     let deep = |open: &str, close: &str| {
-        format!("shader_body {{ ret = {}1{}; }}", open.repeat(50_000), close.repeat(50_000))
+        format!(
+            "shader_body {{ ret = {}1{}; }}",
+            open.repeat(50_000),
+            close.repeat(50_000)
+        )
     };
-    let texts = [deep("(", ")"), deep("-", ""), deep("1 ? 1 : ", ""), deep("abs(", ")")];
+    let texts = [
+        deep("(", ")"),
+        deep("-", ""),
+        deep("1 ? 1 : ", ""),
+        deep("abs(", ")"),
+    ];
     // With as much room as presets are given.
     let thread = std::thread::Builder::new().stack_size(64 << 20);
     let thread = thread.spawn(move || texts.iter().all(|text| preset(text).is_err()));
@@ -199,7 +246,10 @@ fn what_is_wrong_is_said() {
 #[cfg(windows)]
 fn real_shaders() -> Vec<(String, Stage, String)> {
     let folder = std::env::var_os("RISE_PRESETS").expect("RISE_PRESETS");
-    let files = std::fs::read_dir(folder).expect("a folder").flatten().map(|file| file.path());
+    let files = std::fs::read_dir(folder)
+        .expect("a folder")
+        .flatten()
+        .map(|file| file.path());
     let mut files: Vec<_> = files
         .filter(|file| file.extension().is_some_and(|end| end == "milk"))
         .collect();
@@ -235,9 +285,13 @@ fn real_shaders_are_taken_as_by_direct3d() {
                     shaders.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
                     let theirs = compile_preset(*stage, text).1;
-                    let ours = crate::shader::either_way(*stage, text, |text| translate(text, ENTRY));
+                    let ours =
+                        crate::shader::either_way(*stage, text, |text| translate(text, ENTRY));
                     if theirs.is_some() != ours.is_err() {
-                        println!("{name} {stage:?}\n  ours: {:?}\n  theirs: {theirs:?}", ours.err());
+                        println!(
+                            "{name} {stage:?}\n  ours: {:?}\n  theirs: {theirs:?}",
+                            ours.err()
+                        );
                         counts.lock().unwrap()[usize::from(theirs.is_none())][0] += 1;
                     } else {
                         counts.lock().unwrap()[usize::from(theirs.is_none())][1] += 1;

@@ -56,6 +56,10 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_video_loop_next(nint video, byte* pixels, nuint length, out long timeMs);
 
+    // The desktop
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_desktop_listen(delegate* unmanaged[Cdecl]<nint, byte*, void> events, nint context);
+
     // The beat, and the network
     [LibraryImport(Lib)] internal static partial RiseStatus rise_beat_open(out nint beat);
     [LibraryImport(Lib)] internal static partial void rise_beat_close(nint beat);
@@ -259,6 +263,9 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_queue_drop_under(QueueHandle queue, string root, out QueueRemoval removal);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_queue_call(QueueHandle queue, string method, byte* args, out RiseBuffer answer);
 
     // Library hub
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

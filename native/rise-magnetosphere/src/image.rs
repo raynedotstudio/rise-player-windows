@@ -1,14 +1,11 @@
 //! Puts Apple's component in memory. This knows the one build of iTunes 12.6.5 for Intel, and
 //! refuses any other. None of what macOS would start by itself is run.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 
 use sha2::{Digest, Sha256};
-use windows::Win32::System::Memory::{
-    VirtualAlloc, VirtualFree, VirtualProtect, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE,
-    PAGE_EXECUTE_READ, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE,
-};
 
+use crate::system::{protect, release, reserve, Use};
 use crate::{gl, mac};
 
 const DIGEST: &str = "e720694615a4d684c19bb424e7f8ad8ce07254333e72b8dc37104dc6deb918e0";
@@ -55,9 +52,9 @@ impl Image {
         image.import(&file[IMPORTS])?;
         // SAFETY: each of these ranges is in memory that is this image's.
         unsafe {
-            protect(image.base, CODE_END, PAGE_EXECUTE_READ)?;
-            protect(image.base.add(CODE_END), DATA - CODE_END, PAGE_READONLY)?;
-            protect(image.missing, MISSING_ROOM, PAGE_EXECUTE_READ)?;
+            protect(image.base, CODE_END, Use::Run)?;
+            protect(image.base.add(CODE_END), DATA - CODE_END, Use::Read)?;
+            protect(image.missing, MISSING_ROOM, Use::Run)?;
         }
         Ok(image)
     }
@@ -156,32 +153,13 @@ impl Image {
 
 impl Drop for Image {
     fn drop(&mut self) {
-        for memory in [self.base, self.missing] {
+        for (memory, size) in [(self.base, END), (self.missing, MISSING_ROOM)] {
             if !memory.is_null() {
                 // SAFETY: it came from `reserve`, and the engine that ran in it is gone.
-                let _ = unsafe { VirtualFree(memory.cast(), 0, MEM_RELEASE) };
+                unsafe { release(memory, size) };
             }
         }
     }
-}
-
-fn reserve(size: usize) -> Result<*mut u8, String> {
-    // SAFETY: this asks for new memory.
-    let memory = unsafe { VirtualAlloc(None, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
-    if memory.is_null() {
-        Err("There is no memory for Magnetosphere.".into())
-    } else {
-        Ok(memory.cast())
-    }
-}
-
-/// # Safety
-/// The memory has to come from `reserve`, with nothing using it in a way that is being ruled out.
-unsafe fn protect(from: *mut u8, size: usize, to: PAGE_PROTECTION_FLAGS) -> Result<(), String> {
-    let mut before = PAGE_PROTECTION_FLAGS::default();
-    // SAFETY: as the caller has promised.
-    unsafe { VirtualProtect(from.cast::<c_void>(), size, to, &mut before) }
-        .map_err(|error| error.message())
 }
 
 /// A number of seven bits a byte.

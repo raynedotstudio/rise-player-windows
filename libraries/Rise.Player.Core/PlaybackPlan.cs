@@ -46,6 +46,15 @@ public sealed record MpvChoices
     public string AudioDevice { get; init; } = "";
 }
 
+/// <summary>Where playback is among the chapters, by their number in the list.</summary>
+/// <param name="Current">The last one that has started. Null before the first.</param>
+/// <param name="Intro">The opening that playback is in.</param>
+/// <param name="ShownFromMs">Where in it the button to skip it came up.</param>
+public readonly record struct ChapterPlace(int? Current, int? Intro, double ShownFromMs, bool OffersSkip);
+
+/// <summary>What Previous does: nothing, starting the open item again, or opening the one before it.</summary>
+public enum PreviousAction { Nothing, Restart, Step }
+
 /// <summary>What the player does when something is opened. The core decides; the app carries it out.</summary>
 public static class PlaybackPlan
 {
@@ -74,4 +83,22 @@ public static class PlaybackPlan
     /// <summary>Where a jump to the next or previous chapter goes, or null past the last or first.</summary>
     public static double? ChapterJump(double[] starts, double position, bool isForward) =>
         Ask("playback.chapterJump", With("starts", starts, Json.DoubleArray).Add("position", position, Json.Double).Add("isForward", isForward), Json.NullableDouble);
+
+    /// <summary>Follows playback to a new position. <paramref name="before"/> is what this gave last for the same chapters.</summary>
+    public static ChapterPlace FollowChapters(ChapterItem[] chapters, double position, double speed, ChapterPlace before) =>
+        Ask("playback.followChapters", With("chapters", chapters, Json.ChapterItemArray).Add("position", position, Json.Double)
+            .Add("speed", speed, Json.Double).Add("before", before, Json.ChapterPlace), Json.ChapterPlace);
+
+    /// <summary>Where chapters start as parts of the whole, for the marks on the seek bar.</summary>
+    public static double[] ChapterMarks(double[] starts, double duration) =>
+        Ask("playback.chapterMarks", With("starts", starts, Json.DoubleArray).Add("duration", duration, Json.Double), Json.DoubleArray)!;
+
+    /// <param name="restartsFirst">Whether the listener has it start a song again first.</param>
+    public static PreviousAction Previous(bool hasOneBefore, bool canSeek, bool restartsFirst, long position) =>
+        Ask("playback.previous", new RiseArguments().Add("hasOneBefore", hasOneBefore).Add("canSeek", canSeek)
+            .Add("restartsFirst", restartsFirst).Add("position", position), Json.PreviousAction);
+
+    /// <summary>Where a seek ends up in an item this long.</summary>
+    public static long SeekTarget(double to, double duration) =>
+        Ask("playback.seekTarget", With("to", to, Json.Double).Add("duration", duration, Json.Double), Json.Int64);
 }

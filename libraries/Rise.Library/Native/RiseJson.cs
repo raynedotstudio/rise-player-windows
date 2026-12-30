@@ -68,6 +68,7 @@ internal sealed class SuggestConverter() : JsonStringEnumConverter<Suggest>(Json
 [JsonSerializable(typeof(StreamingLinkDto))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int[]))]
+[JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]

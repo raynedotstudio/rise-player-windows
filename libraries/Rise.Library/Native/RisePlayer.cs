@@ -35,16 +35,17 @@ public enum RiseMediaKind
 /// <summary>A media address that was looked up ahead of time, and the browser name it was given out to.</summary>
 public sealed record RiseDirectStream(string Url, string? UserAgent);
 
-/// <summary>What to open, and how. <see cref="Url"/> is what mpv opens when that is not <see cref="Path"/>.</summary>
+/// <summary>The media behind a page, as an extractor found it.</summary>
+public sealed record RiseFoundStream(string Url, string? Referrer);
+
+/// <summary>What to open, and how the listener wants it. Only what goes with its kind is used.</summary>
 public sealed record RiseLoadRequest(string Path)
 {
-    public RiseMediaKind Kind { get; init; }
-    public string? Url { get; init; }
-    public RiseDirectStream? Direct { get; init; }
-    public string Referrer { get; init; } = "";
+    /// <summary>Where the media of a stream is, when that is not its own address.</summary>
+    public RiseFoundStream? Found { get; init; }
 
-    /// <summary>The drive, image file or folder of a disc.</summary>
-    public string? Device { get; init; }
+    /// <summary>The sound of a song on a video site, when that was looked up ahead of time.</summary>
+    public RiseDirectStream? Direct { get; init; }
 
     /// <summary>Whether a disc starts with its menu, if it has one, and not with its longest film.</summary>
     public bool DiscMenu { get; init; }
@@ -85,8 +86,17 @@ public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapt
 /// <summary>What the open item says about itself. <see cref="MediaTitle"/> falls back to the file name.</summary>
 public sealed record RiseMetadata(string Title, string MediaTitle, string Artist, string Album, string[] Tracks);
 
+/// <param name="Path">What it was opened as.</param>
+/// <param name="Title">Its own title, or else its name.</param>
+/// <param name="IsVideo">Whether it has a picture that moves. The cover in a song is not one.</param>
 /// <param name="DirectProblem">Why <see cref="RiseLoadRequest.Direct"/> could not be played, and the path itself was opened.</param>
-public sealed record RiseLoaded(RiseFeatures Features, RiseMetadata Metadata, string? DirectProblem);
+public sealed record RiseLoaded(string Path, string Title, bool IsVideo, RiseFeatures Features, RiseMetadata Metadata, string? DirectProblem);
+
+/// <summary>What can change at any moment while something plays.</summary>
+/// <param name="Subtitle">The line that is said now. Empty when none is.</param>
+/// <param name="SecondSubtitle">The same in the second language.</param>
+/// <param name="Speed">Null while that is not known.</param>
+public sealed record RiseReadings(string Subtitle, string SecondSubtitle, bool Muted, double? Speed, bool KeepsPitch);
 
 public enum RiseTrackKind { Audio, Subtitle, Video }
 
@@ -170,6 +180,7 @@ public sealed unsafe class RisePlayer : IDisposable
     /// <summary>The <c>mpv_handle*</c>, valid until this is disposed of. It must not be waited on for events.</summary>
     public nint MpvHandle => RiseNative.rise_player_mpv_handle(player);
 
+    /// <summary>Where the item is, as far on as it has played since that was read. Never waits, and nor does <see cref="Seek"/>.</summary>
     public RisePlayerState State
     {
         get
@@ -200,10 +211,16 @@ public sealed unsafe class RisePlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Says that something else is about to be opened. A <see cref="Load"/> in progress gives up, and seeks and next songs
+    /// that still wait are let go of.
+    /// </summary>
+    public void BeginOpen() => Do("beginOpen");
+
     /// <summary>Makes a <see cref="Load"/> in progress give up.</summary>
     public void CancelLoad() => Do("cancelLoad");
 
-    /// <summary>Says what follows the current item, so it can be got ready; null for nothing.</summary>
+    /// <summary>Says what follows the current item, so it can be got ready; null for nothing. Only the latest counts.</summary>
     public void SetNext(string? path, RiseDirectStream? direct = null) => Do("setNext", new RiseArguments().Add("next",
         path is null ? null : new RiseNextSong(path, direct), RisePlayerJson.Default.RiseNextSong!));
 
@@ -218,6 +235,14 @@ public sealed unsafe class RisePlayer : IDisposable
     public void SetSmartVolume(bool on) => Do("setSmartVolume", new RiseArguments().Add("on", on));
 
     public RiseFeatures Features => Ask("features", RisePlayerJson.Default.RiseFeatures);
+
+    /// <summary>What to show of the playback itself. Lines of subtitles are only looked for in a video.</summary>
+    public RiseReadings Readings(bool isVideo) =>
+        Ask("readings", RisePlayerJson.Default.RiseReadings, new RiseArguments().Add("isVideo", isVideo));
+
+    /// <summary>The shape of the picture as it is shown. 0 until that is known.</summary>
+    public double VideoAspect => Ask("videoAspect", RisePlayerJson.Default.Double);
+
     public RiseMetadata Metadata => Ask("metadata", RisePlayerJson.Default.RiseMetadata);
     public RiseTrack[] Tracks => Ask("tracks", RisePlayerJson.Default.RiseTrackArray);
 
@@ -246,6 +271,13 @@ public sealed unsafe class RisePlayer : IDisposable
     /// <summary>Points at a place in the disc's menu, or clicks it. Both numbers go from 0 to 1 over the view.</summary>
     public void PointInDiscMenu(double x, double y, bool click) =>
         Do("pointInDiscMenu", new RiseArguments().Add("x", x).Add("y", y).Add("click", click));
+
+    /// <summary>Reads the cover of a song that may be played soon, in the background. The next one's is read by itself.</summary>
+    public void PreloadCover(string path) => Do("preloadCover", new RiseArguments().Add("path", path));
+
+    /// <summary>The picture in a song. Null when it has none, or is not a file.</summary>
+    public byte[]? Cover(string path) =>
+        TakeBytes(Call("cover", new RiseArguments().Add("path", path))) is { Length: > 0 } cover ? cover : null;
 
     public RiseAudioDevice[] AudioDevices => Ask("audioDevices", RisePlayerJson.Default.RiseAudioDeviceArray);
 
@@ -327,6 +359,8 @@ internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Tex
 [JsonSerializable(typeof(RiseLoadRequest))]
 [JsonSerializable(typeof(RiseNextSong))]
 [JsonSerializable(typeof(RiseLoaded))]
+[JsonSerializable(typeof(RiseReadings))]
+[JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(RiseTrack[]))]
 [JsonSerializable(typeof(RiseAudioDevice[]))]
 [JsonSerializable(typeof(RiseChapter[]))]

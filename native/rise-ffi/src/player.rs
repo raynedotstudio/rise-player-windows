@@ -6,7 +6,7 @@ use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use rise_mpv::{LoadError, LoadRequest, MpvError, NextSong, Player, Settings};
+use rise_mpv::{Asked, LoadError, MpvError, NextSong, Player, Settings};
 use serde_json::Value;
 
 use crate::abi::{
@@ -152,8 +152,8 @@ pub unsafe extern "C" fn rise_player_mpv_handle(player: *const RisePlayer) -> *m
 }
 
 /// Opens an item and waits until it plays, or is ready if it is to start paused.
-/// `request_json` has the members of `rise_mpv::LoadRequest`; only `path` is required. Writes what
-/// was opened as JSON (`features` and `metadata`). Fails with `Cancelled` when something else is
+/// `request_json` has the members of `rise_mpv::Asked`; only `path` is required. Writes what
+/// was opened as JSON (`rise_mpv::Opened`). Fails with `Cancelled` when something else is
 /// opened meanwhile, and with `TimedOut` when nothing answers.
 ///
 /// # Safety
@@ -169,10 +169,10 @@ pub unsafe extern "C" fn rise_player_load(
         let (player, request) = unsafe {
             (
                 handle_arg(player, "player")?,
-                json_arg::<LoadRequest>(request_json, "request_json")?,
+                json_arg::<Asked>(request_json, "request_json")?,
             )
         };
-        let loaded = json_buffer(&player.0.load(&request)?)?;
+        let loaded = json_buffer(&player.0.open_item(request)?)?;
         check_qualities(&player.0);
         // SAFETY: caller contract.
         unsafe { write_out(out, loaded, "out") }
@@ -192,7 +192,8 @@ fn check_qualities(player: &Player) {
     }
 }
 
-/// Writes where the open item is. Cheap enough to ask several times a second.
+/// Writes where the open item is. It never waits for mpv, so it can be asked from the thread that
+/// draws, as often as needed.
 ///
 /// # Safety
 /// `player` must be a live handle and `out` writable.
@@ -203,7 +204,7 @@ pub unsafe extern "C" fn rise_player_state(
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let state = unsafe { handle_arg(player, "player") }?.0.state();
+        let state = unsafe { handle_arg(player, "player") }?.0.now();
         let state = RisePlayerState {
             playing: state.playing,
             seekable: state.seekable,
@@ -244,17 +245,26 @@ pub unsafe extern "C" fn rise_player_call(
 
 fn run(player: &Player, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
     match method {
+        "beginOpen" => player.begin_open(),
         "cancelLoad" => player.cancel_load(),
-        "setNext" => player.set_next(a.get::<Option<NextSong>>("next")?),
-        "togglePause" => player.toggle_pause()?,
-        "stop" => player.stop()?,
-        "seek" => player.seek(a.get("positionMs")?)?,
+        "setNext" => player.set_next_soon(a.get::<Option<NextSong>>("next")?),
+        "togglePause" => {
+            player.toggle_pause()?;
+            player.look();
+        }
+        "stop" => {
+            player.stop()?;
+            player.look();
+        }
+        "seek" => player.seek_soon(a.get("positionMs")?),
         "volume" => return json_buffer(&player.volume()),
         "setVolume" => player.set_volume(a.get("percent")?)?,
         "setVolumeBoost" => player.set_volume_boost(a.get("percent")?)?,
         "setCrossfade" => player.set_crossfade(a.get("seconds")?),
         "setSmartVolume" => player.set_smart_volume(a.get("on")?)?,
         "features" => return json_buffer(&player.features()),
+        "readings" => return json_buffer(&player.readings(a.get("isVideo")?)),
+        "videoAspect" => return json_buffer(&player.video_aspect()),
         "online" => return json_buffer(&player.online()),
         "chooseQuality" => player.choose_quality(a.get("track")?, a.get("limit")?)?,
         "tracks" => return json_buffer(&player.tracks()),
@@ -265,6 +275,14 @@ fn run(player: &Player, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "pressInDiscMenu" => player.press_in_disc_menu(a.text("key")?)?,
         "pointInDiscMenu" => {
             player.point_in_disc_menu(a.get("x")?, a.get("y")?, a.get("click")?)?;
+        }
+        "preloadCover" => player.preload_cover(a.text("path")?),
+        // The picture itself, and not as JSON. Empty when there is none.
+        "cover" => {
+            let cover = player.cover(a.text("path")?);
+            return Ok(cover.map_or_else(RiseBuffer::empty, |cover| {
+                RiseBuffer::from_vec(cover.to_vec())
+            }));
         }
         "metadata" => return json_buffer(&player.metadata()),
         "audioDevices" => return json_buffer(&player.audio_devices()),

@@ -302,6 +302,10 @@ typedef void (*RiseClientEvents)(void *context,
 // Told how many hundredths are done, several times a second. Answer `false` to stop.
 typedef bool (*RiseConvertProgress)(void *context, double percent);
 
+// Told what happens on the desktop, on any thread: `event` is a JSON object, valid during the
+// call, whose `event` is `key`, `casting`, `placeAccess` or `placeAnswer`.
+typedef void (*RiseDesktopEvents)(void *context, const char *event);
+
 // Where a caption sits over a video frame, in layout units (mirrors `CaptionRegion`).
 typedef struct {
   double caption_left;
@@ -502,6 +506,12 @@ RiseStatus rise_convert(const char *library_path,
                         const char *request_json,
                         RiseConvertProgress progress,
                         void *context);
+
+// Has `events` told what happens on the desktop from now on, in place of the one before.
+//
+// # Safety
+// `events` must be callable with `context` on any thread for as long as the library is loaded.
+RiseStatus rise_desktop_listen(RiseDesktopEvents events, void *context);
 
 // Builds a catalog from everything in the library, leaving out `hidden_json` (a JSON array of
 // paths, compared without regard to case). With a `client`, the songs of its fused library join
@@ -1029,6 +1039,17 @@ RiseStatus rise_queue_fill_from_folder(const RiseQueue *queue,
 // `queue` must be a live handle; `root` a valid string; `out` writable.
 RiseStatus rise_queue_drop_under(const RiseQueue *queue, const char *root, RiseQueueRemoval *out);
 
+// What else a queue does, by name, with its arguments as a JSON object and its answer as JSON:
+// `find` (`path`), `jumpTo` (`index`, `shuffling`), `forSpotify` (`next`, `shuffling`) and
+// `takeFromSpotify` (`theirs`, `shuffling`).
+//
+// # Safety
+// `queue` must be a live handle, `method` and `args` valid string arguments and `out` writable.
+RiseStatus rise_queue_call(const RiseQueue *queue,
+                           const char *method,
+                           const char *args,
+                           RiseBuffer *out);
+
 // Writes the order tracks will play in as a JSON array of indices (the shuffle order when
 // shuffling, otherwise 0..len).
 //
@@ -1073,15 +1094,16 @@ void rise_player_close(RisePlayer *player);
 void *rise_player_mpv_handle(const RisePlayer *player);
 
 // Opens an item and waits until it plays, or is ready if it is to start paused.
-// `request_json` has the members of `rise_mpv::LoadRequest`; only `path` is required. Writes what
-// was opened as JSON (`features` and `metadata`). Fails with `Cancelled` when something else is
+// `request_json` has the members of `rise_mpv::Asked`; only `path` is required. Writes what
+// was opened as JSON (`rise_mpv::Opened`). Fails with `Cancelled` when something else is
 // opened meanwhile, and with `TimedOut` when nothing answers.
 //
 // # Safety
 // `player` must be a live handle, `request_json` a valid string argument and `out` writable.
 RiseStatus rise_player_load(const RisePlayer *player, const char *request_json, RiseBuffer *out);
 
-// Writes where the open item is. Cheap enough to ask several times a second.
+// Writes where the open item is. It never waits for mpv, so it can be asked from the thread that
+// draws, as often as needed.
 //
 // # Safety
 // `player` must be a live handle and `out` writable.

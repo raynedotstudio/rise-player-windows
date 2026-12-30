@@ -1,22 +1,29 @@
 //! The few things that are asked of Direct3D 11, in a way that cannot go wrong.
 
-use super::compile::{compile, Binary, Kind, SLOTS};
+use super::compile::{compile, compile_presets, read_wants, Binary, Kind};
+use crate::card::{Blend, Canvas, Made, Own, Sight, SLOTS};
 use crate::mesh::Point;
 use crate::noise::{self, Noise};
-use crate::sketch::Vertex;
-use windows::core::{Error, Interface, Result, PCSTR};
+use crate::shader::Stage;
+use crate::sketch::{Join, Vertex};
+use std::cell::OnceCell;
+use windows::core::{s, Error, Interface, Result, PCSTR};
 use windows::Win32::Foundation::{BOOL, E_FAIL, E_INVALIDARG};
-use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY;
+use windows::Win32::Graphics::Direct3D::{
+    D3D_PRIMITIVE_TOPOLOGY, D3D_PRIMITIVE_TOPOLOGY_LINELIST, D3D_PRIMITIVE_TOPOLOGY_LINESTRIP,
+    D3D_PRIMITIVE_TOPOLOGY_POINTLIST, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT, DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32_FLOAT,
+    DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
 };
 
 /// What can be copied to the graphics card byte by byte.
 ///
 /// # Safety
 /// There must be no unused bytes in it.
-pub(super) unsafe trait Plain: Copy {}
+unsafe trait Plain: Copy {}
 
 // SAFETY: Only one number.
 unsafe impl Plain for u16 {}
@@ -30,44 +37,62 @@ unsafe impl Plain for Point {}
 unsafe impl Plain for Vertex {}
 
 /// A graphics card, and what it is to do.
-#[derive(Debug)]
-pub(super) struct Card {
+#[derive(Debug, Clone)]
+pub struct Card {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
+    /// What is the same for all that is drawn, once it was needed.
+    fixed: OnceCell<Fixed>,
 }
 
-/// Something that can be drawn on, and read when it is not.
+#[derive(Debug, Clone)]
+struct Fixed {
+    opacity: ID3D11BlendState,
+    add: ID3D11BlendState,
+    rasterizer: ID3D11RasterizerState,
+    warp: Corners,
+    composite: Corners,
+    mark: Corners,
+    full: Corners,
+}
+
+/// What works out the points, and how it is given them.
+#[derive(Debug, Clone)]
+struct Corners {
+    shader: ID3D11VertexShader,
+    layout: Option<ID3D11InputLayout>,
+}
+
 #[derive(Debug)]
-pub(super) struct Canvas {
-    pub(super) picture: Option<ID3D11ShaderResourceView>,
-    pub(super) target: ID3D11RenderTargetView,
-    pub(super) size: [u32; 2],
+pub struct Shader {
+    corners: Corners,
+    pixels: ID3D11PixelShader,
+}
+
+#[derive(Debug)]
+pub struct Grid {
+    points: Option<ID3D11Buffer>,
+    sources: Option<Stream>,
+    triangles: ID3D11Buffer,
+    count: u32,
 }
 
 /// What is written anew for every picture.
 #[derive(Debug)]
-pub(super) struct Stream {
+pub struct Stream {
     kind: D3D11_BIND_FLAG,
-    pub(super) buffer: Option<ID3D11Buffer>,
+    buffer: Option<ID3D11Buffer>,
     bytes: usize,
 }
 
 impl Stream {
-    pub(super) fn new(kind: D3D11_BIND_FLAG) -> Self {
+    fn new(kind: D3D11_BIND_FLAG) -> Self {
         Self {
             kind,
             buffer: None,
             bytes: 0,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Blend {
-    /// Covers what is there.
-    None,
-    Opacity,
-    Add,
 }
 
 /// The object a call gave back. Calls that succeed always do.
@@ -80,21 +105,60 @@ fn made<T>(object: Option<T>) -> Result<T> {
 const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
 
 impl Card {
-    pub(super) fn new(device: &ID3D11Device) -> Result<Self> {
+    pub(crate) fn new(device: &ID3D11Device) -> Result<Self> {
         Ok(Self {
             device: device.clone(),
             // SAFETY: Only gives back an object.
             context: unsafe { device.GetImmediateContext()? },
+            fixed: OnceCell::new(),
         })
     }
 
+    fn fixed(&self) -> Result<&Fixed> {
+        if let Some(fixed) = self.fixed.get() {
+            return Ok(fixed);
+        }
+        let corners = |entry, parts: &[_]| {
+            let binary = self.own_binary(entry, Kind::Vertex)?;
+            Ok::<_, Error>(Corners {
+                shader: self.vertex_shader(&binary)?,
+                layout: if parts.is_empty() {
+                    None
+                } else {
+                    Some(self.layout(&binary, parts)?)
+                },
+            })
+        };
+        let point = (s!("POINT"), DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0);
+        let fixed = Fixed {
+            opacity: self.blend(Blend::Opacity)?,
+            add: self.blend(Blend::Add)?,
+            rasterizer: self.rasterizer()?,
+            warp: corners(
+                s!("warp_vertex"),
+                &[point, (s!("SOURCE"), DXGI_FORMAT_R32G32_FLOAT, 1, 0)],
+            )?,
+            composite: corners(s!("composite_vertex"), &[point])?,
+            mark: corners(
+                s!("mark_vertex"),
+                &[
+                    (s!("POINT"), DXGI_FORMAT_R32G32_FLOAT, 0, 0),
+                    (s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 0, 8),
+                    (s!("COLOR"), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16),
+                ],
+            )?,
+            full: corners(s!("full_vertex"), &[])?,
+        };
+        Ok(self.fixed.get_or_init(|| fixed))
+    }
+
     /// Forgets all that was set, by this or by others.
-    pub(super) fn reset(&self) {
+    fn reset(&self) {
         // SAFETY: Needs nothing.
         unsafe { self.context.ClearState() };
     }
 
-    pub(super) fn pixel_shader(&self, binary: &Binary) -> Result<ID3D11PixelShader> {
+    fn pixel_shader(&self, binary: &Binary) -> Result<ID3D11PixelShader> {
         let mut shader = None;
         // SAFETY: The bytes come from the compiler, for this kind of shader.
         unsafe {
@@ -104,7 +168,7 @@ impl Card {
         made(shader)
     }
 
-    pub(super) fn vertex_shader(&self, binary: &Binary) -> Result<ID3D11VertexShader> {
+    fn vertex_shader(&self, binary: &Binary) -> Result<ID3D11VertexShader> {
         let mut shader = None;
         // SAFETY: The bytes come from the compiler, for this kind of shader.
         unsafe {
@@ -115,7 +179,7 @@ impl Card {
     }
 
     /// `parts` has the name, format, buffer and place of each input.
-    pub(super) fn layout(
+    fn layout(
         &self,
         binary: &Binary,
         parts: &[(PCSTR, DXGI_FORMAT, u32, u32)],
@@ -141,7 +205,7 @@ impl Card {
         made(layout)
     }
 
-    pub(super) fn sampler(&self, wraps: bool, is_smooth: bool) -> Result<ID3D11SamplerState> {
+    fn sampler(&self, wraps: bool, is_smooth: bool) -> Result<ID3D11SamplerState> {
         let edge = if wraps {
             D3D11_TEXTURE_ADDRESS_WRAP
         } else {
@@ -170,7 +234,7 @@ impl Card {
         made(sampler)
     }
 
-    pub(super) fn blend(&self, blend: Blend) -> Result<ID3D11BlendState> {
+    fn blend(&self, blend: Blend) -> Result<ID3D11BlendState> {
         // Pictures are never transparent themselves.
         const COLOURS: i32 = D3D11_COLOR_WRITE_ENABLE_RED.0
             | D3D11_COLOR_WRITE_ENABLE_GREEN.0
@@ -200,7 +264,7 @@ impl Card {
     }
 
     /// Draws both sides of triangles.
-    pub(super) fn rasterizer(&self) -> Result<ID3D11RasterizerState> {
+    fn rasterizer(&self) -> Result<ID3D11RasterizerState> {
         let description = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
             CullMode: D3D11_CULL_NONE,
@@ -216,7 +280,7 @@ impl Card {
         made(state)
     }
 
-    pub(super) fn canvas(&self, size: [u32; 2]) -> Result<Canvas> {
+    pub(super) fn canvas(&self, size: [u32; 2]) -> Result<Canvas<Self>> {
         let description = D3D11_TEXTURE2D_DESC {
             Width: size[0],
             Height: size[1],
@@ -243,7 +307,7 @@ impl Card {
                 .CreateRenderTargetView(&texture, None, Some(&mut target))?;
         }
         let canvas = Canvas {
-            picture,
+            picture: made(picture)?,
             target: made(target)?,
             size,
         };
@@ -251,7 +315,7 @@ impl Card {
         Ok(canvas)
     }
 
-    pub(super) fn noise(&self, noise: &Noise) -> Result<ID3D11ShaderResourceView> {
+    fn noise(&self, noise: &Noise) -> Result<ID3D11ShaderResourceView> {
         if noise.depth > 1 {
             return self.cube(noise);
         }
@@ -331,7 +395,7 @@ impl Card {
     }
 
     /// A buffer that does not change.
-    pub(super) fn buffer<T: Plain>(
+    fn buffer<T: Plain>(
         &self,
         kind: D3D11_BIND_FLAG,
         content: &[T],
@@ -356,7 +420,7 @@ impl Card {
     }
 
     /// Puts something new into a stream, which grows for it.
-    pub(super) fn write<T: Plain>(&self, stream: &mut Stream, content: &[T]) -> Result<()> {
+    fn write<T: Plain>(&self, stream: &mut Stream, content: &[T]) -> Result<()> {
         let bytes = size_of_val(content);
         if bytes == 0 {
             return Ok(());
@@ -400,7 +464,7 @@ impl Card {
     }
 
     /// Makes a target black.
-    pub(super) fn clear(&self, target: &ID3D11RenderTargetView) {
+    fn clear(&self, target: &ID3D11RenderTargetView) {
         // SAFETY: The target is of this device.
         unsafe {
             self.context
@@ -409,7 +473,7 @@ impl Card {
     }
 
     /// Draws on this from now on. Nothing is read any more, as it could be this.
-    pub(super) fn aim(&self, target: &ID3D11RenderTargetView, [width, height]: [u32; 2]) {
+    fn aim(&self, target: &ID3D11RenderTargetView, [width, height]: [u32; 2]) {
         const NONE: [Option<ID3D11ShaderResourceView>; SLOTS] = [const { None }; SLOTS];
         let whole = D3D11_VIEWPORT {
             Width: width as f32,
@@ -426,60 +490,45 @@ impl Card {
         }
     }
 
-    pub(super) fn set_rasterizer(&self, state: &ID3D11RasterizerState) {
-        // SAFETY: The state is of this device.
-        unsafe { self.context.RSSetState(state) };
-    }
-
-    /// None covers what is there.
-    pub(super) fn set_blend(&self, state: Option<&ID3D11BlendState>) {
-        // SAFETY: The state is of this device.
-        unsafe { self.context.OMSetBlendState(state, None, u32::MAX) };
-    }
-
-    pub(super) fn set_vertex_shader(
-        &self,
-        shader: &ID3D11VertexShader,
-        layout: Option<&ID3D11InputLayout>,
-    ) {
+    fn set_corners(&self, corners: &Corners) {
         // SAFETY: Both are of this device.
         unsafe {
-            self.context.VSSetShader(shader, None);
-            self.context.IASetInputLayout(layout);
+            self.context.VSSetShader(&corners.shader, None);
+            self.context.IASetInputLayout(corners.layout.as_ref());
         }
     }
 
-    pub(super) fn set_pixel_shader(&self, shader: &ID3D11PixelShader) {
+    fn set_pixel_shader(&self, shader: &ID3D11PixelShader) {
         // SAFETY: The shader is of this device.
         unsafe { self.context.PSSetShader(shader, None) };
     }
 
-    pub(super) fn set_vertex_numbers(&self, numbers: &Option<ID3D11Buffer>) {
+    fn set_vertex_numbers(&self, numbers: &Option<ID3D11Buffer>) {
         let numbers = std::slice::from_ref(numbers);
         // SAFETY: The buffer is of this device and for this use.
         unsafe { self.context.VSSetConstantBuffers(0, Some(numbers)) };
     }
 
-    pub(super) fn set_pixel_numbers(&self, numbers: &Stream) {
+    fn set_pixel_numbers(&self, numbers: &Stream) {
         let numbers = std::slice::from_ref(&numbers.buffer);
         // SAFETY: The buffer is of this device and for this use.
         unsafe { self.context.PSSetConstantBuffers(0, Some(numbers)) };
     }
 
-    pub(super) fn set_pictures(&self, pictures: &[Option<ID3D11ShaderResourceView>]) {
+    fn set_pictures(&self, pictures: &[Option<ID3D11ShaderResourceView>]) {
         let pictures = &pictures[..pictures.len().min(SLOTS)];
         // SAFETY: They are of this device, and as many as there are slots at most.
         unsafe { self.context.PSSetShaderResources(0, Some(pictures)) };
     }
 
-    pub(super) fn set_samplers(&self, samplers: &[Option<ID3D11SamplerState>]) {
+    fn set_samplers(&self, samplers: &[Option<ID3D11SamplerState>]) {
         let samplers = &samplers[..samplers.len().min(SLOTS)];
         // SAFETY: They are of this device, and as many as there are slots at most.
         unsafe { self.context.PSSetSamplers(0, Some(samplers)) };
     }
 
     /// `T` is what the buffer has for each vertex.
-    pub(super) fn set_vertices<T: Plain>(&self, slot: u32, buffer: &Option<ID3D11Buffer>) {
+    fn set_vertices<T: Plain>(&self, slot: u32, buffer: &Option<ID3D11Buffer>) {
         let (stride, offset) = (size_of::<T>() as u32, 0);
         // SAFETY: One of each is given, and they live until the call is over.
         unsafe {
@@ -488,7 +537,7 @@ impl Card {
         }
     }
 
-    pub(super) fn set_triangles(&self, buffer: &ID3D11Buffer) {
+    fn set_triangles(&self, buffer: &ID3D11Buffer) {
         // SAFETY: The buffer is of this device and has such numbers.
         unsafe {
             self.context
@@ -497,7 +546,7 @@ impl Card {
     }
 
     /// Reading beyond the end of a buffer gives zeros, so that no numbers can be wrong.
-    pub(super) fn draw(&self, join: D3D_PRIMITIVE_TOPOLOGY, first: u32, count: u32) {
+    fn draw(&self, join: D3D_PRIMITIVE_TOPOLOGY, first: u32, count: u32) {
         // SAFETY: As above.
         unsafe {
             self.context.IASetPrimitiveTopology(join);
@@ -505,7 +554,7 @@ impl Card {
         }
     }
 
-    pub(super) fn draw_triangles(&self, join: D3D_PRIMITIVE_TOPOLOGY, count: u32) {
+    fn draw_triangles(&self, join: D3D_PRIMITIVE_TOPOLOGY, count: u32) {
         // SAFETY: As above.
         unsafe {
             self.context.IASetPrimitiveTopology(join);
@@ -514,9 +563,176 @@ impl Card {
     }
 
     /// Compiles one of our own shaders.
-    pub(super) fn own_shader(&self, entry: PCSTR, kind: Kind) -> Result<Binary> {
+    fn own_binary(&self, entry: PCSTR, kind: Kind) -> Result<Binary> {
         compile(include_str!("../shaders/fixed.hlsl"), entry, kind)
             .map_err(|problem| Error::new(E_FAIL, problem))
+    }
+}
+
+#[allow(private_interfaces)]
+impl crate::card::Card for Card {
+    type Problem = Error;
+    type Shader = Shader;
+    type Picture = ID3D11ShaderResourceView;
+    type Sampler = ID3D11SamplerState;
+    type Target = ID3D11RenderTargetView;
+    type Numbers = Stream;
+    type Grid = Grid;
+    type Marks = Stream;
+
+    fn reset(&self) {
+        Self::reset(self);
+        if let Some(fixed) = self.fixed.get() {
+            // SAFETY: The state is of this device.
+            unsafe { self.context.RSSetState(&fixed.rasterizer) };
+        }
+    }
+
+    fn own_shader(&self, own: Own) -> Result<Shader> {
+        let fixed = self.fixed()?;
+        let (corners, pixels) = match own {
+            Own::PlainWarp => (&fixed.warp, s!("plain_warp")),
+            Own::PlainComposite => (&fixed.composite, s!("plain_composite")),
+            Own::MarkColour => (&fixed.mark, s!("mark_colour")),
+            Own::MarkPicture => (&fixed.mark, s!("mark_picture")),
+            Own::Copy => (&fixed.full, s!("mark_picture")),
+            Own::BlurAcross => (&fixed.full, s!("blur_across")),
+            Own::BlurDown => (&fixed.full, s!("blur_down")),
+        };
+        Ok(Shader {
+            corners: corners.clone(),
+            pixels: self.pixel_shader(&self.own_binary(pixels, Kind::Pixel)?)?,
+        })
+    }
+
+    fn preset_shaders<const N: usize>(
+        &self,
+        texts: [(Stage, Option<&str>); N],
+    ) -> [Made<Shader>; N] {
+        let stages = texts.map(|(stage, _)| stage);
+        let mut stages = stages.into_iter();
+        compile_presets(texts).map(|(binary, problem)| {
+            let stage = stages.next();
+            let mut problems: Vec<_> = problem.into_iter().collect();
+            let make = |binary: &Binary| {
+                let fixed = self.fixed()?;
+                let corners = match stage {
+                    Some(Stage::Warp) => &fixed.warp,
+                    _ => &fixed.composite,
+                };
+                let shader = Shader {
+                    corners: corners.clone(),
+                    pixels: self.pixel_shader(binary)?,
+                };
+                Ok::<_, Error>((shader, read_wants(binary)?))
+            };
+            let made = binary.and_then(|binary| {
+                let made = make(&binary);
+                made.map_err(|problem| problems.push(problem.to_string()))
+                    .ok()
+            });
+            (made, problems)
+        })
+    }
+
+    fn sampler(&self, wraps: bool, is_smooth: bool) -> Result<ID3D11SamplerState> {
+        Self::sampler(self, wraps, is_smooth)
+    }
+
+    fn noise(&self, noise: &Noise) -> Result<ID3D11ShaderResourceView> {
+        Self::noise(self, noise)
+    }
+
+    fn canvas(&self, size: [u32; 2]) -> Result<Canvas<Self>> {
+        Self::canvas(self, size)
+    }
+
+    fn numbers(&self) -> Result<Stream> {
+        Ok(Stream::new(D3D11_BIND_CONSTANT_BUFFER))
+    }
+
+    fn write_numbers(&self, numbers: &mut Stream, content: &[[f32; 4]]) -> Result<()> {
+        self.write(numbers, content)
+    }
+
+    fn grid(&self, points: &[Point], triangles: &[u16], has_sources: bool) -> Result<Grid> {
+        Ok(Grid {
+            points: Some(self.buffer(D3D11_BIND_VERTEX_BUFFER, points)?),
+            sources: has_sources.then(|| Stream::new(D3D11_BIND_VERTEX_BUFFER)),
+            triangles: self.buffer(D3D11_BIND_INDEX_BUFFER, triangles)?,
+            count: triangles.len() as u32,
+        })
+    }
+
+    fn write_sources(&self, grid: &mut Grid, sources: &[[f32; 2]]) -> Result<()> {
+        match &mut grid.sources {
+            Some(stream) => self.write(stream, sources),
+            None => Ok(()),
+        }
+    }
+
+    fn marks(&self) -> Result<Stream> {
+        Ok(Stream::new(D3D11_BIND_VERTEX_BUFFER))
+    }
+
+    fn write_marks(&self, marks: &mut Stream, vertices: &[Vertex]) -> Result<()> {
+        self.write(marks, vertices)
+    }
+
+    fn clear(&self, target: &ID3D11RenderTargetView) {
+        Self::clear(self, target);
+    }
+
+    fn aim(&self, target: &ID3D11RenderTargetView, size: [u32; 2]) {
+        Self::aim(self, target, size);
+    }
+
+    fn set_blend(&self, blend: Blend) {
+        let fixed = self.fixed.get();
+        let state = match blend {
+            Blend::None => None,
+            Blend::Opacity => fixed.map(|fixed| &fixed.opacity),
+            Blend::Add => fixed.map(|fixed| &fixed.add),
+        };
+        // SAFETY: The state is of this device.
+        unsafe { self.context.OMSetBlendState(state, None, u32::MAX) };
+    }
+
+    fn look(&self, sight: &Sight<'_, Self>) {
+        self.set_corners(&sight.shader.corners);
+        self.set_pixel_shader(&sight.shader.pixels);
+        if let Some(corners) = sight.corners {
+            self.set_vertex_numbers(&corners.buffer);
+        }
+        if let Some(numbers) = sight.numbers {
+            self.set_pixel_numbers(numbers);
+        }
+        self.set_pictures(sight.pictures);
+        self.set_samplers(sight.samplers);
+    }
+
+    fn draw_grid(&self, grid: &Grid) {
+        self.set_vertices::<Point>(0, &grid.points);
+        if let Some(sources) = &grid.sources {
+            self.set_vertices::<[f32; 2]>(1, &sources.buffer);
+        }
+        self.set_triangles(&grid.triangles);
+        self.draw_triangles(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, grid.count);
+    }
+
+    fn draw_marks(&self, marks: &Stream, join: Join, first: u32, count: u32) {
+        self.set_vertices::<Vertex>(0, &marks.buffer);
+        let join = match join {
+            Join::Points => D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
+            Join::Lines => D3D_PRIMITIVE_TOPOLOGY_LINELIST,
+            Join::Path => D3D_PRIMITIVE_TOPOLOGY_LINESTRIP,
+            Join::Triangles => D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+        };
+        self.draw(join, first, count);
+    }
+
+    fn fill(&self) {
+        self.draw(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, 0, 3);
     }
 }
 
@@ -527,7 +743,7 @@ fn size(bytes: usize) -> Result<u32> {
 #[cfg(test)]
 impl Card {
     /// What a canvas shows, row by row.
-    pub(super) fn colours(&self, canvas: &Canvas) -> Result<Vec<[u8; 4]>> {
+    pub(crate) fn colours(&self, canvas: &Canvas<Self>) -> Result<Vec<[u8; 4]>> {
         let [width, height] = canvas.size;
         let description = D3D11_TEXTURE2D_DESC {
             Width: width,

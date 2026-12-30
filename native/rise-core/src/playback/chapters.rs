@@ -61,6 +61,61 @@ pub fn jump(starts_ms: &[f64], position_ms: f64, is_forward: bool) -> Option<f64
     }
 }
 
+/// The parts of a chapter that following it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Span {
+    pub time_ms: f64,
+    pub end_ms: f64,
+    pub is_intro: bool,
+}
+
+/// Where playback is among the chapters, by their number in the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Among {
+    /// The last one that has started. `None` before the first.
+    pub current: Option<usize>,
+    /// The opening that playback is in.
+    pub intro: Option<usize>,
+    /// Where in it the button to skip it came up.
+    pub shown_from_ms: f64,
+    pub offers_skip: bool,
+}
+
+/// How long the button to skip an opening shows. It goes away for someone who wants to watch it.
+const SKIP_SHOWS_MS: f64 = 8000.0;
+
+/// Follows playback to a new position. `before` is what this gave last for the same chapters.
+pub fn follow(chapters: &[Span], position_ms: f64, speed: f64, before: Among) -> Among {
+    let started = chapters
+        .iter()
+        .take_while(|chapter| chapter.time_ms <= position_ms)
+        .count();
+    let current = started.checked_sub(1);
+    let intro =
+        current.filter(|&index| chapters[index].is_intro && position_ms < chapters[index].end_ms);
+    let shown_from_ms = if intro == before.intro {
+        // Someone who went back in it is offered it again.
+        before.shown_from_ms.min(position_ms)
+    } else {
+        position_ms
+    };
+    Among {
+        current,
+        intro,
+        shown_from_ms,
+        offers_skip: intro.is_some()
+            && position_ms - shown_from_ms < SKIP_SHOWS_MS * speed.max(1.0),
+    }
+}
+
+/// Where chapters start as parts of the whole, for the marks on the seek bar. None at its ends.
+pub fn marks(starts_ms: &[f64], duration_ms: f64) -> Vec<f64> {
+    let parts = starts_ms.iter().map(|start| start / duration_ms);
+    parts.filter(|part| *part > 0.0 && *part < 1.0).collect()
+}
+
 fn is_intro_title(title: &str) -> bool {
     let title = title.to_lowercase();
     title.contains("intro") || title.contains("opening")
@@ -78,6 +133,40 @@ mod tests {
         assert_eq!(jump(&starts, 20_500.0, false), Some(10_000.0));
         assert_eq!(jump(&starts, 30_000.0, true), None);
         assert_eq!(jump(&starts, 5_000.0, false), None);
+    }
+
+    #[test]
+    fn an_opening_can_be_skipped_for_a_while() {
+        let span = |time_ms, end_ms, is_intro| Span {
+            time_ms,
+            end_ms,
+            is_intro,
+        };
+        let chapters = [
+            span(1_000.0, 90_000.0, true),
+            span(90_000.0, 120_000.0, false),
+        ];
+        let seen = |among: Among| (among.current, among.intro, among.offers_skip);
+        let go = |to, speed, before| follow(&chapters, to, speed, before);
+
+        let before = go(500.0, 1.0, Among::default());
+        assert_eq!(seen(before), (None, None, false));
+        let shown = go(1_000.0, 1.0, before);
+        assert_eq!(seen(shown), (Some(0), Some(0), true));
+        assert!(go(8_900.0, 1.0, shown).offers_skip);
+        let over = go(9_000.0, 1.0, shown);
+        assert_eq!(seen(over), (Some(0), Some(0), false));
+        // The same time on the clock at double speed.
+        assert!(go(15_000.0, 2.0, shown).offers_skip);
+        let late = go(20_000.0, 1.0, before);
+        assert!(go(10_000.0, 1.0, late).offers_skip, "went back in it");
+        assert_eq!(seen(go(90_000.0, 1.0, over)), (Some(1), None, false));
+        assert_eq!(seen(follow(&[], 5.0, 1.0, over)), (None, None, false));
+    }
+
+    #[test]
+    fn marks_are_drawn_inside_the_seek_bar() {
+        assert_eq!(marks(&[0.0, 25.0, 100.0], 100.0), [0.25]);
     }
 
     #[test]

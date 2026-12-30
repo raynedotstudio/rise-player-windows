@@ -99,17 +99,19 @@ public sealed class PlaybackQueue : IDisposable
     public bool? Undo(bool shuffling) => Update(() => native.Undo(shuffling));
 
     /// <summary>Makes a track current without disturbing the order: a shuffle carries on from where that track is in it.</summary>
-    public void JumpTo(int index, bool shuffling)
-    {
-        Index = index;
-        if (!shuffling) return;
-        for (var i = 0; i < state.ShuffleOrder.Count; i++)
-        {
-            if (state.ShuffleOrder[i] != index) continue;
-            ShufflePosition = i;
-            return;
-        }
-    }
+    public void JumpTo(int index, bool shuffling) => Update(() => native.JumpTo(index, shuffling));
+
+    /// <summary>Where a song is that was put on elsewhere: the current one, or else the next time it comes. Null when it is not queued.</summary>
+    public int? Find(string path) => native.Find(path);
+
+    /// <summary>The songs to tell Spotify follow. <paramref name="next"/> is what plays next by itself.</summary>
+    public string[] ForSpotify(string? next, bool shuffling) => native.ForSpotify(next, shuffling);
+
+    /// <summary>
+    /// Has what Spotify plays after the current song play after it here too. False when that is so already; otherwise the
+    /// queue is not shuffled any more.
+    /// </summary>
+    public bool TakeFromSpotify(string[] theirs, bool shuffling) => Update(() => native.TakeFromSpotify(theirs, shuffling));
 
     /// <summary>
     /// Starts a queue with the first song of an album or playlist of <paramref name="total"/>, which is at

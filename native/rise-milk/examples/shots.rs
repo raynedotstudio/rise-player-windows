@@ -62,7 +62,7 @@ mod windows_only {
     ) -> Result<(), Box<dyn Error>> {
         let name = file.file_stem().unwrap_or_default().to_string_lossy();
         let text = String::from_utf8_lossy(&std::fs::read(file)?).into_owned();
-        let mut renderer = Renderer::new(&screen.device)?;
+        let mut renderer = Renderer::<rise_milk::d3d11::Card>::new(&screen.device)?;
         let mut music = Music::default();
         let start = Instant::now();
         renderer.load(Preset::read(&text));

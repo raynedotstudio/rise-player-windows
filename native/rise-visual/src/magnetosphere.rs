@@ -20,6 +20,12 @@ const PROGRAM: &str = if cfg!(windows) {
 } else {
     "rise-magnetosphere"
 };
+/// What the memory's name begins with. macOS has room for 31 letters in all.
+const NAME: &str = if cfg!(windows) {
+    "Local\\rise-magnetosphere-"
+} else {
+    "/rise-mag-"
+};
 const COMPONENT: &str = "VisualizerService";
 /// The most pixels there is room for. `rise-magnetosphere` has to agree.
 const MOST_PIXELS: usize = 1 << 20;
@@ -69,7 +75,7 @@ impl Magnetosphere {
         static STARTED: AtomicU32 = AtomicU32::new(0);
         let folder = component.parent().ok_or(ErrorKind::NotFound)?;
         let name = format!(
-            "Local\\rise-magnetosphere-{}-{}",
+            "{NAME}{}-{}",
             std::process::id(),
             STARTED.fetch_add(1, Ordering::Relaxed)
         );
@@ -192,15 +198,18 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    /// Needs the listener's own files, which `rise-magnetosphere/get.ps1` leaves in `target`. Pictures
-    /// go to the folder that `RISE_PICTURES` names, as rows of `0xAARRGGBB`.
+    /// Needs the listener's own files, which `get.ps1` or `get.sh` of `rise-magnetosphere` leaves in
+    /// `target/magnetosphere`, or in the folder that `RISE_MAGNETOSPHERE` names. Pictures go to the
+    /// folder that `RISE_PICTURES` names, as rows of `0xAARRGGBB`.
     #[test]
     #[ignore = "needs Magnetosphere from a copy of iTunes"]
     fn magnetosphere_draws_each_of_its_modes() {
         let folder = std::env::var_os("RISE_PICTURES").map(std::path::PathBuf::from);
-        let component = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../target/magnetosphere")
-            .join(COMPONENT);
+        let component = std::env::var_os("RISE_MAGNETOSPHERE").map_or_else(
+            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/magnetosphere"),
+            std::path::PathBuf::from,
+        );
+        let component = component.join(COMPONENT);
         let mut magnetosphere = Magnetosphere::start(&component).expect("started");
         let mut pixels = vec![];
         let mut sound = Sound::default();

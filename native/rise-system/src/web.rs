@@ -9,18 +9,21 @@ use rise_core::streaming::client::Order;
 use rise_core::streaming::model::Provider;
 use serde_json::Value;
 
+#[cfg(target_os = "linux")]
+#[path = "web/linux.rs"]
+mod sys;
 #[cfg(target_os = "macos")]
 #[path = "web/macos.rs"]
 mod sys;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 #[path = "web/none.rs"]
 mod sys;
 #[cfg(windows)]
 #[path = "web/windows.rs"]
 mod sys;
 
-/// Whether the services' players can run here. Linux's system web view has no DRM module.
-pub const IS_SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
+/// Whether the services' players can run here. Linux needs a browser that has a DRM module.
+pub const IS_SUPPORTED: bool = cfg!(any(windows, target_os = "linux", target_os = "macos"));
 
 /// What happened in a view.
 #[derive(Debug, Clone, PartialEq)]

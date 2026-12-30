@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -224,6 +225,10 @@ public interface IAdvancedPlaybackService
     IReadOnlyList<AudioDeviceInfo> GetAudioDevices();
     IReadOnlyList<ChapterItem> GetChapters(double durationMs);
     PlaybackRequirement GetAvailableFeatures();
+    /// <summary>What to show of the playback itself. Lines of subtitles are only looked for in a video.</summary>
+    RiseReadings GetReadings(bool isVideo);
+    /// <summary>The shape of the picture as it is shown. 0 until that is known.</summary>
+    double GetVideoAspect();
 }
 
 public interface IPlaybackService : IDisposable

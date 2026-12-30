@@ -15,7 +15,7 @@ use rise_core::imaging::BgraImage;
 use rise_core::lyrics::{self, Sheet};
 use rise_core::media::{details, formats, source, spherical};
 use rise_core::playback::{
-    chapters, edits, equaliser, filters, opening, options, plugins, sphere, upcoming,
+    chapters, edits, equaliser, filters, opening, options, plugins, sphere, transport, upcoming,
 };
 use rise_core::settings::{search, sidebar, spec, subtitles};
 use rise_core::streaming::apple::{itunes, link};
@@ -34,7 +34,7 @@ use crate::abi::{
     bytes_arg, guard, json_arg, json_buffer, str_arg, write_out, FfiError, FfiResult, RiseBuffer,
     RiseStatus,
 };
-use crate::{devices as watched, firmware};
+use crate::{desktop, devices as watched, firmware};
 
 /// Calls the function named `method` with the members of the JSON object `args`, and writes its
 /// result as JSON. `body` is what a parser reads; other functions ignore it. An unknown method or a
@@ -293,6 +293,25 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("position")?,
             a.get("isForward")?,
         )),
+        "playback.chapterMarks" => json_buffer(&chapters::marks(
+            &a.get::<Vec<_>>("starts")?,
+            a.get("duration")?,
+        )),
+        "playback.followChapters" => json_buffer(&chapters::follow(
+            &a.get::<Vec<_>>("chapters")?,
+            a.get("position")?,
+            a.get("speed")?,
+            a.get("before")?,
+        )),
+        "playback.previous" => json_buffer(&transport::previous(
+            a.get("hasOneBefore")?,
+            a.get("canSeek")?,
+            a.get("restartsFirst")?,
+            a.get("position")?,
+        )),
+        "playback.seekTarget" => {
+            json_buffer(&transport::seek_target(a.get("to")?, a.get("duration")?))
+        }
         "playback.videoFilters" => {
             let adjustments: Vec<(String, f64)> = a
                 .get::<Map<String, Value>>("adjustments")?
@@ -536,6 +555,7 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "files.plugins" => json_buffer(&plugins::plugins_in(Path::new(a.text("folder")?))),
         "files.isPlugin" => json_buffer(&plugins::is_plugin(Path::new(a.text("path")?))),
 
+        _ if method.starts_with("desktop.") => desktop::call(method, args, body),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
     }
 }

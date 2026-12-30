@@ -10,6 +10,7 @@ mod beat;
 mod call;
 mod client;
 mod convert;
+mod desktop;
 mod devices;
 mod extensions;
 mod firmware;

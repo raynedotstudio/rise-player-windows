@@ -84,6 +84,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<SoloistStatus>),
         typeof(NamedConverter<SphereLayout>),
         typeof(NamedConverter<OpenRefusal>),
+        typeof(NamedConverter<PreviousAction>),
         typeof(NamedConverter<RequestPriority>),
         typeof(NamedConverter<RiseMediaKind>),
         typeof(NamedConverter<StreamFailureKind>),
@@ -127,6 +128,9 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(CdRipPlan))]
 [JsonSerializable(typeof(CdRipTrackDto[]))]
 [JsonSerializable(typeof(CdText))]
+[JsonSerializable(typeof(ChapterItem[]))]
+[JsonSerializable(typeof(ChapterPlace))]
+[JsonSerializable(typeof(PreviousAction))]
 [JsonSerializable(typeof(ConcertDetails))]
 [JsonSerializable(typeof(UpcomingConcert[]))]
 [JsonSerializable(typeof(LocalConcert[]))]

@@ -1,4 +1,4 @@
-//! OpenGL for the engine. It calls as macOS does and Windows expects otherwise, so each function is
+//! OpenGL for the engine. It calls as macOS does, which Windows does not, so each function is
 //! passed on by one of its own.
 
 #![allow(non_snake_case, non_upper_case_globals, clippy::too_many_arguments)]
@@ -6,9 +6,7 @@
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use windows::core::{s, PCSTR};
-use windows::Win32::Graphics::OpenGL::wglGetProcAddress;
-use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+use rise_gl::Context;
 
 type Data = *const c_void;
 
@@ -32,9 +30,9 @@ macro_rules! functions {
             }
         })*
 
-        /// Looks up all functions, for which a context has to be current.
-        pub fn load() -> Result<(), String> {
-            $(at::$name.store(look_up(stringify!($name))?, Ordering::Relaxed);)*
+        /// Looks up all functions, for which the context has to be the current one.
+        pub fn load(context: &Context) -> Result<(), String> {
+            $(at::$name.store(look_up(context, stringify!($name))?, Ordering::Relaxed);)*
             Ok(())
         }
 
@@ -135,21 +133,14 @@ unsafe extern "sysv64" fn bind_framebuffer(target: u32, framebuffer: u32) {
     unsafe { glBindFramebuffer(target, framebuffer) };
 }
 
-fn look_up(name: &str) -> Result<usize, String> {
+fn look_up(context: &Context, name: &str) -> Result<usize, String> {
     let text = CString::new(name).map_err(|error| error.to_string())?;
-    let text = PCSTR(text.as_ptr().cast());
-    // SAFETY: the name lives through the calls. What came with the first OpenGL is in the library
-    // itself, and the rest is the driver's.
-    let found = unsafe {
-        wglGetProcAddress(text).or_else(|| {
-            GetModuleHandleA(s!("opengl32.dll"))
-                .ok()
-                .and_then(|library| GetProcAddress(library, text))
-        })
-    };
-    found
-        .map(|function| function as usize)
-        .ok_or_else(|| format!("The graphics driver has no {name}."))
+    let found = context.look_up(&text);
+    if found.is_null() {
+        Err(format!("The graphics driver has no {name}."))
+    } else {
+        Ok(found as usize)
+    }
 }
 
 /// What the driver says it is, for the log.

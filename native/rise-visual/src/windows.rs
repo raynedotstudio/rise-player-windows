@@ -150,7 +150,7 @@ impl Surface {
 }
 
 /// A preset of `MilkDrop`, ready to be drawn.
-pub(crate) type Milk = rise_milk::Renderer;
+pub(crate) type Milk = rise_milk::Renderer<rise_milk::d3d11::Card>;
 
 pub(crate) struct Easel {
     stage: Stage,

@@ -1,6 +1,7 @@
 //! Compiles HLSL, and finds out what a preset's shader wants to know.
 
-use crate::shader::{self, Sampler, Source, Stage, Uniform};
+use crate::card::{Picture, Wants, SLOTS};
+use crate::shader::{self, Sampler, Stage, Uniform};
 use std::ffi::c_void;
 use windows::core::{s, Interface, PCSTR};
 use windows::Win32::Graphics::Direct3D::Fxc::{
@@ -13,9 +14,6 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11ShaderReflection, ID3D11ShaderReflectionConstantBuffer, D3D11_SHADER_BUFFER_DESC,
     D3D11_SHADER_DESC, D3D11_SHADER_INPUT_BIND_DESC, D3D11_SHADER_VARIABLE_DESC,
 };
-
-/// How many of a kind a shader can have.
-pub(super) const SLOTS: usize = 16;
 
 /// How large the numbers of a shader may get, so that a damaged preset does not take it all.
 const MOST_REGISTERS: usize = 4096;
@@ -124,73 +122,43 @@ pub(super) fn compile_presets<const N: usize>(
 }
 
 /// What a shader reads.
-#[derive(Debug, Default)]
-pub(super) struct Wants {
-    /// The numbers it starts with. Those of [`Wants::uniforms`] are replaced for every picture.
-    pub(super) registers: Vec<[f32; 4]>,
-    /// What is known by a name, and its first register.
-    pub(super) uniforms: Vec<(Uniform, usize)>,
-    pub(super) pictures: Vec<Picture>,
-    /// The slot of each sampler, whether it wraps and whether it is smooth.
-    pub(super) samplers: Vec<(usize, bool, bool)>,
-}
-
-/// A picture a shader reads.
-#[derive(Debug)]
-pub(super) struct Picture {
-    pub(super) slot: usize,
-    pub(super) source: Source,
-    pub(super) name: String,
-    pub(super) is_cube: bool,
+pub(super) fn read_wants(binary: &Binary) -> windows::core::Result<Wants> {
+    let code = binary.bytes();
+    let mut reflection: *mut c_void = std::ptr::null_mut();
+    // SAFETY: The code is as long as is said, and the pointer gets what the interface id says.
+    let reflection = unsafe {
+        D3DReflect(
+            code.as_ptr().cast(),
+            code.len(),
+            &ID3D11ShaderReflection::IID,
+            &mut reflection,
+        )?;
+        ID3D11ShaderReflection::from_raw(reflection)
+    };
+    let mut whole = D3D11_SHADER_DESC::default();
+    // SAFETY: What is written to is there until the call is over.
+    unsafe { reflection.GetDesc(&mut whole)? };
+    let mut wants = Wants::default();
+    if whole.ConstantBuffers > 0 {
+        // SAFETY: There is a first buffer. It lives as long as the reflection does.
+        if let Some(buffer) = unsafe { reflection.GetConstantBufferByIndex(0) } {
+            wants.read_numbers(&buffer)?;
+        }
+    }
+    for index in 0..whole.BoundResources {
+        let mut bound = D3D11_SHADER_INPUT_BIND_DESC::default();
+        // SAFETY: The index is below what the description says. The name in it lives as long
+        // as the reflection does.
+        let name = unsafe {
+            reflection.GetResourceBindingDesc(index, &mut bound)?;
+            text(bound.Name)
+        };
+        wants.read_binding(&name, &bound);
+    }
+    Ok(wants)
 }
 
 impl Wants {
-    /// How many of the blurred copies are needed.
-    pub(super) fn blur_levels(&self) -> usize {
-        let level = |source| match source {
-            Source::Blur(level) => level + 1,
-            _ => 0,
-        };
-        let pictures = self.pictures.iter().map(|picture| level(picture.source));
-        pictures.max().unwrap_or(0)
-    }
-
-    pub(super) fn of(binary: &Binary) -> windows::core::Result<Self> {
-        let code = binary.bytes();
-        let mut reflection: *mut c_void = std::ptr::null_mut();
-        // SAFETY: The code is as long as is said, and the pointer gets what the interface id says.
-        let reflection = unsafe {
-            D3DReflect(
-                code.as_ptr().cast(),
-                code.len(),
-                &ID3D11ShaderReflection::IID,
-                &mut reflection,
-            )?;
-            ID3D11ShaderReflection::from_raw(reflection)
-        };
-        let mut whole = D3D11_SHADER_DESC::default();
-        // SAFETY: What is written to is there until the call is over.
-        unsafe { reflection.GetDesc(&mut whole)? };
-        let mut wants = Self::default();
-        if whole.ConstantBuffers > 0 {
-            // SAFETY: There is a first buffer. It lives as long as the reflection does.
-            if let Some(buffer) = unsafe { reflection.GetConstantBufferByIndex(0) } {
-                wants.read_numbers(&buffer)?;
-            }
-        }
-        for index in 0..whole.BoundResources {
-            let mut bound = D3D11_SHADER_INPUT_BIND_DESC::default();
-            // SAFETY: The index is below what the description says. The name in it lives as long
-            // as the reflection does.
-            let name = unsafe {
-                reflection.GetResourceBindingDesc(index, &mut bound)?;
-                text(bound.Name)
-            };
-            wants.read_binding(&name, &bound);
-        }
-        Ok(wants)
-    }
-
     fn read_numbers(
         &mut self,
         buffer: &ID3D11ShaderReflectionConstantBuffer,

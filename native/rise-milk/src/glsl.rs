@@ -147,7 +147,10 @@ impl<'a> Writer<'a> {
             let global = &self.globals[used];
             let (name, text) = (&global.name, &global.text);
             if let Kind::Sampler { is_cube } = global.kind {
-                line(&mut head, format_args!("uniform {} {text};", global.kind.name()));
+                line(
+                    &mut head,
+                    format_args!("uniform {} {text};", global.kind.name()),
+                );
                 glsl.pictures.push((name.clone(), text.clone(), is_cube));
                 continue;
             }
@@ -156,7 +159,10 @@ impl<'a> Writer<'a> {
             if let Some((uniform, (base, shape))) = uniform {
                 let first = glsl.registers;
                 let start = Kind::Number(base, shape).name();
-                line(&mut starts, format_args!("{text}={start}({});", registers(first, shape)));
+                line(
+                    &mut starts,
+                    format_args!("{text}={start}({});", registers(first, shape)),
+                );
                 glsl.uniforms.push((uniform, first));
                 glsl.registers += match shape {
                     Shape::Matrix(_, columns) => usize::from(columns),
@@ -169,13 +175,16 @@ impl<'a> Writer<'a> {
             }
         }
         if glsl.registers > 0 {
-            line(&mut head, format_args!("uniform vec4 {NUMBERS}[{}];", glsl.registers));
+            line(
+                &mut head,
+                format_args!("uniform vec4 {NUMBERS}[{}];", glsl.registers),
+            );
         }
         // What is no number is black, as it is in Direct3D.
         glsl.text = format!(
             "in vec4 colour;\nin vec4 uv;\nin vec2 rad_ang;\nout vec4 shown;\n{}{head}{}\
              void main(){{\n{starts}vec4 result=vec4(0);\n{}(colour,uv,rad_ang,result);\n\
-             shown=mix(result,vec4(0),isnan(result));\n}}\n",
+             shown=mix(result,vec4(0),is_nothing(result));\n}}\n",
             known::HELPERS,
             self.done,
             entry.text,
@@ -220,7 +229,10 @@ impl<'a> Writer<'a> {
     }
 
     fn name(&mut self) -> Outcome<&'a str> {
-        let name = self.next().and_then(Word::name).ok_or("A name was expected.")?;
+        let name = self
+            .next()
+            .and_then(Word::name)
+            .ok_or("A name was expected.")?;
         self.at += 1;
         Ok(name)
     }
@@ -272,9 +284,22 @@ impl<'a> Writer<'a> {
     /// Passes over what is said about a value besides its kind. Whether it never changes.
     fn skip_manners(&mut self) -> bool {
         const MANNERS: [&str; 16] = [
-            "static", "const", "uniform", "extern", "volatile", "inline", "precise", "shared",
-            "nointerpolation", "linear", "centroid", "noperspective", "row_major", "column_major",
-            "unorm", "snorm",
+            "static",
+            "const",
+            "uniform",
+            "extern",
+            "volatile",
+            "inline",
+            "precise",
+            "shared",
+            "nointerpolation",
+            "linear",
+            "centroid",
+            "noperspective",
+            "row_major",
+            "column_major",
+            "unorm",
+            "snorm",
         ];
         let mut is_fixed = false;
         while let Some(name) = self.next().and_then(Word::name) {
@@ -342,7 +367,10 @@ impl<'a> Writer<'a> {
             sizes.push(size.ok_or("How long it is has to be known.")? as usize);
             self.want("]")?;
         }
-        Ok(sizes.into_iter().rev().fold(kind, |kind, size| Kind::Array(Box::new(kind), size)))
+        Ok(sizes
+            .into_iter()
+            .rev()
+            .fold(kind, |kind, size| Kind::Array(Box::new(kind), size)))
     }
 
     fn find(&self, name: &str) -> Option<&Named> {
@@ -374,11 +402,12 @@ impl<'a> Writer<'a> {
                 continue;
             }
             let is_fixed = self.skip_manners();
+            let is_open = self.is_word("sampler");
             let kind = self.kind()?;
             if self.after(1).is_some_and(|word| word.is("(")) {
                 self.function(kind)?;
             } else {
-                self.globals(&kind, is_fixed)?;
+                self.globals(&kind, is_fixed, is_open)?;
             }
         }
         Ok(())
@@ -395,7 +424,8 @@ impl<'a> Writer<'a> {
             loop {
                 let name = self.name()?.to_owned();
                 let kind = self.many(kind.clone())?;
-                kind.nothing(&self.records).ok_or("This cannot be in a struct.")?;
+                kind.nothing(&self.records)
+                    .ok_or("This cannot be in a struct.")?;
                 self.skip_origin()?;
                 fields.push((name, kind));
                 if !self.take(",") {
@@ -417,13 +447,28 @@ impl<'a> Writer<'a> {
         if self.is(";") {
             return Ok(());
         }
-        self.globals(&kind, false)
+        self.globals(&kind, false, false)
     }
 
-    fn globals(&mut self, kind: &Kind, is_fixed: bool) -> Outcome {
+    /// A plain `sampler` is whatever it is read as.
+    fn is_read_as_cube(&self, name: &str) -> bool {
+        self.words[self.at..].windows(3).any(|words| {
+            words[0].name().is_some_and(|read| read.starts_with("tex3D"))
+                && words[1].is("(")
+                && words[2].name() == Some(name)
+        })
+    }
+
+    /// `is_open` is whether they are samplers that do not say of what.
+    fn globals(&mut self, kind: &Kind, is_fixed: bool, is_open: bool) -> Outcome {
         loop {
             let name = self.name()?.to_owned();
-            let mut kind = self.many(kind.clone())?;
+            let kind = if is_open && self.is_read_as_cube(&name) {
+                Kind::Sampler { is_cube: true }
+            } else {
+                kind.clone()
+            };
+            let mut kind = self.many(kind)?;
             self.skip_origin()?;
             if self.is("<") {
                 self.skip("<", ">")?;
@@ -554,8 +599,14 @@ impl<'a> Writer<'a> {
             Some(nothing) => format!("return {nothing};"),
             None => String::new(),
         };
-        let (asides, body) = (std::mem::take(&mut self.asides), std::mem::take(&mut self.body));
-        line(&mut self.done, format_args!("{head}{{{asides}{starts}\n{body}{last}}}"));
+        let (asides, body) = (
+            std::mem::take(&mut self.asides),
+            std::mem::take(&mut self.body),
+        );
+        line(
+            &mut self.done,
+            format_args!("{head}{{{asides}{starts}\n{body}{last}}}"),
+        );
         Ok(())
     }
 
@@ -762,7 +813,9 @@ impl<'a> Writer<'a> {
         if !self.is("{") {
             let term = self.assignment()?;
             let text = term.to(&kind)?;
-            let value = term.value.filter(|_| kind == INT || kind.number() == Some((Base::Uint, Shape::One)));
+            let value = term
+                .value
+                .filter(|_| kind == INT || kind.number() == Some((Base::Uint, Shape::One)));
             let is_place = false;
             let start = Term {
                 text,
@@ -1063,8 +1116,15 @@ impl<'a> Writer<'a> {
         match &term.kind {
             Kind::Record(number) => {
                 let fields = &self.records[*number].fields;
-                let n = fields.iter().position(|(name, _)| name == part).ok_or_else(refused)?;
-                Ok(chosen(format!("{}.m{n}", term.text), fields[n].1.clone(), true))
+                let n = fields
+                    .iter()
+                    .position(|(name, _)| name == part)
+                    .ok_or_else(refused)?;
+                Ok(chosen(
+                    format!("{}.m{n}", term.text),
+                    fields[n].1.clone(),
+                    true,
+                ))
             }
             Kind::Number(base, Shape::Matrix(rows, columns)) => {
                 let (first, step, zero) = if part.starts_with("_m") {
@@ -1090,12 +1150,24 @@ impl<'a> Writer<'a> {
                 if let [place] = places.as_slice() {
                     return Ok(chosen(place.clone(), kind, true));
                 }
-                Ok(chosen(format!("{}({})", kind.name(), places.join(",")), kind, false))
+                Ok(chosen(
+                    format!("{}({})", kind.name(), places.join(",")),
+                    kind,
+                    false,
+                ))
             }
             Kind::Number(base, shape) => {
-                let names = if part.starts_with(['r', 'g', 'b', 'a']) { "rgba" } else { "xyzw" };
+                let names = if part.starts_with(['r', 'g', 'b', 'a']) {
+                    "rgba"
+                } else {
+                    "xyzw"
+                };
                 let count = part.len();
-                let is_there = |c| names.find(c).is_some_and(|n| n < usize::from(shape.count()));
+                let is_there = |c| {
+                    names
+                        .find(c)
+                        .is_some_and(|n| n < usize::from(shape.count()))
+                };
                 if count > 4 || !part.chars().all(is_there) {
                     return Err(refused());
                 }
@@ -1113,7 +1185,11 @@ impl<'a> Writer<'a> {
                 let mut letters: Vec<_> = part.chars().collect();
                 letters.sort_unstable();
                 letters.dedup();
-                Ok(chosen(format!("{}.{part}", term.text), kind, letters.len() == count))
+                Ok(chosen(
+                    format!("{}.{part}", term.text),
+                    kind,
+                    letters.len() == count,
+                ))
             }
             _ => Err(refused()),
         }
@@ -1158,7 +1234,9 @@ impl<'a> Writer<'a> {
                 if self.is("(") {
                     return self.called(name);
                 }
-                let named = self.find(name).ok_or_else(|| format!("'{name}' is not known."))?;
+                let named = self
+                    .find(name)
+                    .ok_or_else(|| format!("'{name}' is not known."))?;
                 let term = Term {
                     text: named.text.clone(),
                     kind: named.kind.clone(),
@@ -1208,9 +1286,15 @@ impl<'a> Writer<'a> {
             }
         }
         if count < wanted {
-            return Err(format!("{} takes {wanted} numbers, not {count}.", kind.name()));
+            return Err(format!(
+                "{} takes {wanted} numbers, not {count}.",
+                kind.name()
+            ));
         }
-        Ok(Term::new(format!("{}({})", kind.name(), texts.join(",")), kind))
+        Ok(Term::new(
+            format!("{}({})", kind.name(), texts.join(",")),
+            kind,
+        ))
     }
 
     fn called(&mut self, name: &str) -> Outcome<Term> {
@@ -1220,11 +1304,15 @@ impl<'a> Writer<'a> {
                 return None;
             }
             let pairs = function.takes.iter().zip(&given);
-            pairs.map(|(taken, term)| term.kind.distance(&taken.kind)).sum::<Option<u32>>()
+            pairs
+                .map(|(taken, term)| term.kind.distance(&taken.kind))
+                .sum::<Option<u32>>()
         };
         let own = self.functions.get(name);
         let nearest = own.and_then(|all| {
-            let near = all.iter().filter_map(|one| distance(one).map(|far| (far, one)));
+            let near = all
+                .iter()
+                .filter_map(|one| distance(one).map(|far| (far, one)));
             near.min_by_key(|(far, _)| *far).map(|(_, one)| one.clone())
         });
         let Some(function) = nearest else {
@@ -1270,7 +1358,10 @@ impl<'a> Writer<'a> {
         }
         let kept = self.new_name('t');
         let _ = write!(self.asides, "{} {kept};", gives.name());
-        Ok(Term::new(format!("({before}{kept}={call},{after}{kept})"), gives))
+        Ok(Term::new(
+            format!("({before}{kept}={call},{after}{kept})"),
+            gives,
+        ))
     }
 }
 
@@ -1285,7 +1376,10 @@ fn choice(condition: &Term, first: &Term, second: &Term) -> Outcome<Term> {
     if asked == Shape::One {
         let kind = Kind::Number(base, shape);
         let (a, b) = (first.to(&kind)?, second.to(&kind)?);
-        return Ok(Term::new(format!("({}?{a}:{b})", condition.to(&BOOL)?), kind));
+        return Ok(Term::new(
+            format!("({}?{a}:{b})", condition.to(&BOOL)?),
+            kind,
+        ));
     }
     let shape = match shape {
         Shape::One => asked,

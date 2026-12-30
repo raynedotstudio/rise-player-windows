@@ -14,9 +14,16 @@ fn size(width: f32, height: f32, scale: f32) -> Size {
     }
 }
 
+/// Computers that only run tests can be without any OpenGL, which other systems need for it.
+fn has_milkdrop() -> bool {
+    cfg!(windows) || rise_milk::gl::Card::open().is_ok()
+}
+
 #[test]
-#[cfg_attr(not(windows), ignore = "presets of MilkDrop need Direct3D")]
 fn a_preset_reaches_the_page() {
+    if !has_milkdrop() {
+        return;
+    }
     let surface = Surface::for_tests();
     let file = std::env::temp_dir().join(format!("rise-visual-{}.milk", std::process::id()));
     std::fs::write(&file, "ob_size=0.1\nob_r=1\nob_a=1").expect("written");
@@ -164,7 +171,7 @@ fn it_fades_out_once_nothing_plays() {
     let file = std::env::temp_dir().join(format!("rise-fade-{}.milk", std::process::id()));
     std::fs::write(&file, "ob_size=0.1\nob_b=1\nob_a=1").expect("written");
     for (effect, is_transparent) in [("Ambience", false), ("Ambience", true), (CUSTOM, false)] {
-        if effect == CUSTOM && cfg!(not(windows)) {
+        if effect == CUSTOM && !has_milkdrop() {
             continue;
         }
         let nothing = if is_transparent { 0 } else { 0xFF00_0000 };
@@ -232,7 +239,7 @@ fn pictures_are_due_by_time_and_not_by_frame() {
 #[test]
 fn there_is_a_picture_of_each_kind() {
     for effect in ["Bars", "Ambience", "Alchemy", "Plenoptic", CUSTOM] {
-        if effect == CUSTOM && cfg!(not(windows)) {
+        if effect == CUSTOM && !has_milkdrop() {
             continue;
         }
         let subject = Subject {

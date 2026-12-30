@@ -4,6 +4,7 @@
 
 pub mod chapters;
 pub mod edits;
+pub mod elsewhere;
 pub mod equaliser;
 pub mod filters;
 mod gathering;
@@ -19,6 +20,7 @@ pub mod smart;
 pub mod sound_font;
 pub mod sphere;
 pub mod taste;
+pub mod transport;
 pub mod upcoming;
 pub mod wav;
 pub mod web;

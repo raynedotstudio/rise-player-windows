@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rise_mpv::{
-    Conversion, ConvertError, Direct, Kind, LoadError, LoadRequest, LoudnessMeter, NextSong,
+    Asked, Conversion, ConvertError, Direct, Kind, LoadError, LoadRequest, LoudnessMeter, NextSong,
     Player, PlayerEvent, Settings,
 };
 
@@ -214,6 +214,60 @@ fn a_song_opens_plays_seeks_and_ends() {
     stage.player.stop().expect("stop");
     stage.until("stopped", |player| !player.state().playing);
     stage.quiet_for(Duration::from_millis(200));
+}
+
+#[test]
+fn what_is_playing_can_be_read() {
+    let Some(stage) = Stage::new("read", &Settings::default()) else {
+        return;
+    };
+    let song = stage.song("Read.wav", 30.0, 0.2);
+    let asked = Asked {
+        path: song.clone(),
+        position_ms: 5_000,
+        paused: true,
+        ..Asked::default()
+    };
+    let opened = stage.player.open_item(asked).expect("opened");
+    assert_eq!((opened.path, opened.is_video), (song.clone(), false));
+    assert_eq!(opened.title, "Read.wav");
+    assert_eq!(opened.loaded.features.audio, 1);
+    let readings = stage.player.readings(false);
+    assert_eq!((readings.speed, readings.muted), (Some(1.0), false));
+    assert!(readings.subtitle.is_empty());
+    assert_eq!(stage.player.video_aspect(), 0.0);
+    assert!(stage.player.cover(&song).is_none());
+}
+
+#[test]
+fn a_shell_never_waits_to_know_where_it_is() {
+    let Some(stage) = Stage::new("soon", &Settings::default()) else {
+        return;
+    };
+    let song = stage.song("Long.wav", 30.0, 0.2);
+    let paused = LoadRequest {
+        paused: true,
+        ..request(&song)
+    };
+    let player = &stage.player;
+    player.load(&paused).expect("opened");
+    assert_eq!(player.now().duration_ms, 30_000, "known once it is open");
+    for to in [5_000, 10_000, 20_000] {
+        player.seek_soon(to);
+        assert_eq!(player.now().position_ms, to);
+    }
+    stage.until("the last place", |player| {
+        player.state().position_ms == 20_000 && player.now().position_ms == 20_000
+    });
+    // It was meant for what was open then.
+    player.seek_soon(25_000);
+    player.begin_open();
+    player.load(&paused).expect("opened again");
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(player.state().position_ms, 0);
+    player.toggle_pause().expect("resume");
+    stage.until("moving", |player| player.now().position_ms > 300);
+    assert!(player.now().playing);
 }
 
 #[test]

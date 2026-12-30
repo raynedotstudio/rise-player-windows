@@ -3,22 +3,13 @@
 use std::io::{self, Read, Write};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use windows::core::{s, HSTRING};
-use windows::Win32::Foundation::{HANDLE, HWND};
-use windows::Win32::Graphics::Gdi::GetDC;
-use windows::Win32::Graphics::OpenGL::{
-    wglCreateContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat, SetPixelFormat, HGLRC,
-    PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW, PFD_SUPPORT_OPENGL, PIXELFORMATDESCRIPTOR,
-};
-use windows::Win32::System::Memory::{MapViewOfFile, OpenFileMappingW, FILE_MAP_WRITE};
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExA, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
-};
+use rise_gl::Context;
 
 use crate::engine::Engine;
 use crate::gl::{self, Canvas};
 use crate::image::Image;
 use crate::sound::{Sound, SAMPLES};
+use crate::system;
 
 /// The most pixels there is room for. `rise-visual` makes the memory, and has to agree.
 const MOST_PIXELS: usize = 1 << 20;
@@ -63,16 +54,19 @@ pub fn perform() -> Result<(), String> {
         return Err("It needs the path of VisualizerService and the name of the memory.".into());
     };
     let file = std::fs::read(file).map_err(|error| error.to_string())?;
-    let memory = open_memory(&memory.into())?;
-    open_context().map_err(|error| error.message())?;
-    gl::load()?;
+    let memory = system::open_shared(&memory, MOST_PIXELS * 4)?;
+    let context = Context::open()?;
+    if context.is_es() {
+        return Err("Magnetosphere needs OpenGL 3.3, and this driver only has OpenGL ES.".into());
+    }
+    gl::load(&context)?;
     eprintln!("Drawing with {}", gl::describe());
 
     let (mut requests, mut answers) = (io::stdin().lock(), io::stdout().lock());
     let Some(mut request) = Request::read(&mut requests) else {
         return Ok(());
     };
-    // SAFETY: the context is this thread's until the program ends.
+    // SAFETY: the context is this thread's until this function ends, after all that uses it.
     let mut canvas = unsafe { Canvas::new() };
     canvas.resize(request.width, request.height)?;
     canvas.begin();
@@ -123,63 +117,5 @@ pub fn perform() -> Result<(), String> {
             return Ok(());
         };
         request = next;
-    }
-}
-
-fn open_memory(name: &HSTRING) -> Result<*mut u32, String> {
-    // SAFETY: the name lives through the call, and the memory stays for as long as the program.
-    let view = unsafe {
-        let memory: HANDLE =
-            OpenFileMappingW(FILE_MAP_WRITE.0, false, name).map_err(|error| error.message())?;
-        MapViewOfFile(memory, FILE_MAP_WRITE, 0, 0, MOST_PIXELS * 4)
-    };
-    if view.Value.is_null() {
-        Err("There is no memory to leave pictures in.".into())
-    } else {
-        Ok(view.Value.cast())
-    }
-}
-
-/// OpenGL needs a window, though this one is never seen.
-fn open_context() -> windows::core::Result<()> {
-    type Create =
-        unsafe extern "system" fn(windows::Win32::Graphics::Gdi::HDC, HGLRC, *const i32) -> HGLRC;
-    // The version, and without what is out of date.
-    const WANTED: [i32; 7] = [0x2091, 3, 0x2092, 3, 0x9126, 1, 0];
-    let format = PIXELFORMATDESCRIPTOR {
-        nSize: size_of::<PIXELFORMATDESCRIPTOR>() as u16,
-        nVersion: 1,
-        dwFlags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
-        cColorBits: 32,
-        ..PIXELFORMATDESCRIPTOR::default()
-    };
-    // SAFETY: all that is pointed at lives through each call.
-    unsafe {
-        let window: HWND = CreateWindowExA(
-            WINDOW_EX_STYLE(0),
-            s!("STATIC"),
-            s!(""),
-            WINDOW_STYLE(0),
-            0,
-            0,
-            16,
-            16,
-            HWND_MESSAGE,
-            None,
-            None,
-            None,
-        )?;
-        let page = GetDC(window);
-        SetPixelFormat(page, ChoosePixelFormat(page, &format), &format)?;
-        let first = wglCreateContext(page)?;
-        wglMakeCurrent(page, first)?;
-        let create = wglGetProcAddress(s!("wglCreateContextAttribsARB"))
-            .ok_or_else(windows::core::Error::from_win32)?;
-        let create: Create = std::mem::transmute(create);
-        let context = create(page, HGLRC::default(), WANTED.as_ptr());
-        if context.is_invalid() {
-            return Err(windows::core::Error::from_win32());
-        }
-        wglMakeCurrent(page, context)
     }
 }

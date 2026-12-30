@@ -31,6 +31,26 @@ public sealed class PlaybackPlanTests
     }
 
     [TestMethod]
+    public void FollowChapters_SaysWhereItIs()
+    {
+        ChapterItem[] chapters = [new("Opening", 0, 90_000, IsIntro: true), new("One", 90_000, 100_000)];
+        var shown = PlaybackPlan.FollowChapters(chapters, 1_000, 1, default);
+        Assert.AreEqual(new ChapterPlace(0, 0, 1_000, true), shown);
+        Assert.AreEqual(new ChapterPlace(0, 0, 1_000, false), PlaybackPlan.FollowChapters(chapters, 9_000, 1, shown));
+        Assert.AreEqual(1, PlaybackPlan.FollowChapters(chapters, 95_000, 1, shown).Current);
+        CollectionAssert.AreEqual(new[] { 0.9 }, PlaybackPlan.ChapterMarks([0, 90_000], 100_000));
+    }
+
+    [TestMethod]
+    public void Previous_RestartsOrStepsBack()
+    {
+        Assert.AreEqual(PreviousAction.Restart, PlaybackPlan.Previous(true, true, true, 3_001));
+        Assert.AreEqual(PreviousAction.Step, PlaybackPlan.Previous(true, true, true, 3_000));
+        Assert.AreEqual(PreviousAction.Nothing, PlaybackPlan.Previous(false, true, false, 0));
+        Assert.AreEqual(1_000, PlaybackPlan.SeekTarget(5_000, 1_000));
+    }
+
+    [TestMethod]
     public void ItemOf_TellsKindsApart()
     {
         Assert.AreEqual(new MediaItem(RiseMediaKind.File, Song, null, false), PlaybackPlan.ItemOf(Song));

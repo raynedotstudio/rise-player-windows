@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization.Metadata;
 using static Rise.Library.Native.RiseInterop;
 
 namespace Rise.Library.Native;
@@ -224,6 +225,34 @@ public sealed class RiseQueue : IDisposable
     {
         Check(RiseNative.rise_queue_drop_under(_handle, root, out var removal));
         return removal;
+    }
+
+    /// <summary>Where a song is that was put on elsewhere: the current one, or else the next time it comes. Null when it is not queued.</summary>
+    public int? Find(string path) => Ask("find", new RiseArguments().Add("path", path), RiseJsonContext.Default.NullableInt32);
+
+    /// <summary>Makes a track current without disturbing the order: a shuffle carries on from where that track is in it.</summary>
+    public void JumpTo(int index, bool shuffling) =>
+        Ask("jumpTo", new RiseArguments().Add("index", index).Add("shuffling", shuffling), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>The songs to tell Spotify follow. <paramref name="next"/> is what plays next by itself.</summary>
+    public string[] ForSpotify(string? next, bool shuffling) =>
+        Ask("forSpotify", new RiseArguments().Add("next", next).Add("shuffling", shuffling), RiseJsonContext.Default.StringArray)!;
+
+    /// <summary>
+    /// Has what Spotify plays after the current song play after it here too. False when that is so already; otherwise the
+    /// queue is not shuffled any more.
+    /// </summary>
+    public bool TakeFromSpotify(string[] theirs, bool shuffling) =>
+        Ask("takeFromSpotify", new RiseArguments().Add("theirs", theirs, RiseJsonContext.Default.StringArray).Add("shuffling", shuffling),
+            RiseJsonContext.Default.Boolean);
+
+    private unsafe T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> type)
+    {
+        fixed (byte* args = arguments.Finish())
+        {
+            Check(RiseNative.rise_queue_call(_handle, method, args, out var answer));
+            return TakeJson(answer, type);
+        }
     }
 
     /// <summary>The order tracks play in: the shuffle order when shuffling, otherwise list order.</summary>

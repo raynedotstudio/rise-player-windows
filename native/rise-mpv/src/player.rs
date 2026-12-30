@@ -3,13 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rise_core::media::spherical::Layout;
-use rise_core::media::{formats, source};
+use rise_core::media::{display_aspect, formats, source};
 use rise_core::playback::chapters::{chapters, Chapter};
 use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
 use rise_core::streaming::versions::{
@@ -17,8 +17,10 @@ use rise_core::streaming::versions::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::covers::Covers;
 use crate::disc::{is_disc, place_in_picture, Disc};
 use crate::meter::{lock, LoudnessMeter};
+use crate::place::{Deck, Place};
 use crate::{stream, Event as MpvEvent, Mpv, MpvError};
 
 /// mpv honours volumes up to this, which is what the boost above 100 uses.
@@ -288,6 +290,18 @@ pub struct Loaded {
     pub direct_problem: Option<String>,
 }
 
+/// What a shell shows of the playback itself.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readings {
+    /// The line that is said now, in the languages of both subtitle tracks.
+    pub subtitle: String,
+    pub second_subtitle: String,
+    pub muted: bool,
+    pub speed: Option<f64>,
+    pub keeps_pitch: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioDevice {
     pub name: String,
@@ -338,6 +352,11 @@ struct Shared {
     events: Events,
     session: Mutex<Session>,
     load_changed: Condvar,
+    place: Arc<Place>,
+    covers: Arc<Covers>,
+    /// Goes up when something else is about to be opened, so that what was meant for the item before
+    /// is let go of.
+    opens: AtomicU64,
 }
 
 #[derive(Default)]
@@ -505,6 +524,9 @@ impl Player {
             events: Box::new(events),
             session: Mutex::new(session),
             load_changed: Condvar::new(),
+            place: Arc::new(Place::new()),
+            covers: Arc::default(),
+            opens: AtomicU64::new(0),
         });
         shared.apply_volume(&lock(&shared.session))?;
         if !settings.options.contains_key(DECODER_THREADS) {
@@ -521,6 +543,10 @@ impl Player {
         })
     }
 
+    pub(crate) fn covers(&self) -> &Arc<Covers> {
+        &self.shared.covers
+    }
+
     /// Everything in mpv that needs no rules: its properties, commands and render interface.
     pub fn mpv(&self) -> &Mpv {
         &self.shared.mpv
@@ -530,6 +556,12 @@ impl Player {
     /// gives up at once. An address that was looked up ahead of time can be refused, as when it has
     /// expired: then mpv looks the item up itself.
     pub fn load(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
+        let loaded = self.load_either_way(request);
+        self.shared.place.read(&*self.shared);
+        loaded
+    }
+
+    fn load_either_way(&self, request: &LoadRequest) -> Result<Loaded, LoadError> {
         let (ticket, result) = self.load_once(request, None);
         match result {
             Err(LoadError::Failed(problem)) if request.direct.is_some() => {
@@ -601,6 +633,13 @@ impl Player {
         (ticket, opened)
     }
 
+    /// Says that something else is about to be opened, which can take a while to be found. What is
+    /// being opened gives up, and seeks and next songs that still wait were not meant for it.
+    pub fn begin_open(&self) {
+        self.shared.opens.fetch_add(1, Ordering::SeqCst);
+        self.cancel_load();
+    }
+
     /// Gives up a [`Player::load`] in progress, as when something else is about to be opened.
     pub fn cancel_load(&self) {
         let mut session = lock(&self.shared.session);
@@ -613,39 +652,38 @@ impl Player {
 
     /// Says what follows the current song, so it can be got ready.
     pub fn set_next(&self, next: Option<NextSong>) {
-        let shared = &*self.shared;
-        // The disk is asked before the lock is taken.
-        let follows = next.as_ref().is_some_and(NextSong::can_follow);
-        let mut session = lock(&shared.session);
-        if session.closed {
-            return;
+        self.shared.set_next(next);
+    }
+
+    /// The same, without waiting for mpv. Only the latest counts.
+    pub fn set_next_soon(&self, next: Option<NextSong>) {
+        if let Some(next) = &next {
+            self.shared.covers.begin(&next.path);
         }
-        session.next = next;
-        session.next_waits = follows && session.crossfade.is_zero();
-        shared.queue_next(&mut session);
-        if session.smart_volume {
-            if let Some(next) = &session.next {
-                self.shared.measure(&next.path);
-            }
-        }
+        let (shared, opened) = (&self.shared, self.shared.opens.load(Ordering::SeqCst));
+        shared.place.set_next(next, opened, shared);
+    }
+
+    /// Where the item is, without waiting for mpv: as it was read last, and as far on as it has
+    /// played since. It is read again in the background.
+    pub fn now(&self) -> State {
+        self.shared.place.now(&self.shared)
+    }
+
+    /// Has [`Player::now`] know where the item is by now. This waits for mpv.
+    pub fn look(&self) {
+        self.shared.place.read(&*self.shared);
+    }
+
+    /// Goes there without waiting for mpv, and [`Player::now`] is there at once. While a seek bar is
+    /// dragged, only the latest place is gone to.
+    pub fn seek_soon(&self, position_ms: i64) {
+        let (shared, opened) = (&self.shared, self.shared.opens.load(Ordering::SeqCst));
+        shared.place.seek(position_ms, opened, shared);
     }
 
     pub fn state(&self) -> State {
-        let session = lock(&self.shared.session);
-        if session.closed {
-            return State::default();
-        }
-        let mpv = &self.shared.mpv;
-        // A menu has nowhere to seek to.
-        let is_in_menu = session.is_disc() && mpv.is_set("disc-menu-active");
-        State {
-            playing: !mpv.is_set("pause") && !self.shared.is_over(&session),
-            seekable: mpv.is_set("seekable") && !is_in_menu,
-            position_ms: self.shared.milliseconds("time-pos"),
-            duration_ms: session
-                .duration_ms
-                .max(self.shared.milliseconds("duration")),
-        }
+        self.shared.state()
     }
 
     /// Pauses or resumes, or plays the item again when it is over.
@@ -680,13 +718,7 @@ impl Player {
     }
 
     pub fn seek(&self, position_ms: i64) -> Result<(), MpvError> {
-        let mut session = lock(&self.shared.session);
-        if !self.shared.mpv.is_set("seekable") {
-            return Ok(());
-        }
-        self.shared.abandon_crossfade(&mut session)?;
-        session.fade_out_check = Some(Instant::now() + SEEK_CHECK);
-        self.shared.go_to(position_ms)
+        self.shared.seek(position_ms)
     }
 
     /// The volume in percent, as last set.
@@ -738,6 +770,39 @@ impl Player {
 
     pub fn features(&self) -> Features {
         self.shared.features()
+    }
+
+    /// What can change at any moment while something plays.
+    pub fn readings(&self, is_video: bool) -> Readings {
+        let mpv = &self.shared.mpv;
+        // Nothing can be read while no line is showing.
+        let line = |name| match is_video {
+            true => mpv.text(name).trim().to_owned(),
+            false => String::new(),
+        };
+        Readings {
+            subtitle: line("sub-text"),
+            second_subtitle: line("secondary-sub-text"),
+            muted: mpv.is_set("mute"),
+            speed: mpv.number("speed"),
+            keeps_pitch: mpv.is_set("audio-pitch-correction"),
+        }
+    }
+
+    /// The shape of the picture as it is shown, turned and with its pixels as wide as they are
+    /// meant to be. 0 until that is known.
+    ///
+    /// Goes by `video-out-params`: until a stream's first picture is there, mpv has no
+    /// `video-params/aspect` at all, rather than one without a value.
+    pub fn video_aspect(&self) -> f64 {
+        let size = |name| self.shared.mpv.number(name).filter(|it| *it > 0.0);
+        let size = |name| size(name).unwrap_or(0.0);
+        display_aspect(
+            size("dwidth"),
+            size("dheight"),
+            size("video-out-params/rotate"),
+            size("video-out-params/aspect"),
+        )
     }
 
     pub fn tracks(&self) -> Vec<Track> {
@@ -941,6 +1006,7 @@ impl Player {
             session.overlap = None;
             self.shared.load_changed.notify_all();
         }
+        self.shared.place.close();
         self.shared.mpv.wake();
         let worker = lock(&self.worker).take();
         if let Some(worker) = worker {
@@ -1076,7 +1142,75 @@ impl Source {
     }
 }
 
+/// What was meant for an item that is not open any more is passed over.
+impl Deck for Shared {
+    fn read(&self) -> (State, f64) {
+        let state = self.state();
+        // It stands still while a stream has to wait for more.
+        let goes_on = state.playing && !self.mpv.is_set("core-idle");
+        let speed = self.mpv.number("speed").filter(|speed| *speed > 0.0);
+        (state, speed.filter(|_| goes_on).unwrap_or(0.0))
+    }
+
+    fn seek_in(&self, position_ms: i64, opened: u64) {
+        if opened == self.opens.load(Ordering::SeqCst) {
+            // As with every seek, a place that cannot be gone to is left.
+            let _ = self.seek(position_ms);
+        }
+    }
+
+    fn put_next(self: &Arc<Self>, next: Option<NextSong>, opened: u64) {
+        if opened == self.opens.load(Ordering::SeqCst) {
+            self.set_next(next);
+        }
+    }
+}
+
 impl Shared {
+    fn set_next(self: &Arc<Self>, next: Option<NextSong>) {
+        let shared = &**self;
+        // The disk is asked before the lock is taken.
+        let follows = next.as_ref().is_some_and(NextSong::can_follow);
+        let mut session = lock(&shared.session);
+        if session.closed {
+            return;
+        }
+        session.next = next;
+        session.next_waits = follows && session.crossfade.is_zero();
+        shared.queue_next(&mut session);
+        if session.smart_volume {
+            if let Some(next) = &session.next {
+                self.measure(&next.path);
+            }
+        }
+    }
+
+    fn state(&self) -> State {
+        let session = lock(&self.session);
+        if session.closed {
+            return State::default();
+        }
+        let mpv = &self.mpv;
+        // A menu has nowhere to seek to.
+        let is_in_menu = session.is_disc() && mpv.is_set("disc-menu-active");
+        State {
+            playing: !mpv.is_set("pause") && !self.is_over(&session),
+            seekable: mpv.is_set("seekable") && !is_in_menu,
+            position_ms: self.milliseconds("time-pos"),
+            duration_ms: session.duration_ms.max(self.milliseconds("duration")),
+        }
+    }
+
+    fn seek(&self, position_ms: i64) -> Result<(), MpvError> {
+        let mut session = lock(&self.session);
+        if !self.mpv.is_set("seekable") {
+            return Ok(());
+        }
+        self.abandon_crossfade(&mut session)?;
+        session.fade_out_check = Some(Instant::now() + SEEK_CHECK);
+        self.go_to(position_ms)
+    }
+
     // ---- Opening ----
 
     fn begin_load(&self, session: &mut Session, request: &LoadRequest) -> Result<(), MpvError> {
@@ -1582,6 +1716,9 @@ impl Shared {
             for event in events.drain(..) {
                 if lock(&self.session).closed {
                     return;
+                }
+                if matches!(event, Event::Advanced { .. }) {
+                    self.place.refresh(self);
                 }
                 (self.events)(event);
             }

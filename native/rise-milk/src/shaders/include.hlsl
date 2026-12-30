@@ -14,12 +14,33 @@ float4 _way(float4 x) { return x * rsqrt(max(dot(x, x), 1e-37)); }
 #define normalize(x) _way(x)
 
 // Direct3D 9 took these of numbers below 0 without their sign, and presets count on that.
-#define pow(x, y) pow(abs(x), y)
-#define sqrt(x) sqrt(abs(x))
-#define rsqrt(x) rsqrt(abs(x))
-#define log(x) log(abs(x))
-#define log2(x) log2(abs(x))
-#define log10(x) log10(abs(x))
+// The compiler passes over a macro that has the name of what it calls, so these go by another.
+float _sqrt(float x) { return sqrt(abs(x)); }
+float2 _sqrt(float2 x) { return sqrt(abs(x)); }
+float3 _sqrt(float3 x) { return sqrt(abs(x)); }
+float4 _sqrt(float4 x) { return sqrt(abs(x)); }
+float _rsqrt(float x) { return rsqrt(abs(x)); }
+float2 _rsqrt(float2 x) { return rsqrt(abs(x)); }
+float3 _rsqrt(float3 x) { return rsqrt(abs(x)); }
+float4 _rsqrt(float4 x) { return rsqrt(abs(x)); }
+float _log(float x) { return log(abs(x)); }
+float2 _log(float2 x) { return log(abs(x)); }
+float3 _log(float3 x) { return log(abs(x)); }
+float4 _log(float4 x) { return log(abs(x)); }
+float _log2(float x) { return log2(abs(x)); }
+float2 _log2(float2 x) { return log2(abs(x)); }
+float3 _log2(float3 x) { return log2(abs(x)); }
+float4 _log2(float4 x) { return log2(abs(x)); }
+float _log10(float x) { return log10(abs(x)); }
+float2 _log10(float2 x) { return log10(abs(x)); }
+float3 _log10(float3 x) { return log10(abs(x)); }
+float4 _log10(float4 x) { return log10(abs(x)); }
+#define pow(x, y) exp2(_log2(x) * (y))
+#define sqrt(x) _sqrt(x)
+#define rsqrt(x) _rsqrt(x)
+#define log(x) _log(x)
+#define log2(x) _log2(x)
+#define log10(x) _log10(x)
 
 // Nor did it have numbers with twice the precision.
 #define double float

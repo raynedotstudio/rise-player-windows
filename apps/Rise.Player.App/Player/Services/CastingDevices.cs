@@ -1,57 +1,44 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
-using Windows.Devices.Enumeration;
-using Windows.Media.Casting;
-using Windows.Media.Core;
-using Windows.Media.Playback;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
-/// <summary>Finds the devices nearby that Windows can cast to, until it is disposed.</summary>
+/// <summary>Finds the devices nearby that can be cast to, until it is disposed.</summary>
 internal sealed partial class CastingDevices : IDisposable
 {
-    private static CastingConnection? connection;
-    private static MediaPlayer? player;
-
-    private readonly List<(string Id, string Name)> found = [];
-    private readonly DeviceWatcher? watcher;
+    private readonly Action<uint, CastDevicesSeen>? seen;
+    private uint look;
     private bool isDisposed;
 
     /// <param name="changed">Called on <paramref name="dispatcher"/> when any of what this gives has changed.</param>
     internal CastingDevices(DispatcherQueue dispatcher, Action changed)
     {
-        void Tell(Action update) => dispatcher.TryEnqueue(() =>
+        // It can be told of before its number is known, so the number is compared later, on this thread.
+        seen = (number, devices) => dispatcher.TryEnqueue(() =>
         {
-            if (isDisposed) return;
-            update();
+            if (isDisposed || number != look) return;
+            Found = devices.Devices.Select(device => (device.Id, device.Name)).ToList();
+            IsLooking = devices.IsLooking;
             changed();
         });
+        RiseDesktop.DevicesSeen += seen;
         try
         {
-            watcher = DeviceInformation.CreateWatcher(CastingDevice.GetDeviceSelector(CastingPlaybackTypes.Audio | CastingPlaybackTypes.Video));
-            watcher.Added += (_, device) => Tell(() =>
-            {
-                if (!found.Exists(known => known.Id == device.Id)) found.Add((device.Id, device.Name));
-            });
-            // Without this the watcher does not say when one has gone.
-            watcher.Updated += (_, _) => { };
-            watcher.Removed += (_, device) => Tell(() => found.RemoveAll(known => known.Id == device.Id));
-            watcher.EnumerationCompleted += (_, _) => Tell(() => IsLooking = false);
+            look = RiseDesktop.LookForDevices();
             IsLooking = true;
-            watcher.Start();
         }
         catch (Exception ex)
         {
             AppLog.Append("streaming.log", $"Casting devices could not be looked for: {ex.Message}");
-            IsLooking = false;
             IsUnavailable = true;
         }
     }
 
-    internal IReadOnlyList<(string Id, string Name)> Found => found;
+    internal IReadOnlyList<(string Id, string Name)> Found { get; private set; } = [];
 
     internal bool IsLooking { get; private set; }
 
@@ -61,48 +48,32 @@ internal sealed partial class CastingDevices : IDisposable
     internal static string? ActiveId { get; private set; }
 
     /// <summary>Only files and plain web addresses can be given to another device.</summary>
-    internal static bool CanCast(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && (Path.IsPathFullyQualified(path) || Uri.TryCreate(path, UriKind.Absolute, out var url) && url.Scheme is "http" or "https");
+    internal static bool CanCast(string? path) => path is not null && RiseDesktop.CanCast(path);
 
     internal static async Task CastAsync(string id, string name, string path)
     {
-        await DisconnectAsync();
-        try
-        {
-            var device = await CastingDevice.FromIdAsync(id) ?? throw new InvalidOperationException(Strings.Get("Cast_Device_Unavailable.Text"));
-            player = new MediaPlayer { Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(path)) };
-            connection = device.CreateCastingConnection();
-            var result = await connection.RequestStartCastingAsync(player.GetAsCastingSource());
-            if (result != CastingConnectionErrorStatus.Succeeded) throw new InvalidOperationException(Strings.Format("Devices_Failed.Text", name));
-            ActiveId = id;
-        }
-        catch
-        {
-            await DisconnectAsync();
-            throw;
-        }
+        ActiveId = null;
+        var problem = await Task.Run(() => RiseDesktop.Cast(id, path));
+        if (problem?.Detail is { } detail) AppLog.Append("streaming.log", $"A device did not take what was cast: {detail}");
+        if (problem is not null)
+            throw new InvalidOperationException(problem.Kind == CastProblemKind.Gone
+                ? Strings.Get("Cast_Device_Unavailable.Text")
+                : Strings.Format("Devices_Failed.Text", name));
+        ActiveId = id;
     }
 
     internal static async Task DisconnectAsync()
     {
-        var (oldConnection, oldPlayer) = (connection, player);
-        (connection, player, ActiveId) = (null, null, null);
-        try
-        {
-            if (oldConnection is not null) await oldConnection.DisconnectAsync();
-        }
-        catch (Exception ex) { AppLog.Append("streaming.log", $"A casting device did not disconnect: {ex.Message}"); }
-        oldConnection?.Dispose();
-        oldPlayer?.Dispose();
+        ActiveId = null;
+        if (await Task.Run(RiseDesktop.StopCasting) is { } problem)
+            AppLog.Append("streaming.log", $"A casting device did not disconnect: {problem}");
     }
 
     public void Dispose()
     {
+        if (isDisposed) return;
         isDisposed = true;
-        try
-        {
-            if (watcher?.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted) watcher.Stop();
-        }
-        catch (Exception ex) { AppLog.Append("streaming.log", $"Looking for casting devices did not stop: {ex.Message}"); }
+        RiseDesktop.DevicesSeen -= seen;
+        if (!IsUnavailable) RiseDesktop.StopLooking(look);
     }
 }

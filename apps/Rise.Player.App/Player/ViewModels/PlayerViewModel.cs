@@ -613,21 +613,23 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private void UpdateCurrentChapter(double positionMs)
     {
-        var current = PlaybackTiming.ChapterAt(Chapters, positionMs);
+        chapterPlace = Chapters.Count == 0 ? default : PlaybackPlan.FollowChapters([.. Chapters], positionMs, PlaybackSpeed, chapterPlace);
+        var current = chapterPlace.Current is { } index ? Chapters[index] : null;
         if (!Equals(CurrentChapter, current)) CurrentChapter = current;
-        var intro = PlaybackTiming.IntroAt(current, positionMs);
+        var intro = chapterPlace.Intro is { } introIndex ? Chapters[introIndex] : null;
         if (!Equals(IntroChapter, intro))
         {
             IntroChapter = intro;
-            introShownFrom = positionMs;
             OnPropertyChanged(nameof(SkipIntroVisibility));
         }
-        // Someone who went back in it is offered it again.
-        introShownFrom = Math.Min(introShownFrom, positionMs);
-        IsSkipIntroOffered = intro is not null && PlaybackTiming.OffersSkip(introShownFrom, positionMs, PlaybackSpeed);
+        IsSkipIntroOffered = chapterPlace.OffersSkip;
     }
 
-    private double introShownFrom;
+    private ChapterPlace chapterPlace;
+
+    /// <summary>What the chapter at a place in the item is called. Empty before the first.</summary>
+    internal string ChapterTitleAt(double positionMs) =>
+        Chapters.Count > 0 && PlaybackPlan.FollowChapters([.. Chapters], positionMs, 1, default).Current is { } index ? Chapters[index].Title : "";
 
     /// <summary>Whether the button to skip an intro shows. It goes away after some seconds.</summary>
     [ObservableProperty] public partial bool IsSkipIntroOffered { get; private set; }
@@ -1249,7 +1251,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public bool HasMultipleFiles => HasMedia && queue.HasMultiple;
 
     public bool CanShuffle => CanControl && queue.HasMultiple;
-    public bool HasPrevious => CanControl && (queue.CanStepPrevious(RepeatsAll, IsShuffling) || (CanSeek && RestartsFirst));
+    public bool HasPrevious => CanControl && PreviousAt(0) != PreviousAction.Nothing;
     // A radio station is endless: Next moves it on to its next song rather than leaving it.
     public bool HasNext => CanControl && (IsContinuousItemPlaying || queue.CanStepNext(RepeatsAll, IsShuffling));
 
@@ -1794,15 +1796,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         await GuardAsync(async () => { await playback.StopAsync(); Refresh(); });
     }
 
-    private const long RestartAfterMs = 3000;
-
-    private static bool RestartsFirst => PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerPreviousRestarts);
+    private PreviousAction PreviousAt(long position) => PlaybackPlan.Previous(
+        queue.CanStepPrevious(RepeatsAll, IsShuffling), CanSeek,
+        PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerPreviousRestarts), position);
 
     [RelayCommand]
     private async Task PreviousAsync()
     {
         if (!HasPrevious) return;
-        if (CanSeek && RestartsFirst && (playback.GetState().Position > RestartAfterMs || !queue.CanStepPrevious(RepeatsAll, IsShuffling)))
+        if (PreviousAt(playback.GetState().Position) == PreviousAction.Restart)
         {
             Seek(0);
             return;
@@ -2491,7 +2493,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public void Seek(double milliseconds)
     {
         if (!CanControl || !CanSeek) return;
-        Guard(() => { playback.Seek((long)Math.Clamp(milliseconds, 0, Duration)); Refresh(); });
+        Guard(() => { playback.Seek(PlaybackPlan.SeekTarget(milliseconds, Duration)); Refresh(); });
     }
 
     [RelayCommand]
@@ -2666,20 +2668,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 }
                 if (CanUseAdvanced && (state.IsPlaying || slowRefreshDue))
                 {
-                    if (Properties?.IsVideo == true)
-                    {
-                        SubtitleText = ReadOptionalProperty(advanced, "sub-text").Trim();
-                        SecondarySubtitleText = ReadOptionalProperty(advanced, "secondary-sub-text").Trim();
-                    }
-                    else
-                    {
-                        SubtitleText = "";
-                        SecondarySubtitleText = "";
-                    }
-                    IsMuted = MpvValues.IsEnabled(advanced.ReadProperty("mute"));
-                    if (double.TryParse(advanced.ReadProperty("speed"), NumberStyles.Float, CultureInfo.InvariantCulture, out var spd))
-                        PlaybackSpeed = spd;
-                    IsPitchPreserved = MpvValues.IsEnabled(advanced.ReadProperty("audio-pitch-correction"));
+                    var readings = advanced.GetReadings(Properties?.IsVideo == true);
+                    SubtitleText = readings.Subtitle;
+                    SecondarySubtitleText = readings.SecondSubtitle;
+                    IsMuted = readings.Muted;
+                    if (readings.Speed is { } speed) PlaybackSpeed = speed;
+                    IsPitchPreserved = readings.KeepsPitch;
                     if (slowRefreshDue && playback is IPlaybackTrackService trackService)
                     {
                         var tracks = trackService.GetTracks();
@@ -2698,31 +2692,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
                 chaptersLoaded = true;
                 var chapters = chapterService.GetChapters(Duration);
                 Chapters = chapters;
+                chapterPlace = default;
                 UpdateCurrentChapter(Position);
-                ChapterPositions = PlaybackTiming.ChapterFractions(chapters, Duration);
+                ChapterPositions = PlaybackPlan.ChapterMarks([.. chapters.Select(chapter => chapter.TimeMs)], Duration);
             }
             if (slowRefreshDue || !slowMetadataInitialized)
             {
                 slowMetadataInitialized = true;
                 if (playback is IAdvancedPlaybackService aspectService && Properties?.IsVideo == true)
-                    VideoAspect = ReadVideoAspect(aspectService);
+                    VideoAspect = aspectService.GetVideoAspect();
                 else
                     VideoAspect = 0;
             }
         }
         catch (Exception ex) { Report(ex); }
-    }
-
-    // Display aspect of the decoded video (rotation and pixel aspect applied); 0 when unknown.
-    // Reads video-out-params, not video-params: while a stream is open but its first frame is still on the way,
-    // mpv reports video-params/aspect as a property that does not exist rather than one with no value yet.
-    private static double ReadVideoAspect(IAdvancedPlaybackService service)
-    {
-        return VideoAspectRules.Resolve(
-            MpvValues.ParsePositive(service.ReadProperty("dwidth")),
-            MpvValues.ParsePositive(service.ReadProperty("dheight")),
-            MpvValues.ParsePositive(service.ReadProperty("video-out-params/rotate")),
-            MpvValues.ParsePositive(service.ReadProperty("video-out-params/aspect")));
     }
 
     private void OnVideoSizeChanged(object? sender, (int Width, int Height) size) =>

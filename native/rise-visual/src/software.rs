@@ -1,16 +1,19 @@
 //! Puts pictures together without a graphics card, on systems whose shell shows them itself. It gets
-//! each finished one with [`Surface::read`], and blurs what is behind its own panels.
+//! each finished one with [`Surface::read`], and blurs what is behind its own panels. Only presets of
+//! `MilkDrop` are drawn by the graphics card, out of sight, and read back.
 
+use std::cell::OnceCell;
 use std::ffi::c_void;
-use std::io::ErrorKind;
 use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rise_core::visualiser::see_through;
 use rise_eel::Sound;
+use rise_milk::gl::Card;
 
 use crate::easel::{Backdrop, Look};
+pub(crate) use crate::shared::Shared;
 use crate::tint::Tint;
 use crate::{Panel, Picture, Size};
 
@@ -61,9 +64,13 @@ impl Surface {
     }
 }
 
-/// Presets of `MilkDrop` are made of shaders, which only Direct3D draws so far. Others leave the
-/// page empty.
-pub(crate) struct Milk;
+/// A preset of `MilkDrop`, and what it is drawn on.
+pub(crate) struct Milk {
+    /// None on computers without OpenGL, which leave the page empty.
+    renderer: Option<rise_milk::Renderer<Card>>,
+    canvas: Option<rise_milk::Canvas<Card>>,
+    pixels: Vec<u32>,
+}
 
 struct Sheet {
     size: (u32, u32),
@@ -75,6 +82,8 @@ pub(crate) struct Easel {
     /// The last two pictures, the newest second.
     sheets: [Option<Sheet>; 2],
     tint: Option<Tint>,
+    /// OpenGL, once a preset needed it. It stays, as it takes a moment to open.
+    card: OnceCell<Option<Card>>,
     /// The finished picture, and its size.
     page: Vec<u32>,
     size: (u32, u32),
@@ -89,6 +98,7 @@ impl Easel {
             stage,
             sheets: [None, None],
             tint: None,
+            card: OnceCell::new(),
             page: Vec::new(),
             size: (0, 0),
             part: (0, 0),
@@ -156,24 +166,61 @@ impl Easel {
         Ok(())
     }
 
-    #[allow(clippy::unnecessary_wraps, clippy::unused_self)]
-    pub fn milk(&self, _: rise_milk::Preset) -> Result<Milk> {
-        Ok(Milk)
+    pub fn milk(&self, preset: rise_milk::Preset) -> Result<Milk> {
+        let card = self.card.get_or_init(|| Card::open().ok()).as_ref();
+        let mut renderer = card.map(rise_milk::Renderer::<Card>::new).transpose()?;
+        if let Some(renderer) = &mut renderer {
+            renderer.load(preset);
+        }
+        Ok(Milk {
+            renderer,
+            canvas: None,
+            pixels: Vec::new(),
+        })
     }
 
-    #[allow(clippy::too_many_arguments, clippy::unnecessary_wraps)]
+    /// Draws so many pictures of a preset, each `seconds` after the one before.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_milk(
         &mut self,
-        _: &mut Milk,
-        _: (u32, u32),
-        _: rise_milk::Adjust,
-        _: bool,
-        _: u32,
-        _: &Sound,
-        _: f32,
+        milk: &mut Milk,
+        size: (u32, u32),
+        adjust: rise_milk::Adjust,
+        is_new: bool,
+        steps: u32,
+        sound: &Sound,
+        seconds: f32,
     ) -> Result<()> {
-        self.forget();
-        self.clear(false)
+        let card = self.card.get().cloned().flatten();
+        let (Some(card), Some(renderer)) = (card, &mut milk.renderer) else {
+            self.forget();
+            return self.clear(false);
+        };
+        let (width, height) = size;
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        let canvas = match milk.canvas.take() {
+            Some(canvas) if canvas.size() == [width, height] => canvas,
+            _ => card.canvas([width, height])?,
+        };
+        let canvas = milk.canvas.insert(canvas);
+        if is_new {
+            renderer.warm_up(canvas.target(), width, height)?;
+        }
+        renderer.adjust(adjust);
+        // Both have something on them before they are shown.
+        let is_empty = !self.has(size) || self.sheets[0].is_none();
+        let steps = steps.max(if is_empty { 2 } else { 0 });
+        for step in 0..steps {
+            renderer.draw(sound, seconds, canvas.target(), width, height)?;
+            // Only the last two are shown, and reading them takes a moment.
+            if step + 2 >= steps {
+                card.read(canvas, &mut milk.pixels);
+                self.put(size, &milk.pixels, true)?;
+            }
+        }
+        Ok(())
     }
 
     #[allow(clippy::unnecessary_wraps)]
@@ -279,20 +326,6 @@ fn between(one: u32, other: u32, part: u32) -> u32 {
     const PAIR: u32 = 0x00FF_00FF;
     let mixed = |one: u32, other: u32| ((one * (256 - part) + other * part + HALF) >> 8) & PAIR;
     mixed(one & PAIR, other & PAIR) | mixed(one >> 8 & PAIR, other >> 8 & PAIR) << 8
-}
-
-/// Memory that another program sees too. The only one there is, `rise-magnetosphere`, is for Windows.
-pub(crate) struct Shared;
-
-impl Shared {
-    pub fn new(_: &str, _: usize) -> std::io::Result<Self> {
-        Err(ErrorKind::Unsupported.into())
-    }
-
-    #[allow(clippy::unused_self)]
-    pub fn pixels(&self) -> &[u32] {
-        &[]
-    }
 }
 
 pub(crate) fn leave_out_window(command: &mut Command) -> &mut Command {

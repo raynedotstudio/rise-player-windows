@@ -543,15 +543,7 @@ public sealed partial class PlayerViewModel
     // A song of the queue is gone on to in it. Only another one takes the queue's place.
     private Task OpenSentAsync(string path)
     {
-        var paths = QueueItems;
-        var place = IsOpen(path) ? queue.Index : -1;
-        // The next time it comes, for one that is in there more than once.
-        for (var i = 1; place < 0 && i <= paths.Count; i++)
-        {
-            var item = paths[(Math.Max(queue.Index, 0) + i) % paths.Count];
-            if (string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)) place = item.Index;
-        }
-        if (place < 0) return OpenWithSpotifyQueueAsync(path);
+        if (queue.Find(path) is not { } place) return OpenWithSpotifyQueueAsync(path);
         sentVersion++;
         takesSpotifyQueue = false;
         LastNavigationDirection = place < queue.Index ? -1 : 1;
@@ -589,20 +581,11 @@ public sealed partial class PlayerViewModel
     {
         var path = queue.Current;
         if (await StreamingShell.Client.SpotifyQueueAsync(path) is not { } theirs || disposed || !IsOpen(path)) return;
-        var order = QueueOrder();
-        var at = Array.IndexOf(order, queue.Index);
-        if (at < 0) return;
-        var ours = order.Skip(at + 1).Select(i => queue.Files[i]).ToArray();
-        // Spotify only has the start of a long queue, and none of another service's songs.
-        var shared = ours.TakeWhile(MediaSource.IsSpotify).Take(LongestSpotifyQueue).Count();
-        if (ours.Take(shared).SequenceEqual(theirs)) return;
+        if (!queue.TakeFromSpotify(theirs, IsShuffling)) return;
         IsShuffling = false;
-        queue.Replace([.. order.Take(at + 1).Select(i => queue.Files[i]), .. theirs, .. ours.Skip(shared)], at);
         ShowQueueEdit();
         _ = NameQueueAsync(theirs);
     }
-
-    private const int LongestSpotifyQueue = 50;
 
     // Spotify only gives the songs' ids.
     private async Task NameQueueAsync(string[] paths)
@@ -629,11 +612,7 @@ public sealed partial class PlayerViewModel
     private void GiveSpotifyQueue(string? next)
     {
         if (!IsOnSpotify || takesSpotifyQueue) return;
-        var order = QueueOrder();
-        var songs = order.SkipWhile(i => i != queue.Index).Skip(1).Select(i => queue.Files[i]).TakeWhile(MediaSource.IsSpotify).ToArray();
-        // On repeat, or before the queue ends, something else comes next.
-        if (songs.FirstOrDefault() != next) songs = next is not null && next != queue.Current && MediaSource.IsSpotify(next) ? [next] : [];
-        StreamingShell.Client.SetSpotifyQueue(songs);
+        StreamingShell.Client.SetSpotifyQueue(queue.ForSpotify(next, IsShuffling));
     }
 
     private void OnSpotifyQueueChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>

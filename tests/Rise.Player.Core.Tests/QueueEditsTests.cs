@@ -84,6 +84,20 @@ public sealed class QueueEditsTests
     }
 
     [TestMethod]
+    public void TakeFromSpotify_ReplacesWhatItWasTold()
+    {
+        static string Song(char letter) => $"spotify:track:{new string(letter, 22)}";
+        using var queue = new PlaybackQueue(new Random(7));
+        queue.Replace(new[] { "x.mp3", Song('a'), Song('b'), "y.mp3" }, 1);
+        CollectionAssert.AreEqual(new[] { Song('b') }, queue.ForSpotify(Song('b'), shuffling: false));
+        Assert.IsFalse(queue.TakeFromSpotify([Song('b')], shuffling: false));
+        Assert.IsTrue(queue.TakeFromSpotify([Song('c')], shuffling: false));
+        CollectionAssert.AreEqual(new[] { "x.mp3", Song('a'), Song('c'), "y.mp3" }, queue.Files.ToArray());
+        Assert.AreEqual(2, queue.Find(Song('c').ToUpperInvariant()));
+        Assert.IsNull(queue.Find("z.mp3"));
+    }
+
+    [TestMethod]
     public void JumpTo_CarriesOnTheShuffleFromThatTrack()
     {
         using var queue = new PlaybackQueue(new Random(7));

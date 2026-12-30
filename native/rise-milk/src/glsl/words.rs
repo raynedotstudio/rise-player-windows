@@ -51,7 +51,9 @@ struct Traced {
 
 /// All words of a shader, with nothing left to replace.
 pub(super) fn read(text: &str) -> Result<Vec<Word>, String> {
-    let text = without_comments(text).replace("\\\r\n", " ").replace("\\\n", " ");
+    let text = without_comments(text)
+        .replace("\\\r\n", " ")
+        .replace("\\\n", " ");
     let mut macros = HashMap::new();
     let mut words = Vec::new();
     let mut waiting = Vec::new();
@@ -213,7 +215,12 @@ fn define(text: &str, macros: &mut HashMap<Rc<str>, Macro>) -> Result<(), String
     if let Some(after) = rest.strip_prefix('(') {
         let (names, after) = after.split_once(')').ok_or("A #define is not whole.")?;
         let names = names.split(',').map(str::trim);
-        takes = Some(names.filter(|name| !name.is_empty()).map(Rc::from).collect());
+        takes = Some(
+            names
+                .filter(|name| !name.is_empty())
+                .map(Rc::from)
+                .collect(),
+        );
         rest = after;
     }
     let mut body = Vec::new();
@@ -292,7 +299,9 @@ fn replaced(
         let from = Rc::new(from);
         let mut body = Vec::new();
         for word in &known.body {
-            let place = word.name().and_then(|word| takes.iter().position(|name| &**name == word));
+            let place = word
+                .name()
+                .and_then(|word| takes.iter().position(|name| &**name == word));
             match place {
                 Some(place) => body.extend(given[place].iter().map(|given| {
                     let mut all = Vec::clone(&given.from);
@@ -429,7 +438,10 @@ impl Sum<'_> {
         self.words = rest;
         match first {
             Word::Whole(number) => number.parse().map_err(|_| WRONG.into()),
-            Word::Real(number) => number.parse::<f64>().map(|n| n as i64).map_err(|_| WRONG.into()),
+            Word::Real(number) => number
+                .parse::<f64>()
+                .map(|n| n as i64)
+                .map_err(|_| WRONG.into()),
             // What nobody has defined is nothing.
             Word::Name(_) => Ok(0),
             Word::Sign("!") => Ok(i64::from(self.one()? == 0)),
@@ -469,8 +481,14 @@ mod tests {
             "( tex2D ( s , _uv . xy * 2 ) . xyz )"
         );
         assert_eq!(plain("#define a a + b\n#define b a\na"), "a + a");
-        assert_eq!(plain("#define twice(x) \\\n x*2\ntwice( (1,2)\n)"), "( 1 , 2 ) * 2");
-        assert_eq!(plain("#define f(x) x\nf + 1\n#undef f\nf(2)"), "f + 1 f ( 2 )");
+        assert_eq!(
+            plain("#define twice(x) \\\n x*2\ntwice( (1,2)\n)"),
+            "( 1 , 2 ) * 2"
+        );
+        assert_eq!(
+            plain("#define f(x) x\nf + 1\n#undef f\nf(2)"),
+            "f + 1 f ( 2 )"
+        );
         assert!(read("#define f(x) x\nf(1,2)").is_err());
         assert!(read("#define f(x) x\nf(1").is_err());
     }
@@ -485,7 +503,10 @@ mod tests {
 
     #[test]
     fn numbers_are_whole_or_not() {
-        assert_eq!(plain("1 1. .5 1f 1e3 0x10 2.5e-3h 08 7u"), "1 1. .5 1.0 1e3 16 2.5e-3 8 7");
+        assert_eq!(
+            plain("1 1. .5 1f 1e3 0x10 2.5e-3h 08 7u"),
+            "1 1. .5 1.0 1e3 16 2.5e-3 8 7"
+        );
         assert_eq!(plain("x.x 1.xx a/**/b // c"), "x . x 1 . xx a b");
         assert_eq!(plain("a<<=b>=c"), "a <<= b >= c");
     }

@@ -1219,7 +1219,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         }
         var tooltip = EnsureSeekToolTip();
         SeekToolTipText.Text = PlaybackTiming.FormatTime((long)Math.Round(milliseconds));
-        SeekToolTipChapter.Text = PlaybackTiming.ChapterAt(ViewModel.Chapters, milliseconds)?.Title ?? "";
+        SeekToolTipChapter.Text = ViewModel.ChapterTitleAt(milliseconds);
         SeekToolTipChapter.Visibility = (SeekToolTipChapter.Text.Length > 0).ToVisibility();
         ShowPreview(milliseconds);
         tooltip.Visibility = Visibility.Visible;

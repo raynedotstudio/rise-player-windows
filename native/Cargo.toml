@@ -7,9 +7,11 @@
 #   rise-http  The streaming client's network requests, for shells that do not make them themselves.
 #   rise-system  What is needed of the computer itself: CD drives, connected devices, secrets and
 #              proxy settings, on Windows, Linux and macOS. The rules it follows are in rise-core.
+#   rise-desktop  How the player takes part in the desktop: media keys, casting, location, the file manager.
 #   rise-mpv   Runtime binding to libmpv (dynamic loading), kept apart so rise-core stays safe.
 #   rise-eel   The language of MilkDrop and AVS presets, and the sound they are drawn from.
 #   rise-avs   Draws Winamp AVS presets.
+#   rise-gl    OpenGL out of sight, on each system.
 #   rise-milk  Draws MilkDrop presets, on the graphics card.
 #   rise-magnetosphere  Runs the original Magnetosphere from a copy of iTunes. A program of its own, for x64.
 #   rise-visual  The visualiser as a whole: hears what the app plays and shows it on a surface of its own.
@@ -20,7 +22,7 @@
 # Platform UIs (WinUI today; SwiftUI / Compose later) talk only to rise-ffi.
 [workspace]
 resolver = "2"
-members = ["rise-avs", "rise-core", "rise-eel", "rise-ffi", "rise-http", "rise-magnetosphere", "rise-milk", "rise-mpv", "rise-system", "rise-visual", "rise-extension", "rise-extension-sample"]
+members = ["rise-avs", "rise-core", "rise-desktop", "rise-eel", "rise-ffi", "rise-gl", "rise-http", "rise-magnetosphere", "rise-milk", "rise-mpv", "rise-system", "rise-visual", "rise-extension", "rise-extension-sample"]
 
 [workspace.package]
 version = "0.2.0"
@@ -32,7 +34,9 @@ publish = false
 [workspace.dependencies]
 rise-avs = { path = "rise-avs" }
 rise-core = { path = "rise-core" }
+rise-desktop = { path = "rise-desktop" }
 rise-eel = { path = "rise-eel" }
+rise-gl = { path = "rise-gl" }
 rise-http = { path = "rise-http" }
 rise-milk = { path = "rise-milk" }
 rise-mpv = { path = "rise-mpv" }
@@ -41,10 +45,12 @@ rise-visual = { path = "rise-visual" }
 
 claxon = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+glow = "0.16"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image-webp = "0.2"
 jpeg-encoder = "0.6"
 libc = "0.2"
+libloading = "0.8"
 lofty = "0.26"
 midly = { version = "0.5", default-features = false, features = ["std"] }
 percent-encoding = "2.3"
@@ -69,6 +75,15 @@ url = "2.5"
 walkdir = "2.5"
 windows-core = "0.58"
 windows = { version = "0.58", features = [
+    "Devices_Enumeration",
+    "Devices_Geolocation",
+    "Foundation",
+    "Media",
+    "Media_Casting",
+    "Media_Core",
+    "Media_Playback",
+    "Security_Authorization_AppCapabilityAccess",
+    "Storage_Streams",
     "Foundation_Collections",
     "Foundation_Numerics",
     "Media_Protection",

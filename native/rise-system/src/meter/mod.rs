@@ -46,7 +46,9 @@ impl Meter {
             let _session = sys::Session::start();
             let mut output = None;
             for look in 0_u32.. {
-                if look % LOOKS_PER_OUTPUT == 0 {
+                // What hears the app itself follows it from one output to the next.
+                let is_enough = cfg!(not(windows)) && output.is_some();
+                if look % LOOKS_PER_OUTPUT == 0 && !is_enough {
                     // The old one goes first: only one can listen at a time on some systems.
                     drop(output.take());
                     output = sys::Output::default_one();

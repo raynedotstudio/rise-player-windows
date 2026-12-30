@@ -7,10 +7,10 @@ namespace Rise.App.Player.Services;
 internal static class ShellLauncher
 {
     internal static void RevealInExplorer(string path) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        Rise.Library.Native.RiseDesktop.Reveal(path);
 
     internal static void OpenFolderInExplorer(string folder) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        Rise.Library.Native.RiseDesktop.OpenFolder(folder);
 
     // Opens the RiseMM convert window for the file, the same action as the Explorer Convert item.
     internal static void OpenConvert(string path) =>

@@ -37,7 +37,9 @@ impl Shape {
 pub(super) enum Kind {
     Void,
     Number(Base, Shape),
-    Sampler { is_cube: bool },
+    Sampler {
+        is_cube: bool,
+    },
     Array(Box<Kind>, usize),
     /// By its place in the list of them.
     Record(usize),
@@ -64,7 +66,9 @@ pub(super) fn row(count: u8) -> Shape {
 impl Kind {
     /// The kind with this name in HLSL.
     pub(super) fn named(name: &str) -> Option<Self> {
-        let size = name.find(|c: char| c.is_ascii_digit()).unwrap_or(name.len());
+        let size = name
+            .find(|c: char| c.is_ascii_digit())
+            .unwrap_or(name.len());
         let (base, size) = name.split_at(size);
         let base = match base {
             "float" | "half" | "fixed" | "double" => Base::Float,
@@ -95,7 +99,10 @@ impl Kind {
         };
         // GLSL only has matrices of one base.
         let is_matrix = matches!(shape, Shape::Matrix(..));
-        Some(Self::Number(if is_matrix { Base::Float } else { base }, shape))
+        Some(Self::Number(
+            if is_matrix { Base::Float } else { base },
+            shape,
+        ))
     }
 
     /// Its name in GLSL. Arrays and records are named by those who know them.
@@ -172,7 +179,11 @@ impl Kind {
             Self::Number(_, shape) => usize::from(shape.count()),
             Self::Array(of, count) => of.count(records) * count,
             Self::Record(number) => records.get(*number).map_or(0, |record| {
-                record.fields.iter().map(|field| field.1.count(records)).sum()
+                record
+                    .fields
+                    .iter()
+                    .map(|field| field.1.count(records))
+                    .sum()
             }),
             Self::Void | Self::Sampler { .. } | Self::Texture => 0,
         }
@@ -209,7 +220,9 @@ impl Term {
     }
 
     pub(super) fn number(&self) -> Result<(Base, Shape), String> {
-        self.kind.number().ok_or_else(|| "A number was expected.".into())
+        self.kind
+            .number()
+            .ok_or_else(|| "A number was expected.".into())
     }
 
     /// The same as another kind.
@@ -230,7 +243,11 @@ impl Term {
         let taken = match (shape, to_shape) {
             (Shape::One, Shape::Matrix(rows, columns)) => {
                 let row = format!("vec{columns}({text})");
-                return Ok(format!("{}({})", to.name(), vec![row; rows.into()].join(",")));
+                return Ok(format!(
+                    "{}({})",
+                    to.name(),
+                    vec![row; rows.into()].join(",")
+                ));
             }
             (Shape::Matrix(..), Shape::One) => format!("{text}[0][0]"),
             (Shape::Row(_), Shape::One) => format!("{text}.x"),
@@ -305,7 +322,9 @@ pub(super) fn gathered(
         Kind::Number(base, shape) => {
             let one = Kind::Number(*base, Shape::One);
             for _ in 0..shape.count() {
-                let part = parts.next().ok_or("There are too few values between { and }.")?;
+                let part = parts
+                    .next()
+                    .ok_or("There are too few values between { and }.")?;
                 add(part.to(&one)?);
             }
         }
@@ -335,7 +354,9 @@ pub(super) fn together(a: &Term, b: &Term) -> Result<(Base, Shape), String> {
         (Shape::One, other) | (other, Shape::One) => other,
         (Shape::Row(a), Shape::Row(b)) => Shape::Row(a.min(b)),
         (Shape::Matrix(a, b), Shape::Matrix(c, d)) => Shape::Matrix(a.min(c), b.min(d)),
-        (Shape::Matrix(..), row) | (row, Shape::Matrix(..)) if a_shape.count() == b_shape.count() => {
+        (Shape::Matrix(..), row) | (row, Shape::Matrix(..))
+            if a_shape.count() == b_shape.count() =>
+        {
             row
         }
         _ => {

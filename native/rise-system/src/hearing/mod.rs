@@ -6,6 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod sys;
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod sys;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod sys;
@@ -24,7 +27,6 @@ struct Heard {
 }
 
 impl Heard {
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     /// `samples` are one of the left and one of the right in turn.
     fn add(&mut self, mut samples: impl Iterator<Item = i16>) {
         while let (Some(left), Some(right)) = (samples.next(), samples.next()) {
@@ -43,7 +45,6 @@ type Memory = Arc<Mutex<Heard>>;
 #[derive(Debug)]
 pub struct Hearing {
     heard: Memory,
-    #[cfg(not(target_os = "macos"))]
     _listening: sys::Listening,
 }
 
@@ -59,16 +60,10 @@ impl Hearing {
             next: 0,
             count: 0,
         }));
-        #[cfg(not(target_os = "macos"))]
-        return Some(Self {
+        Some(Self {
             _listening: sys::Listening::start(process, Arc::clone(&heard))?,
             heard,
-        });
-        #[cfg(target_os = "macos")]
-        {
-            let _ = (process, heard);
-            None
-        }
+        })
     }
 
     /// Copies the newest samples, the oldest first. Gives how many have ever come, which stays the

@@ -15,6 +15,7 @@ use crate::abi::{
     guard, handle_arg, json_arg, json_buffer, lock, opt_str_arg, str_arg, write_out, FfiError,
     FfiResult, RiseBuffer, RiseStatus,
 };
+use crate::call::Args;
 
 /// The repeat mode the repeat button moves to from `current` (0 = off, 1 = all, 2 = one).
 ///
@@ -780,6 +781,44 @@ pub unsafe extern "C" fn rise_queue_drop_under(
         // SAFETY: caller contract.
         unsafe { write_out(out, removal.into(), "out") }
     })
+}
+
+/// What else a queue does, by name, with its arguments as a JSON object and its answer as JSON:
+/// `find` (`path`), `jumpTo` (`index`, `shuffling`), `forSpotify` (`next`, `shuffling`) and
+/// `takeFromSpotify` (`theirs`, `shuffling`).
+///
+/// # Safety
+/// `queue` must be a live handle, `method` and `args` valid string arguments and `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_queue_call(
+    queue: *const RiseQueue,
+    method: *const c_char,
+    args: *const c_char,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (method, args) = unsafe { (str_arg(method, "method")?, Args(json_arg(args, "args")?)) };
+        // SAFETY: caller contract.
+        let answer = unsafe { with_queue(queue, |q| run(q, method, &args)) }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, answer, "out") }
+    })
+}
+
+fn run(queue: &mut PlaybackQueue, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
+    match method {
+        "find" => json_buffer(&queue.find(a.text("path")?)),
+        "jumpTo" => json_buffer(&queue.jump_to(a.get("index")?, a.get("shuffling")?)?),
+        "forSpotify" => {
+            let next: Option<String> = a.get("next")?;
+            json_buffer(&queue.for_spotify(next.as_deref(), a.get("shuffling")?))
+        }
+        "takeFromSpotify" => {
+            json_buffer(&queue.take_from_spotify(a.get("theirs")?, a.get("shuffling")?))
+        }
+        _ => Err(FfiError::invalid(format!("unknown method `{method}`"))),
+    }
 }
 
 /// Writes the order tracks will play in as a JSON array of indices (the shuffle order when

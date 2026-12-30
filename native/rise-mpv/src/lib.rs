@@ -8,9 +8,12 @@
 //! context on [`Mpv::raw_handle`].
 
 mod convert;
+mod covers;
 mod disc;
 pub mod inspect;
 mod meter;
+mod opening;
+mod place;
 mod player;
 mod stream;
 pub mod values;
@@ -19,9 +22,10 @@ mod video_loop;
 pub use convert::{Conversion, ConvertError};
 pub use disc::{Disc, Title};
 pub use meter::LoudnessMeter;
+pub use opening::{Asked, Found, Opened};
 pub use player::{
     AudioDevice, Direct, Event as PlayerEvent, Features, Kind, LoadError, LoadRequest, Loaded,
-    Metadata, NextSong, Player, Settings, State, Track, TrackKind,
+    Metadata, NextSong, Player, Readings, Settings, State, Track, TrackKind,
 };
 pub use stream::use_sound_font;
 pub use video_loop::{use_library, VideoLoop};

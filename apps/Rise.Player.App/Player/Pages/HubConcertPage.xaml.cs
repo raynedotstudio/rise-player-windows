@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Rise.Library.Native;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Hub;
@@ -158,15 +159,7 @@ public sealed partial class HubConcertPage : UserControl
         await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path));
     });
 
-    private string CalendarEvent(ConcertDetails details, DateTimeOffset start)
-    {
-        static string At(DateTimeOffset time) => time.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
-        static string Text(string text) => text.Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace("\r", "").Replace("\n", "\\n");
-        return string.Join("\r\n",
-            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Rise Player//Concerts//EN", "BEGIN:VEVENT",
-            $"UID:{item.Id}", $"DTSTAMP:{At(DateTimeOffset.UtcNow)}", $"DTSTART:{At(start)}", $"DTEND:{At(ConcertRow.MomentOf(details.EndsAt) ?? start.AddHours(3))}",
-            $"SUMMARY:{Text(details.Name.Length > 0 ? details.Name : details.Artist)}",
-            $"LOCATION:{Text(Joined(", ", details.Venue, details.Address))}",
-            "END:VEVENT", "END:VCALENDAR", "");
-    }
+    private string CalendarEvent(ConcertDetails details, DateTimeOffset start) => RiseDesktop.CalendarFile(new CalendarOccasion(
+        item.Id, details.Name.Length > 0 ? details.Name : details.Artist, Joined(", ", details.Venue, details.Address),
+        start.ToUnixTimeMilliseconds(), ConcertRow.MomentOf(details.EndsAt)?.ToUnixTimeMilliseconds()));
 }

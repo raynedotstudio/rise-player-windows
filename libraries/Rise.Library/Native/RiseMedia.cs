@@ -98,13 +98,6 @@ public static unsafe class RiseMedia
             Check(RiseNative.rise_media_write_tags(path, json, cover, (nuint)artwork.Length));
     }
 
-    /// <summary>
-    /// The width:height to show a video at: its decoded size, swapped for 90°/270° rotations, or
-    /// <paramref name="reportedAspect"/> while the size is unknown.
-    /// </summary>
-    public static double DisplayAspect(double width, double height, double rotationDegrees, double reportedAspect) =>
-        RiseNative.rise_media_display_aspect(width, height, rotationDegrees, reportedAspect);
-
     private static MediaFormatTables LoadTables()
     {
         Check(RiseNative.rise_media_format_tables(out var json));
