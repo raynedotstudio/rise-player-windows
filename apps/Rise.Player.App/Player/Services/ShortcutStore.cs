@@ -12,8 +12,6 @@ internal static class ShortcutStore
 {
     private static IReadOnlyList<Shortcut>? all;
     private static Dictionary<string, Shortcut> byKey = new();
-    // The preset and the user's own keys from before the last change.
-    private static (string Preset, string Saved)? before;
 
     /// <summary>Raised after any key changes.</summary>
     internal static event EventHandler? Changed;
@@ -21,10 +19,7 @@ internal static class ShortcutStore
     /// <summary>Everything that can have a key, in the order it is shown.</summary>
     internal static IReadOnlyList<Shortcut> All => all ?? Read();
 
-    internal static bool IsCustom => PlayerSettingsStore.Instance.ShortcutPreset == Custom;
-
-    private const string Default = "Default";
-    private const string Custom = "Custom";
+    internal static bool IsCustom => PlayerSettingsStore.File.HasCustomShortcuts;
 
     private static IReadOnlyList<Shortcut> Read()
     {
@@ -55,14 +50,7 @@ internal static class ShortcutStore
         All.FirstOrDefault(shortcut => shortcut.Id == id) is { Keys: [var first, ..] } ? ShortcutKeys.TextOf(first) : "";
 
     /// <summary>The name of the extension's menu item that has a key, which comes before the player's own.</summary>
-    internal static string? ExtensionWith(string keys)
-    {
-        var parts = keys.Split('+');
-        var item = ExtensionMenuRegistry.Items.Select(entry => entry.Item).FirstOrDefault(item => item.Shortcut is { } own &&
-            parts.Contains("Ctrl") == own.Ctrl && parts.Contains("Shift") == own.Shift && !parts.Contains("Alt") &&
-            Enum.TryParse<VirtualKey>(own.Key, true, out var key) && ShortcutKeys.NameOf(key) == parts[^1]);
-        return item?.Title;
-    }
+    internal static string? ExtensionWith(string keys) => ExtensionMenuRegistry.FindShortcut(keys)?.Item.Title;
 
     /// <summary>Whether a key can be a shortcut, and which action has it now.</summary>
     internal static KeyUse UseOf(string keys) => PlayerSettingsStore.File.ShortcutUse(keys);
@@ -74,38 +62,20 @@ internal static class ShortcutStore
 
     internal static void Reset(string id) => Change(file => file.ResetShortcut(id));
 
-    private static void Change(Action<RiseSettings> change)
-    {
-        var settings = PlayerSettingsStore.Instance;
-        var was = (settings.ShortcutPreset, settings.Shortcuts);
-        change(PlayerSettingsStore.File);
-        before = was;
-        Reload();
-    }
-
     /// <summary>Also brings back the user's own keys that a change from the default ones replaced.</summary>
-    internal static void Undo()
-    {
-        if (before is not { } was) return;
-        before = null;
-        PlayerSettingsStore.Instance.Shortcuts = was.Saved;
-        PlayerSettingsStore.Instance.ShortcutPreset = was.Preset;
-        Reload();
-    }
+    internal static void Undo() => Change(file => file.UndoShortcut());
 
     internal static void UseCustom(bool isCustom)
     {
-        if (isCustom == IsCustom) return;
-        before = null;
-        PlayerSettingsStore.Instance.ShortcutPreset = isCustom ? Custom : Default;
-        Reload();
+        if (isCustom != IsCustom) Change(file => file.UseCustomShortcuts(isCustom));
     }
 
     /// <summary>Goes back to the default keys, and forgets the user's own.</summary>
-    internal static void ResetAll()
+    internal static void ResetAll() => Change(file => file.ResetShortcuts());
+
+    private static void Change(Action<RiseSettings> change)
     {
-        before = null;
-        PlayerSettingsStore.Instance.Reset([SettingKey.PlayerShortcutPreset, SettingKey.PlayerShortcuts]);
+        change(PlayerSettingsStore.File);
         Reload();
     }
 

@@ -22,7 +22,9 @@ internal sealed class HubCatalogHandle : SafeHandle
 /// <summary>
 /// One row on a library page: a single file for songs and videos, a group of files for albums and
 /// artists. Times are Unix epoch milliseconds. <see cref="ArtworkUrl"/> is the cover of a song or album from a streaming
-/// service, which has no file to read one from.
+/// service, which has no file to read one from. <see cref="Source"/> is everywhere it can be played from, in the bits of
+/// <c>native/rise-core/src/media/source.rs</c>. <see cref="InLibrary"/> is false for a link to a service that was put in a
+/// playlist by hand.
 /// </summary>
 public sealed record HubEntry(
     string Title,
@@ -39,7 +41,9 @@ public sealed record HubEntry(
     string FileName,
     string[] Paths,
     bool IsVideo,
-    string? ArtworkUrl)
+    string? ArtworkUrl,
+    int Source,
+    bool InLibrary)
 {
     /// <summary>
     /// The song's copies in the other places that have it, such as a streaming service's library. For an album, artist
@@ -48,6 +52,10 @@ public sealed record HubEntry(
     // Left out by the library when there are none, which reads as null.
     public string[] Elsewhere { get => field ?? []; init; }
 }
+
+/// <summary>An artist like another.</summary>
+/// <param name="Paths">Their songs in the library; empty for one who is not in it.</param>
+public sealed record RelatedArtist(string Name, string[] Paths);
 
 /// <summary>Where songs are.</summary>
 public enum HubSource
@@ -158,12 +166,29 @@ public sealed class RiseHubCatalog : IDisposable
     public HubEntry? FindAlbum(IEnumerable<string> songs, string title, string artist) =>
         Ask("findAlbum", Songs(songs).Add("title", title).Add("artist", artist), RiseJsonContext.Default.HubEntry);
 
+    /// <summary>The songs of an album, in its order.</summary>
+    public HubEntry[] AlbumSongs(IEnumerable<string> songs) => Ask("albumSongs", Songs(songs), RiseJsonContext.Default.HubEntryArray) ?? [];
+
+    /// <summary>
+    /// The album that a page is of after its songs, <paramref name="title"/> until then, were edited. Null when the last of
+    /// them has gone.
+    /// </summary>
+    public HubEntry? AlbumAfterEdit(IEnumerable<string> songs, string title) =>
+        Ask("albumAfterEdit", Songs(songs).Add("title", title), RiseJsonContext.Default.HubEntry);
+
+    /// <summary>The artist someone a song credits is, however the name is written; null when the library has none by them.</summary>
+    public string? Person(string name) => Ask("person", new RiseArguments().Add("name", name), RiseJsonContext.Default.String);
+
     /// <summary>The artist whose page a song opens when it credits several; null when it is not in the library.</summary>
     public string? LeadArtist(IEnumerable<string> songs, string credit) =>
         Ask("leadArtist", Songs(songs).Add("credit", credit), RiseJsonContext.Default.String);
 
-    /// <summary>Whether any song credits this artist.</summary>
-    public bool HasArtist(string name) => Ask("hasArtist", new RiseArguments().Add("name", name), RiseJsonContext.Default.Boolean);
+    /// <summary>
+    /// The artists to show with one: those of the library with songs of a genre, and then those a service says are similar.
+    /// </summary>
+    public RelatedArtist[] RelatedArtists(string artist, string? genre, IEnumerable<string> similar) =>
+        Ask("relatedArtists", new RiseArguments().Add("artist", artist).Add("genre", genre)
+            .Add("similar", similar.ToArray(), RiseJsonContext.Default.StringArray), RiseJsonContext.Default.RelatedArtistArray) ?? [];
 
     /// <summary>What there is to filter a section by.</summary>
     public FilterChoices FilterChoices(LibraryHubKind kind) =>

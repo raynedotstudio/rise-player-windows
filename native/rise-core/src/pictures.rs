@@ -1,11 +1,20 @@
 //! Small copies of covers. A shell keeps the whole file of every picture it shows in memory, and
 //! those of artists and playlists are often a hundred times larger than what is seen of them.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
 use png::{BitDepth, ColorType, Transformations};
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::{JpegDecoder, JpegScale};
+
+use crate::colour::{accent, page_background, Colour};
+use crate::files;
+use crate::imaging::{recolour_logo, BgraImage, Rgb};
+use crate::tasks::lock;
 
 /// The larger the picture, the less can be seen of what is lost.
 const QUALITY: u8 = 90;
@@ -19,6 +28,204 @@ const MOST_PIXELS: usize = 64_000_000;
 const MOST_PIXELS_AT_ONCE: usize = 6_000_000;
 /// A sample is made of one picture at a time, so that may be larger.
 const MOST_PIXELS_TO_SAMPLE: usize = 25_000_000;
+
+/// Colours are looked for in a copy no larger than this each way.
+const COLOUR_SAMPLE: u32 = 64;
+/// Behind a page whose picture has no colour to go by, or could not be read.
+const NO_COLOUR: Rgb = Rgb {
+    r: 32,
+    g: 32,
+    b: 32,
+};
+
+/// What a colour is wanted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColourFor {
+    /// The background of a page; dark grey when the picture has no colour.
+    Page,
+    /// The liveliest there is, if any.
+    Accent,
+}
+
+impl ColourFor {
+    /// What to use without a picture.
+    pub fn otherwise(self) -> Option<Colour> {
+        (self == Self::Page).then_some(Colour(NO_COLOUR))
+    }
+
+    /// The colour of a picture file's content.
+    pub fn of(self, picture: &[u8]) -> Option<Colour> {
+        let found = colour_sample(picture).and_then(|(pixels, width, height)| {
+            let image = BgraImage::new(&pixels, width, height)?;
+            match self {
+                Self::Page => page_background(&image),
+                Self::Accent => accent(&image),
+            }
+        });
+        found.map(Colour).or_else(|| self.otherwise())
+    }
+}
+
+/// The accent of the picture that was last asked about, which several parts of the app want of each
+/// song. They wait for one another, so that it is only worked out once.
+pub fn playing_accent(picture: &[u8]) -> Option<Colour> {
+    static LAST: Mutex<Option<(String, Option<Colour>)>> = Mutex::new(None);
+    if picture.is_empty() {
+        return None;
+    }
+    let name = files::name_for_bytes(picture);
+    let mut last = lock(&LAST);
+    match &*last {
+        Some((known, colour)) if *known == name => *colour,
+        _ => {
+            let colour = ColourFor::Accent.of(picture);
+            *last = Some((name, colour));
+            colour
+        }
+    }
+}
+
+/// A small copy as BGRA with its width and height. How see-through each part is stays in it, so that
+/// what cannot be seen has no say.
+fn colour_sample(picture: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
+    if let Some(whole) = Whole::see_through(picture) {
+        return Some(whole.sample(COLOUR_SAMPLE as usize));
+    }
+    let small = shrink(picture, Wanted::Sample(COLOUR_SAMPLE))?;
+    let pixels = small.made.chunks_exact(3);
+    let pixels = pixels.flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    Some((pixels, small.to.0, small.to.1))
+}
+
+/// An opened picture, as red, green, blue and how solid it is.
+struct Whole {
+    pixels: Vec<u8>,
+    width: usize,
+    height: usize,
+}
+
+impl Whole {
+    /// Opens a picture that can be see-through, or that comes in no order that suits [`shrink`].
+    /// `None` for any other.
+    fn see_through(picture: &[u8]) -> Option<Self> {
+        if picture.starts_with(b"\x89PNG") {
+            Self::from_png(picture)
+        } else if picture.starts_with(b"RIFF") {
+            Self::from_webp(picture)
+        } else {
+            None
+        }
+    }
+
+    fn from_png(picture: &[u8]) -> Option<Self> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(picture));
+        decoder.set_transformations(Transformations::ALPHA | Transformations::STRIP_16);
+        let mut reader = decoder.read_info().ok()?;
+        let info = reader.info();
+        let has_alpha = info.trns.is_some()
+            || matches!(info.color_type, ColorType::Rgba | ColorType::GrayscaleAlpha);
+        if !has_alpha && !info.interlaced {
+            return None;
+        }
+        let (width, height) = (info.width as usize, info.height as usize);
+        if width.checked_mul(height)? > MOST_PIXELS_TO_SAMPLE {
+            return None;
+        }
+        let mut opened = vec![0; reader.output_buffer_size()?];
+        let frame = reader.next_frame(&mut opened).ok()?;
+        opened.truncate(frame.buffer_size());
+        let pixels = match reader.output_color_type() {
+            (ColorType::Rgba, BitDepth::Eight) => opened,
+            (ColorType::GrayscaleAlpha, BitDepth::Eight) => {
+                let pixels = opened.chunks_exact(2);
+                pixels.flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
+            }
+            _ => return None,
+        };
+        Self::of(pixels, width, height)
+    }
+
+    fn from_webp(picture: &[u8]) -> Option<Self> {
+        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(picture)).ok()?;
+        let (width, height) = decoder.dimensions();
+        let (width, height) = (width as usize, height as usize);
+        if !decoder.has_alpha() || width.checked_mul(height)? > MOST_PIXELS_TO_SAMPLE {
+            return None;
+        }
+        let mut pixels = vec![0; decoder.output_buffer_size()?];
+        decoder.read_image(&mut pixels).ok()?;
+        Self::of(pixels, width, height)
+    }
+
+    fn of(pixels: Vec<u8>, width: usize, height: usize) -> Option<Self> {
+        let is_whole = pixels.len() == width.checked_mul(height)?.checked_mul(4)?;
+        (is_whole && !pixels.is_empty()).then_some(Self {
+            pixels,
+            width,
+            height,
+        })
+    }
+
+    /// As BGRA, no larger than `most` each way. Each colour counts for as much as it is solid.
+    fn sample(&self, most: usize) -> (Vec<u8>, usize, usize) {
+        let (from, to) = (
+            (self.width, self.height),
+            (self.width.min(most), self.height.min(most)),
+        );
+        let mut colours = Shrink::new(from, to);
+        let mut solid = Shrink::new(from, to);
+        for row in self.pixels.chunks_exact(self.width * 4) {
+            let pixels = || row.chunks_exact(4);
+            colours.add(pixels().map(|p| on_black([p[0], p[1], p[2]], p[3])));
+            solid.add(pixels().map(|p| [p[3]; 3]));
+        }
+        let pixels = colours.made.chunks_exact(3).zip(solid.made.chunks_exact(3));
+        let bgra = |(colour, alpha): (&[u8], &[u8])| {
+            let whole = u16::from(alpha[0]).max(1);
+            let part = |at: usize| (u16::from(colour[at]) * 255 / whole).min(255) as u8;
+            [part(2), part(1), part(0), alpha[0]]
+        };
+        (pixels.flat_map(bgra).collect(), to.0, to.1)
+    }
+
+    fn to_png(&self) -> Option<Vec<u8>> {
+        let (width, height) = (
+            u32::try_from(self.width).ok()?,
+            u32::try_from(self.height).ok()?,
+        );
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, width, height);
+        encoder.set_color(ColorType::Rgba);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&self.pixels).ok()?;
+        writer.finish().ok()?;
+        Some(file)
+    }
+}
+
+/// The file of an artist's logo to show on a light or dark page: the logo itself, or beside it a copy
+/// in black or white when it would not stand out.
+pub fn logo_for(logo: &Path, on_light: bool) -> PathBuf {
+    let mut copy = logo.as_os_str().to_owned();
+    copy.push(if on_light { ".black.png" } else { ".white.png" });
+    let copy = PathBuf::from(copy);
+    if copy.is_file() || recoloured(logo, on_light).is_some_and(|png| keep(&copy, &png)) {
+        copy
+    } else {
+        logo.to_owned()
+    }
+}
+
+fn keep(file: &Path, content: &[u8]) -> bool {
+    files::write_whole(file, content).is_ok()
+}
+
+fn recoloured(logo: &Path, on_light: bool) -> Option<Vec<u8>> {
+    let mut whole = Whole::see_through(&fs::read(logo).ok()?)?;
+    // It only looks at shades of grey, for which it is one whether red or blue comes first.
+    recolour_logo(&mut whole.pixels, on_light).then(|| whole.to_png())?
+}
 
 /// What to make of a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +277,28 @@ pub fn sample(picture: &[u8], pixels: u32) -> Option<Vec<u8>> {
     writer.write_image_data(&small.made).ok()?;
     writer.finish().ok()?;
     Some(file)
+}
+
+/// The colours of such a sample, as red, green and blue.
+pub(crate) fn sample_colours(picture: &[u8], pixels: u32) -> Option<Vec<[u8; 3]>> {
+    let small = shrink(picture, Wanted::Sample(pixels))?;
+    Some(
+        small
+            .made
+            .chunks_exact(3)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect(),
+    )
+}
+
+/// A drawn picture as the content of a JPEG file. `pixels` are rows of `0xAARRGGBB` from the top down.
+pub fn jpeg(pixels: &[u32], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (width, height) = (u16::try_from(width).ok()?, u16::try_from(height).ok()?);
+    let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let mut file = Vec::new();
+    let encoder = jpeg_encoder::Encoder::new(&mut file, QUALITY);
+    let encoded = encoder.encode(&bytes, width, height, jpeg_encoder::ColorType::Bgra);
+    encoded.ok().map(|()| file)
 }
 
 fn shrink(picture: &[u8], wanted: Wanted) -> Option<Shrink> {
@@ -428,6 +657,71 @@ mod tests {
         assert!(sample(&png(700, 700, Some(120)), 16).is_some());
         assert!(sample(b"not a picture", 16).is_none());
         assert!(sample(&jpeg(40, 40), 0).is_none());
+    }
+
+    fn painted(width: u32, height: u32, pixel: impl Fn(u32) -> [u8; 4]) -> Vec<u8> {
+        let whole = Whole {
+            pixels: (0..width * height)
+                .flat_map(|at| pixel(at % width))
+                .collect(),
+            width: width as usize,
+            height: height as usize,
+        };
+        whole.to_png().expect("a picture")
+    }
+
+    #[test]
+    fn a_picture_gives_a_colour_for_a_page_and_an_accent() {
+        let red = painted(200, 200, |_| [200, 30, 30, 255]);
+        let accent = ColourFor::Accent.of(&red).expect("an accent").0;
+        assert!(accent.r > 190 && accent.g < 40 && accent.b < 40);
+        let page = ColourFor::Page.of(&red).expect("a background").0;
+        assert!(page.r > page.g && page.r < accent.r);
+        assert_eq!(playing_accent(&red), Some(Colour(accent)));
+        assert_eq!(playing_accent(&red), Some(Colour(accent)));
+        assert_eq!(playing_accent(b""), None);
+
+        let grey = painted(200, 200, |_| [90, 90, 90, 255]);
+        assert_eq!(ColourFor::Accent.of(&grey), None);
+        assert_eq!(ColourFor::Page.of(&grey), Some(Colour(NO_COLOUR)));
+        assert_eq!(ColourFor::Page.of(b"no picture"), Some(Colour(NO_COLOUR)));
+        assert_eq!(ColourFor::Accent.of(b""), None);
+    }
+
+    #[test]
+    fn what_cannot_be_seen_has_no_colour() {
+        let half = painted(100, 100, |x| match x < 50 {
+            true => [20, 40, 220, 255],
+            false => [220, 40, 20, 0],
+        });
+        let accent = ColourFor::Accent.of(&half).expect("an accent").0;
+        assert!(accent.b > 200 && accent.r < 60, "{accent:?}");
+        // One that is only faint keeps its own shade.
+        let faint = painted(100, 100, |_| [20, 40, 220, 200]);
+        let accent = ColourFor::Accent.of(&faint).expect("an accent").0;
+        assert!(accent.b > 210 && accent.r < 30, "{accent:?}");
+    }
+
+    #[test]
+    fn a_logo_that_would_not_stand_out_gets_a_copy() {
+        let folder = std::env::temp_dir().join(format!("rise-logo-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("folder");
+        let logo = folder.join("logo.img");
+        let white = painted(40, 20, |x| if x < 20 { [255; 4] } else { [9, 9, 9, 0] });
+        fs::write(&logo, white).expect("write");
+
+        assert_eq!(logo_for(&logo, false), logo);
+        let copy = logo_for(&logo, true);
+        assert_eq!(copy, folder.join("logo.img.black.png"));
+        let made = Whole::see_through(&fs::read(&copy).expect("read")).expect("a picture");
+        assert_eq!((made.width, made.height), (40, 20));
+        assert_eq!(made.pixels[..4], [0, 0, 0, 255]);
+        assert_eq!(made.pixels[20 * 4 + 3], 0);
+        // The copy is there now, so the logo is not opened again.
+        fs::write(&logo, b"gone").expect("write");
+        assert_eq!(logo_for(&logo, true), copy);
+        assert_eq!(logo_for(&logo, false), logo);
+        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]

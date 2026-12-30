@@ -118,16 +118,6 @@ public sealed class AppleMusicLinkTests
     }
 
     [TestMethod]
-    public void SongUrl_RoundTripsThroughTheParser()
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.SongUrl("1440833098", "gb"), out var catalog));
-        Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.Song, "1440833098", "gb"), catalog);
-        Assert.IsTrue(AppleMusicLink.TryParse(AppleMusicLink.SongUrl("i.abc123", "gb"), out var library));
-        Assert.AreEqual(AppleMusicLinkKind.Song, library.Kind);
-        Assert.AreEqual("i.abc123", library.Id);
-    }
-
-    [TestMethod]
     [DataRow("https://music.apple.com/us/music-video/bad-guy/1445864491", "1445864491", "us")]
     [DataRow("https://music.apple.com/gb/music-video/1445864491", "1445864491", "gb")]
     public void TryParse_ReadsMusicVideos(string url, string expectedId, string expectedStorefront)

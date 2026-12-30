@@ -5,9 +5,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.System;
 
 namespace Rise.App.Player;
 
@@ -57,14 +57,12 @@ public sealed partial class SettingsAboutPage : UserControl
 
     private void OnLinkCardClick(object sender, RoutedEventArgs e) => Open((string)((FrameworkElement)sender).Tag);
 
-    private void Open(string url) => _ = ErrorDialog.Guard(XamlRoot, async () => await Launcher.LaunchUriAsync(new Uri(url)));
+    private void Open(string url) => RiseDesktop.OpenLink(url);
 
     // What a bug report needs to say, and nothing that identifies the person sending it.
     private void OnCopyDetailsClick(object sender, RoutedEventArgs e)
     {
-        var details = new DataPackage();
-        details.SetText($"{AppName.Text} {version} ({architecture})\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
-        Clipboard.SetContent(details);
+        _ = ShareService.CopyTextAsync($"{AppName.Text} {version} ({architecture})\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
 
         // A tick for a moment, so it is clear something happened.
         CopyIcon.Glyph = "\uE73E";

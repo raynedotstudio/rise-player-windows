@@ -6,26 +6,26 @@ using System.Linq;
 namespace Rise.Amm;
 
 /// <summary>The streams, chapters and container of a file (<c>native/rise-mpv/src/inspect.rs</c>). 0 and blank are not known.</summary>
+/// <param name="Degrees">How far around it shows; 0 for an ordinary video.</param>
 public sealed record MediaInspection(
     string Container,
     long DurationMs,
     string Encoder,
-    string? Projection,
+    int Degrees,
+    bool Is3d,
     string Created,
     IReadOnlyList<VideoStream> Video,
     IReadOnlyList<AudioStream> Audio,
     IReadOnlyList<SubtitleStream> Subtitles,
     IReadOnlyList<MediaChapter> Chapters)
 {
-    /// <summary>When it was recorded or written. Blank when the file does not say, which many do with the first date they can hold.</summary>
+    /// <summary>When it was recorded or written. Blank when the file does not say.</summary>
     public string CreatedText =>
-        DateTimeOffset.TryParse(Created, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) && date.Year > 1971
+        DateTimeOffset.TryParse(Created, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
             ? date.LocalDateTime.ToString("g", CultureInfo.CurrentCulture)
             : "";
 
-    public string ProjectionText => Projection is { Length: > 0 } layout
-        ? (layout.StartsWith("full", StringComparison.Ordinal) || layout == "cubemap" ? "360°" : "180°") + (layout.EndsWith("Bottom", StringComparison.Ordinal) || layout.EndsWith("Side", StringComparison.Ordinal) ? " 3D" : "")
-        : "";
+    public string ProjectionText => Degrees > 0 ? $"{Degrees}°{(Is3d ? " 3D" : "")}" : "";
 }
 
 public sealed record VideoStream(

@@ -84,7 +84,8 @@ public sealed record RisePreview(int Width, int Height, int Columns, int Rows, d
 public sealed record RiseOnline(RiseQuality[] Qualities, int Playing, string? Layout, bool IsLayoutOpen, RisePreview? Preview);
 
 /// <summary>How many of each kind of track the open item has, and what can be done with it.</summary>
-public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapters, bool Seekable);
+/// <param name="Bits">All of that as the bits that actions ask for.</param>
+public sealed record RiseFeatures(int Audio, int Video, int Subtitles, int Chapters, bool Seekable, int Bits = 0);
 
 /// <summary>What the open item says about itself. <see cref="MediaTitle"/> falls back to the file name.</summary>
 public sealed record RiseMetadata(string Title, string MediaTitle, string Artist, string Album, string[] Tracks);
@@ -155,8 +156,8 @@ public sealed record RiseChapter(string Title, double TimeMs, double EndMs, bool
 
 /// <summary>
 /// The player shared with the macOS and Linux apps (<c>native/rise-mpv</c>): it opens items, moves on to the next one
-/// without a gap or with a crossfade, and keeps songs at one loudness. This shell draws the picture, with a render
-/// context it makes on <see cref="MpvHandle"/>. Every member may be used from any thread.
+/// without a gap or with a crossfade, and keeps songs at one loudness. Its picture is seen on a
+/// <see cref="RiseScreen"/>. Every member may be used from any thread.
 /// </summary>
 public sealed unsafe class RisePlayer : IDisposable
 {
@@ -189,8 +190,7 @@ public sealed unsafe class RisePlayer : IDisposable
     public static void UseSoundFont(string path) =>
         RiseCall.Invoke("midi.useSoundFont", new RiseArguments().Add("path", path), [], RisePlayerJson.Default.String);
 
-    /// <summary>The <c>mpv_handle*</c>, valid until this is disposed of. It must not be waited on for events.</summary>
-    public nint MpvHandle => RiseNative.rise_player_mpv_handle(player);
+    internal RisePlayerHandle Handle => player;
 
     /// <summary>Where the item is, as far on as it has played since that was read. Never waits, and nor does <see cref="Seek"/>.</summary>
     public RisePlayerState State
@@ -390,7 +390,7 @@ public sealed unsafe class RisePlayer : IDisposable
     /// <summary>Runs commands written as in mpv's <c>input.conf</c>.</summary>
     public void CommandLine(string line) => Do("commandLine", new RiseArguments().Add("line", line));
 
-    /// <summary>Stops the player. Render contexts on <see cref="MpvHandle"/> must have been freed.</summary>
+    /// <summary>Stops the player. Its <see cref="RiseScreen"/> must have been closed.</summary>
     public void Dispose()
     {
         if (player.IsClosed) return;

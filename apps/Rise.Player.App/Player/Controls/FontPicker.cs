@@ -28,29 +28,6 @@ internal static class FontPicker
 
     internal static string? ChosenFamily(SearchableDropDown picker) => (picker.SelectedItem as FontChoice)?.Family;
 
-    /// <summary>The fonts in Windows' own list of them, by family.</summary>
-    internal static IEnumerable<string> InstalledFamilies()
-    {
-        var names = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
-        try
-        {
-            using var fonts = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
-            if (fonts is null) return names;
-            foreach (var value in fonts.GetValueNames())
-            {
-                // Entries look like "Segoe UI Bold (TrueType)"; keep the family part only.
-                var name = value;
-                var open = name.IndexOf(" (", StringComparison.Ordinal);
-                if (open > 0) name = name[..open];
-                foreach (var style in new[] { " Bold", " Italic", " Light", " Semibold", " Black" })
-                    if (name.EndsWith(style, StringComparison.Ordinal)) name = name[..^style.Length];
-                if (name.Length > 0) names.Add(name);
-            }
-        }
-        catch { }
-        return names;
-    }
-
     private static FontChoice? Find(IEnumerable<FontChoice> choices, string family) =>
         choices.FirstOrDefault(choice => string.Equals(choice.Family, family, StringComparison.OrdinalIgnoreCase));
 }

@@ -24,7 +24,7 @@ public sealed partial class AlbumArtView : UserControl
     private const string AlbumArtGlyph = "\uE8D6";
     private readonly OnScreenWatcher onScreen;
     private int request;
-    private ICoverVideo? animatedCover;
+    private LoopingCover? animatedCover;
     // A stream that drops out is opened again a few times, with a growing pause, before the still cover returns.
     private static readonly TimeSpan[] RetryDelays = { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8) };
     private int failures;
@@ -132,13 +132,11 @@ public sealed partial class AlbumArtView : UserControl
 
     // Plays animated art over the still cover, which stays until the first frame is ready. Paused media keeps the still
     // cover until playback starts; after that, pausing holds the current frame.
-    private void StartAnimatedArt(Uri source, bool useSystemPlayer = false)
+    private void StartAnimatedArt(Uri source)
     {
         StopAnimatedArt();
         // The small size is in logical pixels, so it is doubled for screens that draw at up to 200%.
-        ICoverVideo cover = !useSystemPlayer && LoopingCover.CanPlay(source)
-            ? new LoopingCover(source)
-            : new AnimatedCover(source, Compact ? CompactDecodeSize * 2 : LargestShownPixels());
+        var cover = new LoopingCover(source, Compact ? CompactDecodeSize * 2 : LargestShownPixels());
         cover.Shown += () =>
         {
             if (cover != animatedCover) return;
@@ -147,14 +145,7 @@ public sealed partial class AlbumArtView : UserControl
         };
         cover.Failed += error =>
         {
-            if (cover != animatedCover) return;
-            if (cover is LoopingCover)
-            {
-                AppLog.Append("render.log", $"Animated art needs the system's player: {error}");
-                StartAnimatedArt(source, useSystemPlayer: true);
-                return;
-            }
-            _ = RetryAnimatedArtAsync(source, error);
+            if (cover == animatedCover) _ = RetryAnimatedArtAsync(source, error);
         };
         animatedCover = cover;
         if (IsAnimating) cover.SetPlaying(true);

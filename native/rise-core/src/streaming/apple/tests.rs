@@ -660,7 +660,9 @@ fn every_shop_that_sells_tickets_is_read() {
   {"itemKind":"concertDetailHeaderLockup","items":[{"titleLink":{"title":"Oasis"}}]},
   {"itemKind":"concertDetailButtonSection","items":[{"leadingButton":{"link":{"segue":{"$kind":"concertsGetTicketAction","ticketLinks":[
     {"title":"One","segue":{"$kind":"openExternalURLAction","url":"https://one.example/1"}},
-    {"title":"Two","segue":{"$kind":"openExternalURLAction","url":"https://two.example/1"}}]}}}}]}
+    {"title":"Two","segue":{"$kind":"openExternalURLAction","url":"https://two.example/1"}},
+    {"title":"Not a page","segue":{"$kind":"openExternalURLAction","url":"file:///C:/Windows/notepad.exe"}},
+    {"title":"Nor this","segue":{"$kind":"openExternalURLAction","url":"http://three.example/1"}}]}}}}]}
 ]}}]}</script></html>"#;
     let concert = super::concert::parse_concert(html.as_bytes()).expect("a concert");
     let shops: Vec<_> = concert

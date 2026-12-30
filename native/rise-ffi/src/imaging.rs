@@ -108,23 +108,3 @@ pub unsafe extern "C" fn rise_imaging_caption_needs_light_foreground(
         unsafe { write_out(out, light, "out") }
     })
 }
-
-/// Makes an artist's logo of one shade of grey stand out from the page behind it, by turning it
-/// black or white. `pixels` is unpremultiplied BGRA. Writes whether it was changed.
-///
-/// # Safety
-/// `pixels` must be valid for reads and writes of `len` bytes; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_imaging_recolour_logo(
-    pixels: *mut u8,
-    len: usize,
-    on_light: bool,
-    out: *mut bool,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let pixels = unsafe { bytes_mut_arg(pixels, len, "pixels") }?;
-        // SAFETY: caller contract.
-        unsafe { write_out(out, imaging::recolour_logo(pixels, on_light), "out") }
-    })
-}

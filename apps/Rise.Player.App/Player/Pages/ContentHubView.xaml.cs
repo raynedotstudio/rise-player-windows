@@ -54,8 +54,7 @@ public sealed partial class ContentHubView : UserControl
     private HubVideosPage? hubVideosPage;
     private HubPlaylistsPage? hubPlaylistsPage;
     private List<SidebarSection> layout = new();
-    private sealed record SidebarDeviceSummary(string Id, string Name, string Glyph, string? IconPath);
-    private List<SidebarDeviceSummary> cachedSidebarDevices = new();
+    private SidebarDevice[] cachedSidebarDevices = [];
 
     internal Window? TitleBarWindow
     {
@@ -123,15 +122,10 @@ public sealed partial class ContentHubView : UserControl
     // The page chosen for the start, if the sidebar has it. Home is already there for when it does not.
     private void ShowStartPage()
     {
-        var page = PlayerSettingsStore.Instance.Choice(SettingKey.HubStartPage);
-        if (page == LastPage) page = PlayerSettingsStore.Instance.Choice(SettingKey.HubLastPage);
-        if (page != "home" && IsLibraryPage(page) && FindSidebarItem(page) is { } item) HubNav.SelectedItem = item;
+        var settings = PlayerSettingsStore.Instance;
+        if (HubStart.Page(settings.Choice(SettingKey.HubStartPage), settings.Choice(SettingKey.HubLastPage)) is { } page
+            && FindSidebarItem(page) is { } item) HubNav.SelectedItem = item;
     }
-
-    private const string LastPage = "last";
-
-    private static bool IsLibraryPage(string tag) =>
-        tag is "home" or "search" or "explore" or "songs" or "albums" or "artists" or "playlists" or "videos";
 
     private void OnLookChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -382,26 +376,13 @@ public sealed partial class ContentHubView : UserControl
     {
         if (!ExtensionRegistry.HasDevices)
         {
-            cachedSidebarDevices = new();
+            cachedSidebarDevices = [];
             RebuildSidebar();
             return;
         }
 
         var json = await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.list");
-        var list = new List<SidebarDeviceSummary>();
-        if (json is { ValueKind: JsonValueKind.Array } arr)
-        {
-            foreach (var el in arr.EnumerateArray())
-            {
-                var id = el.TryGetProperty("id", out var i) ? i.GetString() : null;
-                var name = el.TryGetProperty("name", out var n) ? n.GetString() : null;
-                var glyph = el.TryGetProperty("glyph", out var g) ? g.GetString() : null;
-                var iconPath = el.TryGetProperty("iconPath", out var ip) ? ip.GetString() : null;
-                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    list.Add(new SidebarDeviceSummary(id, name, glyph ?? "\uE88E", iconPath));
-            }
-        }
-        cachedSidebarDevices = list;
+        cachedSidebarDevices = json is { } list ? SidebarDevice.Read(list) : [];
         RebuildSidebar();
     }
 
@@ -547,7 +528,7 @@ public sealed partial class ContentHubView : UserControl
     private readonly Dictionary<string, SavedPlaylist> sidebarPlaylists = new();
     private const string PlaylistTagPrefix = "playlist:";
     private const string AddPlaylistTag = "action:addPlaylist";
-    private readonly Dictionary<string, SidebarDeviceSummary> sidebarDevices = new();
+    private readonly Dictionary<string, SidebarDevice> sidebarDevices = new();
     private const string DeviceTagPrefix = "device:";
 
     private void AddPlaylistChildren(NavigationViewItem playlistsItem)
@@ -741,7 +722,7 @@ public sealed partial class ContentHubView : UserControl
             return;
         }
         shownSidebarTag = tag;
-        if (IsLibraryPage(tag)) PlayerSettingsStore.Instance.Put(SettingKey.HubLastPage, tag);
+        if (HubStart.IsPage(tag)) PlayerSettingsStore.Instance.Put(SettingKey.HubLastPage, tag);
 
         HubTitle.Text = item.Content is Grid ? ItemTitle(tag) : item.Content?.ToString() ?? string.Empty;
         hubBackStack.Clear();
@@ -1080,12 +1061,9 @@ public sealed partial class ContentHubView : UserControl
     /// </summary>
     internal void ShowPerson(string name)
     {
-        var artist = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Artists)
-            .FirstOrDefault(entry => string.Compare(entry.Title, name, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace | System.Globalization.CompareOptions.IgnoreSymbols) == 0);
-        if (artist is not null)
+        if (viewModel.HubCatalog?.Person(name) is { } artist)
         {
-            OpenArtistPage(artist.Title);
+            OpenArtistPage(artist);
             return;
         }
         // A page of its own, so Back returns here and the sidebar's search keeps what was typed in it.
@@ -1250,18 +1228,18 @@ public sealed partial class ContentHubView : UserControl
     internal void ShowAlbumOf(LibraryHubEntry song) => FollowLink(
         token => links.FindAlbumAsync(song, token),
         OpenAlbumPage,
-        miss => miss == HubLinkMiss.NotInLibrary ? "Hub_ShowAlbum_NotInLibrary.Text" : "Hub_ShowAlbum_NotFound.Text");
+        miss => miss == LinkMiss.NotInLibrary ? "Hub_ShowAlbum_NotInLibrary.Text" : "Hub_ShowAlbum_NotFound.Text");
 
     // Opens the artist of a song or album, or the artist a streaming service's artist item names.
     internal void ShowArtistOf(LibraryHubEntry item) => FollowLink(
         token => links.FindArtistAsync(item, token),
-        artist => OpenArtistPage(artist.Name, serviceArtist: artist.Service),
+        artist => OpenArtistPage(artist.Name!, serviceArtist: artist.Service),
         _ => "Hub_ShowArtist_NotFound.Text");
 
     // Finds where a link leads, then opens it, or says why it leads nowhere. A newer request replaces one still
     // waiting on a streaming service, and an answer that arrives after the user has gone to another page is dropped
     // instead of pulling them away from it.
-    private void FollowLink<T>(Func<CancellationToken, Task<HubLink<T>>> find, Action<T> open, Func<HubLinkMiss, string> notFoundKey) where T : class
+    private void FollowLink<T>(Func<CancellationToken, Task<(T? Target, LinkMiss Miss)>> find, Action<T> open, Func<LinkMiss, string> notFoundKey) where T : class
     {
         linkCts?.Cancel();
         linkCts?.Dispose();
@@ -1623,8 +1601,8 @@ public sealed partial class ContentHubView : UserControl
             }
 
             // A folder with the files of a DVD is a film to play, not a place with songs.
-            var discs = folders.Select(DiscAddress.InFolder).OfType<string>().ToList();
-            if (discs.Count > 0)
+            var discs = await DroppedFiles.FilmsInAsync(folders);
+            if (discs.Length > 0)
             {
                 HideFolderDropOverlay();
                 await viewModel.OpenAsync(discs);

@@ -38,9 +38,4 @@ public static class SpotifyTrackUri
 
     private static readonly SearchValues<char> Letters =
         SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
-
-    /// <summary>Its page on open.spotify.com, which anyone can open.</summary>
-    public static string WebUrl(string trackId) => IsEpisode(trackId)
-        ? $"https://open.spotify.com/episode/{trackId[EpisodeMark.Length..]}"
-        : $"https://open.spotify.com/track/{trackId}";
 }

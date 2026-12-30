@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
@@ -7,140 +6,113 @@ using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.App.Player.Services;
 using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-/// <summary>A looping, silent video shown as a picture. All members are for the UI thread.</summary>
-internal interface ICoverVideo : IDisposable
-{
-    /// <summary>What to show; null until <see cref="Shown"/>.</summary>
-    ImageSource? Picture { get; }
-
-    /// <summary>The first frame is on <see cref="Picture"/>.</summary>
-    event Action? Shown;
-
-    event Action<string>? Failed;
-
-    /// <summary>Plays, or holds the current frame.</summary>
-    void SetPlaying(bool isPlaying);
-}
-
 /// <summary>
-/// Plays Apple's and Spotify's motion art with the shared core's small decoder. The file is a megabyte or so, so it is fetched once
-/// and kept, where the system's player would fetch it again on every round. <see cref="AnimatedCover"/> plays what this
-/// cannot, for about three times the memory.
+/// Shows a looping, silent video, such as Apple's and Spotify's motion art, as a picture. A MediaPlayerElement would put it
+/// on a layer of its own, which Windows does not round at the corners while a visualiser, another such layer, plays behind
+/// it. The shared <see cref="RiseVideoLoop"/> plays it. All members are for the UI thread.
 /// </summary>
-internal sealed class LoopingCover : ICoverVideo
+internal sealed class LoopingCover : IDisposable
 {
-    // Beyond this, copying each frame on the UI thread would be felt.
-    private const int MaxPixels = 800 * 800;
-    // The gap between two frames whose times say nothing of use: where a round starts again, and where Apple's clips
-    // skip ten seconds after their first few.
-    private static readonly TimeSpan FrameTime = TimeSpan.FromMilliseconds(33);
-    private static readonly TimeSpan MostApart = TimeSpan.FromMilliseconds(250);
-
     private readonly DispatcherQueue ui = DispatcherQueue.GetForCurrentThread();
     private readonly CancellationTokenSource closing = new();
     private readonly CancellationToken closed;
-    private readonly ManualResetEventSlim playing = new(false);
-    // Set when the UI thread has taken the last frame, so the next may be drawn over it.
-    private readonly ManualResetEventSlim taken = new(true);
+    private RiseVideoLoop? video;
     private WriteableBitmap? picture;
+    private byte[] pixels = [];
+    private bool isPlaying;
 
-    internal LoopingCover(Uri playlist)
+    /// <param name="most">How many pixels the longer side of a large video is made to have.</param>
+    internal LoopingCover(Uri source, int most)
     {
         closed = closing.Token;
-        _ = Task.Run(() => OpenAsync(playlist));
+        _ = Task.Run(() => OpenAsync(source, most));
     }
 
-    /// <summary>Whether to try <paramref name="source"/> here first.</summary>
-    internal static bool CanPlay(Uri source) => source.IsAbsoluteUri &&
-        (source.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) || source.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase));
+    /// <summary>What to show; null until <see cref="Shown"/>.</summary>
+    internal ImageSource? Picture => picture;
 
-    public ImageSource? Picture => picture;
+    /// <summary>The first frame is on <see cref="Picture"/>.</summary>
+    internal event Action? Shown;
 
-    public event Action? Shown;
+    internal event Action<string>? Failed;
 
-    public event Action<string>? Failed;
-
-    public void SetPlaying(bool isPlaying)
+    /// <summary>Plays, or holds the current frame.</summary>
+    internal void SetPlaying(bool playing)
     {
-        if (closed.IsCancellationRequested) return;
-        if (isPlaying) playing.Set();
-        else playing.Reset();
+        isPlaying = playing;
+        video?.Play(playing);
     }
 
-    // The thread that draws lets go of the video itself.
-    public void Dispose() => closing.Cancel();
-
-    private async Task OpenAsync(Uri playlist)
+    public void Dispose()
     {
-        try
-        {
-            var video = new RiseVideoLoop(await StreamingShell.Client.ArtworkFileAsync(playlist, closed).ConfigureAwait(false));
-            if (video.Width * video.Height > MaxPixels)
-            {
-                video.Dispose();
-                throw new InvalidDataException($"The video is {video.Width} by {video.Height}.");
-            }
-            new Thread(() => Play(video), maxStackSize: 256 * 1024) { IsBackground = true, Name = "Cover video", Priority = ThreadPriority.BelowNormal }.Start();
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or OperationCanceledException or RiseCoreException)
-        {
-            Fail(ex);
-        }
+        closing.Cancel();
+        video?.Dispose();
+        video = null;
     }
 
-    private void Play(RiseVideoLoop video)
+    private async Task OpenAsync(Uri source, int most)
     {
         try
         {
-            using var owned = video;
-            var pixels = new byte[video.Width * video.Height * 4];
-            // When the round being played started, had it never been held up.
-            var origin = Stopwatch.GetTimestamp();
-            var last = TimeSpan.MinValue;
-            while (true)
-            {
-                taken.Wait(closed);
-                if (!playing.IsSet)
-                {
-                    playing.Wait(closed);
-                    last = TimeSpan.MinValue;
-                }
-                var due = video.Next(pixels);
-                var wait = due - Stopwatch.GetElapsedTime(origin);
-                if (due <= last || last == TimeSpan.MinValue || wait.Duration() > MostApart)
-                {
-                    wait = last == TimeSpan.MinValue ? TimeSpan.Zero : FrameTime;
-                    origin = Stopwatch.GetTimestamp() - (long)((due - wait).TotalSeconds * Stopwatch.Frequency);
-                }
-                last = due;
-                if (wait > TimeSpan.Zero && closed.WaitHandle.WaitOne(wait)) return;
-                taken.Reset();
-                if (!ui.TryEnqueue(() => Show(pixels, video.Width, video.Height))) return;
-            }
+            var file = await FileOfAsync(source).ConfigureAwait(false);
+            closed.ThrowIfCancellationRequested();
+            var opened = new RiseVideoLoop(file, source.AbsoluteUri, most, OnHappened);
+            if (!ui.TryEnqueue(() => Start(opened))) opened.Dispose();
         }
-        catch (Exception ex) when (ex is OperationCanceledException or RiseCoreException)
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or RiseCoreException)
         {
-            Fail(ex);
+            Fail(ex.Message);
         }
     }
 
-    private void Show(byte[] pixels, int width, int height)
+    // A megabyte or so, which is kept, so that it is not fetched again on every round. Empty for a video that is not in one
+    // file, which is played from where it is.
+    private async Task<byte[]> FileOfAsync(Uri source)
     {
-        if (closed.IsCancellationRequested) return;
+        try { return await StreamingShell.Client.ArtworkFileAsync(source, closed).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or RiseCoreException)
+        {
+            AppLog.Append("render.log", $"Motion art is played from its address: {ex.Message}");
+            return [];
+        }
+    }
+
+    private void Start(RiseVideoLoop opened)
+    {
+        if (closed.IsCancellationRequested)
+        {
+            opened.Dispose();
+            return;
+        }
+        video = opened;
+        pixels = new byte[opened.Width * opened.Height * 4];
+        opened.Play(isPlaying);
+    }
+
+    // Comes on the thread that plays.
+    private void OnHappened(string? why)
+    {
+        if (why is null) ui.TryEnqueue(Show);
+        else Fail(why);
+    }
+
+    private void Show()
+    {
+        if (video is null || !video.Take(pixels)) return;
         var isNew = picture is null;
-        picture ??= new WriteableBitmap(width, height);
+        picture ??= new WriteableBitmap(video.Width, video.Height);
         pixels.CopyTo(0, picture.PixelBuffer, 0, pixels.Length);
         picture.Invalidate();
-        taken.Set();
         if (isNew) Shown?.Invoke();
     }
 
-    private void Fail(Exception ex) => ui.TryEnqueue(() =>
+    private void Fail(string why) => ui.TryEnqueue(() =>
     {
-        if (!closed.IsCancellationRequested) Failed?.Invoke(ex.Message);
+        if (!closed.IsCancellationRequested) Failed?.Invoke(why);
     });
 }

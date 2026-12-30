@@ -38,7 +38,9 @@ public sealed partial class VisualiserPicker : UserControl
     private VisualiserCard[] builtIn = [];
     private readonly ObservableCollection<VisualiserCard> downloaded = [];
     private ObservableCollection<VisualiserCard> online = [];
-    private OnlineVisualiser[] catalogue = [];
+    private PresetCatalogue? catalogue;
+    // In the order they are shown, as positions in the catalogue.
+    private int[] shuffled = [];
     private VisualiserCard[] styles = [];
     private ScrollViewer? scroller;
     private string? tweaked;
@@ -99,7 +101,7 @@ public sealed partial class VisualiserPicker : UserControl
         }
 
         // The last one to come is first.
-        var files = presets.Where(preset => !IsBuiltIn(preset)).Select(preset => preset.Id).OrderByDescending(VisualiserLibrary.InstalledAt).ToArray();
+        var files = VisualiserLibrary.Shelf.NewestFirst(presets.Where(preset => !IsBuiltIn(preset)).Select(preset => preset.Id));
         if (!downloaded.Select(card => card.Id).SequenceEqual(files))
         {
             LetCardsGlide();
@@ -204,7 +206,7 @@ public sealed partial class VisualiserPicker : UserControl
         card.IsBusy = true;
         try
         {
-            card.IsInstalled = await VisualiserLibrary.InstallAsync(preset);
+            card.IsInstalled = await VisualiserLibrary.Shelf.InstallAsync(StreamingShell.Client, preset);
         }
         finally
         {
@@ -249,11 +251,11 @@ public sealed partial class VisualiserPicker : UserControl
     private async Task DeleteAsync(VisualiserCard card)
     {
         if (string.Equals(card.Id, Chosen, StringComparison.OrdinalIgnoreCase)) await ViewModel.SelectVisualisationAsync(AudioVisualisation.Bars);
-        await Task.Run(() => VisualiserLibrary.Delete(card.Id));
+        await Task.Run(() => VisualiserLibrary.Shelf.Remove(card.Id));
         VisualiserTweaks.Reset(card.Id);
         Sync();
         // It can be downloaded again.
-        if (catalogue.FirstOrDefault(preset => string.Equals(preset.FileName, card.Id, StringComparison.OrdinalIgnoreCase)) is not { } known || !IsWanted(known)) return;
+        if (Wanted().FirstOrDefault(preset => string.Equals(preset.FileName, card.Id, StringComparison.OrdinalIgnoreCase)) is not { } known) return;
         LetCardsGlide();
         online.Insert(0, CardFor(known));
         ShowCount();
@@ -268,16 +270,17 @@ public sealed partial class VisualiserPicker : UserControl
     private async Task ShowCatalogueAsync()
     {
         await Task.Delay(DialogOpens);
-        if (catalogue.Length == 0)
+        if (catalogue is null)
         {
-            OnlineVisualiser[] all = [.. await VisualiserCatalogue.AllAsync()];
-            Random.Shared.Shuffle(all);
-            if (catalogue.Length == 0)
+            var all = await VisualiserCatalogue.AllAsync();
+            if (catalogue is null)
             {
                 catalogue = all;
+                shuffled = [.. Enumerable.Range(0, all.Presets.Length)];
+                Random.Shared.Shuffle(shuffled);
                 isFilling = true;
                 CategoryCombo.Items.Add(new ComboBoxItem { Content = Strings.Get("Visualiser_Category_All"), Tag = "" });
-                foreach (var category in VisualiserCatalogue.Categories)
+                foreach (var category in PresetCatalogue.Categories)
                     CategoryCombo.Items.Add(new ComboBoxItem { Content = Strings.Get($"Visualiser_Category_{category}"), Tag = category });
                 CategoryCombo.SelectedIndex = 0;
                 isFilling = false;
@@ -299,27 +302,26 @@ public sealed partial class VisualiserPicker : UserControl
 
     private void OnShuffleClick(object sender, RoutedEventArgs e)
     {
-        Random.Shared.Shuffle(catalogue);
+        Random.Shared.Shuffle(shuffled);
         ShowOnline();
     }
 
     // In the order they were shuffled to, since by name the same few authors would always come first.
     private void ShowOnline()
     {
-        if (!IsLoaded || catalogue.Length == 0) return;
-        var installed = downloaded.Select(card => card.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        online = new(catalogue.Where(preset => IsWanted(preset) && !installed.Contains(preset.FileName)).Select(CardFor));
+        if (!IsLoaded || catalogue is null) return;
+        online = new(Wanted().Select(CardFor));
         Online.ItemsSource = online;
         ShowCount();
     }
 
-    // Whether it is what is being looked for.
-    private bool IsWanted(OnlineVisualiser preset)
+    // What is being looked for and is not here yet, in the order it is shown.
+    private IEnumerable<OnlineVisualiser> Wanted()
     {
+        if (catalogue is not { } all) return [];
         var category = (CategoryCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
-        return (category.Length == 0 || preset.Category == category)
-            && OnlineSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .All(word => preset.Path.Contains(word, StringComparison.CurrentCultureIgnoreCase));
+        var found = all.Find(category, OnlineSearch.Text, downloaded.Select(card => card.Id));
+        return shuffled.Where(found.Contains).Select(at => all.Presets[at]);
     }
 
     private void ShowCount() =>
@@ -337,14 +339,15 @@ public sealed partial class VisualiserPicker : UserControl
     private void ShowTweaks(string id)
     {
         TweakRows.Children.Clear();
-        foreach (var tweak in VisualiserTweaks.For(id)) TweakRows.Children.Add(RowFor(id, tweak));
+        var tuning = VisualiserTweaks.Of(id);
+        foreach (var tweak in tuning.Tweaks) TweakRows.Children.Add(RowFor(id, tweak, tuning.Values[tweak.Key]));
         var hasStyles = id == VisualiserTweaks.Magnetosphere;
         StylesPanel.Visibility = hasStyles.ToVisibility();
         if (hasStyles)
         {
             if (styles.Length == 0)
             {
-                styles = [new VisualiserCard(null), .. Enumerable.Range(0, VisualiserTweaks.Styles).Select(style => new VisualiserCard(style))];
+                styles = [new VisualiserCard(null), .. Enumerable.Range(0, VisualiserTuning.Styles).Select(style => new VisualiserCard(style))];
                 Styles.ItemsSource = styles;
             }
             ShowStyle();
@@ -354,17 +357,18 @@ public sealed partial class VisualiserPicker : UserControl
 
     private void ShowStyle()
     {
-        foreach (var style in styles) style.IsChosen = style.Style == VisualiserTweaks.Style;
+        var chosen = VisualiserTweaks.Style;
+        foreach (var style in styles) style.IsChosen = style.Style == chosen;
     }
 
-    private StackPanel RowFor(string id, VisualiserTweak tweak)
+    private StackPanel RowFor(string id, VisualiserTweak tweak, int value)
     {
-        var value = VisualiserTweaks.Get(id, tweak);
+        var (name, hint) = (Strings.Get($"Visualiser_Tweak_{tweak.Key}"), Strings.Get($"Visualiser_Tweak_{tweak.Key}_Hint"));
         var resources = Application.Current.Resources;
         var number = new TextBlock { Text = Percent(value), HorizontalAlignment = HorizontalAlignment.Right };
         var slider = new Slider { Minimum = tweak.Least, Maximum = tweak.Most, StepFrequency = tweak.Step, Value = value, IsThumbToolTipEnabled = false };
-        AutomationProperties.SetName(slider, tweak.Name);
-        AutomationProperties.SetHelpText(slider, tweak.Hint);
+        AutomationProperties.SetName(slider, name);
+        AutomationProperties.SetHelpText(slider, hint);
         slider.ValueChanged += (_, e) =>
         {
             var chosen = (int)Math.Round(e.NewValue);
@@ -376,8 +380,8 @@ public sealed partial class VisualiserPicker : UserControl
         {
             Children =
             {
-                new Grid { Children = { new TextBlock { Text = tweak.Name }, number } },
-                new TextBlock { Text = tweak.Hint, Style = (Style)resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap },
+                new Grid { Children = { new TextBlock { Text = name }, number } },
+                new TextBlock { Text = hint, Style = (Style)resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap },
                 slider,
             },
         };
@@ -385,7 +389,7 @@ public sealed partial class VisualiserPicker : UserControl
 
     private static string Percent(int value) => (value / 100.0).ToString("P0", System.Globalization.CultureInfo.CurrentCulture);
 
-    private void ShowTweaksChanged() => ResetTweaksButton.IsEnabled = tweaked is { } id && VisualiserTweaks.Of(id).Count > 0;
+    private void ShowTweaksChanged() => ResetTweaksButton.IsEnabled = tweaked is { } id && VisualiserTweaks.Of(id).Changed.Count > 0;
 
     private void OnResetTweaksClick(object sender, RoutedEventArgs e)
     {

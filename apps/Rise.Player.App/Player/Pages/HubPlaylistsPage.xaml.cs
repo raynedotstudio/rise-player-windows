@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
@@ -188,16 +189,14 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
             var one => streamedCards.Where(card => LibrarySourceFilterStore.Of(card.Streamed!.Provider) == one),
         };
         // The favourites are first whichever way the rest go.
-        var favouritesFirst = all.OrderByDescending(card => card.IsFavourites);
-        var cards = (sortDescending
-            ? favouritesFirst.ThenByDescending(card => card.Name, StringComparer.CurrentCultureIgnoreCase)
-            : favouritesFirst.ThenBy(card => card.Name, StringComparer.CurrentCultureIgnoreCase)).ToArray();
+        var shown = all.ToArray();
+        var favourites = Enumerable.Range(0, shown.Length).Where(at => shown[at].IsFavourites).ToArray();
+        var cards = LibraryPages.ByName(shown.Select(card => card.Name), sortDescending, favourites).Select(at => shown[at]).ToArray();
         PlaylistGrid.ItemsSource = Grouping switch
         {
-            LibraryGrouping.Title => Grouped(cards.GroupBy(card => LibraryGroups.FirstCharacter(card.Name))
-                .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase), groupsDescend),
-            LibraryGrouping.Source => Grouped(cards.GroupBy(card => LibraryGroups.SourceKey(card.Source))
-                .OrderBy(group => group.First().Source), groupsDescend),
+            LibraryGrouping.Title => Grouped(cards, LibraryPages.GroupByTitle([.. cards.Select(card => card.Name)], groupsDescend).Groups, key => key.GetString()!),
+            LibraryGrouping.Source => Grouped(cards, LibraryPages.Group([.. cards.Select(card => (long)card.Source)], CoreCall.NameOf(Grouping), LibraryHubKind.Songs, groupsDescend),
+                key => LibraryGroups.SourceKey((LibraryItemSource)key.GetInt32())),
             _ => cards,
         };
         var isFilteredOut = cards.Length == 0 && savedCards.Count + streamedCards.Count > 0;
@@ -214,10 +213,10 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         }
     }
 
-    private static object Grouped(IEnumerable<IGrouping<string, PlaylistCard>> groups, bool isReversed) => new CollectionViewSource
+    private static object Grouped(PlaylistCard[] cards, RowGroup[] groups, Func<JsonElement, string> name) => new CollectionViewSource
     {
         IsSourceGrouped = true,
-        Source = (isReversed ? groups.Reverse() : groups).Select(group => new PlaylistGroup(group.Key, group)).ToList(),
+        Source = groups.Select(group => new PlaylistGroup(name(group.Key), group.Rows.Select(row => cards[row]))).ToList(),
     }.View;
 
     // The library pages' own source filter. It can only leave out playlists while a service has some.

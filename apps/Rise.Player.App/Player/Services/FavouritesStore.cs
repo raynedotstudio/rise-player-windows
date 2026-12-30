@@ -100,29 +100,8 @@ internal static class FavouritesStore
     /// Says what the streamed songs of any playlist are called. Those that are not in the library are known only by what
     /// was noted when they were added.
     /// </summary>
-    internal static void Name(IEnumerable<PlaylistSong> songs)
-    {
-        foreach (var song in songs)
-        {
-            if (song.Title.Length == 0 || !MediaSource.IsOnline(song.Path) || StreamingShell.Client.TrackDetails(song.Path) is not null) continue;
-            StreamingShell.Client.SetTrackDetails(song.Path, new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl)
-            {
-                Duration = TimeSpan.FromMilliseconds(song.DurationMs),
-            });
-        }
-    }
+    internal static void Name(IEnumerable<PlaylistSong> songs) => StreamingShell.Client.NoteSongs(songs);
 
-    /// <summary>The favourites by name, for Smart queue. Not for the UI thread.</summary>
-    internal static IReadOnlyList<NamedSong> Names(RiseHubCatalog? catalog)
-    {
-        var all = paths.ToArray();
-        var rows = catalog?.RowsForPaths(all).ToDictionary(row => row.Paths[0], StringComparer.OrdinalIgnoreCase) ?? [];
-        return Array.ConvertAll(all, path =>
-        {
-            if (rows.GetValueOrDefault(path) is { ModifiedMs: not 0 } row) return new NamedSong(path, row.Title, row.Artist);
-            return StreamingShell.Client.TrackDetails(path) is { } known
-                ? new NamedSong(path, known.Title, known.Artist)
-                : new NamedSong(path, Path.GetFileNameWithoutExtension(path), "");
-        });
-    }
+    /// <summary>The favourites by name, for Smart queue.</summary>
+    internal static async Task<IReadOnlyList<NamedSong>> NamesAsync(RiseHubCatalog? catalog) => await StreamingShell.Client.NamesOfAsync(catalog, paths);
 }

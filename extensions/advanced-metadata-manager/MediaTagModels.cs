@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -88,41 +87,49 @@ public sealed record MediaTagData(
     long SizeInBytes,
     VideoTags? Video = null);
 
-/// <summary>What to change in a file. Null stays as it is.</summary>
+/// <summary>What to change in a file (<c>native/rise-core/src/media/details/window.rs</c>).</summary>
+/// <param name="CreatedMs">In Unix milliseconds. Null stays as it is.</param>
 public sealed record MediaTagUpdate(
-    string Path,
-    bool IsVideo,
-    string? Title,
-    string? Artist,
-    string? Album,
-    string? Track,
-    string? Genres,
-    string? Year,
-    string? AlbumArtist,
-    string? Disc,
-    double? Rating,
-    byte[]? Artwork,
-    bool ArtworkChanged,
-    string? Lyrics,
-    bool LyricsChanged,
-    string? Subtitle,
-    string? Composers,
-    string? Conductor,
-    string? Grouping,
-    string? BeatsPerMinute,
-    string? TrackCount,
-    string? DiscCount,
-    string? Copyright,
-    string? Comment,
-    DateTimeOffset? CreatedDate,
-    DateTimeOffset? ModifiedDate,
-    bool DatesChanged,
-    VideoEdit? Video = null,
-    SubtitleEdit? Subtitles = null);
+    string Path, bool IsVideo, TagEdit Edit, long? CreatedMs = null, long? ModifiedMs = null, SubtitleEdit? Subtitles = null);
 
-public sealed record VideoEdit(
-    string? Description, string? Directors, string? Producers, string? Writers, string? Publisher, string? EncodedBy,
-    string? AgeRating, string? Keywords, string? Show, string? Season, string? Episode, string? Network);
+/// <summary>The fields of a file as the user typed them. Null stays as it is, and blank is taken away.</summary>
+public sealed record TagEdit
+{
+    public string? Title { get; init; }
+    public string? Subtitle { get; init; }
+    public string? Artist { get; init; }
+    public string? Album { get; init; }
+    public string? AlbumArtist { get; init; }
+    public string? Composers { get; init; }
+    public string? Conductor { get; init; }
+    public string? Genres { get; init; }
+    public string? Grouping { get; init; }
+    public string? Copyright { get; init; }
+    public string? Comment { get; init; }
+    public string? Lyrics { get; init; }
+    public string? Description { get; init; }
+    public string? Directors { get; init; }
+    public string? Producers { get; init; }
+    public string? Writers { get; init; }
+    public string? Publisher { get; init; }
+    public string? EncodedBy { get; init; }
+    public string? AgeRating { get; init; }
+    public string? Keywords { get; init; }
+    public string? Show { get; init; }
+    public string? Network { get; init; }
+    public string? Season { get; init; }
+    public string? Episode { get; init; }
+    public string? Year { get; init; }
+    public string? Track { get; init; }
+    public string? TrackCount { get; init; }
+    public string? Disc { get; init; }
+    public string? DiscCount { get; init; }
+    public string? BeatsPerMinute { get; init; }
+    public double? Rating { get; init; }
+
+    /// <summary>No bytes take the picture away.</summary>
+    public byte[]? Artwork { get; init; }
+}
 
 public sealed record ConvertProfile(
     string Name,
@@ -140,17 +147,9 @@ public sealed record MediaConvertRequest(
     int QualityPercent,
     bool Deinterlace);
 
-public sealed record AmmLyricWord(long TimeMs, string Text);
+public sealed record AmmLyricLine(long TimeMs, string Text);
 
-public sealed record AmmLyricLine(
-    long TimeMs,
-    string Text,
-    bool HasTimestamp = true,
-    IReadOnlyList<AmmLyricWord>? Words = null);
+/// <summary>The lyrics a service has, as LRC text, and who sent them in.</summary>
+public sealed record AmmOnlineLyrics(string SyncedText, AmmLyricsCredit Credit);
 
-public sealed record AmmOnlineLyrics(
-    IReadOnlyList<AmmLyricLine> Lines,
-    string SyncedText,
-    string Submitter,
-    string SubmitterKeyId,
-    string VideoId);
+public sealed record AmmLyricsCredit(string Source, string Submitter);

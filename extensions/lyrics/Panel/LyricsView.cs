@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Text.Json.Nodes;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
@@ -20,9 +21,12 @@ namespace Rise.Lyrics;
 internal interface ILyricsPanelHost
 {
     /// <summary>Where the lyrics are in the song now, with the user's timing offset counted in.</summary>
-    double PositionMs { get; }
+    (double PositionMs, int Line, bool IsPlaying) Now { get; }
 
-    bool IsPlaying { get; }
+    bool IsPlaying => Now.IsPlaying;
+
+    /// <summary>Sets the rows that <see cref="Now"/> names one of. It is -1 before the first, and for lyrics without times.</summary>
+    void ShowLines(IReadOnlyList<LyricRow> rows);
 
     /// <summary>The beat of the music: to listen for it or not, and how strong it is so many milliseconds after it was last asked.</summary>
     (Action<bool> Listen, Func<double, double> Next) Beat { get; }
@@ -32,7 +36,8 @@ internal interface ILyricsPanelHost
     /// <summary>Plays from a lyric time, undoing the timing offset so that line is the one that shows.</summary>
     void SeekTo(long lyricMs);
 
-    void ChangeSettings(Action<LyricsSettings> change);
+    /// <summary>Changes one of the settings, by its name in JSON.</summary>
+    void ChangeSetting(string name, JsonNode value);
 
     void SearchAgain();
 
@@ -210,6 +215,7 @@ internal sealed partial class LyricsView
             rows.Add(slot);
             stack.Children.Add(slot.Element);
         }
+        host.ShowLines(state.Rows);
         MeasureRows();
         stack.Children.Add(credits);
         FillCredits(style);
@@ -282,7 +288,7 @@ internal sealed partial class LyricsView
         return new LyricStyle(
             FontNamed(settings.FontFamily),
             settings.FontSize,
-            SystemFonts.ParseFontWeight(settings.FontWeight),
+            new Windows.UI.Text.FontWeight(settings.Weight),
             settings.TextAlignment switch
             {
                 "Center" => HorizontalAlignment.Center,
@@ -347,9 +353,8 @@ internal sealed partial class LyricsView
         // A step after a stall moves things on as far as a slow one would, not all at once.
         var elapsedMs = Math.Min(100, Stopwatch.GetElapsedTime(lastDraw, now).TotalMilliseconds);
         lastDraw = now;
-        var position = host.PositionMs;
+        var (position, active, isPlaying) = host.Now;
         beat = host.Beat.Next(elapsedMs);
-        var active = state.ActiveIndex(position);
         if (active != current)
         {
             MoveTo(active);
@@ -357,10 +362,10 @@ internal sealed partial class LyricsView
             if (active != current) return;
             UpdateDrawing();
         }
-        var next = current >= 0 ? rows[current].Fill().Update(position, beat, host.IsPlaying) : double.PositiveInfinity;
+        var next = current >= 0 ? rows[current].Fill().Update(position, beat, isPlaying) : double.PositiveInfinity;
         if (current + 1 < rows.Count) next = Math.Min(next, rows[current + 1].Row.StartMs);
         if (!isDrawing) return;
-        if (!host.IsPlaying) UpdateDrawing();
+        if (!isPlaying) UpdateDrawing();
         if (!isDrawing) return;
         wake.Stop();
         wake.Interval = TimeSpan.FromMilliseconds(Math.Clamp(next - position, ShortestWaitMs, LongestWaitMs));

@@ -30,7 +30,6 @@ public sealed class DeviceSupportExtension : IRiseExtension
         devicesViewModel = new DevicesViewModel(service, bridge, uiQueue);
         devicesViewModel.AppleDeviceRequested += (_, device) => _ = OpenAppleDeviceDetailsAsync(device);
 
-        service.BeforeEjectAsync = rootPath => bridge.ClosePathsUnderRootAsync(rootPath);
         service.DeviceRemoved += (_, removed) => _ = bridge.ClosePathsUnderRootAsync(removed.RootPath);
         service.DevicesChanged += (_, _) => bridge.Raise("devices.changed");
         service.Start();
@@ -39,13 +38,12 @@ public sealed class DeviceSupportExtension : IRiseExtension
         {
             var items = service.GetDevices().Select(JsonNode? (d) =>
             {
-                var (glyph, iconPath) = MediaDeviceItemViewModel.ResolveGlyphAndIconPath(d, bridge);
                 return new JsonObject
                 {
                     ["id"] = d.Id,
                     ["name"] = d.Name,
-                    ["glyph"] = glyph,
-                    ["iconPath"] = iconPath,
+                    ["glyph"] = MediaDeviceItemViewModel.GlyphOf(d),
+                    ["iconPath"] = d.Picture ?? "",
                     ["isAppleDevice"] = d.Kind == MediaDeviceKind.AppleDevice,
                     ["rootPath"] = d.RootPath,
                 };
@@ -63,7 +61,7 @@ public sealed class DeviceSupportExtension : IRiseExtension
         host.Handle("devices.openDevice", payload => OnUiAsync(async () =>
         {
             if (ReadDeviceId(payload) is not { } id || service.GetDevice(id) is not { } info) return;
-            var vm = new MediaDeviceItemViewModel(info, bridge);
+            var vm = new MediaDeviceItemViewModel(info);
             await devicesViewModel.OpenDeviceCommand.ExecuteAsync(vm);
         }));
 
@@ -76,8 +74,7 @@ public sealed class DeviceSupportExtension : IRiseExtension
             if (ReadDeviceId(payload) is not { } id)
                 return DeviceJson.Element(false);
 
-            var info = service.GetDevice(id);
-            var ok = await service.EjectDeviceAsync(id, info?.RootPath);
+            var ok = await service.EjectDeviceAsync(id);
             if (ok)
                 await bridge.ShowNoticeAsync(ResourceStrings.Get("Devices_SafeToDisconnect"), "\uF847");
             return DeviceJson.Element(ok);

@@ -7,17 +7,9 @@ using System.Threading.Tasks;
 
 namespace Rise.App.Player.Services;
 
-// Loads album covers the way Screenbox does: embedded art, then a sibling cover file, cached to disk and returned as a URI.
+// Loads album covers: the core reads each once and keeps it on disk; here each is asked for once.
 internal static class AlbumCardArtwork
 {
-    private static readonly string[] CoverFileNames = ["cover", "folder", "albumart", "album", "front"];
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".webp"];
-
-    private static readonly string CacheFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RiseMediaPlayer",
-        "artwork");
-
     private static readonly Dictionary<string, Task<Uri?>> Cache = new();
 
     internal static void ClearMemory()
@@ -88,45 +80,14 @@ internal static class AlbumCardArtwork
 
     private static Uri? ReadArtwork(string mediaPath, bool cacheToDisk)
     {
-        if (!File.Exists(mediaPath)) return null;
-
         try
         {
-            var folder = ArtworkCache.FolderFor(CacheFolder, cacheToDisk);
-            var key = CoreFiles.MediaKey(mediaPath);
-            var cachedPath = Path.Combine(folder, key + ".img");
-            if (File.Exists(cachedPath)) return new Uri(cachedPath);
-
-            var artwork = ReadEmbeddedArtwork(mediaPath) ?? ReadSiblingArtwork(mediaPath);
-            if (artwork is null || artwork.Length == 0) return null;
-
-            return new Uri(CoreFiles.KeepPicture(folder, key, artwork));
+            return CoreFiles.CoverOf(mediaPath, PictureFolders.Here.For(PictureFolders.Here.Albums, cacheToDisk)) is { } cover ? new Uri(cover) : null;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex);
             return null;
         }
-    }
-
-    private static byte[]? ReadEmbeddedArtwork(string mediaPath) =>
-        Rise.Library.Native.RiseMedia.TryReadTags(mediaPath, includeArtwork: true, out var tags)
-            ? tags.Artwork
-            : null;
-
-    private static byte[]? ReadSiblingArtwork(string mediaPath)
-    {
-        var directory = Path.GetDirectoryName(mediaPath);
-        if (string.IsNullOrEmpty(directory)) return null;
-
-        foreach (var name in CoverFileNames)
-        {
-            foreach (var extension in CoverExtensions)
-            {
-                var candidate = Path.Combine(directory, name + extension);
-                if (File.Exists(candidate)) return File.ReadAllBytes(candidate);
-            }
-        }
-        return null;
     }
 }

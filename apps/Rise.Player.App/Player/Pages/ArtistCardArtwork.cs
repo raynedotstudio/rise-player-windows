@@ -24,7 +24,7 @@ internal static class ArtistCardArtwork
 
     // With the artist pictures, so clearing those clears the pages too. Null keeps nothing on disk.
     private static string? PagesFolder =>
-        PlayerSettingsStore.Instance.CacheArtistArt ? Path.Combine(ArtworkCache.ArtistFolder, "pages") : null;
+        PlayerSettingsStore.Instance.CacheArtistArt ? Path.Combine(PictureFolders.Here.Artists, "pages") : null;
 
     internal static void ClearMemory() => Client.ForgetPages();
 
@@ -33,7 +33,7 @@ internal static class ArtistCardArtwork
         RequestPriority priority = RequestPriority.List, string? appleMusicId = null)
     {
         if (!settings.InternetArtistArt || string.IsNullOrWhiteSpace(artistName)) return null;
-        var folder = ArtworkCache.FolderFor(ArtworkCache.ArtistFolder, settings.CacheArtistArt);
+        var folder = PictureFolders.Here.For(PictureFolders.Here.Artists, settings.CacheArtistArt);
         var file = await Client.ArtistPictureAsync(artistName, picture, appleMusicId, priority, folder, PagesFolder).ConfigureAwait(false);
         return file is null ? null : new Uri(file);
     }
@@ -49,7 +49,7 @@ internal static class ArtistCardArtwork
     /// <summary>The motion artwork and colour of the artist's page; null when there is neither or artist art is off.</summary>
     internal static async Task<ArtistHeroMedia?> LoadHeroMediaAsync(string artistName, string? appleMusicId, IPlayerSettings settings, CancellationToken cancellationToken) =>
         settings.InternetArtistArt
-            ? await HeroOfAsync(await FindArtistAsync(artistName, appleMusicId, cancellationToken).ConfigureAwait(false), settings, HeroVideoSize, cancellationToken).ConfigureAwait(false)
+            ? Shown(await Client.ArtistHeroAsync(artistName, appleMusicId, PagesFolder, MotionSize(settings, HeroVideoSize), cancellationToken).ConfigureAwait(false))
             : null;
 
     /// <summary>Apple's description of an album; null when there is none.</summary>
@@ -63,7 +63,14 @@ internal static class ArtistCardArtwork
     internal static async Task<ArtistHeroMedia?> LoadAlbumHeroMediaAsync(string albumTitle, string artistName, IPlayerSettings settings,
         string? appleMusicUrl = null, int shownSize = HeroVideoSize, CancellationToken cancellationToken = default) =>
         settings.InternetArtistArt
-            ? await HeroOfAsync(await FindAlbumAsync(albumTitle, artistName, appleMusicUrl, cancellationToken).ConfigureAwait(false), settings, shownSize, cancellationToken).ConfigureAwait(false)
+            ? Shown(await Client.AlbumHeroAsync(albumTitle, artistName, string.IsNullOrWhiteSpace(appleMusicUrl) ? null : appleMusicUrl,
+                PagesFolder, MotionSize(settings, shownSize), cancellationToken).ConfigureAwait(false))
+            : null;
+
+    /// <summary>The same of the first album with motion artwork among some songs. Only a few albums are asked about.</summary>
+    internal static async Task<ArtistHeroMedia?> LoadMovingAlbumAsync(SongOnAlbum[] songs, IPlayerSettings settings, CancellationToken cancellationToken) =>
+        settings is { InternetArtistArt: true, AnimatedArt: true }
+            ? Shown(await Client.FirstMovingAlbumAsync(songs, PagesFolder, HeroVideoSize, cancellationToken).ConfigureAwait(false))
             : null;
 
     /// <summary>
@@ -79,13 +86,8 @@ internal static class ArtistCardArtwork
     private static Task<AppleMusicPage?> FindAlbumAsync(string albumTitle, string artistName, string? appleMusicUrl, CancellationToken cancellationToken) =>
         Client.AlbumPageAsync(albumTitle, artistName, string.IsNullOrWhiteSpace(appleMusicUrl) ? null : appleMusicUrl, PagesFolder, cancellationToken);
 
-    private static async Task<ArtistHeroMedia?> HeroOfAsync(AppleMusicPage? page, IPlayerSettings settings, int shownSize, CancellationToken cancellationToken)
-    {
-        if (page is null) return null;
-        var video = settings.AnimatedArt && page.Video is { } master
-            ? await Client.ArtworkStreamAsync(master, shownSize, cancellationToken).ConfigureAwait(false)
-            : null;
-        Color? background = page.Background is { } rgb ? Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : null;
-        return video is null && background is null ? null : new ArtistHeroMedia(video, background);
-    }
+    private static int? MotionSize(IPlayerSettings settings, int shownSize) => settings.AnimatedArt ? shownSize : null;
+
+    private static ArtistHeroMedia? Shown(PageHero? hero) =>
+        hero is null ? null : new ArtistHeroMedia(hero.Video, hero.Background is { } rgb ? ArtistArtColor.FromRgb(rgb) : null);
 }

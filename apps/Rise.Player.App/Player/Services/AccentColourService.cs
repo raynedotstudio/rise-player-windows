@@ -4,7 +4,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
-using Windows.UI.ViewManagement;
 
 namespace Rise.App.Player.Services;
 
@@ -22,6 +21,9 @@ internal static class AccentColourService
         Color Dark1,
         Color Dark2,
         Color Dark3);
+
+    // The blue Windows comes with, for when it does not say.
+    private static readonly Color UsualAccent = Color.FromArgb(255, 0, 120, 212);
 
     private static MediaProperties? lastMedia;
     private static Color? lastPageColor;
@@ -208,25 +210,12 @@ internal static class AccentColourService
 
     private static Color WithAlpha(Color c, byte alpha) => Color.FromArgb(alpha, c.R, c.G, c.B);
 
-    private static AccentPalette FromSystem()
-    {
-        var ui = new UISettings();
-        return new AccentPalette(
-            ui.GetColorValue(UIColorType.Accent),
-            ui.GetColorValue(UIColorType.AccentLight1),
-            ui.GetColorValue(UIColorType.AccentLight2),
-            ui.GetColorValue(UIColorType.AccentLight3),
-            ui.GetColorValue(UIColorType.AccentDark1),
-            ui.GetColorValue(UIColorType.AccentDark2),
-            ui.GetColorValue(UIColorType.AccentDark3));
-    }
+    private static AccentPalette FromSystem() =>
+        ArtworkColours.SystemAccent is { } chosen ? Of(ArtistArtColor.FromRgb(chosen.Base), chosen.Shades) : FromBaseColor(UsualAccent);
 
-    private static AccentPalette FromBaseColor(Color c)
-    {
-        // The Windows 11 shades: deeper in light mode, brighter and vivid in dark mode.
-        var shades = ArtworkColours.ShadesOf(ArtistArtColor.ToRgb(c));
-        return new AccentPalette(c,
-            ArtistArtColor.FromRgb(shades.Light1), ArtistArtColor.FromRgb(shades.Light2), ArtistArtColor.FromRgb(shades.Light3),
-            ArtistArtColor.FromRgb(shades.Dark1), ArtistArtColor.FromRgb(shades.Dark2), ArtistArtColor.FromRgb(shades.Dark3));
-    }
+    private static AccentPalette FromBaseColor(Color c) => Of(c, ArtworkColours.ShadesOf(ArtistArtColor.ToRgb(c)));
+
+    private static AccentPalette Of(Color c, AccentShades shades) => new(c,
+        ArtistArtColor.FromRgb(shades.Light1), ArtistArtColor.FromRgb(shades.Light2), ArtistArtColor.FromRgb(shades.Light3),
+        ArtistArtColor.FromRgb(shades.Dark1), ArtistArtColor.FromRgb(shades.Dark2), ArtistArtColor.FromRgb(shades.Dark3));
 }

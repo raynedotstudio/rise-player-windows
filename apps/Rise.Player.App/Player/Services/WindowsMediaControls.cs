@@ -8,15 +8,26 @@ public sealed class WindowsMediaControls : IDisposable
 {
     public event EventHandler<TransportCommand>? CommandRequested;
 
-    private readonly TaskbarThumbnailToolbar? thumbnailToolbar;
+    private readonly IntPtr window;
 
     public WindowsMediaControls(IntPtr windowHandle)
     {
-        try { thumbnailToolbar = new TaskbarThumbnailToolbar(windowHandle, c => CommandRequested?.Invoke(this, c)); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Thumbnail toolbar init failed: {ex}"); }
+        window = windowHandle;
+        RiseDesktop.ButtonPressed += OnButtonPressed;
+        try
+        {
+            RiseDesktop.OpenTaskbar(window, new TaskbarLabels(
+                Strings.Get("Ui_Previous.Text"), Strings.Get("Ui_Play.Text"), Strings.Get("Ui_Pause.Text"), Strings.Get("Ui_Next.Text")));
+        }
+        catch (RiseCoreException ex) { System.Diagnostics.Debug.WriteLine($"No buttons on the taskbar: {ex}"); }
 
         RiseDesktop.OpenKeys();
         RiseDesktop.KeyPressed += OnKeyPressed;
+    }
+
+    private void OnButtonPressed(nint pressedIn, DesktopKey key)
+    {
+        if (pressedIn == window) OnKeyPressed(key);
     }
 
     private void OnKeyPressed(DesktopKey key)
@@ -37,7 +48,7 @@ public sealed class WindowsMediaControls : IDisposable
     public void SetPlaybackStatus(bool isPlaying, bool hasMedia)
     {
         RiseDesktop.ShowState(!hasMedia ? DesktopPlayState.Stopped : isPlaying ? DesktopPlayState.Playing : DesktopPlayState.Paused);
-        thumbnailToolbar?.SetPlaying(isPlaying && hasMedia, hasMedia);
+        RiseDesktop.ShowOnTaskbar(window, new TaskbarPlaying(isPlaying && hasMedia, hasMedia));
     }
 
     public void SetMetadata(string title, string artist, string album, byte[]? albumArt, bool isStream) =>
@@ -45,7 +56,8 @@ public sealed class WindowsMediaControls : IDisposable
 
     public void Dispose()
     {
-        thumbnailToolbar?.Dispose();
+        RiseDesktop.ButtonPressed -= OnButtonPressed;
+        RiseDesktop.CloseTaskbar(window);
         RiseDesktop.KeyPressed -= OnKeyPressed;
         RiseDesktop.CloseKeys();
     }

@@ -2,9 +2,6 @@ using static Rise.Library.Native.RiseInterop;
 
 namespace Rise.Library.Native;
 
-/// <summary>A picture as rows of BGRA from the top down.</summary>
-public sealed record RisePicture(int Width, int Height, byte[] Pixels);
-
 /// <summary>
 /// A visualiser that follows what the app plays, and draws on a thread of its own. Making one takes a moment, so not on
 /// the thread of the page. Calls may come from any thread.
@@ -48,16 +45,6 @@ public sealed class RiseVisualiser : IDisposable
         {
             lock (gate) return (long)RiseNative.rise_visual_frames(handle);
         }
-    }
-
-    /// <summary>
-    /// Draws what a visualiser looks like, to made-up music and without showing it. Takes a second or so. The members are
-    /// those of <c>Subject</c> in <c>native/rise-visual</c>.
-    /// </summary>
-    public static RisePicture Picture(string subjectJson)
-    {
-        Check(RiseNative.rise_visual_picture(subjectJson, out var width, out var height, out var pixels));
-        return new RisePicture((int)width, (int)height, TakeBytes(pixels));
     }
 
     public void Dispose()

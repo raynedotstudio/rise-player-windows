@@ -3,8 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
 
@@ -54,7 +52,7 @@ internal static class AudioCdRegistry
     {
         try
         {
-            var folder = ArtworkCache.FolderFor(ArtworkCache.AlbumFolder, cacheToDisk);
+            var folder = PictureFolders.Here.For(PictureFolders.Here.Albums, cacheToDisk);
             return new Uri(await Task.Run(() => CoreFiles.KeepPicture(folder, "cd-" + Identity(metadata), artwork)).ConfigureAwait(false));
         }
         catch (Exception ex)
@@ -64,9 +62,5 @@ internal static class AudioCdRegistry
         }
     }
 
-    // Stable key for the disc, used for artwork file names. Falls back to the drive and album when no disc ID exists.
-    private static string Identity(AudioCdTrackMetadata metadata) =>
-        metadata.DiscId.Length > 0
-            ? metadata.DiscId
-            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metadata.Device + "|" + metadata.Album)))[..16];
+    private static string Identity(AudioCdTrackMetadata metadata) => CoreFiles.DiscKey(metadata.DiscId, metadata.Device, metadata.Album);
 }

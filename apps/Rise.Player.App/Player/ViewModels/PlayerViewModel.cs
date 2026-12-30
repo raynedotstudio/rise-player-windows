@@ -844,8 +844,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     public bool CanRunAdvancedAction(AdvancedPlaybackAction action) => CanUseAdvanced
-        && (AvailableFeatures & action.Requires) == action.Requires
-        && !(IsVisualising && (action.Requires & PlaybackRequirement.MultipleAudio) != 0);
+        && PlaybackAction.CanRun(action.Requires, AvailableFeatures, IsVisualising);
 
     [RelayCommand]
     private void RunAdvancedAction(AdvancedPlaybackAction action)
@@ -855,8 +854,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             Error = Strings.Get("Vm_Action_Unavailable.Text");
             return;
         }
-        if (action.Label.StartsWith("Action_Aspect_", StringComparison.Ordinal))
-            AspectOverride = action.Command["set video-aspect-override ".Length..];
+        if (action.Aspect is { } aspect) AspectOverride = aspect;
         RunAdvancedCommand(action.Command);
     }
 
@@ -960,10 +958,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     }
 
     [RelayCommand]
-    private static async Task InstallEqualiserAsync()
-    {
-        await Windows.System.Launcher.LaunchUriAsync(new Uri(EqualiserBridge.ReleasesUrl));
-    }
+    private static void InstallEqualiser() => RiseDesktop.OpenLink(EqualiserBridge.ReleasesUrl);
 
     [RelayCommand]
     private void SelectSoundProfile(string option)
@@ -1558,7 +1553,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private LibraryIndexer CreateLibraryIndexer()
     {
         var indexer = new LibraryIndexer(
-            Path.Combine(ApplicationData.Current.LocalFolder.Path, "library-index.json"),
+            Path.Combine(AppFolders.Here.State, "library-index.json"),
             MediaFormats.Extensions);
         indexer.IndexingFailed += OnLibraryIndexingFailed;
         return indexer;
@@ -2684,10 +2679,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         return ShareTextAsync(link is null ? info : $"{info}\n{link}", title);
     }
 
-    public Task<string?> FindAppleMusicArtistUrlAsync(string artistName) => StreamingShell.Client.ArtistUrlAsync(artistName);
-
-    public Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName) => StreamingShell.Client.AlbumUrlAsync(albumTitle, artistName);
-
     public void RevealInExplorer(string path) => ShellLauncher.RevealInExplorer(path);
 
     public void OpenWithDialog(string path) => new WindowsMediaPropertyStorage(App.CurrentWindowHandle).OpenWithDialog(path);
@@ -2958,8 +2949,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Error = ex.Message;
     }
 
-    // Runs an extension menu request and shows any failure in the error banner rather than crashing the app.
-    internal void RunExtensionRequest(Func<Task> action) => Run(action);
+    /// <summary>
+    /// Does what an extension's menu item or its shortcut stands for, such as showing properties, with the file that is
+    /// playing. Streamed media has no file to do it with. A failure goes to the error banner.
+    /// </summary>
+    internal void RunExtensionItem(ExtensionHost host, string command)
+    {
+        if (!CanOpenFileLocation) return;
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new PathPayload(CurrentFilePath ?? ""), AppJsonContext.Default.PathPayload);
+        Run(() => host.Invoke(command, payload));
+    }
 
     // Fire-and-forget entry point for UI handlers. Failures go to the error banner instead of an unobserved task.
     public void Run(Func<Task> action) => _ = GuardAsync(action);

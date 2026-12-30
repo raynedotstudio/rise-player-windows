@@ -142,22 +142,13 @@ public sealed class AmmHostServices
         if (progressSinks.TryGetValue(path, out var sink)) sink(value);
     }
 
-    public Task<AmmOnlineLyrics?> FetchUnisonLyricsAsync(string title, string artist, string album, double? durationSeconds) =>
-        FetchOnlineLyricsAsync("unison", title, artist, album, durationSeconds);
-
-    public Task<AmmOnlineLyrics?> FetchLrclibLyricsAsync(string title, string artist, string album, double durationSeconds) =>
-        FetchOnlineLyricsAsync("lrclib", title, artist, album, durationSeconds);
-
-    // Asks the lyrics extension for one provider's result. Returns null when the lyrics extension is not installed or has no match.
-    private async Task<AmmOnlineLyrics?> FetchOnlineLyricsAsync(string provider, string title, string artist, string album, double? durationSeconds)
-    {
-        var result = await host.Request("host.invokeFirst", Payload(new
+    /// <summary>The words of a song, from Unison or else LRCLIB. Null when neither has them.</summary>
+    public async Task<AmmOnlineLyrics?> FindLyricsAsync(string title, string artist, string album) =>
+        Deserialize<AmmOnlineLyrics>(await host.Request("core.ask", Payload(new
         {
-            request = "lyrics.fetchOnline",
-            payload = new { provider, title, artist, album, durationSeconds = durationSeconds ?? 0 },
-        }));
-        return Deserialize<AmmOnlineLyrics>(result);
-    }
+            method = "lyrics.online",
+            args = new { song = new { title, artist, album }, services = new[] { "unison", "lrclib" } },
+        })));
 
     private static JsonElement? Payload<T>(T value) => JsonSerializer.SerializeToElement(value, AmmJson.Options);
 

@@ -2,6 +2,13 @@
 
 use std::ffi::{c_char, c_void};
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use rise_core::pictures::jpeg;
+use rise_core::streaming::client::{Client, Failure};
+use rise_core::tasks::{aside, Slots};
+use rise_core::visualiser::shelf::{Shelf, Shown, Sitter};
 use rise_core::CoreError;
 use rise_visual::{Changes, Size, Subject, Visual};
 
@@ -138,6 +145,55 @@ pub unsafe extern "C" fn rise_visual_read(
             write_out(out_height, height, "out_height")
         }
     })
+}
+
+/// The file of a picture of a visualiser, which is drawn if it has not been. `None` when its preset
+/// could not be downloaded.
+pub(crate) async fn picture_file(
+    client: &Client,
+    shelf: Shelf,
+    shown: Shown,
+) -> Result<Option<PathBuf>, Failure> {
+    // A few at a time, as each mostly waits for its shaders. The graphics card is also busy with the
+    // visualiser that plays.
+    static DRAWING: OnceLock<Slots> = OnceLock::new();
+    if let Some(kept) = shelf.kept_picture(&shown) {
+        return Ok(Some(kept));
+    }
+    if let Shown::Online { url, file_name } = &shown {
+        client.preset_file(&shelf, url, file_name).await;
+    }
+    let Some(sitter) = shelf.sitter(&shown) else {
+        return Ok(None);
+    };
+    let count = || std::thread::available_parallelism().map_or(1, |all| all.get() - 1);
+    let slots = DRAWING.get_or_init(|| Slots::new(count().clamp(1, 4)));
+    let slot = slots.take().await;
+    if let Some(kept) = shelf.kept_picture(&shown) {
+        return Ok(Some(kept));
+    }
+    let drawn = aside(move || {
+        // Kept until it is drawn, also when nobody waits for it any more.
+        let _slot = slot;
+        let jpeg = draw(&sitter)?;
+        let kept = shelf.keep_picture(&shown, &jpeg);
+        kept.map_err(|error| error.to_string())
+    });
+    let drawn = drawn.await;
+    let drawn = drawn.unwrap_or_else(|| Err("the picture could not be drawn".to_owned()));
+    drawn.map(Some).map_err(Failure::Unreadable)
+}
+
+fn draw(sitter: &Sitter) -> Result<Vec<u8>, String> {
+    let preset = sitter.preset.as_ref();
+    let picture = rise_visual::picture(&Subject {
+        effect: sitter.effect.clone(),
+        preset: preset.map_or_else(String::new, |path| path.to_string_lossy().into_owned()),
+        style: sitter.style,
+        ..Subject::default()
+    })?;
+    let file = jpeg(&picture.pixels, picture.width, picture.height);
+    file.ok_or_else(|| "the picture could not be kept".to_owned())
 }
 
 /// Draws what a visualiser looks like, off the screen and to made-up music. It takes a second or so.

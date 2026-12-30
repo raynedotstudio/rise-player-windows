@@ -137,6 +137,10 @@ impl FfiError {
         }
     }
 
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(RiseStatus::InvalidArgument, message)
     }

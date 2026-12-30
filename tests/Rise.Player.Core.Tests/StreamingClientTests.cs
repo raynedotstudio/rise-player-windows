@@ -125,6 +125,46 @@ public sealed class StreamingClientTests
     }
 
     [TestMethod]
+    public async Task SongsOfAnItem_AreKnownForItsFiles()
+    {
+        using var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell);
+        var file = new SongsEntry([@"C:\Music\a.mp3"], "Söng", "Band", "Record", null, TimeSpan.FromSeconds(2), IsVideo: false);
+
+        var known = client.KnownSongs(library: null, file)!;
+        Assert.AreEqual(new PlaylistSong(@"C:\Music\a.mp3", "Söng", "Band", "Record", null, 2000), known.Single());
+        var found = await client.SongsOfAsync(library: null, file, all: true);
+        CollectionAssert.AreEqual(known, found.Songs);
+        Assert.IsNull(found.Problem);
+
+        // What is behind a link is not known until its service was asked.
+        var link = file with { Paths = ["https://music.apple.com/gb/album/record/1"] };
+        Assert.IsNull(client.KnownSongs(library: null, link));
+        shell.Answer = (_, _) => Json(404, "");
+        found = await client.SongsOfAsync(library: null, link, all: true);
+        Assert.AreEqual(0, found.Songs.Length);
+        Assert.AreEqual("service", found.Problem!.Kind);
+        Assert.AreEqual(link.Paths[0], found.Problem.Link);
+        Assert.IsNotNull(found.Problem.Problem);
+    }
+
+    [TestMethod]
+    public async Task Pictures_GiveTheirColours()
+    {
+        Directory.CreateDirectory(folder);
+        using var client = new StreamingClient(folder, Path.Combine(folder, "cache"), shell);
+        var none = new Uri(Path.Combine(folder, "none.png"));
+
+        Assert.AreEqual(0x202020, await client.PictureColourAsync(none, forPage: true));
+        Assert.IsNull(await client.PictureColourAsync(none, forPage: false));
+        Assert.IsNull(await client.VideoStillAsync(Path.Combine(folder, "none.mp4"), folder));
+        client.ForgetStills();
+        shell.Answer = (_, _) => Json(404, "");
+        Assert.IsNull(await client.ArtistHeroAsync("Nobody", null, null, 640));
+        Assert.IsNull(await client.AlbumHeroAsync("Nothing", "Nobody", null, null, null));
+        Assert.IsNull(await client.FirstMovingAlbumAsync([new("Nothing", "Nobody", IsVideo: false)], null, 640));
+    }
+
+    [TestMethod]
     public async Task Question_ReadsTheAnswerOfARequestTheShellMade()
     {
         shell.Answer = async (_, _) =>
@@ -213,8 +253,6 @@ public sealed class StreamingClientTests
         Assert.IsNull(catalog.FindAlbum(Array.Empty<string>(), "Other", "Sky Artist"));
         Assert.AreEqual("Sky Artist", catalog.LeadArtist((string[])["applemusic://song/i.1"], "Sky Artist"));
         Assert.IsNull(catalog.LeadArtist((string[])["missing"], "Nobody"));
-        Assert.IsTrue(catalog.HasArtist("sky artist"));
-        Assert.IsFalse(catalog.HasArtist("Nobody"));
         using var settings = Rise.Library.Native.RiseSettings.Open(Path.Combine(folder, "taste.json"), out _);
         var rain = new NamedSong("applemusic://song/i.2", "Rain Song", "Sky Artist");
         var cloud = new NamedSong("applemusic://song/i.1", "Cloud Song", "Sky Artist");
@@ -319,8 +357,19 @@ public sealed class StreamingClientTests
         shell.Answer = (_, _) => Json(404, "");
         using var client = NewClient();
         var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            client.InstallExtensionAsync(new ExtensionHostDto(folder, 1), "https://e.example/a.rmpx"));
+            client.InstallExtensionAsync(new ExtensionHostDto(folder), "https://e.example/a.rmpx"));
         Assert.AreEqual("The extension could not be downloaded.", failure.Message);
+    }
+
+    [TestMethod]
+    public async Task WaitingForADisc_EndsWhenItIsCancelled()
+    {
+        using var client = NewClient();
+        using var stop = new CancellationTokenSource();
+        var waiting = InsertedDiscs.WaitAsync(client, isVideo: true, stop.Token);
+        Assert.IsFalse(waiting.IsCompleted);
+        stop.Cancel();
+        Assert.IsNull(await waiting);
     }
 
     [TestMethod]

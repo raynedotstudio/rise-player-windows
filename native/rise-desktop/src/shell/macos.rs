@@ -12,8 +12,19 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
     start("open", &[path.as_os_str()])
 }
 
+pub fn open_link(address: &str) -> io::Result<()> {
+    start("open", &[address.as_ref()])
+}
+
 pub fn open(path: &Path) -> io::Result<()> {
     start("open", &[path.as_os_str()])
+}
+
+pub fn can_open_link(address: &str, _scheme: &str) -> bool {
+    NSURL::URLWithString(&NSString::from_str(address)).is_some_and(|link| {
+        let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&link);
+        app.is_some()
+    })
 }
 
 /// Runs lines of AppleScript with the path as what they are given, never as a part of them.

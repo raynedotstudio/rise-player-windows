@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
@@ -14,7 +13,6 @@ using Rise.App.Player.Controls;
 using Rise.App.Player.Helpers;
 using Rise.App.Player.Services;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.System;
 
 namespace Rise.App.Player;
@@ -518,10 +516,7 @@ public sealed partial class QueueView : UserControl
         ViewModel.Run(async () =>
         {
             var items = await data.GetStorageItemsAsync();
-            var paths = items.SelectMany(item => item is StorageFolder folder
-                ? DiscAddress.InFolder(folder.Path) is { } disc ? [disc] : Directory.EnumerateFiles(folder.Path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Order(StringComparer.CurrentCultureIgnoreCase)
-                : Enumerable.Repeat(item.Path, 1)).ToList();
-            ViewModel.AddFilesToQueue(paths);
+            ViewModel.AddFilesToQueue(await DroppedFiles.ToQueueAsync(items.Select(item => item.Path)));
         });
     }
 

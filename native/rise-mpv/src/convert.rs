@@ -2,13 +2,110 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use rise_core::text::same_ignoring_case;
 use serde::Deserialize;
 
 use crate::{stream, Event, Mpv, MpvError};
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// As an extension asks for one. The format is one that `rise_core::convert` offers.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConvertRequest {
+    pub source_path: String,
+    pub destination_path: String,
+    pub profile: ConvertProfile,
+    pub quality_percent: u32,
+    pub deinterlace: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ConvertProfile {
+    pub container_format: String,
+    pub audio_codec: String,
+    pub video_codec: Option<String>,
+    pub is_video_output: bool,
+    pub is_lossless: bool,
+}
+
+impl From<ConvertRequest> for Conversion {
+    fn from(request: ConvertRequest) -> Self {
+        let profile = request.profile;
+        Self {
+            source: request.source_path,
+            destination: request.destination_path,
+            container: profile.container_format,
+            audio_codec: profile.audio_codec,
+            video_codec: profile.video_codec.filter(|_| profile.is_video_output),
+            is_lossless: profile.is_lossless,
+            quality: request.quality_percent,
+            kbps: 0,
+            deinterlace: request.deinterlace,
+        }
+    }
+}
+
+/// The conversions there are, by what they convert, and whether each is to stop.
+static JOBS: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+fn jobs() -> MutexGuard<'static, Vec<(String, Arc<AtomicBool>)>> {
+    JOBS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A conversion that [`stop_converting`] can stop, from when this is made.
+#[derive(Debug)]
+pub struct ConversionJob {
+    conversion: Conversion,
+    is_stopped: Arc<AtomicBool>,
+}
+
+impl ConversionJob {
+    pub fn new(conversion: Conversion) -> Self {
+        let is_stopped = Arc::default();
+        jobs().push((conversion.source.clone(), Arc::clone(&is_stopped)));
+        Self {
+            conversion,
+            is_stopped,
+        }
+    }
+
+    /// As [`Conversion::run`].
+    pub fn run(
+        &self,
+        library: &Path,
+        mut progress: impl FnMut(f64) -> bool,
+    ) -> Result<(), ConvertError> {
+        if self.is_stopped() {
+            return Err(ConvertError::Cancelled);
+        }
+        let tell = |percent| progress(percent) && !self.is_stopped();
+        self.conversion.run(library, tell)
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.is_stopped.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for ConversionJob {
+    fn drop(&mut self) {
+        jobs().retain(|(_, job)| !Arc::ptr_eq(job, &self.is_stopped));
+    }
+}
+
+/// Stops the conversions of `source`. Does nothing when there are none.
+pub fn stop_converting(source: &str) {
+    for (path, is_stopped) in jobs().iter() {
+        if same_ignoring_case(path, source) {
+            is_stopped.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Conversion {
     /// What mpv opens.
     pub source: String,
@@ -17,17 +114,12 @@ pub struct Conversion {
     pub container: String,
     pub audio_codec: String,
     /// Left out, only the sound is written.
-    #[serde(default)]
     pub video_codec: Option<String>,
-    #[serde(default)]
     pub is_lossless: bool,
     /// From 0 to 100.
-    #[serde(default)]
     pub quality: u32,
     /// Of the sound; 0 goes by `quality`.
-    #[serde(default)]
     pub kbps: u32,
-    #[serde(default)]
     pub deinterlace: bool,
 }
 
@@ -162,6 +254,47 @@ mod tests {
     fn value(conversion: &Conversion, name: &str) -> Option<String> {
         let options = conversion.options("out");
         options.into_iter().find(|(n, _)| *n == name).map(|o| o.1)
+    }
+
+    #[test]
+    fn a_request_says_what_is_written() {
+        let read = |json: &str| {
+            Conversion::from(serde_json::from_str::<ConvertRequest>(json).expect("json"))
+        };
+        let film = read(
+            r#"{"sourcePath":"a.avi","destinationPath":"a.mp4","qualityPercent":75,"deinterlace":true,
+                "profile":{"name":"x","extension":".mp4","containerFormat":"mp4","videoCodec":"libx264",
+                           "audioCodec":"aac","isVideoOutput":true,"isLossless":false}}"#,
+        );
+        assert_eq!(
+            (film.source.as_str(), film.destination.as_str()),
+            ("a.avi", "a.mp4")
+        );
+        assert_eq!(film.options("out"), conversion().options("out"));
+        let sound =
+            read(r#"{"sourcePath":"a","profile":{"videoCodec":"libx264","isLossless":true}}"#);
+        assert!(sound.video_codec.is_none() && sound.is_lossless);
+    }
+
+    #[test]
+    fn a_conversion_is_stopped_by_what_it_converts() {
+        let job = |source: &str| {
+            ConversionJob::new(Conversion {
+                source: source.into(),
+                ..conversion()
+            })
+        };
+        let (first, other) = (job("C:/stop me.flac"), job("C:/other.flac"));
+        stop_converting("c:/Stop me.flac");
+        assert!(first.is_stopped() && !other.is_stopped());
+        // It never gets to look for mpv.
+        let stopped = first.run(Path::new("none"), |_| true);
+        assert_eq!(stopped, Err(ConvertError::Cancelled));
+        drop(first);
+        assert!(
+            !job("C:/stop me.flac").is_stopped(),
+            "a new one is not stopped"
+        );
     }
 
     #[test]

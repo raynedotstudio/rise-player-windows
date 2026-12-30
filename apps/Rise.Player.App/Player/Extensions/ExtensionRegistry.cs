@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Extensions;
 
@@ -85,9 +86,7 @@ internal static class ExtensionRegistry
     internal static async Task<bool> OpenLinkAsync(string request)
     {
         var result = await InvokeFirst(request);
-        if (result is not { ValueKind: JsonValueKind.String } uri || uri.GetString() is not { } link) return false;
-        var launched = await Windows.System.Launcher.LaunchUriAsync(new Uri(link));
-        return launched;
+        return result is { ValueKind: JsonValueKind.String } link && RiseDesktop.OpenLink(link.GetString()!);
     }
 
     // True when at least one loaded extension declares a sidebar, so the player can offer it. The view itself may be created later.

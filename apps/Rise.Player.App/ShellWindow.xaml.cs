@@ -197,7 +197,7 @@ public sealed partial class ShellWindow : Window
         }
         if (!ViewModel.IsPlaying || pausedByMinimising) return;
         var when = PlayerSettingsStore.Instance.Choice(SettingKey.PlayerPauseMinimised);
-        if (when != "Always" && !(when == "Video" && ViewModel.Properties?.IsVideo == true)) return;
+        if (!WindowRules.PausesMinimised(when, ViewModel.Properties?.IsVideo == true)) return;
         pausedByMinimising = true;
         ViewModel.TogglePauseCommand.Execute(null);
     }
@@ -250,9 +250,7 @@ public sealed partial class ShellWindow : Window
     private void OnCopyNoticeClick(object sender, RoutedEventArgs args)
     {
         if (((FrameworkElement)sender).Tag is not NoticeItem notice) return;
-        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        package.SetText(notice.CopyText);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        _ = ShareService.CopyTextAsync(notice.CopyText);
     }
 
     private void OnNoticeActionClick(object sender, RoutedEventArgs args)
@@ -474,19 +472,20 @@ public sealed partial class ShellWindow : Window
 
     private void UpdateNotificationBanner()
     {
-        var hasError = !string.IsNullOrWhiteSpace(ViewModel.Error);
-        var hasStatus = !string.IsNullOrWhiteSpace(ViewModel.StatusMessage);
-        var needsRestart = ViewModel.RestartPending;
+        var resumeMs = ViewModel.ResumeOfferMs;
+        var shown = WindowRules.Notices(new(!string.IsNullOrWhiteSpace(ViewModel.Error), !string.IsNullOrWhiteSpace(ViewModel.StatusMessage),
+            ViewModel.RestartPending, resumeMs > 0, noticeReading is not null, Math.Max(0, PlayerSettingsStore.Instance.NoticeTimeoutSeconds)));
+        bool Has(NoticeKind kind) => shown.Any(notice => notice.Kind == kind);
 
         var brushCritical = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "SystemFillColorCriticalBrush");
         var brushPrimary = LibraryHubController.ThemeBrush(WindowLayout.ActualTheme, "TextFillColorPrimaryBrush");
 
-        noticeError = hasError
+        noticeError = Has(NoticeKind.Error)
             ? new NoticeItem(Strings.Get("Ui_Error_Title.Text"), ViewModel.Error, "\uE783", brushCritical, isError: true)
             : null;
 
         noticeStatus = null;
-        if (hasStatus)
+        if (Has(NoticeKind.Status))
         {
             var extension = ViewModel.IsExtensionNotice;
             noticeStatus = new NoticeItem(
@@ -499,21 +498,22 @@ public sealed partial class ShellWindow : Window
                 image: extension ? Rise.App.Player.Extensions.ExtensionIcons.FromPath(ViewModel.ExtensionNoticeIconPath) : null);
         }
 
-        noticeRestart = needsRestart && !hasError
+        noticeRestart = Has(NoticeKind.Restart)
             ? new NoticeItem(Strings.Get("Ui_Notice.Text"), Strings.Get("Settings_Language_RestartButton.Content"), "\uE72C", brushPrimary, NoticeAction.Restart, showTitle: false)
             : null;
 
-        var resumeMs = ViewModel.ResumeOfferMs;
-        noticeResume = resumeMs > 0 && !hasError
+        noticeResume = Has(NoticeKind.Resume)
             ? new NoticeItem(Strings.Get("Ui_Notice.Text"), Strings.Format("Ui_Resume_Body.Text", FormatResumeTime(resumeMs)), "\uE768", brushPrimary, NoticeAction.Resume, showTitle: false)
             : null;
 
-        var items = new List<NoticeItem>();
-        if (noticeError != null) items.Add(noticeError);
-        if (noticeStatus != null) items.Add(noticeStatus);
-        if (noticeRestart != null) items.Add(noticeRestart);
-        if (noticeResume != null) items.Add(noticeResume);
-        if (noticeReading != null) items.Add(noticeReading);
+        var items = shown.Select(notice => notice.Kind switch
+        {
+            NoticeKind.Error => noticeError,
+            NoticeKind.Status => noticeStatus,
+            NoticeKind.Restart => noticeRestart,
+            NoticeKind.Resume => noticeResume,
+            _ => noticeReading,
+        }).OfType<NoticeItem>().ToList();
 
         if (items.Count == 0)
         {
@@ -524,17 +524,10 @@ public sealed partial class ShellWindow : Window
             return;
         }
 
-        // Errors and restart prompts stay until closed; the timeout applies to the rest.
-        var timeoutSeconds = PlayerSettingsStore.Instance.NoticeTimeoutSeconds;
-        foreach (var item in items)
+        foreach (var (item, notice) in items.Zip(shown))
         {
-            if (item.IsWorking)
-            {
-                item.ShowProgress = Visibility.Visible;
-                continue;
-            }
-            item.ShowProgress = timeoutSeconds > 0 && !item.IsError && !ReferenceEquals(item, noticeRestart) ? Visibility.Visible : Visibility.Collapsed;
-            item.Progress = 0;
+            item.ShowProgress = item.IsWorking || notice.IsTimed ? Visibility.Visible : Visibility.Collapsed;
+            if (!item.IsWorking) item.Progress = 0;
         }
 
         NotificationList.ItemsSource = items;
@@ -583,10 +576,9 @@ public sealed partial class ShellWindow : Window
         _ = dialog.ShowInAppThemeAsync();
     });
 
-    private async void OnAppUpdateOpenClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    private void OnAppUpdateOpenClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
-        if (updates.AppUpdateUrl is null) return;
-        await ErrorDialog.Guard(WindowLayout.XamlRoot, () => Windows.System.Launcher.LaunchUriAsync(new Uri(updates.AppUpdateUrl)).AsTask());
+        if (updates.AppUpdateUrl is { } page) RiseDesktop.OpenLink(page);
     }
 
     private void OnExtensionUpdatesAvailable(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
@@ -1386,29 +1378,18 @@ public sealed partial class ShellWindow : Window
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            var mode = PlayerSettingsStore.Instance.AutoResize;
-            if (mode == "never")
-                return;
-            if (mode == "launch")
-            {
-                if (!launchResizeAvailable)
-                    return;
-                launchResizeAvailable = false;
-            }
+            var when = PlayerSettingsStore.Instance.AutoResize;
+            var isFirst = launchResizeAvailable;
+            if (when == "launch") launchResizeAvailable = false;
             if (ViewModel.IsFullScreen || AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped)
                 return;
 
             var chromeHeight = AppWindow.Size.Height - AppWindow.ClientSize.Height;
             var chromeWidth = AppWindow.Size.Width - AppWindow.ClientSize.Width;
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-            var maxWidth = work.Width - chromeWidth;
-            var maxHeight = work.Height - chromeHeight;
-
-            double scale = Math.Min(1.0, Math.Min((double)maxWidth / size.Width, (double)maxHeight / size.Height));
-            int targetWidth = Math.Max(360, (int)Math.Round(size.Width * scale));
-            int targetHeight = Math.Max(300, (int)Math.Round(size.Height * scale));
-
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(targetWidth + chromeWidth, targetHeight + chromeHeight));
+            if (WindowRules.SizeForVideo(when, isFirst, new(size.Width, size.Height),
+                new(work.Width, work.Height), new(chromeWidth, chromeHeight)) is { } fit)
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(fit.Width, fit.Height));
         });
     }
 

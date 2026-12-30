@@ -32,7 +32,20 @@ public sealed record DesktopUse(long? IdleMs, bool IsInFront);
 /// <summary>An event for a calendar app. Moments are Unix milliseconds.</summary>
 public sealed record CalendarOccasion(string Id, string Name, string Place, long StartsAt, long? EndsAt);
 
-internal sealed record DesktopEventDto(string Event, DesktopKey? Command, uint Look, CastDevicesSeen? Seen, PlaceAccess? Access);
+/// <summary>What is in the file manager's menu of a media file.</summary>
+/// <param name="Program">The program that does it.</param>
+/// <param name="Icon">An icon file.</param>
+/// <param name="IsInstalled">The extension that does all of this is there, and turned on.</param>
+public sealed record FileMenuPlan(string Program, string Icon, bool IsInstalled, bool IsShown, bool ShowsProperties, bool ShowsConvert);
+
+public sealed record FilesToShare(string[] Files, string Title);
+
+/// <summary>What the buttons on the taskbar are called.</summary>
+public sealed record TaskbarLabels(string Previous, string Play, string Pause, string Next);
+
+public sealed record TaskbarPlaying(bool IsPlaying, bool HasMedia);
+
+internal sealed record DesktopEventDto(string Event, DesktopKey? Command, uint Look, CastDevicesSeen? Seen, PlaceAccess? Access, long Window);
 
 /// <summary>
 /// The player's part in the desktop: media keys, casting, where the computer is, the file manager. What it does on each
@@ -46,6 +59,9 @@ public static class RiseDesktop
 
     /// <summary>A media key was pressed. Raised on any thread, as are the others.</summary>
     public static event Action<DesktopKey>? KeyPressed;
+
+    /// <summary>A button of a window on the taskbar was pressed. Raised on the thread of that window.</summary>
+    public static event Action<nint, DesktopKey>? ButtonPressed;
 
     /// <summary>What a look for devices has found by now, with the number of that look.</summary>
     public static event Action<uint, CastDevicesSeen>? DevicesSeen;
@@ -63,6 +79,14 @@ public static class RiseDesktop
     public static void ShowState(DesktopPlayState state) => Do("keys.show", new RiseArguments().Add("state", state, Json.DesktopPlayState));
 
     public static void ShowSong(DesktopSong song, byte[]? cover) => Do("keys.describe", new RiseArguments().Add("song", song, Json.DesktopSong), cover);
+
+    // The buttons of a window on the taskbar, for the thread of the window
+    /// <summary>Gives a window its buttons, which are first seen once there is something to play.</summary>
+    public static void OpenTaskbar(nint window, TaskbarLabels labels) => Do("taskbar.open", Of(window).Add("labels", labels, Json.TaskbarLabels));
+
+    public static void ShowOnTaskbar(nint window, TaskbarPlaying playing) => Do("taskbar.show", Of(window).Add("playing", playing, Json.TaskbarPlaying));
+
+    public static void CloseTaskbar(nint window) => Do("taskbar.close", Of(window));
 
     // Casting
     public static uint LookForDevices() => Ask("casting.look", null, Json.UInt32);
@@ -117,12 +141,28 @@ public static class RiseDesktop
     public static string CalendarFile(CalendarOccasion occasion) =>
         Ask("calendar.file", new RiseArguments().Add("occasion", occasion, Json.CalendarOccasion).Add("now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), Json.String)!;
 
+    // The clipboard
+    public static void CopyText(string text) => Do("clipboard.text", new RiseArguments().Add("text", text));
+
+    /// <summary>Copies the picture in a PNG file, which can be deleted after this.</summary>
+    public static void CopyPicture(string path) => Do("clipboard.picture", At(path));
+
     // The file manager, and other apps
+    /// <summary>What of some files can be shared, and what to call it: without a title, the name of the first.</summary>
+    public static FilesToShare ToShare(IEnumerable<string> paths, string title) =>
+        Ask("shell.toShare", new RiseArguments().Add("paths", paths.ToArray(), Json.StringArray).Add("title", title), Json.FilesToShare)!;
+
     public static void Reveal(string path) => Do("shell.reveal", At(path));
 
     public static void OpenFolder(string path) => Do("shell.openFolder", At(path));
 
     public static void OpenFile(string path) => Do("shell.open", At(path));
+
+    /// <summary>Opens a page in the browser, or an address of another app's in that app. False when nothing opens it, and for a file.</summary>
+    public static bool OpenLink(string address) => Ask("shell.openLink", new RiseArguments().Add("address", address), Json.Boolean);
+
+    /// <summary>Whether something is there to open a link like this one.</summary>
+    public static bool CanOpenLink(string address) => Ask("shell.canOpenLink", new RiseArguments().Add("address", address), Json.Boolean);
 
     public static void OpenWith(string path) => Do("shell.openWith", At(path));
 
@@ -130,12 +170,33 @@ public static class RiseDesktop
 
     public static string? DefaultApp(string path) => Ask("shell.defaultApp", At(path), Json.String);
 
+    /// <summary>Starts a program with an option and a file.</summary>
+    public static void Start(string program, string option, string path) =>
+        Do("shell.start", At(path).Add("program", program).Add("option", option));
+
+    // The menu of files and discs in the file manager
+    /// <summary>Puts the menu on every kind of media file, or takes it away.</summary>
+    public static void RegisterFileMenu(FileMenuPlan menu) => Do("fileMenu.register", new RiseArguments().Add("menu", menu, Json.FileMenuPlan));
+
+    /// <summary>Has discs offer to be played with a program.</summary>
+    public static void RegisterDiscs(string program) => Do("fileMenu.registerDiscs", new RiseArguments().Add("program", program));
+
+    /// <summary>Answers the file manager, which started the program to ask what is in the menu, until it has asked nothing for a while.</summary>
+    public static void ServeFileMenu(FileMenuPlan menu) => Do("fileMenu.serve", new RiseArguments().Add("menu", menu, Json.FileMenuPlan));
+
+    // The separate equaliser app, which may be in the folder of the player
+    public static bool HasEqualiser(string folder) => Ask("equaliser.isThere", new RiseArguments().Add("folder", folder), Json.Boolean);
+
+    public static void OpenEqualiser(string folder) => Do("equaliser.open", new RiseArguments().Add("folder", folder));
+
     // Use of the computer, and its memory
     public static DesktopUse Use => Ask("use", null, Json.DesktopUse)!;
 
     public static void GiveBackHeaps() => Do("memory.giveBackHeaps");
 
     public static void GiveBackPages() => Do("memory.giveBackPages");
+
+    private static RiseArguments Of(nint window) => new RiseArguments().Add("window", (long)window);
 
     private static RiseArguments At(string path) => new RiseArguments().Add("path", path);
 
@@ -154,6 +215,7 @@ public static class RiseDesktop
             switch (happened.Event)
             {
                 case "key" when happened.Command is { } key: KeyPressed?.Invoke(key); break;
+                case "button" when happened.Command is { } key: ButtonPressed?.Invoke((nint)happened.Window, key); break;
                 case "casting" when happened.Seen is { } seen: DevicesSeen?.Invoke(happened.Look, seen); break;
                 case "placeAccess": PlaceAccessChanged?.Invoke(); break;
                 case "placeAnswer" when happened.Access is { } access: PlaceAnswered?.Invoke(access); break;
@@ -186,7 +248,11 @@ public static class RiseDesktop
 [JsonSerializable(typeof(DesktopPlayState))]
 [JsonSerializable(typeof(DesktopSong))]
 [JsonSerializable(typeof(DesktopUse))]
+[JsonSerializable(typeof(FileMenuPlan))]
+[JsonSerializable(typeof(FilesToShare))]
 [JsonSerializable(typeof(PlaceAccess))]
+[JsonSerializable(typeof(TaskbarLabels))]
+[JsonSerializable(typeof(TaskbarPlaying))]
 internal sealed partial class DesktopJson : JsonSerializerContext;
 
 internal sealed class DesktopNames<T>() : JsonStringEnumConverter<T>(JsonNamingPolicy.CamelCase) where T : struct, Enum;

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -46,13 +46,16 @@ pub fn safe_file_name(text: &str) -> Option<String> {
 
 /// A name for something made from a file, such as its cover. It changes when the file does.
 pub fn media_key(path: &str) -> CoreResult<String> {
-    // Ticks of 100 ns since the year 1, as in the names released versions made.
-    const UNIX_EPOCH_TICKS: u128 = 621_355_968_000_000_000;
     let written = fs::metadata(path).and_then(|file| file.modified());
     let written = written.map_err(|e| CoreError::io(path, e))?;
-    let since = written.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let ticks = UNIX_EPOCH_TICKS + since.as_nanos() / 100;
-    Ok(name_for(&format!("{path}|{ticks}")))
+    Ok(name_for(&format!("{path}|{}", ticks_of(written))))
+}
+
+/// A time in ticks of 100 ns since the year 1, as in the names released versions made.
+pub(crate) fn ticks_of(time: SystemTime) -> u128 {
+    const UNIX_EPOCH_TICKS: u128 = 621_355_968_000_000_000;
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    UNIX_EPOCH_TICKS + since.as_nanos() / 100
 }
 
 /// Keeps a picture in a folder under a key, and gives its file.

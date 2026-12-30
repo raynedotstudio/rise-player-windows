@@ -29,6 +29,21 @@ public sealed record InsertedDiscs(string? AudioCd, string? Video, bool HasDrive
 {
     /// <summary>Looks in all drives, which can wait for a disc to spin up.</summary>
     public static InsertedDiscs Find() => Ask("cd.inserted", new RiseArguments(), Json.InsertedDiscs)!;
+
+    /// <summary>
+    /// Waits for a disc to be put in, and gives what <see cref="Video"/> or <see cref="AudioCd"/> would. Null when it is cancelled.
+    /// </summary>
+    public static async Task<string?> WaitAsync(StreamingClient client, bool isVideo, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await client.AskAsync("waitForDisc", new RiseArguments().Add("isVideo", isVideo), Json.String, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
 }
 
 public sealed record CdLookupTrack(string Title, string Artist);

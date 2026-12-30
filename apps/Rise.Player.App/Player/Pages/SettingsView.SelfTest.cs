@@ -67,7 +67,7 @@ public sealed partial class SettingsView
                 Check("SoundProfile=BassBoost", ViewModel.SoundProfile == SoundProfile.BassBoost);
             }
 
-            if (ShellContextMenuRegistrar.IsAmmInstalled())
+            if (FileMenu.IsAmmInstalled())
             {
                 ShowPage(SettingsPage.Library);
                 var lib = LibraryPage;

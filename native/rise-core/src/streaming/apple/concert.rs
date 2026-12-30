@@ -192,6 +192,12 @@ fn upcoming(root: Node<'_>) -> Vec<UpcomingConcert> {
         .collect()
 }
 
+/// A link to a web page. Nothing else on a concert's page is worth opening.
+fn web_page(link: Node<'_>) -> Option<String> {
+    let page = url::Url::parse(link.filled("url")?).ok()?;
+    (page.scheme() == "https").then(|| page.into())
+}
+
 fn owned(text: Option<&str>) -> Option<String> {
     text.map(str::to_owned)
 }
@@ -230,7 +236,7 @@ fn read_buttons(item: Node<'_>, concert: &mut Concert) {
 fn read_shop(name: &str, segue: Node<'_>) -> Option<TicketShop> {
     Some(TicketShop {
         name: name.to_owned(),
-        url: owned(segue.filled("url"))?,
+        url: web_page(segue)?,
     })
 }
 
@@ -248,7 +254,7 @@ fn read_row(row: Node<'_>, concert: &mut Concert) {
         "openExternalURLAction" => {
             concert.venue = row.text("title").to_owned();
             concert.city = row.text("subtitle").to_owned();
-            concert.map_url = owned(segue.filled("url"));
+            concert.map_url = web_page(segue);
         }
         _ => {}
     }

@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::spec::{SHORTCUTS, SHORTCUT_PRESET};
@@ -104,6 +104,44 @@ pub struct KeyUse {
     pub is_usable: bool,
     /// The action that has it now.
     pub owner: Option<&'static str>,
+}
+
+/// The key of a menu item that an extension added.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExtensionKey {
+    pub key: String,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+/// Which of the extensions' keys was pressed. They come before the player's own, and have no Alt.
+pub fn extension_with(pressed: &str, keys: &[Option<ExtensionKey>]) -> Option<usize> {
+    let mut held: Vec<&str> = pressed.split('+').collect();
+    let pressed = held.pop()?;
+    let is_it = |own: &ExtensionKey| {
+        held.contains(&"Ctrl") == own.ctrl
+            && held.contains(&"Shift") == own.shift
+            && !held.contains(&"Alt")
+            && plain_name(&own.key).eq_ignore_ascii_case(pressed)
+    };
+    keys.iter().position(|own| own.as_ref().is_some_and(is_it))
+}
+
+/// Extensions can also use the names Windows has for keys.
+fn plain_name(key: &str) -> String {
+    let key = key.trim();
+    let lower = key.to_ascii_lowercase();
+    let digit = |prefix: &str| lower.strip_prefix(prefix).filter(|rest| rest.len() == 1);
+    if let Some(digit) = digit("numberpad") {
+        format!("NumPad{digit}")
+    } else if let Some(digit) = digit("number") {
+        digit.to_owned()
+    } else if lower == "back" {
+        "Backspace".to_owned()
+    } else {
+        key.to_owned()
+    }
 }
 
 fn is_key(name: &str) -> bool {
@@ -236,8 +274,45 @@ impl<'a> Shortcuts<'a> {
         for (_, other) in all.iter_mut().enumerate().filter(|(i, _)| *i != place) {
             other.keys.retain(|key| !given.contains(key));
         }
+        let before = [SHORTCUT_PRESET, SHORTCUTS].map(|key| settings.get(key));
         settings.set(SHORTCUTS, &Value::from(format(&all)))?;
-        settings.set(SHORTCUT_PRESET, &Value::from("Custom"))
+        settings.set(SHORTCUT_PRESET, &Value::from("Custom"))?;
+        settings.shortcuts_before = Some(before);
+        Ok(())
+    }
+
+    /// Takes back the last change. That also brings back the listener's own keys which a change to the
+    /// default ones replaced.
+    pub fn undo(&self) -> CoreResult<()> {
+        let mut settings = lock(self.0);
+        if let Some([preset, own]) = settings.shortcuts_before.take() {
+            settings.set(SHORTCUTS, &own)?;
+            settings.set(SHORTCUT_PRESET, &preset)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the listener's own keys are used, and not the default ones.
+    pub fn is_custom(&self) -> bool {
+        lock(self.0).get(SHORTCUT_PRESET) == "Custom"
+    }
+
+    pub fn use_custom(&self, is_custom: bool) -> CoreResult<()> {
+        if is_custom == self.is_custom() {
+            return Ok(());
+        }
+        let mut settings = lock(self.0);
+        settings.shortcuts_before = None;
+        let preset = if is_custom { "Custom" } else { "Default" };
+        settings.set(SHORTCUT_PRESET, &Value::from(preset))
+    }
+
+    /// Goes back to the default keys, and forgets the listener's own.
+    pub fn reset_all(&self) -> CoreResult<()> {
+        let mut settings = lock(self.0);
+        settings.shortcuts_before = None;
+        settings.remove(SHORTCUT_PRESET)?;
+        settings.remove(SHORTCUTS)
     }
 
     /// Gives an action a key, in the place of `instead_of` when it has that one. The action that
@@ -293,6 +368,60 @@ mod tests {
             "", "Ctrl", "Ctrl+", "Escape", "Tab", "e", "F25", "F01", "Win+E", "Alt+F4", "10",
         ] {
             assert_eq!(canonical(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_change_can_be_taken_back() {
+        let folder = std::env::temp_dir().join(format!("rise-undo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let (store, _) = Store::open(&folder.join("settings.json")).expect("settings");
+        let settings = Mutex::new(store);
+        let shortcuts = Shortcuts::new(&settings);
+        let has = |key: &str| shortcuts.use_of(key).owner == Some("next");
+
+        shortcuts.undo().expect("nothing to do");
+        shortcuts.give("next", "F2", None).expect("given");
+        assert!(has("F2") && shortcuts.is_custom());
+        // The default keys, one change to them, and back: its own keys are there again.
+        shortcuts.use_custom(false).expect("default");
+        assert!(!has("F2"));
+        shortcuts.give("next", "F3", None).expect("given");
+        assert!(has("F3") && !has("F2"));
+        shortcuts.undo().expect("undone");
+        assert!(!has("F3") && !shortcuts.is_custom());
+        shortcuts.use_custom(true).expect("custom");
+        assert!(has("F2"));
+        shortcuts.undo().expect("nothing to do");
+        assert!(has("F2"));
+        shortcuts.reset_all().expect("reset");
+        shortcuts.use_custom(true).expect("custom");
+        assert!(!has("F2"));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn an_extension_has_its_own_keys() {
+        let key = |key: &str, ctrl, shift| {
+            Some(ExtensionKey {
+                key: key.to_owned(),
+                ctrl,
+                shift,
+            })
+        };
+        let keys = [
+            None,
+            key("i", true, false),
+            key("Number1", false, true),
+            key("Escape", false, false),
+        ];
+        let with = |pressed| extension_with(pressed, &keys);
+        assert_eq!(with("Ctrl+I"), Some(1));
+        assert_eq!(with("Shift+1"), Some(2));
+        assert_eq!(with("Escape"), Some(3));
+        for none in ["I", "Ctrl+Shift+I", "Ctrl+Alt+I", "1", ""] {
+            assert_eq!(with(none), None, "{none}");
         }
     }
 

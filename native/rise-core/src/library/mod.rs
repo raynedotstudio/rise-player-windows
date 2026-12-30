@@ -3,6 +3,7 @@
 
 mod artists;
 mod copies;
+pub mod groups;
 pub mod hub;
 mod index;
 pub mod search;

@@ -35,7 +35,7 @@ internal static class CustomAspectFlyout
             var value = box.Text.Trim();
             if (value.Length == 0) return;
             var action = new AdvancedPlaybackAction("Video adjustments", "Action_Aspect_Custom", "\uE799",
-                "set video-aspect-override " + value, PlaybackRequirement.Video);
+                PlaybackAction.AspectCommand(value), PlaybackRequirement.Video, value);
             model.RunAdvancedActionCommand.Execute(action);
             flyout.Hide();
         };

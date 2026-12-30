@@ -38,6 +38,8 @@ pub enum Opened {
 pub struct Store {
     path: PathBuf,
     values: BTreeMap<String, Value>,
+    /// What the shortcuts were before their last change: the preset, and the listener's own.
+    pub(super) shortcuts_before: Option<[Value; 2]>,
 }
 
 impl Store {
@@ -63,6 +65,7 @@ impl Store {
             Self {
                 path: path.to_owned(),
                 values,
+                shortcuts_before: None,
             },
             opened,
         ))

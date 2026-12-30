@@ -27,8 +27,25 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
     start("xdg-open", &[path.as_os_str()])
 }
 
+pub fn open_link(address: &str) -> io::Result<()> {
+    start("xdg-open", &[address.as_ref()])
+}
+
 pub fn open(path: &Path) -> io::Result<()> {
     start("xdg-open", &[path.as_os_str()])
+}
+
+/// A browser need not be known to the desktop to be found.
+pub fn can_open_link(_address: &str, scheme: &str) -> bool {
+    let kind = format!("x-scheme-handler/{scheme}");
+    matches!(scheme, "http" | "https")
+        || ask_mime(&["query".as_ref(), "default".as_ref(), kind.as_ref()]).is_some()
+}
+
+fn ask_mime(arguments: &[&std::ffi::OsStr]) -> Option<String> {
+    let answer = Command::new("xdg-mime").args(arguments).output().ok()?;
+    let text = String::from_utf8(answer.stdout).ok()?;
+    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
 }
 
 /// The desktop portal has the dialog.
@@ -55,13 +72,8 @@ pub fn properties(path: &Path, _window: isize) -> io::Result<()> {
 }
 
 pub fn default_app(path: &Path, _ending: &str) -> Option<String> {
-    let ask = |arguments: &[&std::ffi::OsStr]| {
-        let answer = Command::new("xdg-mime").args(arguments).output().ok()?;
-        let text = String::from_utf8(answer.stdout).ok()?;
-        Some(text.trim().to_owned()).filter(|text| !text.is_empty())
-    };
-    let kind = ask(&["query".as_ref(), "filetype".as_ref(), path.as_os_str()])?;
-    let entry = ask(&["query".as_ref(), "default".as_ref(), kind.as_ref()])?;
+    let kind = ask_mime(&["query".as_ref(), "filetype".as_ref(), path.as_os_str()])?;
+    let entry = ask_mime(&["query".as_ref(), "default".as_ref(), kind.as_ref()])?;
     let text = data_folders()
         .iter()
         .find_map(|folder| fs::read_to_string(folder.join("applications").join(&entry)).ok())?;

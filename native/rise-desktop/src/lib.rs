@@ -4,11 +4,15 @@
 
 pub mod calendar;
 pub mod casting;
+pub mod clipboard;
+pub mod equaliser;
+pub mod file_menu;
 pub mod idle;
 pub mod keys;
 pub mod memory;
 pub mod place;
 pub mod shell;
+pub mod taskbar;
 
 #[cfg(windows)]
 fn said(error: &windows::core::Error) -> String {

@@ -250,6 +250,19 @@ impl<T: Clone + Send + 'static, E: Clone + Send + 'static> Lookups<T, E> {
     }
 }
 
+/// Does what keeps the processor or a disk busy on a thread of its own, which goes on to the end even
+/// when nobody waits for it any more. `None` when it panicked.
+pub async fn aside<T>(work: impl FnOnce() -> T + Send + 'static) -> Option<T>
+where
+    T: Clone + Send + 'static,
+{
+    let shared = Shared::<Option<T>>::empty();
+    let promise = Promise(Arc::clone(&shared));
+    // Without a thread the promise is dropped, which answers too.
+    let _ = std::thread::Builder::new().spawn(move || promise.0.finish(Some(work())));
+    shared.get().await
+}
+
 /// Lets a limited number of tasks through at the same time; the rest wait their turn.
 #[derive(Debug)]
 pub struct Slots(Mutex<(usize, Vec<Waker>)>);

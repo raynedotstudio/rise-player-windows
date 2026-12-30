@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -70,8 +71,8 @@ public sealed partial class StreamingProviderHomeView : UserControl
         return item;
     }
 
-    private async void OnLocationSettingsClick(object sender, RoutedEventArgs e) =>
-        await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-location"));
+    private void OnLocationSettingsClick(object sender, RoutedEventArgs e) =>
+        RiseDesktop.OpenLink("ms-settings:privacy-location");
 
     private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {

@@ -11,16 +11,21 @@ public sealed record ImportedPlugins(string[] Imported, string[] Rejected);
 /// <summary>Files the player keeps, named and written the same way on every platform.</summary>
 public static class CoreFiles
 {
-    /// <summary>A name for something made from a media file, such as its cover. It changes when the file does.</summary>
-    public static string MediaKey(string path) => Ask("files.mediaKey", With("path", path), Json.String)!;
+    /// <summary>A name for the bytes of something: the same ones always have the same.</summary>
+    public static string NameFor(ReadOnlySpan<byte> bytes) => RiseCall.Invoke("files.nameFor", null, bytes, Json.String)!;
+
+    /// <summary>
+    /// The cover of a media file, from the file or a picture beside it, kept in a folder; null when it has none.
+    /// </summary>
+    public static string? CoverOf(string path, string folder) => Ask("media.cover", With("path", path).Add("folder", folder), Json.String);
+
+    /// <summary>A name for what is kept of a disc. Without an id it goes by the drive and the album.</summary>
+    public static string DiscKey(string discId, string device, string album) =>
+        Ask("cd.key", With("discId", discId).Add("device", device).Add("album", album), Json.String)!;
 
     /// <summary>Keeps a picture in a folder under a key, and gives its file. Nobody ever reads one half written.</summary>
     public static string KeepPicture(string folder, string key, ReadOnlySpan<byte> picture) =>
         RiseCall.Invoke("files.keepPicture", With("folder", folder).Add("key", key), picture, Json.String)!;
-
-    /// <summary>Deletes the pictures used longest ago until those left take up no more than so many bytes.</summary>
-    public static long TrimPictures(string folder, long most) =>
-        Ask("files.trimPictures", With("folder", folder).Add("most", most, Json.Int64), Json.Int64);
 
     /// <summary>
     /// Moves files to the recycle bin, from which they can still be taken back. Gives those that have none or are refused

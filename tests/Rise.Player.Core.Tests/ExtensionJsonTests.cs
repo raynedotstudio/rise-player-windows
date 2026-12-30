@@ -36,7 +36,10 @@ public sealed class ExtensionJsonTests
             var song = Path.Combine(folder, "song.mp3");
             await File.WriteAllBytesAsync(song, []);
             await File.WriteAllTextAsync(Path.ChangeExtension(song, ".lrc"), "[00:12.00]Line \"one\"\n[00:15.50]Line two\n");
-            var sheet = await new LyricsCore(new Host(folder)).ReadAsync(song);
+            var core = new LyricsCore(new Host(folder));
+            var own = await core.ReadAsync(new Song(song, "Song", "", ""), core.Settings);
+            Assert.IsFalse(own.LooksFurther, "it has timed lyrics of its own");
+            var sheet = own.Sheet;
             Assert.IsTrue(sheet.IsTimed);
             Assert.AreEqual("Line \"one\"\nLine two", sheet.Text);
             var lines = sheet.Rows.Where(row => row.Kind == LyricRowKind.Line).ToArray();
@@ -65,7 +68,9 @@ public sealed class ExtensionJsonTests
             Assert.AreEqual(-250, given.GetProperty("syncOffsetMs").GetInt32());
             Assert.IsTrue(given.GetProperty("embed").GetBoolean());
             Assert.IsTrue(given.GetProperty("wordSync").GetBoolean());
-            Assert.AreEqual(15, given.EnumerateObject().Count());
+            // The weight is also given as a number, which is not kept.
+            Assert.AreEqual(700, given.GetProperty("weight").GetInt32());
+            Assert.AreEqual(16, given.EnumerateObject().Count());
 
             await host.Handlers["lyrics.settings.set"](JsonDocument.Parse("""{ "fontSize": 18 }""").RootElement);
             using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "settings.json")));
@@ -110,7 +115,14 @@ public sealed class ExtensionJsonTests
         public void Subscribe(string name, Action<JsonElement?> callback) { }
         public void Raise(string name, JsonElement? payload = null) => throw new NotSupportedException();
         public void AttachView(string slot, object content) => throw new NotSupportedException();
-        public object? Take(string name) => null;
+        public object? Take(string name) => name switch
+        {
+            "core.now" => new Func<string, JsonElement, string, JsonElement?>((method, args, body) =>
+                RiseCall.Invoke(method, RiseArguments.Of(args), Encoding.UTF8.GetBytes(body), CoreJson.Default.JsonElement)),
+            "core.lyricsClock" => ValueTuple.Create<Action<double, bool>, Action<double>, Action<long[]>, Func<double, (double, int, bool)>>(
+                (_, _) => { }, _ => { }, _ => { }, _ => default),
+            _ => null,
+        };
         public void AddMenuItem(ExtensionMenuItem item) => throw new NotSupportedException();
     }
 }

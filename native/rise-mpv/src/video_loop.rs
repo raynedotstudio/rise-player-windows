@@ -3,12 +3,12 @@
 
 use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::ptr::NonNull;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rise_core::playback::wav::Source;
 
+use crate::render::Renderer;
 use crate::stream::StreamInfo;
 use crate::{Event, Mpv, MpvError};
 
@@ -18,18 +18,6 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// How often it is asked whether the video is over while no frame comes.
 const LOOK_AGAIN_AFTER: Duration = Duration::from_millis(20);
 
-const PARAM_API_TYPE: c_int = 1;
-const PARAM_NEXT_FRAME_INFO: c_int = 11;
-const PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
-const PARAM_SW_SIZE: c_int = 17;
-const PARAM_SW_FORMAT: c_int = 18;
-const PARAM_SW_STRIDE: c_int = 19;
-const PARAM_SW_POINTER: c_int = 20;
-const UPDATE_FRAME: u64 = 1;
-/// The frame is the one before, drawn again.
-const FRAME_REDRAW: u64 = 2;
-const FRAME_REPEAT: u64 = 4;
-
 static LIBRARY: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Says where the libmpv is that looping videos are read with. Without this it is the system's.
@@ -37,7 +25,7 @@ pub fn use_library(path: &Path) {
     *LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_owned());
 }
 
-fn library() -> PathBuf {
+pub(crate) fn library() -> PathBuf {
     let known = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
     known.clone().unwrap_or_else(|| {
         let name = if cfg!(windows) {
@@ -49,61 +37,6 @@ fn library() -> PathBuf {
         };
         name.into()
     })
-}
-
-/// An `mpv_render_param`.
-#[repr(C)]
-struct Param {
-    kind: c_int,
-    data: *mut c_void,
-}
-
-impl Param {
-    const END: Self = Self {
-        kind: 0,
-        data: std::ptr::null_mut(),
-    };
-
-    fn new<T>(kind: c_int, data: *const T) -> Self {
-        Self {
-            kind,
-            data: data.cast_mut().cast(),
-        }
-    }
-}
-
-/// An `mpv_render_frame_info`.
-#[repr(C)]
-#[derive(Default)]
-struct FrameInfo {
-    flags: u64,
-    target_time: i64,
-}
-
-type Context = *mut c_void;
-
-struct RenderApi {
-    create: unsafe extern "C" fn(*mut Context, *mut c_void, *mut Param) -> c_int,
-    set_update_callback:
-        unsafe extern "C" fn(Context, Option<unsafe extern "C" fn(*mut c_void)>, *mut c_void),
-    update: unsafe extern "C" fn(Context) -> u64,
-    get_info: unsafe extern "C" fn(Context, Param) -> c_int,
-    render: unsafe extern "C" fn(Context, *mut Param) -> c_int,
-    free: unsafe extern "C" fn(Context),
-}
-
-/// Set when mpv has something to draw.
-#[derive(Default)]
-struct Signal {
-    is_set: Mutex<bool>,
-    changed: Condvar,
-}
-
-unsafe extern "C" fn on_update(signal: *mut c_void) {
-    // SAFETY: the signal outlives the context that calls this.
-    let signal = unsafe { &*signal.cast::<Signal>() };
-    *signal.is_set.lock().unwrap_or_else(PoisonError::into_inner) = true;
-    signal.changed.notify_one();
 }
 
 /// The file, which is in memory.
@@ -137,18 +70,13 @@ unsafe extern "C" fn open_file(data: *mut c_void, _: *mut c_char, info: *mut Str
 
 /// An open looping video.
 pub struct VideoLoop {
-    context: NonNull<c_void>,
-    api: RenderApi,
-    signal: Box<Signal>,
+    renderer: Renderer,
     size: (u32, u32),
     has_started: bool,
-    // After the context is freed, mpv is destroyed, and then what it reads.
+    // After what draws is gone, mpv is destroyed, and then what it reads.
     mpv: Mpv,
-    _file: Box<Arc<[u8]>>,
+    _file: Option<Box<Arc<[u8]>>>,
 }
-
-// SAFETY: the render functions may be called from any thread, one at a time, which `&mut` sees to.
-unsafe impl Send for VideoLoop {}
 
 impl std::fmt::Debug for VideoLoop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -162,12 +90,38 @@ fn failed(why: &str) -> MpvError {
 }
 
 impl VideoLoop {
-    /// Opens a video file, which is copied. Blocks while it is examined.
-    pub fn open(data: &[u8]) -> Result<Self, MpvError> {
-        Self::open_with(&library(), data)
+    /// Opens a video file, which is copied. Its pictures are given with at most so many pixels along
+    /// the longer side. Blocks while it is examined.
+    pub fn open(data: &[u8], most: u32) -> Result<Self, MpvError> {
+        let mut video = Self::open_with(&library(), data)?;
+        video.size = fitted(video.size, most);
+        Ok(video)
+    }
+
+    /// The same for one that is somewhere on the internet, which is fetched again for each round.
+    pub fn open_address(address: &str, most: u32) -> Result<Self, MpvError> {
+        let mut video = Self::start(&library(), address, None, None)?;
+        video.size = fitted(video.size, most);
+        Ok(video)
     }
 
     fn open_with(library: &Path, data: &[u8]) -> Result<Self, MpvError> {
+        let file: Box<Arc<[u8]>> = Box::new(data.into());
+        Self::start(library, "riseloop://video", None, Some(file))
+    }
+
+    /// Opens a video where it is, at a place such as `10%`.
+    pub(crate) fn open_at(library: &Path, video: &str, place: &str) -> Result<Self, MpvError> {
+        Self::start(library, video, Some(place), None)
+    }
+
+    /// `file` is what the address of a video in memory stands for.
+    fn start(
+        library: &Path,
+        address: &str,
+        place: Option<&str>,
+        file: Option<Box<Arc<[u8]>>>,
+    ) -> Result<Self, MpvError> {
         let options = [
             ("vo", "libmpv"),
             ("config", "no"),
@@ -184,38 +138,23 @@ impl VideoLoop {
             // A frame comes when it is asked for, not when it is due.
             ("untimed", "yes"),
             ("osd-level", "0"),
+            ("start", place.unwrap_or("none")),
         ];
         let optional = [("load-scripts", "no"), ("ytdl", "no"), ("osc", "no")];
         let mpv = Mpv::new(library, &options, &optional)?;
-        let api = mpv.render_api()?;
-        let file: Box<Arc<[u8]>> = Box::new(data.into());
-        mpv.protocol(c"riseloop", (&raw const *file).cast_mut().cast(), open_file)?;
+        if let Some(file) = &file {
+            let file: *const Arc<[u8]> = &**file;
+            mpv.protocol(c"riseloop", file.cast_mut().cast(), open_file)?;
+        }
 
-        let mut context = std::ptr::null_mut();
-        let mut params = [Param::new(PARAM_API_TYPE, c"sw".as_ptr()), Param::END];
-        // SAFETY: the parameters are ended, and outlive the call.
-        mpv.check(unsafe { (api.create)(&mut context, mpv.raw_handle(), params.as_mut_ptr()) })?;
-        let context =
-            NonNull::new(context).ok_or_else(|| failed("there is nothing to draw with"))?;
         let mut video = Self {
-            context,
-            api,
-            signal: Box::default(),
+            renderer: Renderer::in_memory(&mpv, Arc::default())?,
             size: (0, 0),
             has_started: false,
             mpv,
             _file: file,
         };
-        let signal: *const Signal = &*video.signal;
-        // SAFETY: the signal has a place of its own, and is dropped after the context.
-        unsafe {
-            (video.api.set_update_callback)(
-                video.context.as_ptr(),
-                Some(on_update),
-                signal.cast_mut().cast(),
-            );
-        }
-        video.mpv.command(&["loadfile", "riseloop://video"])?;
+        video.mpv.command(&["loadfile", address])?;
         video.size = video.wait_for_size()?;
         Ok(video)
     }
@@ -247,10 +186,6 @@ impl VideoLoop {
     /// Draws the next frame into `pixels` as tightly packed opaque BGRA, and gives when it is due,
     /// in milliseconds from the start. After the last frame comes the first again.
     pub fn next(&mut self, pixels: &mut [u8]) -> Result<i64, MpvError> {
-        let bytes = self.size.0 as usize * self.size.1 as usize * 4;
-        let pixels = pixels
-            .get_mut(..bytes)
-            .ok_or_else(|| failed("there is too little room for a frame"))?;
         let until = Instant::now() + PATIENCE;
         let mut is_asked = !self.has_started;
         while Instant::now() < until {
@@ -260,8 +195,8 @@ impl VideoLoop {
             }
             if self.wait_for_frame() {
                 // mpv may have the frame it is at drawn once more before it goes on.
-                let is_new = self.is_new_frame();
-                self.draw(pixels)?;
+                let is_new = self.renderer.is_new_frame();
+                self.renderer.draw_into(pixels, self.size)?;
                 if is_new {
                     self.has_started = true;
                     return Ok(self.time());
@@ -293,74 +228,19 @@ impl VideoLoop {
 
     /// Whether there is a new frame now, after a short wait.
     fn wait_for_frame(&self) -> bool {
-        let is_set = self.signal.is_set.lock();
-        let is_set = is_set.unwrap_or_else(PoisonError::into_inner);
-        let waited = self
-            .signal
-            .changed
-            .wait_timeout_while(is_set, LOOK_AGAIN_AFTER, |is_set| !*is_set);
-        *waited.unwrap_or_else(PoisonError::into_inner).0 = false;
-        // SAFETY: the context is alive.
-        unsafe { (self.api.update)(self.context.as_ptr()) & UPDATE_FRAME != 0 }
-    }
-
-    fn is_new_frame(&self) -> bool {
-        let mut info = FrameInfo::default();
-        let param = Param::new(PARAM_NEXT_FRAME_INFO, &raw mut info);
-        // SAFETY: the context is alive, and the place for the answer outlives the call.
-        let code = unsafe { (self.api.get_info)(self.context.as_ptr(), param) };
-        code >= 0 && info.flags & (FRAME_REDRAW | FRAME_REPEAT) == 0
-    }
-
-    fn draw(&self, pixels: &mut [u8]) -> Result<(), MpvError> {
-        let size = [self.size.0 as c_int, self.size.1 as c_int];
-        let stride = self.size.0 as usize * 4;
-        let do_not_wait: c_int = 0;
-        let mut params = [
-            Param::new(PARAM_SW_SIZE, size.as_ptr()),
-            Param::new(PARAM_SW_FORMAT, c"bgr0".as_ptr()),
-            Param::new(PARAM_SW_STRIDE, &stride),
-            Param::new(PARAM_SW_POINTER, pixels.as_mut_ptr()),
-            Param::new(PARAM_BLOCK_FOR_TARGET_TIME, &do_not_wait),
-            Param::END,
-        ];
-        // SAFETY: the parameters are ended and outlive the call, and there is room for the frame.
-        let code = unsafe { (self.api.render)(self.context.as_ptr(), params.as_mut_ptr()) };
-        self.mpv.check(code)?;
-        // The fourth byte is whatever it was.
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel[3] = 0xFF;
-        }
-        Ok(())
+        self.renderer.signal().wait(LOOK_AGAIN_AFTER);
+        self.renderer.has_frame()
     }
 }
 
-impl Drop for VideoLoop {
-    fn drop(&mut self) {
-        // SAFETY: the context is freed once, before the player it belongs to.
-        unsafe { (self.api.free)(self.context.as_ptr()) };
+/// The size at which the longer side is at most so long.
+fn fitted((width, height): (u32, u32), most: u32) -> (u32, u32) {
+    let longer = width.max(height).max(1);
+    if longer <= most {
+        return (width, height);
     }
-}
-
-impl Mpv {
-    fn render_api(&self) -> Result<RenderApi, MpvError> {
-        macro_rules! symbol {
-            ($name:literal) => {
-                // SAFETY: the symbol is libmpv's, and the type matches its prototype in
-                // <mpv/render.h>. It stays loaded for as long as this player.
-                *unsafe { self.api._library.get(concat!($name, "\0").as_bytes()) }
-                    .map_err(|error| MpvError::Load(error.to_string()))?
-            };
-        }
-        Ok(RenderApi {
-            create: symbol!("mpv_render_context_create"),
-            set_update_callback: symbol!("mpv_render_context_set_update_callback"),
-            update: symbol!("mpv_render_context_update"),
-            get_info: symbol!("mpv_render_context_get_info"),
-            render: symbol!("mpv_render_context_render"),
-            free: symbol!("mpv_render_context_free"),
-        })
-    }
+    let side = |side: u32| (u64::from(side) * u64::from(most) / u64::from(longer)).max(1) as u32;
+    (side(width), side(height))
 }
 
 #[cfg(test)]
@@ -393,6 +273,22 @@ mod tests {
             assert_eq!(round(), first);
         }
         assert!(video.next(&mut [0; 16]).is_err());
+    }
+
+    #[test]
+    fn large_videos_are_made_to_fit() {
+        assert_eq!(fitted((1280, 720), 1280), (1280, 720));
+        assert_eq!(fitted((1080, 1920), 960), (540, 960));
+        assert_eq!(fitted((4000, 1), 100), (100, 1));
+        let Some(library) = crate::stream::tests::library() else {
+            return;
+        };
+        let film = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/five-greys.mp4");
+        let mut video = VideoLoop::start(&library, film, None, None).expect("a video");
+        video.size = fitted(video.size, 32);
+        let mut pixels = vec![0; 32 * 24 * 4];
+        assert_eq!(video.next(&mut pixels), Ok(0));
+        assert!(video.next(&mut pixels[4..]).is_err());
     }
 
     /// Plays a file twice when `RISE_TEST_LOOP` names one.

@@ -7,10 +7,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 
+use rise_core::media::formats;
 use rise_desktop::casting::{self, Look, Seen};
 use rise_desktop::keys::{Command, Keys};
 use rise_desktop::place::{self, Access, Point};
-use rise_desktop::{calendar, idle, memory, shell};
+use rise_desktop::{calendar, clipboard, equaliser, file_menu, idle, memory, shell, taskbar};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -18,7 +19,7 @@ use crate::abi::{guard, json_buffer, lock, FfiError, FfiResult, RiseBuffer, Rise
 use crate::call::Args;
 
 /// Told what happens on the desktop, on any thread: `event` is a JSON object, valid during the
-/// call, whose `event` is `key`, `casting`, `placeAccess` or `placeAnswer`.
+/// call, whose `event` is `key`, `button`, `casting`, `placeAccess` or `placeAnswer`.
 pub type RiseDesktopEvents = extern "C" fn(context: *mut c_void, event: *const c_char);
 
 #[derive(Clone, Copy)]
@@ -37,10 +38,22 @@ static LISTENER: RwLock<Option<Listener>> = RwLock::new(None);
 #[derive(Serialize)]
 #[serde(tag = "event", rename_all = "camelCase")]
 enum Happened<'a> {
-    Key { command: Command },
-    Casting { look: u32, seen: &'a Seen },
+    Key {
+        command: Command,
+    },
+    /// Of a window on the taskbar.
+    Button {
+        command: Command,
+        window: isize,
+    },
+    Casting {
+        look: u32,
+        seen: &'a Seen,
+    },
     PlaceAccess,
-    PlaceAnswer { access: Access },
+    PlaceAnswer {
+        access: Access,
+    },
 }
 
 fn tell(what: &Happened<'_>) {
@@ -120,6 +133,47 @@ pub(crate) fn call(method: &str, a: &Args, body: &[u8]) -> FfiResult<RiseBuffer>
             nothing()
         }
 
+        // The buttons of a window on the taskbar. These have to be called on the thread of the window.
+        "desktop.taskbar.open" => {
+            let window = a.get("window")?;
+            let pressed = Box::new(move |command| tell(&Happened::Button { command, window }));
+            taskbar::open(window, a.get("labels")?, pressed).map_err(failed)?;
+            nothing()
+        }
+        "desktop.taskbar.show" => {
+            taskbar::show(a.get("window")?, a.get("playing")?);
+            nothing()
+        }
+        "desktop.taskbar.close" => {
+            taskbar::close(a.get("window")?);
+            nothing()
+        }
+
+        // The menu of files and discs in the file manager.
+        "desktop.fileMenu.register" => {
+            let menu = a.get("menu")?;
+            file_menu::register(&menu, formats::MEDIA_EXTENSIONS).map_err(failed)?;
+            nothing()
+        }
+        "desktop.fileMenu.registerDiscs" => {
+            file_menu::register_discs(a.text("program")?).map_err(failed)?;
+            nothing()
+        }
+        // Returns once the file manager has asked nothing for a while.
+        "desktop.fileMenu.serve" => {
+            file_menu::serve(a.get("menu")?, formats::is_media_file).map_err(failed)?;
+            nothing()
+        }
+
+        // The separate equaliser app. `folder` is where the player is.
+        "desktop.equaliser.isThere" => {
+            json_buffer(&equaliser::is_there(Path::new(a.text("folder")?)))
+        }
+        "desktop.equaliser.open" => {
+            equaliser::open(Path::new(a.text("folder")?)).map_err(failed)?;
+            nothing()
+        }
+
         // Other devices to play on.
         "desktop.casting.look" => {
             static NUMBER: AtomicU32 = AtomicU32::new(1);
@@ -169,9 +223,25 @@ pub(crate) fn call(method: &str, a: &Args, body: &[u8]) -> FfiResult<RiseBuffer>
         }
 
         // The file manager, and other apps.
+        "desktop.clipboard.text" => done(clipboard::copy_text(a.text("text")?)),
+        "desktop.clipboard.picture" => done(clipboard::copy_picture(path(a)?)),
+        // What of some files can be shared, and what to call it: `{files, title}`.
+        "desktop.shell.toShare" => json_buffer(&shell::to_share(
+            &a.get::<Vec<_>>("paths")?,
+            a.text("title")?,
+        )),
+        // Starts a program with an option and a file.
+        "desktop.shell.start" => {
+            let (program, path) = (Path::new(a.text("program")?), Path::new(a.text("path")?));
+            shell::start_program(program, &[a.text("option")?.as_ref(), path.as_os_str()])
+                .map_err(failed)?;
+            nothing()
+        }
         "desktop.shell.reveal" => done(shell::reveal(path(a)?)),
         "desktop.shell.openFolder" => done(shell::open_folder(path(a)?)),
         "desktop.shell.open" => done(shell::open(path(a)?)),
+        "desktop.shell.openLink" => json_buffer(&shell::open_link(a.text("address")?)),
+        "desktop.shell.canOpenLink" => json_buffer(&shell::can_open_link(a.text("address")?)),
         "desktop.shell.openWith" => done(shell::open_with(path(a)?)),
         "desktop.shell.properties" => done(shell::properties(path(a)?, a.get("window")?)),
         "desktop.shell.defaultApp" => json_buffer(&shell::default_app(path(a)?)),

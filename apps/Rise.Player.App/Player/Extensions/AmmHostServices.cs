@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
-using System.Threading;
 using System.Linq;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
@@ -15,8 +13,6 @@ namespace Rise.App.Player.Extensions;
 // Payload and result shapes are JSON, so no extension type is needed here.
 internal static class PlayerHostServices
 {
-    private static readonly ConcurrentDictionary<string, CancellationTokenSource> ConvertCancels = new(StringComparer.OrdinalIgnoreCase);
-
     internal static void Register()
     {
         var services = ExtensionHost.Services;
@@ -91,7 +87,7 @@ internal static class PlayerHostServices
         services["host.convert"] = ConvertAsync;
         services["host.convertCancel"] = payload =>
         {
-            if (ConvertCancels.TryGetValue(Str(payload, "sourcePath"), out var cts)) cts.Cancel();
+            RiseConverter.Stop(Str(payload, "sourcePath"));
             return Task.FromResult<JsonElement?>(null);
         };
     }
@@ -108,28 +104,8 @@ internal static class PlayerHostServices
     private static async Task<JsonElement?> ConvertAsync(JsonElement? payload)
     {
         var sourcePath = Str(payload, "sourcePath");
-        var profile = Get(payload, "profile");
-        var conversion = new RiseConversion(sourcePath, Str(payload, "destinationPath"),
-            Str(profile, "containerFormat"), Str(profile, "audioCodec"),
-            Bool(profile, "isVideoOutput") ? Str(profile, "videoCodec") : null,
-            Bool(profile, "isLossless"), Int(payload, "qualityPercent"), Deinterlace: Bool(payload, "deinterlace"));
-
-        using var cts = new CancellationTokenSource();
-        ConvertCancels[sourcePath] = cts;
-        try
-        {
-            IProgress<double> progress = new Progress<double>(percent => PublishProgress(sourcePath, percent));
-            await MediaConverter.ConvertAsync(conversion, progress.Report, cts.Token);
-            return Json(true);
-        }
-        catch (OperationCanceledException)
-        {
-            return Json(false);
-        }
-        finally
-        {
-            ConvertCancels.TryRemove(sourcePath, out _);
-        }
+        IProgress<double> progress = new Progress<double>(percent => PublishProgress(sourcePath, percent));
+        return Json(await RiseConverter.ConvertAsync(MpvNative.RuntimePath, payload?.GetRawText() ?? "{}", progress.Report));
     }
 
     private static void PublishProgress(string sourcePath, double percent) =>
@@ -148,12 +124,6 @@ internal static class PlayerHostServices
         Get(payload, path) is { ValueKind: JsonValueKind.Array } array
             ? array.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? "").ToArray()
             : [];
-
-    private static bool Bool(JsonElement? payload, params string[] path) =>
-        Get(payload, path) is { ValueKind: JsonValueKind.True };
-
-    private static int Int(JsonElement? payload, params string[] path) =>
-        Get(payload, path) is { } v && v.TryGetInt32(out var i) ? i : 0;
 
     private static JsonElement? Get(JsonElement? payload, params string[] path)
     {

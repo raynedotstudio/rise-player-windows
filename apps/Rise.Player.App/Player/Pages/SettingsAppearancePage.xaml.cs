@@ -155,7 +155,7 @@ public sealed partial class SettingsAppearancePage : UserControl
     private void FillFonts()
     {
         var chosen = PlayerSettingsStore.Instance.Choice(SettingKey.AppFont);
-        var families = FontPicker.InstalledFamilies();
+        var families = InstalledFonts.Families;
         // One that has since been uninstalled stays listed, or the box would claim the default.
         if (chosen.Length > 0 && !families.Contains(chosen, StringComparer.OrdinalIgnoreCase)) families = families.Prepend(chosen);
         FontPicker.Fill(AppFontCombo, Strings.Get("Settings_AppFont_Default.Text"), families, chosen);

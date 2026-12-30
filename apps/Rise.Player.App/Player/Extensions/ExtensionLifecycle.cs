@@ -28,7 +28,7 @@ internal static class ExtensionLifecycle
     {
         _ = Task.Run(() =>
         {
-            try { ShellContextMenuRegistrar.Register(); }
+            try { FileMenu.Register(); }
             catch (Exception ex) { ExtensionLoader.ReportFailure(ex); }
         });
     }

@@ -49,26 +49,37 @@ internal abstract class ServicePlaybackService :
         ObjectDisposedException.ThrowIf(disposed, this);
         var opened = await Player.OpenAsync(path);
         return opened.Problem is { } problem
-            ? throw Describe(problem, opened.Detail)
+            ? throw FailureOf(problem, opened)
             : new MediaProperties(path, opened.Title, opened.Artist, opened.Album, 0, service) { IsStream = true };
     }
 
     // A song that is StreamingPlaybackUnavailableException is played from another source instead.
-    private Exception Describe(ServicePlayerProblem problem, string detail) => problem switch
+    private Exception FailureOf(ServicePlayerProblem problem, ServicePlayerOpened opened)
     {
-        ServicePlayerProblem.NotSupported => new NotSupportedException($"This is not a song {service} can play."),
-        ServicePlayerProblem.NotStarted => new TimeoutException($"{service} did not start. Check your connection and try again."),
-        ServicePlayerProblem.SignIn => new InvalidOperationException(
-            $"{service} needs you to sign in again before it can play full songs. Open Settings > Streaming services and sign in to {service}."),
+        var words = Describe(problem, opened.Detail);
+        if (opened.PlaysElsewhere) return new StreamingPlaybackUnavailableException(words);
+        return problem switch
+        {
+            ServicePlayerProblem.NotSupported => new NotSupportedException(words),
+            ServicePlayerProblem.NotStarted or ServicePlayerProblem.TooSlow => new TimeoutException(words),
+            _ => new InvalidOperationException(words),
+        };
+    }
+
+    private string Describe(ServicePlayerProblem problem, string detail) => problem switch
+    {
+        ServicePlayerProblem.NotSupported => $"This is not a song {service} can play.",
+        ServicePlayerProblem.NotStarted => $"{service} did not start. Check your connection and try again.",
+        ServicePlayerProblem.SignIn =>
+            $"{service} needs you to sign in again before it can play full songs. Open Settings > Streaming services and sign in to {service}.",
         ServicePlayerProblem.TooSlow => TooSlow(detail),
-        ServicePlayerProblem.StationFailed => new InvalidOperationException($"{service} could not play this station: {detail}"),
-        ServicePlayerProblem.SongFailed => new StreamingPlaybackUnavailableException($"{service} couldn't play this song{SongDetail(detail)}"),
-        ServicePlayerProblem.Unavailable => new StreamingPlaybackUnavailableException(detail),
-        _ => new InvalidOperationException($"The {service} player could not be opened: {detail}"),
+        ServicePlayerProblem.StationFailed => $"{service} could not play this station: {detail}",
+        ServicePlayerProblem.SongFailed => $"{service} couldn't play this song{SongDetail(detail)}",
+        ServicePlayerProblem.Unavailable => detail,
+        _ => $"The {service} player could not be opened: {detail}",
     };
 
-    protected virtual Exception TooSlow(string kind) =>
-        new TimeoutException($"{service} took too long to start this {kind}. Check your connection and try again.");
+    protected virtual string TooSlow(string kind) => $"{service} took too long to start this {kind}. Check your connection and try again.";
 
     // Apple's reasons are error codes, which tell a listener nothing. They are in the log.
     protected virtual string SongDetail(string detail) => ".";
@@ -179,6 +190,5 @@ internal sealed class SpotifyPlaybackService : ServicePlaybackService, IContinuo
 
     protected override string SongDetail(string detail) => $": {detail}";
 
-    protected override Exception TooSlow(string kind) =>
-        new StreamingPlaybackUnavailableException("Spotify took too long to start this song.");
+    protected override string TooSlow(string kind) => "Spotify took too long to start this song.";
 }

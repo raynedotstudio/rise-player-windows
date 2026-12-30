@@ -12,6 +12,7 @@ use crate::error::CoreResult;
 use crate::lyrics::credits::{Credits, People, Section};
 use crate::lyrics::musicbrainz::{self, Song};
 use crate::lyrics::services::{self, Found, Service, UnisonAnswer};
+use crate::lyrics::settings::Settings;
 use crate::lyrics::{file, Sheet};
 use crate::tasks::{first_with_answer, lock, Asked, Slots};
 use crate::text::{case_key, is_blank};
@@ -96,6 +97,19 @@ impl Client {
         let mut sheet = Sheet::of(&found.lines);
         sheet.credit = found.credit;
         sheet.synced_text = found.synced_text;
+        Some(sheet)
+    }
+
+    /// A song's lyrics from the services the listener wants asked. Those with times are also written
+    /// into its file, if that is wanted, which nobody waits for.
+    pub async fn find_lyrics(&self, song: LyricsQuestion, settings: Settings) -> Option<Sheet> {
+        let path = song.path.clone();
+        let sheet = self.online_lyrics(song, &settings.services()).await?;
+        if settings.embed && !sheet.synced_text.is_empty() {
+            let lrc = sheet.synced_text.clone();
+            // They are shown all the same when the file cannot be written.
+            std::thread::spawn(move || file::embed(&path, &lrc));
+        }
         Some(sheet)
     }
 

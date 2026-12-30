@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,25 +29,9 @@ public sealed partial class ConvertViewModel : ObservableObject
         SourceName = Path.GetFileName(sourcePath);
         IsVideo = isVideo;
 
-        Profiles = isVideo
-            ? new ConvertProfile[]
-            {
-                new(ResourceStrings.Get("Convert_Profile_Video_H264_Aac_Mp4"), ".mp4", "mp4", "libx264", "aac", true, false),
-                new(ResourceStrings.Get("Convert_Profile_Video_H264_Mp3_Mp4"), ".mp4", "mp4", "libx264", "libmp3lame", true, false),
-                new(ResourceStrings.Get("Convert_Profile_Video_Vp9_Opus_Webm"), ".webm", "webm", "libvpx-vp9", "libopus", true, false),
-                new(ResourceStrings.Get("Convert_Profile_Video_H264_Aac_Mkv"), ".mkv", "matroska", "libx264", "aac", true, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Mp3"), ".mp3", "mp3", "", "libmp3lame", false, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Flac"), ".flac", "flac", "", "flac", false, true)
-            }
-            : new ConvertProfile[]
-            {
-                new(ResourceStrings.Get("Convert_Profile_Audio_Mp3"), ".mp3", "mp3", "", "libmp3lame", false, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Aac_M4a"), ".m4a", "mp4", "", "aac", false, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Flac"), ".flac", "flac", "", "flac", false, true),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Ogg_Vorbis"), ".ogg", "ogg", "", "libvorbis", false, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Opus"), ".opus", "opus", "", "libopus", false, false),
-                new(ResourceStrings.Get("Convert_Profile_Audio_Wav_Pcm"), ".wav", "wav", "", "pcm_s16le", false, true)
-            };
+        Profiles = host.Tags.Core.Choices(isVideo).Select(choice => new ConvertProfile(
+            ResourceStrings.Get("Convert_Profile_" + choice.Name), choice.Extension, choice.ContainerFormat,
+            choice.VideoCodec, choice.AudioCodec, choice.IsVideoOutput, choice.IsLossless)).ToArray();
 
         SelectedProfile = Profiles[0];
         UpdateDestinationForProfile();
@@ -101,11 +86,10 @@ public sealed partial class ConvertViewModel : ObservableObject
     {
         get
         {
-            if (convertStopwatch == null || ProgressValue < 2.0 || convertStopwatch.Elapsed.TotalSeconds < 1.0)
+            if (convertStopwatch == null || host.Tags.Core.SecondsLeft(convertStopwatch.Elapsed, ProgressValue) is not { } seconds)
                 return ResourceStrings.Get("Convert_Estimating_Time_Remaining");
-            var remainingSeconds = convertStopwatch.Elapsed.TotalSeconds * (100.0 - ProgressValue) / ProgressValue;
-            if (remainingSeconds < 1.0) return ResourceStrings.Get("Convert_Almost_Done");
-            var eta = TimeSpan.FromSeconds(Math.Ceiling(remainingSeconds));
+            if (seconds == 0) return ResourceStrings.Get("Convert_Almost_Done");
+            var eta = TimeSpan.FromSeconds(seconds);
             var formatted = eta.TotalHours >= 1 ? eta.ToString(@"h\:mm\:ss") : eta.ToString(@"m\:ss");
             return ResourceStrings.Format("Convert_Estimated_Time_Remaining", formatted);
         }
@@ -116,14 +100,8 @@ public sealed partial class ConvertViewModel : ObservableObject
         get
         {
             if (SelectedProfile.IsLossless) return ResourceStrings.Get("Convert_Quality_Lossless");
-            var tierKey = Quality switch
-            {
-                >= 85 => "Convert_Quality_Very_High",
-                >= 65 => "Convert_Quality_High",
-                >= 40 => "Convert_Quality_Medium",
-                _ => "Convert_Quality_Compact"
-            };
-            return ResourceStrings.Format("Convert_Quality_Percent_Tier", Quality, ResourceStrings.Get(tierKey));
+            var tier = ResourceStrings.Get("Convert_Quality_" + host.Tags.Core.QualityName(Quality));
+            return ResourceStrings.Format("Convert_Quality_Percent_Tier", Quality, tier);
         }
     }
 
@@ -131,16 +109,8 @@ public sealed partial class ConvertViewModel : ObservableObject
     partial void OnAppendConvertedSuffixChanged(bool value) => UpdateDestinationForProfile();
     partial void OnDestinationPathChanged(string value) => OnPropertyChanged(nameof(CanStart));
 
-    private void UpdateDestinationForProfile()
-    {
-        var dir = Path.GetDirectoryName(SourcePath) ?? "";
-        var baseName = Path.GetFileNameWithoutExtension(SourcePath);
-        var suffix = AppendConvertedSuffix ? "-converted" : "";
-        var candidate = Path.Combine(dir, $"{baseName}{suffix}{SelectedProfile.Extension}");
-        if (string.Equals(candidate, SourcePath, StringComparison.OrdinalIgnoreCase))
-            candidate = Path.Combine(dir, $"{baseName}-converted{SelectedProfile.Extension}");
-        DestinationPath = candidate;
-    }
+    private void UpdateDestinationForProfile() =>
+        DestinationPath = host.Tags.Core.Destination(SourcePath, SelectedProfile.Extension, AppendConvertedSuffix);
 
     // The player's pickers and shell calls can fail. Without FlowExceptionsToTaskScheduler the command
     // rethrows on the UI thread and closes the player.
@@ -149,7 +119,7 @@ public sealed partial class ConvertViewModel : ObservableObject
     {
         var baseName = Path.GetFileNameWithoutExtension(DestinationPath);
         if (string.IsNullOrWhiteSpace(baseName))
-            baseName = Path.GetFileNameWithoutExtension(SourcePath) + "-converted";
+            baseName = Path.GetFileNameWithoutExtension(host.Tags.Core.Destination(SourcePath, SelectedProfile.Extension, withSuffix: true));
         var picked = await host.PickSaveDestinationAsync(baseName, SelectedProfile.Extension, SelectedProfile.Name);
         if (!string.IsNullOrWhiteSpace(picked))
             DestinationPath = picked;

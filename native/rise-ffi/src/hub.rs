@@ -98,7 +98,8 @@ pub unsafe extern "C" fn rise_hub_catalog_close(catalog: *mut RiseHubCatalog) {
 
 /// Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 /// trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-/// elsewhere?, isVideo, artworkUrl?}`, where `elsewhere` has the song's copies in other places.
+/// elsewhere?, isVideo, artworkUrl?, source, inLibrary}`, where `elsewhere` has the song's copies in other
+/// places and `source` is in the bits of `rise_core::media::source::from`.
 /// `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
 /// source?, filter?}}`, where a source is `local|streaming|appleMusic|spotify` and a filter `{among?, genre?, decade?,
 /// addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
@@ -205,6 +206,12 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             a.text("title")?,
             a.text("artist")?,
         )),
+        // The songs of an album in its order, and the album its page is of once they were edited.
+        "albumSongs" => json_buffer(&catalog.album_songs(&a.get::<Vec<_>>("songs")?)),
+        "albumAfterEdit" => {
+            json_buffer(&catalog.album_after_edit(&a.get::<Vec<_>>("songs")?, a.text("title")?))
+        }
+        "person" => json_buffer(&catalog.person(a.text("name")?)),
         "leadArtist" => {
             json_buffer(&catalog.lead_artist(&a.get::<Vec<_>>("songs")?, a.text("credit")?))
         }
@@ -214,7 +221,12 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             &a.get::<Vec<_>>("titles")?,
             &a.get::<Vec<_>>("credits")?,
         )),
-        "hasArtist" => json_buffer(&catalog.has_artist(a.text("name")?)),
+        // Each has a `name`, and the `paths` of their songs in the library. `genre` can be null.
+        "relatedArtists" => json_buffer(&catalog.related(
+            a.text("artist")?,
+            a.get::<Option<String>>("genre")?.as_deref(),
+            &a.get::<Vec<_>>("similar")?,
+        )),
         // What there is to filter a section by: `genres`, `decades` and `hasRatings`.
         "filterChoices" => json_buffer(&catalog.filter_choices(a.get("kind")?)),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),

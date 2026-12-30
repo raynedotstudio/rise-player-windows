@@ -2,6 +2,7 @@
 //! rules around them (track end, preload, resume and recently played).
 //! The engine itself (libmpv) lives in the `rise-mpv` crate.
 
+pub mod actions;
 pub mod chapters;
 pub mod conductor;
 pub mod edits;
@@ -13,6 +14,8 @@ pub mod loudness;
 pub mod midi;
 pub mod opening;
 pub mod options;
+pub mod pace;
+pub mod playing;
 pub mod plugins;
 pub mod pulse;
 pub mod queue;

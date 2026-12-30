@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -18,13 +18,30 @@ internal sealed record Song(string Path, string Title, string Artist, string Alb
 /// </summary>
 internal sealed class LyricsCore(IExtensionHost host)
 {
-    /// <summary>The lyrics that come with a song: a file next to it, or else its tag. None gives an empty sheet.</summary>
-    internal async Task<LyricsSheet> ReadAsync(string path) =>
-        Take(await CallAsync("lyrics.read", new() { ["path"] = path }), LyricsJson.Default.LyricsSheet) ?? LyricsSheet.Empty;
+    // Answers before it returns. It is only asked for the settings, which are a small file.
+    private readonly Func<string, JsonElement, string, JsonElement?> now =
+        host.Take("core.now") as Func<string, JsonElement, string, JsonElement?> ?? throw new InvalidOperationException("The player is too old for this extension.");
 
-    /// <summary>The lyrics of the best of these services that has the song.</summary>
-    internal async Task<LyricsSheet?> FindAsync(Song song, IReadOnlyList<string> services) =>
-        Take(await AskAsync("lyrics.online", new() { ["song"] = Node(song), ["services"] = LyricsJson.Node(services) }), LyricsJson.Default.LyricsSheet);
+    internal LyricsSettings Settings => Take(now("lyrics.settings", LyricsJson.Element(new() { ["folder"] = host.DataFolder }), ""), LyricsJson.Default.LyricsSettings)!;
+
+    /// <param name="changes">New values by name. Null puts everything back to what is usual.</param>
+    internal LyricsSettingsChange Change(JsonNode? changes) =>
+        Take(now("lyrics.changeSettings", LyricsJson.Element(new() { ["folder"] = host.DataFolder, ["changes"] = changes }), ""), LyricsJson.Default.LyricsSettingsChange)!;
+
+    /// <summary>The families of the fonts there are, as JSON, and the weights of one, each with a "name" and a "weight".</summary>
+    internal async Task<(JsonElement? Families, JsonElement? Weights)> FontsAsync(string family) =>
+        (await CallAsync("fonts.families", []), await CallAsync("fonts.weights", new() { ["family"] = family }));
+
+    /// <summary>The lyrics that come with a song: a file next to it, or else its tag.</summary>
+    internal async Task<OwnLyrics> ReadAsync(Song song, LyricsSettings settings) =>
+        Take(await CallAsync("lyrics.own", new() { ["path"] = song.Path, ["title"] = song.Title, ["settings"] = Node(settings) }), LyricsJson.Default.OwnLyrics)!;
+
+    /// <summary>Those words in one line, as a string. Null when there are none.</summary>
+    internal Task<JsonElement?> WordsAsync(string path) => CallAsync("lyrics.words", new() { ["path"] = path });
+
+    /// <summary>The lyrics the services have. They are also written into the song's file, when the settings say so.</summary>
+    internal async Task<LyricsSheet?> FindAsync(Song song, LyricsSettings settings) =>
+        Take(await AskAsync("lyrics.find", new() { ["song"] = Node(song), ["settings"] = Node(settings) }), LyricsJson.Default.LyricsSheet);
 
     /// <summary>The lyrics one service has, as the lines and the credit other extensions are given.</summary>
     internal Task<JsonElement?> FindFromAsync(string service, Song song) =>
@@ -37,9 +54,6 @@ internal sealed class LyricsCore(IExtensionHost host)
     internal async Task<SongPeople> CreditsAsync(Song song, bool online) =>
         Take(await AskAsync("lyrics.credits", new() { ["song"] = Node(song), ["online"] = online }), LyricsJson.Default.SongPeople) ?? SongPeople.None;
 
-    /// <summary>Writes timed lyrics into the tags of a file that has none.</summary>
-    internal Task EmbedAsync(string path, string lrc) => CallAsync("lyrics.embed", new() { ["path"] = path, ["lrc"] = lrc });
-
     private Task<JsonElement?> CallAsync(string method, JsonObject args, string body = "") =>
         RequestAsync("core.call", new() { ["method"] = method, ["args"] = args, ["body"] = body });
 
@@ -50,6 +64,8 @@ internal sealed class LyricsCore(IExtensionHost host)
     private Task<JsonElement?> RequestAsync(string service, JsonObject request) => host.Request(service, LyricsJson.Element(request));
 
     private static JsonNode? Node(Song song) => JsonSerializer.SerializeToNode(song, LyricsJson.Default.Song);
+
+    private static JsonNode? Node(LyricsSettings settings) => JsonSerializer.SerializeToNode(settings, LyricsJson.Default.LyricsSettings);
 
     private static T? Take<T>(JsonElement? answer, JsonTypeInfo<T> type) where T : class => answer?.Deserialize(type);
 }

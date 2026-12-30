@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cd::CdTextInfo;
 use crate::error::CoreResult;
+use crate::files::name_for;
 use crate::streaming::node::{parse, Node};
 use crate::text::{filled, same_ignoring_case, year_of};
 
@@ -22,6 +23,7 @@ pub struct LookupRelease {
     pub genre: String,
     pub year: u32,
     pub tracks: Vec<LookupTrack>,
+    /// It has a front cover, which can be asked for by its id.
     pub has_front_art: bool,
 }
 
@@ -88,6 +90,15 @@ pub fn name_disc(
     }
 }
 
+/// A name for what is kept of a disc. Without an id it goes by the drive and the album.
+pub fn key_of_disc(disc_id: &str, device: &str, album: &str) -> String {
+    if disc_id.is_empty() {
+        name_for(&format!("{device}|{album}"))[..16].to_owned()
+    } else {
+        disc_id.to_owned()
+    }
+}
+
 /// The release that fits the disc best: one that lists this very disc, then an official one, then
 /// one with a cover.
 pub fn parse_disc_lookup(
@@ -135,7 +146,7 @@ pub fn parse_disc_lookup(
                     .to_owned(),
                 year,
                 tracks,
-                has_front_art,
+                has_front_art: has_front_art && !release.text("id").is_empty(),
             },
         ));
     }

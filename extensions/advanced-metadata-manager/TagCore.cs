@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
@@ -45,60 +46,86 @@ public sealed record TagDetails(
     uint Season = 0,
     uint Episode = 0);
 
+/// <summary>What the window of a file shows.</summary>
+/// <param name="Kind"><c>FLAC</c>. Blank for a stream.</param>
+/// <param name="Bytes">Null, like the dates in Unix milliseconds, when it is no file.</param>
+public sealed record ShownFile(
+    TagDetails Details, bool IsLocal, bool HoldsLyrics, string FileName, string Kind, string Folder, long? Bytes, long? CreatedMs, long? ModifiedMs);
+
+/// <summary>A row of a list of values.</summary>
+public sealed record TypedValue(string? Original, string Text, bool IsForAll);
+
+/// <summary>A format to convert to (<c>native/rise-core/src/convert.rs</c>).</summary>
+/// <param name="Name">The end of the name of its text.</param>
+public sealed record ConvertChoice(
+    string Name, string Extension, string ContainerFormat, string VideoCodec, string AudioCodec, bool IsVideoOutput, bool IsLossless);
+
 /// <summary>
 /// The editing of tags the player shares with its macOS and Linux versions (<c>native/rise-core/src/media/details</c>).
 /// It knows the usual sound and video files, and only touches what an edit changes.
 /// </summary>
 public sealed class TagCore(IExtensionHost host)
 {
-    /// <summary>Null when the core cannot read this kind of file.</summary>
-    public async Task<TagDetails?> ReadAsync(string path) =>
-        await CallAsync("tags.read", new { path }).ConfigureAwait(false) is { ValueKind: JsonValueKind.Object } details
-            ? details.Deserialize<TagDetails>(AmmJson.Options)
-            : null;
+    // For rules that are needed while the user types. They read no file.
+    private readonly Func<string, JsonElement, string, JsonElement?> now =
+        host.Take("core.now") as Func<string, JsonElement, string, JsonElement?> ?? throw new InvalidOperationException("The player is too old for this extension.");
+
+    /// <summary>Always gives something: for a file that cannot be read, what the player knows.</summary>
+    public async Task<ShownFile> ShownAsync(MediaTagInput item) => (await CallAsync("tags.shown", new
+    {
+        item = new
+        {
+            path = item.PathOrEmpty,
+            title = item.TitleOrEmpty,
+            artist = item.ArtistOrEmpty,
+            album = item.AlbumOrEmpty,
+            lyrics = item.FallbackLyricsOrEmpty,
+            item.IsVideo,
+            item.IsStream,
+            hasArtwork = item.AlbumArt is { Length: > 0 },
+        },
+    }).ConfigureAwait(false))!.Value.Deserialize<ShownFile>(AmmJson.Options)!;
 
     /// <summary>False, with the file as it was, when the core cannot write this kind of file. Throws when writing fails.</summary>
-    public async Task<bool> WriteAsync(MediaTagUpdate update) => IsTrue(await CallAsync("tags.write", new
+    public async Task<bool> SaveAsync(MediaTagUpdate change) => IsTrue(await CallAsync("tags.save", new { change }).ConfigureAwait(false));
+
+    /// <summary>Only what is not as before.</summary>
+    public TagEdit Changes(TagEdit now, TagEdit before) => Ask<TagEdit>("tags.changes", new { now, before })!;
+
+    /// <summary>The separate values in the text of a field.</summary>
+    /// <param name="saved">The text as the file has it, whose lists are only separated by ";".</param>
+    public string[] ValuesIn(string text, string saved) => Ask<string[]>("tags.values", new { text, saved })!;
+
+    /// <summary>The text of a field with these values.</summary>
+    public string TextOf(IEnumerable<string> values) => Ask<string>("tags.textOf", new { values })!;
+
+    /// <summary>What to do with the values the songs had. Null when nothing.</summary>
+    public ValueChange? ChangeOf(IEnumerable<string> had, IEnumerable<TypedValue> rows) => Ask<ValueChange>("tags.valueChange", new { had, rows });
+
+    /// <summary>Where songs are once they were put in another order.</summary>
+    public SongPlace[] Number(IEnumerable<NumberedSong> songs, IEnumerable<SongLine> lines) => Ask<SongPlace[]>("tags.number", new
     {
-        path = update.Path,
-        // What is null stays as it is. The window does not show these for a video.
-        edit = new
-        {
-            update.Title,
-            update.Subtitle,
-            update.Artist,
-            Album = update.IsVideo ? null : update.Album,
-            AlbumArtist = update.IsVideo ? null : update.AlbumArtist,
-            update.Composers,
-            Conductor = update.IsVideo ? null : update.Conductor,
-            update.Genres,
-            Grouping = update.IsVideo ? null : update.Grouping,
-            update.Copyright,
-            update.Comment,
-            Lyrics = update.LyricsChanged && !update.IsVideo ? update.Lyrics ?? "" : null,
-            update.Year,
-            Track = update.IsVideo ? null : update.Track,
-            TrackCount = update.IsVideo ? null : update.TrackCount,
-            Disc = update.IsVideo ? null : update.Disc,
-            DiscCount = update.IsVideo ? null : update.DiscCount,
-            BeatsPerMinute = update.IsVideo ? null : update.BeatsPerMinute,
-            update.Rating,
-            // No bytes take the picture away.
-            Artwork = update.ArtworkChanged ? update.Artwork ?? [] : null,
-            update.Video?.Description,
-            update.Video?.Directors,
-            update.Video?.Producers,
-            update.Video?.Writers,
-            update.Video?.Publisher,
-            update.Video?.EncodedBy,
-            update.Video?.AgeRating,
-            update.Video?.Keywords,
-            update.Video?.Show,
-            update.Video?.Season,
-            update.Video?.Episode,
-            update.Video?.Network,
-        },
-    }).ConfigureAwait(false));
+        songs,
+        lines = lines.Select(line => line.Disc is { } disc ? new Dictionary<string, long> { ["disc"] = disc } : new() { ["song"] = line.Song!.Value }),
+    })!;
+
+    /// <summary>What to write. Files in which nothing changes are left out.</summary>
+    public AlbumUpdate UpdateOf(TagEdit edit, IReadOnlyDictionary<string, ValueChange> values, IEnumerable<TypedSong> songs) =>
+        Ask<AlbumUpdate>("tags.albumUpdate", new { edit, values, songs })!;
+
+    /// <summary>The words of LRC text that have a time.</summary>
+    public AmmLyricLine[] SungLines(string lyrics) => Ask<AmmLyricLine[]>("lyrics.sungLines", new { }, lyrics)!;
+
+    public ConvertChoice[] Choices(bool isVideo) => Ask<ConvertChoice[]>("convert.choices", new { isVideo })!;
+
+    /// <summary>Where to suggest a conversion goes, which is never over its source.</summary>
+    public string Destination(string source, string extension, bool withSuffix) => Ask<string>("convert.destination", new { source, extension, withSuffix })!;
+
+    /// <summary>The end of the name of its text.</summary>
+    public string QualityName(int percent) => Ask<string>("convert.qualityName", new { percent })!;
+
+    /// <summary>How long a conversion still takes; 0 when it is almost done, and null while that cannot be told.</summary>
+    public long? SecondsLeft(TimeSpan elapsed, double percent) => Ask<long?>("convert.secondsLeft", new { elapsedMs = (long)elapsed.TotalMilliseconds, percent });
 
     public async Task<AlbumTags> ReadAlbumAsync(IReadOnlyList<string> paths) =>
         (await CallAsync("tags.readAlbum", new { paths }).ConfigureAwait(false))?.Deserialize<AlbumTags>(AmmJson.Options)
@@ -106,7 +133,7 @@ public sealed class TagCore(IExtensionHost host)
 
     /// <summary>Answers with the songs that could not be written.</summary>
     public async Task<IReadOnlyList<AlbumFailure>> WriteAlbumAsync(AlbumUpdate update) =>
-        (await CallAsync("tags.writeAlbum", new { update.Paths, update.Edit, update.Songs, update.Values }).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
+        (await CallAsync("tags.writeAlbum", update).ConfigureAwait(false))?.Deserialize<AlbumFailure[]>(AmmJson.Options) ?? [];
 
     /// <summary>Null when the core does not know this kind of file.</summary>
     public async Task<EmbeddedSubtitles?> ReadSubtitlesAsync(string path) =>
@@ -128,6 +155,9 @@ public sealed class TagCore(IExtensionHost host)
 
     private Task<JsonElement?> CallAsync(string method, object args) =>
         host.Request("core.call", JsonSerializer.SerializeToElement(new { method, args }, AmmJson.Options));
+
+    private T? Ask<T>(string method, object args, string body = "") =>
+        now(method, JsonSerializer.SerializeToElement(args, AmmJson.Options), body) is { } answer ? answer.Deserialize<T>(AmmJson.Options) : default;
 
     private static bool IsTrue(JsonElement? answer) => answer is { ValueKind: JsonValueKind.True };
 }

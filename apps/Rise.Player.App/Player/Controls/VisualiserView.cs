@@ -110,7 +110,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
             opened = await Task.Run(() =>
             {
                 var made = new RiseVisualiser();
-                made.Change(VisualiserLook.All());
+                made.Change(VisualiserLooks.All);
                 return made;
             });
         }
@@ -130,7 +130,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         }
         visualiser = opened;
         // It may have changed while this was opening.
-        opened.Change(VisualiserLook.All());
+        opened.Change(VisualiserLooks.All);
         Resize();
         Tell();
         Show(opened.Surface);
@@ -150,7 +150,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         if (IsDrawn)
         {
             state["effect"] = Effect.ToString();
-            state["tweaks"] = VisualiserTweaks.Of(Effect == AudioVisualisation.Custom ? VisualiserLook.PresetId : Effect.ToString());
+            state["tweaks"] = VisualiserTweaks.Of(Effect == AudioVisualisation.Custom ? VisualiserLooks.PresetId : Effect.ToString()).Changed;
         }
         visualiser.Change(state.ToJsonString());
     }
@@ -199,11 +199,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         _ = Task.Run(closed.Dispose);
     }
 
-    private void Show(nint surface)
-    {
-        try { Marshal.ThrowExceptionForHR(WinRT.CastExtensions.As<ISwapChainPanelNative>(this).SetSwapChain(surface)); }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
-    }
+    private void Show(nint surface) => SwapChainPanels.Show(this, surface);
 
     public void Dispose()
     {

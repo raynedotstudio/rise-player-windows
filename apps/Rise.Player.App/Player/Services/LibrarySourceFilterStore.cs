@@ -30,21 +30,8 @@ internal static class LibrarySourceFilterStore
     internal static LibrarySourceFilter Current => current;
 
     /// <summary>The filter in force: <see cref="Current"/> while what it asks for is in the library, otherwise all.</summary>
-    internal static LibrarySourceFilter Effective
-    {
-        get
-        {
-            if (current == LibrarySourceFilter.All) return current;
-            var providers = StreamingLibraryStore.Providers;
-            return current switch
-            {
-                _ when providers.Count == 0 => LibrarySourceFilter.All,
-                LibrarySourceFilter.Local => current,
-                LibrarySourceFilter.Streaming => Of(providers[0]),
-                _ => providers.Any(provider => Of(provider) == current) ? current : LibrarySourceFilter.All,
-            };
-        }
-    }
+    internal static LibrarySourceFilter Effective => current == LibrarySourceFilter.All ? current
+        : Enum.Parse<LibrarySourceFilter>(LibraryPages.SourceFilter(CoreCall.NameOf(current), [.. StreamingLibraryStore.Providers]), ignoreCase: true);
 
     internal static LibrarySourceFilter Of(StreamingProvider provider) =>
         provider == StreamingProvider.Spotify ? LibrarySourceFilter.Spotify : LibrarySourceFilter.AppleMusic;

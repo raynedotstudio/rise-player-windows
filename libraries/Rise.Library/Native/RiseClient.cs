@@ -140,6 +140,19 @@ public sealed class RiseClient : IDisposable
         }
     }
 
+    /// <summary>Asks something the library helps to answer and that needs no network, as <c>rise_client_call_library</c> has it.</summary>
+    /// <param name="library">Null when it cannot be read.</param>
+    public unsafe T? Call<T>(string method, RiseHubCatalog? library, RiseArguments arguments, JsonTypeInfo<T> type)
+    {
+        fixed (byte* args = arguments.Finish())
+        {
+            Check(library is null
+                ? RiseNative.rise_client_call_library(client, 0, method, args, out var answer)
+                : RiseNative.rise_client_call_library(client, library.Owned, method, args, out answer));
+            return TakeJson(answer, type);
+        }
+    }
+
     /// <summary>Asks the services something.</summary>
     /// <exception cref="UnauthorizedAccessException">The service no longer accepts the sign-in.</exception>
     /// <exception cref="InvalidOperationException">The service answered with something that cannot be read.</exception>
@@ -150,20 +163,17 @@ public sealed class RiseClient : IDisposable
     public async Task<byte[]> AskForBytesAsync(string method, RiseArguments? arguments, CancellationToken cancellationToken = default) =>
         (await AskAsync(id => Start(id, method, arguments), bytes => bytes.ToArray(), cancellationToken).ConfigureAwait(false))!;
 
-    /// <summary>
-    /// Finds songs for Smart queue to add, by path, with the arguments that <c>rise_client_more_songs</c> has.
-    /// </summary>
-    /// <param name="library">Where to look when no service has any; null when it cannot be read.</param>
-    public async Task<string[]> MoreSongsAsync(RiseHubCatalog? library, RiseArguments arguments, CancellationToken cancellationToken = default) =>
-        await AskAsync(id => StartMoreSongs(id, library, arguments), json => JsonSerializer.Deserialize(json, RiseJsonContext.Default.StringArray), cancellationToken)
-            .ConfigureAwait(false) ?? [];
+    /// <summary>Asks something the library helps to answer, as <c>rise_client_ask_library</c> has it.</summary>
+    /// <param name="library">Null when it cannot be read.</param>
+    public Task<T?> AskAsync<T>(string method, RiseHubCatalog? library, RiseArguments arguments, JsonTypeInfo<T> type, CancellationToken cancellationToken = default) =>
+        AskAsync(id => Start(id, method, library, arguments), json => JsonSerializer.Deserialize(json, type), cancellationToken);
 
-    private unsafe void StartMoreSongs(ulong id, RiseHubCatalog? library, RiseArguments arguments)
+    private unsafe void Start(ulong id, string method, RiseHubCatalog? library, RiseArguments arguments)
     {
         fixed (byte* args = arguments.Finish())
             Check(library is null
-                ? RiseNative.rise_client_more_songs(client, id, 0, args)
-                : RiseNative.rise_client_more_songs(client, id, library.Owned, args));
+                ? RiseNative.rise_client_ask_library(client, id, 0, method, args)
+                : RiseNative.rise_client_ask_library(client, id, library.Owned, method, args));
     }
 
     private async Task<T?> AskAsync<T>(Action<ulong> start, ReadAnswer<T> read, CancellationToken cancellationToken)

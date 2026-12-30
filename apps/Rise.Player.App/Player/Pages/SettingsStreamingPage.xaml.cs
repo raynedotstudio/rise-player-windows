@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -61,5 +62,5 @@ public sealed partial class SettingsStreamingPage : UserControl
     }
 
     private void OnGetYtDlpClick(object sender, RoutedEventArgs e) =>
-        _ = Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/yt-dlp/yt-dlp#installation"));
+        RiseDesktop.OpenLink("https://github.com/yt-dlp/yt-dlp#installation");
 }

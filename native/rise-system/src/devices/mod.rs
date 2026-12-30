@@ -3,6 +3,7 @@
 
 pub mod apple;
 pub mod files;
+mod pictures;
 pub mod watch;
 
 use std::path::{Path, PathBuf};

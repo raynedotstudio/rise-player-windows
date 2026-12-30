@@ -2,9 +2,14 @@
 //! picture of [`WIDTH`] by [`HEIGHT`]. Imported presets are drawn by `rise-avs` and `rise-milk`.
 
 mod canvas;
+pub mod catalogue;
 mod effects;
+pub mod look;
 pub mod palette;
+pub mod presets;
 mod random;
+pub mod shelf;
+pub mod tweaks;
 
 pub use canvas::{HEIGHT, WIDTH};
 

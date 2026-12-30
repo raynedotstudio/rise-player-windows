@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -80,6 +81,38 @@ public sealed record StreamingPlaylistDetails(string Name, string Curator, strin
 
 /// <summary>An artist on a streaming service: the id the service knows the artist by, and the artist's name there.</summary>
 public sealed record StreamingArtistRef(StreamingProvider Provider, string Id, string Name);
+
+/// <summary>Why Show album or Show artist has nothing to open.</summary>
+public enum LinkMiss
+{
+    /// <summary>The library has none of that name, and the item is not a streaming service's, so nowhere else has one.</summary>
+    NotInLibrary,
+
+    /// <summary>The item's streaming service did not say: offline, signed out of it, or too slow to answer.</summary>
+    NoServiceAnswer,
+}
+
+/// <summary>Other albums by the artist of one.</summary>
+/// <param name="Service">Those that are not in the library, the newest first. Only for who is signed in to a service.</param>
+internal sealed record MoreAlbums(HubEntry[] Library, CatalogAlbum[] Service, bool IsSignedIn);
+
+/// <summary>The album page to open: the library's, or else the service's. Without either, <paramref name="Miss"/> says why.</summary>
+internal sealed record AlbumPlace(HubEntry? Library, CatalogAlbum? Service, LinkMiss? Miss);
+
+/// <summary>
+/// The artist page to open: always by name, and with the service's own artist when the item came from one, since a name
+/// alone can belong to several artists.
+/// </summary>
+internal sealed record ArtistPlace(string? Name, StreamingArtistRef? Service, LinkMiss? Miss);
+
+/// <summary>Whose link is shared.</summary>
+internal enum ShareLinkService
+{
+    AppleMusic,
+    Spotify,
+    YouTubeMusic,
+    Deezer,
+}
 
 /// <summary>Where a streaming song or album belongs on its service: its album and its first artist, each null when unknown.</summary>
 public sealed record StreamingItemOrigin(CatalogAlbum? Album, StreamingArtistRef? Artist);

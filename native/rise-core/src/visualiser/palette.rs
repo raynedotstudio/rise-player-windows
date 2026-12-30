@@ -2,6 +2,7 @@
 
 use crate::colour::Colour;
 use crate::imaging::{BgraImage, Rgb};
+use crate::pictures::sample_colours;
 
 const MOST: usize = 8;
 
@@ -39,10 +40,22 @@ pub fn of_text(colours: &[String]) -> Vec<Colour> {
 /// The main colours of a small picture, the most common first. Greys only count when there is
 /// nothing else.
 pub fn of_picture(picture: &BgraImage<'_>) -> Vec<Colour> {
-    let all: Vec<[u8; 3]> = (0..picture.height())
-        .flat_map(|y| (0..picture.width()).map(move |x| picture.pixel(x, y)))
-        .map(|(b, g, r, _)| [r, g, b])
-        .collect();
+    main_of(
+        (0..picture.height())
+            .flat_map(|y| (0..picture.width()).map(move |x| picture.pixel(x, y)))
+            .map(|(b, g, r, _)| [r, g, b])
+            .collect(),
+    )
+}
+
+/// The same of a cover, as it is in its file. None when that cannot be read.
+pub fn of_cover(cover: &[u8]) -> Vec<Colour> {
+    // Only its main colours matter.
+    const SIDE: u32 = 16;
+    main_of(sample_colours(cover, SIDE).unwrap_or_default())
+}
+
+fn main_of(all: Vec<[u8; 3]>) -> Vec<Colour> {
     let is_lively = |c: &&[u8; 3]| {
         let (most, least) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
         most > 35 && most - least > 20

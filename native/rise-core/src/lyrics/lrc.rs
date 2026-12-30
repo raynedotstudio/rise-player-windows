@@ -2,6 +2,9 @@
 
 use super::{LyricLine, LyricWord};
 
+/// Stands for a time without words.
+const NOTHING_SUNG: &str = "♪";
+
 fn parse_tag_time(inner: &str) -> Option<i64> {
     let colon = inner.find(':')?;
     let mins_str = &inner[..colon];
@@ -167,7 +170,7 @@ pub fn parse_lrc(content: &str) -> Vec<LyricLine> {
             let words = parse_words(body, offset_ms);
             let mut clean_text = strip_angle_tags(body);
             if clean_text.is_empty() {
-                clean_text = "♪".to_string();
+                clean_text = NOTHING_SUNG.to_string();
             }
 
             let first_ts = timestamps[0];
@@ -209,6 +212,13 @@ pub fn parse_lrc(content: &str) -> Vec<LyricLine> {
     } else {
         untimed
     }
+}
+
+/// The words of LRC text that have a time. None for text that is not timed.
+pub fn sung_lines(content: &str) -> Vec<LyricLine> {
+    let mut lines = parse_lrc(content);
+    lines.retain(|line| line.has_timestamp && line.text != NOTHING_SUNG);
+    lines
 }
 
 /// Writes the timed lines as LRC, for players that know nothing finer.
@@ -257,6 +267,14 @@ mod tests {
             ["First line", "Second line"]
         );
         assert!(lines.iter().all(|l| !l.has_timestamp));
+    }
+
+    #[test]
+    fn only_words_with_a_time_are_sung() {
+        let lines = sung_lines("[00:05.00]Two\n[00:03.00]\n[00:01.00]One");
+        let words: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(words, ["One", "Two"]);
+        assert!(sung_lines("One\nTwo").is_empty());
     }
 
     #[test]

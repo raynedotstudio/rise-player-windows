@@ -11,8 +11,6 @@ using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
-using Windows.Storage;
-using Windows.System;
 
 namespace Rise.App.Player;
 
@@ -77,9 +75,9 @@ public sealed partial class HubConcertPage : UserControl
         ArtistText.Text = details.Artist;
         if (details.Venue.Length > 0) SummaryText.Text = Joined(" · ", details.Venue, details.City);
 
-        var shops = details.Tickets.Where(shop => ConcertRow.WebPage(shop.Url) is not null).ToArray();
-        TicketsButton.Visibility = (shops.Length > 0).ToVisibility();
-        TicketsButton.Flyout = shops.Length > 1 ? ShopsMenu(shops) : null;
+        var shops = details.Tickets;
+        TicketsButton.Visibility = (shops.Count > 0).ToVisibility();
+        TicketsButton.Flyout = shops.Count > 1 ? ShopsMenu(shops) : null;
         ArtistButton.Visibility = (details.ArtistId is not null).ToVisibility();
         StationButton.Visibility = (details.StationUrl is not null).ToVisibility();
 
@@ -89,7 +87,7 @@ public sealed partial class HubConcertPage : UserControl
         DateCard.Visibility = (details.Date.Length > 0).ToVisibility();
         VenueCard.Header = details.Venue;
         VenueCard.Description = details.Address.Length > 0 ? details.Address : details.City;
-        VenueCard.IsClickEnabled = ConcertRow.WebPage(details.MapUrl) is not null;
+        VenueCard.IsClickEnabled = details.MapUrl is not null;
         VenueCard.Visibility = (details.Venue.Length > 0).ToVisibility();
 
         host.Run(() => ShowUpcomingAsync(details.Upcoming));
@@ -100,7 +98,7 @@ public sealed partial class HubConcertPage : UserControl
     private async Task ShowUpcomingAsync(IReadOnlyList<UpcomingConcert> upcoming) =>
         UpcomingList.ItemsSource = ConcertRow.Of(ConcertPlace.CountryFirst(upcoming, await ConcertPlace.CountryAsync()), host);
 
-    private MenuFlyout ShopsMenu(TicketShop[] shops)
+    private MenuFlyout ShopsMenu(IReadOnlyList<TicketShop> shops)
     {
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
         foreach (var shop in shops)
@@ -116,7 +114,7 @@ public sealed partial class HubConcertPage : UserControl
 
     private void Open(string? address)
     {
-        if (ConcertRow.WebPage(address) is { } page) host.Run(async () => await Launcher.LaunchUriAsync(page));
+        if (address is not null) RiseDesktop.OpenLink(address);
     }
 
     private void OnRetryClick(object sender, RoutedEventArgs e) => host.Run(ReadAsync);
@@ -124,7 +122,7 @@ public sealed partial class HubConcertPage : UserControl
     // With several shops the button opens their menu instead.
     private void OnTicketsClick(object sender, RoutedEventArgs e)
     {
-        if (TicketsButton.Flyout is null) Open(concert?.Tickets.Select(shop => shop.Url).FirstOrDefault(url => ConcertRow.WebPage(url) is not null));
+        if (TicketsButton.Flyout is null) Open(concert?.Tickets.FirstOrDefault()?.Url);
     }
 
     private void OnVenueClick(object sender, RoutedEventArgs e) => Open(concert?.MapUrl);
@@ -156,7 +154,7 @@ public sealed partial class HubConcertPage : UserControl
         if (concert is not { } details || ConcertRow.MomentOf(details.StartsAt) is not { } start) return;
         var path = Path.Combine(Path.GetTempPath(), "Rise Player concert.ics");
         await File.WriteAllTextAsync(path, CalendarEvent(details, start), new UTF8Encoding(false));
-        await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path));
+        RiseDesktop.OpenFile(path);
     });
 
     private string CalendarEvent(ConcertDetails details, DateTimeOffset start) => RiseDesktop.CalendarFile(new CalendarOccasion(

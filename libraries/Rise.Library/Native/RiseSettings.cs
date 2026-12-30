@@ -256,9 +256,26 @@ public sealed class RiseSettings : IDisposable
     public void TakeShortcut(string id, string keys) =>
         Ask("shortcuts.take", new RiseArguments().Add("id", id).Add("key", keys), RiseJsonContext.Default.JsonElement);
 
+    /// <summary>Takes back the last change of a key.</summary>
+    public void UndoShortcut() => Ask("shortcuts.undo", new RiseArguments(), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>Whether the user's own keys are used, and not the default ones.</summary>
+    public bool HasCustomShortcuts => Ask("shortcuts.isCustom", new RiseArguments(), RiseJsonContext.Default.Boolean);
+
+    public void UseCustomShortcuts(bool isCustom) => Ask("shortcuts.useCustom", new RiseArguments().Add("isCustom", isCustom), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>Goes back to the default keys, and forgets the user's own.</summary>
+    public void ResetShortcuts() => Ask("shortcuts.resetAll", new RiseArguments(), RiseJsonContext.Default.JsonElement);
+
     /// <summary>Gives an action its usual keys, also those that another has now.</summary>
     public void ResetShortcut(string id) =>
         Ask("shortcuts.reset", new RiseArguments().Add("id", id), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>How a page of the library was last shown, by a name such as <c>Albums.Year</c>; null when that is not known or not to be remembered.</summary>
+    public string? ChosenView(string name) => Ask("views.chosen", new RiseArguments().Add("name", name), RiseJsonContext.Default.String);
+
+    public void ChooseView(string name, string value) =>
+        Ask("views.choose", new RiseArguments().Add("name", name).Add("value", value), RiseJsonContext.Default.JsonElement);
 
     private static RiseArguments Songs(IEnumerable<NamedSong> songs) =>
         new RiseArguments().Add("songs", songs.ToArray(), RiseJsonContext.Default.NamedSongArray);

@@ -18,7 +18,7 @@ public sealed class ExtensionPackagesTests
     private ExtensionPackages packages = null!;
 
     [TestInitialize]
-    public void Open() => packages = new ExtensionPackages(Path.Combine(folder, "Extensions"), 3, log.Add);
+    public void Open() => packages = new ExtensionPackages(Path.Combine(folder, "Extensions"), log.Add);
 
     [TestCleanup]
     public void Clean()
@@ -41,8 +41,9 @@ public sealed class ExtensionPackagesTests
         Assert.AreEqual(read!.Id, installed.Id);
         Assert.AreEqual(installed, packages.Installed().Single());
 
-        packages.Begin();
-        var prepared = packages.Prepare(installed.Id);
+        var starting = packages.Start().Single();
+        Assert.AreEqual(installed.Id, starting.Id);
+        var prepared = starting.Prepared!;
         Assert.AreEqual(ExtensionRuntime.Dotnet, prepared.Runtime);
         Assert.IsTrue(File.Exists(Path.Combine(prepared.Folder, prepared.Entry)));
 

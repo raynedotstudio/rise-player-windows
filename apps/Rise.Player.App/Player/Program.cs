@@ -2,7 +2,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Rise.App.Player;
 using System;
-using System.Linq;
 using System.Threading;
 
 namespace Rise.App;
@@ -12,10 +11,9 @@ public static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        if (args.Any(a => string.Equals(a, "--com-server", StringComparison.OrdinalIgnoreCase)
-                       || string.Equals(a, "-Embedding", StringComparison.OrdinalIgnoreCase)))
+        if (LaunchPlan.IsForMenu(args))
         {
-            ExplorerCommandComServer.Run();
+            FileMenu.Serve();
             return;
         }
 

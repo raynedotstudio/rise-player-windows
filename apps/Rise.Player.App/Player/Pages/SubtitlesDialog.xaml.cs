@@ -163,7 +163,7 @@ public sealed partial class SubtitlesDialog : ContentDialog
         SubtitlePaddingSlider.Value = style.Padding;
         SubtitleCornerRadiusSlider.Value = style.CornerRadius;
         SubtitleBlurSlider.Value = style.BlurRadius;
-        FontPicker.Fill(SubtitleFontCombo, Strings.Get("Settings_SubtitleFont_Default.Text"), FontPicker.InstalledFamilies(), style.FontFamily);
+        FontPicker.Fill(SubtitleFontCombo, Strings.Get("Settings_SubtitleFont_Default.Text"), InstalledFonts.Families, style.FontFamily);
         SubtitleOutlineToggle.IsOn = style.Outline;
         SubtitleBackgroundToggle.IsOn = style.Background;
         UpdateSubtitleDependentControls();

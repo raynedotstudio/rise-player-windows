@@ -27,7 +27,7 @@ pub enum Suggest {
 }
 
 /// A song as it is known here: by its path, or from another source by its title and artist.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSong {
     pub path: String,
     #[serde(default)]

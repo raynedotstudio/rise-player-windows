@@ -99,6 +99,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         // A missing or out-of-date rise_core.dll fails here with a clear message, not on first use.
         Rise.Library.Native.RiseCore.EnsureCompatible();
         Rise.Library.Native.RisePlayer.UseSoundFont(System.IO.Path.Combine(AppContext.BaseDirectory, "Native", "GeneralUser-GS.flac"));
+        Rise.Library.Native.RiseVideoLoop.UsePlayer(MpvNative.RuntimePath);
         PerfLog.Startup("app ready");
     }
 
@@ -113,27 +114,19 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             await System.Threading.Tasks.Task.Delay(2000).ConfigureAwait(false);
-            DiscHelper.RegisterWindowsShellVerbs();
+            FileMenu.RegisterDiscs();
             ExtensionLifecycle.RefreshShellMenuInBackground();
         });
 
         var cmdArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        var launchArgs = args.Arguments ?? string.Empty;
         var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        var protoUri = activation.Kind == ExtendedActivationKind.Protocol && activation.Data is IProtocolActivatedEventArgs p
-            ? p.Uri.AbsoluteUri : string.Empty;
-        bool isSelfTest = cmdArgs.Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase)) ||
-                          launchArgs.Contains("--self-test", StringComparison.OrdinalIgnoreCase) ||
-                          protoUri.Contains("--self-test", StringComparison.OrdinalIgnoreCase);
+        var plan = LaunchPlan.For(HowStarted(activation, cmdArgs));
+        var isSelfTest = plan.IsSelfTest;
 
-        var packageFiles = GetPackageActivationPaths(activation);
-        if (packageFiles.Count > 0)
+        foreach (var package in plan.Packages)
         {
-            foreach (var package in packageFiles)
-            {
-                try { ExtensionStore.Packages.Install(package); }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
-            }
+            try { ExtensionStore.Packages.Install(package); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         // Captured here so extensions can build WinUI elements on the UI thread during the background load.
@@ -155,28 +148,23 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         }
 
         // Only extension-only launches (--amm-properties <path>, etc.) need extensions loaded before showing UI.
-        var needsExtensionsBeforeWindow = !isSelfTest && cmdArgs.Length >= 2
-            && cmdArgs[0].StartsWith("--", StringComparison.Ordinal)
-            && File.Exists(cmdArgs[1]);
-        if (needsExtensionsBeforeWindow)
+        if (!isSelfTest && plan.Extension is { } forExtension)
         {
             ExtensionStore.InstallBundled();
             await window.ViewModel.LoadExtensionsInBackgroundAsync();
-            if (await TryHandleExtensionLaunchAsync(cmdArgs)) return;
+            if (await TryHandleExtensionLaunchAsync(forExtension)) return;
         }
 
-        if (!isSelfTest && await TryHandleSettingsLaunchAsync(cmdArgs)) return;
+        if (!isSelfTest && plan.IsSettings && await TryHandleSettingsLaunchAsync(activation)) return;
 
         // Start warming mpv and opening any "Open with" media immediately before/alongside window activation.
         if (!isSelfTest) window.ViewModel.WarmPlayback();
         System.Threading.Tasks.Task? opening = null;
-        if (!isSelfTest)
+        if (!isSelfTest && plan.Targets.Length > 0)
         {
             try
             {
-                var targets = ExtractActivationTargets(activation, cmdArgs);
-                if (targets.Count > 0)
-                    opening = window.ViewModel.OpenAsync(targets.Distinct(StringComparer.OrdinalIgnoreCase));
+                opening = window.ViewModel.OpenAsync(plan.Targets);
             }
             catch (Exception ex)
             {
@@ -233,58 +221,16 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         }
     }
 
-    private static List<string> GetPackageActivationPaths(AppActivationArguments activation)
+    private static Launch HowStarted(AppActivationArguments activation, string[] commandLine) => new(
+        activation.Kind == ExtendedActivationKind.File && activation.Data is IFileActivatedEventArgs files
+            ? files.Files.OfType<StorageFile>().Select(file => file.Path).ToArray() : null,
+        activation.Kind == ExtendedActivationKind.Protocol && activation.Data is IProtocolActivatedEventArgs link ? link.Uri.AbsoluteUri : "",
+        activation.Kind == ExtendedActivationKind.Launch && activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments ?? "" : "",
+        commandLine);
+
+    // Shows the settings on their own, in the window that has them already when there is one.
+    private async System.Threading.Tasks.Task<bool> TryHandleSettingsLaunchAsync(AppActivationArguments activation)
     {
-        var paths = new List<string>();
-        if (activation.Kind == ExtendedActivationKind.File && activation.Data is IFileActivatedEventArgs files)
-        {
-            foreach (var file in files.Files.OfType<StorageFile>())
-                if (string.Equals(Path.GetExtension(file.Path), ".rmpx", StringComparison.OrdinalIgnoreCase))
-                    paths.Add(file.Path);
-        }
-        return paths;
-    }
-
-    private static List<string> ExtractActivationTargets(AppActivationArguments activation, string[] cmdArgs)
-    {
-        var targets = new List<string>();
-        if (activation.Kind == ExtendedActivationKind.File && activation.Data is IFileActivatedEventArgs files)
-        {
-            foreach (var file in files.Files.OfType<StorageFile>())
-            {
-                var resolved = DiscAddress.OpenedWith(file.Path);
-                if (resolved != null) targets.Add(resolved);
-            }
-        }
-        else if (activation.Kind == ExtendedActivationKind.Launch && activation.Data is ILaunchActivatedEventArgs launch &&
-                 !string.IsNullOrWhiteSpace(launch.Arguments))
-        {
-            var resolved = DiscAddress.OpenedWith(launch.Arguments);
-            if (resolved != null) targets.Add(resolved);
-        }
-
-        if (targets.Count == 0)
-        {
-            foreach (var arg in cmdArgs)
-            {
-                var resolved = DiscAddress.OpenedWith(arg);
-                if (resolved != null) targets.Add(resolved);
-            }
-        }
-
-        return targets;
-    }
-
-    private async System.Threading.Tasks.Task<bool> TryHandleSettingsLaunchAsync(string[] cmdArgs)
-    {
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        var isSettingsProtocol = activation.Kind == ExtendedActivationKind.Protocol
-            && activation.Data is IProtocolActivatedEventArgs proto
-            && string.Equals(proto.Uri.Scheme, "risems-settings", StringComparison.OrdinalIgnoreCase);
-        var isSettingsArg = cmdArgs.Any(a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase));
-
-        if (!isSettingsProtocol && !isSettingsArg) return false;
-
         var instance = AppInstance.FindOrRegisterForKey("RiseMediaSuiteSettings");
         if (!instance.IsCurrent)
         {
@@ -310,16 +256,11 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
 
     // Hands a file-launch argument (e.g. --amm-properties <path>) to the extension that owns it.
     // Returns true when an extension handled the launch, so the shell window is not opened.
-    private static async Task<bool> TryHandleExtensionLaunchAsync(string[] cmdArgs)
+    private static async Task<bool> TryHandleExtensionLaunchAsync(ExtensionLaunch launch)
     {
-        if (cmdArgs.Length < 2) return false;
-        var mode = cmdArgs[0];
-        var target = cmdArgs[1];
-        if (!File.Exists(target)) return false;
-
         var handled = await ExtensionRegistry.InvokeFirst(
             "launch.file",
-            System.Text.Json.JsonSerializer.SerializeToElement(new LaunchFilePayload(mode, target), AppJsonContext.Default.LaunchFilePayload));
+            System.Text.Json.JsonSerializer.SerializeToElement(new LaunchFilePayload(launch.Mode, launch.Path), AppJsonContext.Default.LaunchFilePayload));
         return handled is { ValueKind: System.Text.Json.JsonValueKind.True };
     }
 }

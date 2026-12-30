@@ -83,6 +83,10 @@ internal static partial class ShortcutKeys
             ? With(name, IsDown(VirtualKey.Control), IsDown(VirtualKey.Menu), IsDown(VirtualKey.Shift))
             : null;
 
+    /// <summary>As above for an extension's keys, which can be any but those with Alt.</summary>
+    internal static string PressedAny(VirtualKey key) =>
+        With(NameOf(key) ?? key.ToString(), IsDown(VirtualKey.Control), IsDown(VirtualKey.Menu), IsDown(VirtualKey.Shift));
+
     internal static string With(string name, bool ctrl, bool alt, bool shift) =>
         (ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + name;
 

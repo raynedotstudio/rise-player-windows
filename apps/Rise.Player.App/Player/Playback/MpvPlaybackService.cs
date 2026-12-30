@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
@@ -15,7 +14,7 @@ namespace Rise.App.Player;
 
 /// <summary>
 /// Plays local media, discs and network streams. The player itself is shared with the macOS and Linux apps
-/// (<see cref="RisePlayer"/>); this adds what is particular to Windows: the Direct3D picture, artwork,
+/// (<see cref="RisePlayer"/>); this adds artwork, the listener's settings,
 /// and looking up a stream's address.
 /// </summary>
 public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCompletionSource, IAdvancedPlaybackService, IPlaybackTrackService, ICrossfadePlayback, ISmartVolumePlayback
@@ -25,7 +24,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private readonly IStreamingService streaming;
     // Held for short changes only. Events come without it, and nothing waits for a file to open while holding it.
     private readonly object gate = new();
-    private readonly object renderGate = new();
     private readonly SemaphoreSlim openGate = new(1, 1);
     // Each open gets a number; a newer one cancels the older one's stream resolution and makes it
     // give up before loading, so skipping quickly never loads every track in between.
@@ -33,19 +31,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private CancellationTokenSource? openCancellation;
     private volatile int renderWidth = 640;
     private volatile int renderHeight = 480;
-    // Only made for the first thing it plays (see RendererCreated).
+    // Only made for the first thing it plays.
     private volatile RisePlayer? player;
-    private IntPtr renderContext;
-    private GpuRenderDevice? gpuDevice;
-    private volatile bool rendersOnGpu;
-    private IntPtr gpuFramebuffer;
-    private IntPtr gpuNoTimingWait;
-    private MpvNative.RenderParam[]? gpuRenderParameters;
-    // The view has turned since the last frame was drawn.
-    private volatile bool viewTurned;
-    // Set by mpv when there is a frame to draw, so that nothing has to keep asking.
-    private readonly AutoResetEvent frameReady = new(false);
-    private GCHandle frameReadyHandle;
+    // Only there while a video is open, as it takes tens of megabytes. Changed under the gate.
+    private volatile RiseScreen? screen;
     private volatile bool disposed;
     private int volume = 100;
     private int volumeBoostPercent;
@@ -62,10 +51,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
 
     internal bool IsDisposed => disposed;
 
-    internal void ReportVideoRendererFailure(Exception exception)
+    internal void ReportVideoFailure(string why)
     {
-        RenderDiagnostics.Write($"renderer failure: {exception}");
-        RaiseFailed($"mpv video renderer failed: {exception.Message}");
+        RenderDiagnostics.Write($"renderer failure: {why}");
+        RaiseFailed($"mpv video renderer failed: {why}");
     }
 
     public bool CanSetVolume => true;
@@ -236,9 +225,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
                 break;
             case RisePlayerEventKind.VideoSize:
                 RaiseVideoSizeChanged((happened.Width, happened.Height));
-                var scale = Math.Min(1d, Math.Min(1920d / happened.Width, 1080d / happened.Height));
-                renderWidth = Math.Max(1, (int)Math.Round(happened.Width * scale));
-                renderHeight = Math.Max(1, (int)Math.Round(happened.Height * scale));
+                var size = PlaybackAction.DrawingSize(happened.Width, happened.Height);
+                (renderWidth, renderHeight) = (size[0], size[1]);
                 break;
         }
     }
@@ -257,83 +245,21 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }
 
-    /// <summary>
-    /// The renderer exists. It takes tens of megabytes, so it is only there while a video is open. Comes on any thread, and
-    /// handlers must not wait for another one.
-    /// </summary>
-    internal event EventHandler? RendererCreated;
+    /// <summary>Where the video that is open is seen. Null while there is none.</summary>
+    internal RiseScreen? Screen => disposed ? null : screen;
 
-    /// <summary>The renderer is gone, and what was made with its device can go too. Comes as <see cref="RendererCreated"/> does.</summary>
-    internal event EventHandler? RendererReleased;
+    /// <summary>There is a <see cref="Screen"/>. Comes on any thread, and handlers must not wait for another one.</summary>
+    internal event EventHandler? ScreenOpened;
 
-    /// <summary>Waits until there may be a frame to draw, or for a moment.</summary>
-    internal void WaitForFrame() => frameReady.WaitOne(250);
-
-    /// <summary>Has the frame drawn again, because where it is drawn to has changed.</summary>
-    internal void WakeRenderer() => frameReady.Set();
-
-    internal bool HasRenderer
-    {
-        get
-        {
-            lock (renderGate) return !disposed && renderContext != IntPtr.Zero;
-        }
-    }
-
-    internal bool Render(MpvNative.RenderParam[] parameters)
-    {
-        lock (renderGate)
-        {
-            if (renderContext == IntPtr.Zero || (MpvNative.mpv_render_context_update(renderContext) & 1) == 0) return false;
-            var error = MpvNative.mpv_render_context_render(renderContext, parameters);
-            if (error < 0)
-                throw new InvalidOperationException($"mpv software rendering failed: {MpvNative.ErrorMessage(error)} (mpv error {error}).");
-            return true;
-        }
-    }
-
-    /// <summary>Takes a frame from mpv without drawing it.</summary>
-    internal void SkipFrame()
-    {
-        lock (renderGate)
-        {
-            if (renderContext == IntPtr.Zero || (MpvNative.mpv_render_context_update(renderContext) & 1) == 0) return;
-            unsafe
-            {
-                var skip = 1;
-                _ = MpvNative.mpv_render_context_render(renderContext, [new(13, (IntPtr)(&skip)), new(0, IntPtr.Zero)]);
-            }
-            // The frame that was drawn last is an old one by now.
-            viewTurned = true;
-        }
-    }
-
-    // Renders the current frame into a Direct3D 11 texture. Returns false when mpv has no new frame and force is not set.
-    // Nor when the texture was made with the device of an earlier renderer.
-    internal bool RenderToTexture(GpuRenderDevice device, IntPtr texture, bool force)
-    {
-        lock (renderGate)
-        {
-            if (!rendersOnGpu || device != gpuDevice || renderContext == IntPtr.Zero || gpuRenderParameters == null) return false;
-            // The core waits for update() to be called, so it is always called, even when a redraw is forced.
-            var updated = (MpvNative.mpv_render_context_update(renderContext) & 1) != 0;
-            var turned = viewTurned;
-            viewTurned = false;
-            if (!updated && !force && !turned) return false;
-            Marshal.WriteIntPtr(gpuFramebuffer, texture);
-            var error = MpvNative.mpv_render_context_render(renderContext, gpuRenderParameters);
-            if (error < 0)
-                throw new InvalidOperationException($"mpv Direct3D 11 rendering failed: {MpvNative.ErrorMessage(error)} (mpv error {error}).");
-            return true;
-        }
-    }
+    /// <summary>The screen is closed, and should not be shown any more. Comes as <see cref="ScreenOpened"/> does.</summary>
+    internal event EventHandler? ScreenClosed;
 
     // Stretch ignores the aspect ratio, Fill crops to cover, and every other mode letterboxes.
     internal void ApplyVideoFit(VideoFitMode mode)
     {
         lock (gate)
         {
-            if (!rendersOnGpu || disposed || player == null) return;
+            if (disposed || player == null || screen is not { IsOnCard: true }) return;
             player.SetFit(mode switch { VideoFitMode.Fill => RiseVideoFit.Fill, VideoFitMode.Stretch => RiseVideoFit.Stretch, _ => RiseVideoFit.Fit });
         }
     }
@@ -377,7 +303,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     }
 
     /// <summary>Whether a video can be looked around in, which takes a graphics card.</summary>
-    internal bool CanLookAround => rendersOnGpu;
+    internal bool CanLookAround => screen is { IsOnCard: true };
 
     /// <summary>Shows a 360° video as seen from its middle. Null shows the picture as it is.</summary>
     internal void SetSphericalView(SphericalView? view)
@@ -385,20 +311,16 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         lock (gate)
         {
             if (disposed || player == null) return;
-            var wanted = rendersOnGpu ? view : null;
+            var wanted = CanLookAround ? view : null;
             SphericalView.Show(player, wanted, SphericalShaderPath);
             if (wanted is null) return;
             // mpv itself draws only as often as the video has frames, which is too few to turn smoothly.
-            viewTurned = true;
-            frameReady.Set();
+            screen?.Redraw();
         }
     }
 
-    internal void GetRenderSize(out int width, out int height)
-    {
-        width = renderWidth;
-        height = renderHeight;
-    }
+    /// <summary>The size to draw a picture in without a graphics card.</summary>
+    internal (int Width, int Height) PictureSize => (renderWidth, renderHeight);
 
     public Task<MediaProperties> OpenAsync(string path) => OpenAsync(path, 0);
 
@@ -530,8 +452,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             ThrowIfDisposed();
             engine = EnsurePlayer();
             // A stream has to be opened to know whether it has a picture.
-            if (isVideo || kind == RiseMediaKind.Stream) EnsureRenderer(engine);
-            else ReleaseRenderer();
+            if (isVideo || kind == RiseMediaKind.Stream) OpenScreen(engine);
+            else CloseScreen();
             // Before the first frame, so it never shows flat.
             SetSphericalView(sphere is { } layout ? SphericalView.Front(layout) : null);
         }
@@ -563,7 +485,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
 
         isVideo = loaded.IsVideo;
         if (kind == RiseMediaKind.Stream && !isVideo)
-            lock (gate) ReleaseRenderer();
+            lock (gate) CloseScreen();
         var known = loaded.Metadata;
         return new MediaProperties(loaded.Path,
             cdMetadata?.Title ?? loaded.Title,
@@ -593,19 +515,13 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         }
     }
 
-    // Render directly to a D3D11 SwapChainPanel on a dedicated background render thread, falling back to CPU if unavailable.
-    private const bool GpuRenderingEnabled = true;
-
-    internal bool RendersOnGpu => rendersOnGpu;
-    internal GpuRenderDevice? GpuDevice => gpuDevice;
-
     private RisePlayer EnsurePlayer()
     {
         if (player != null) return player;
         player = new RisePlayer(MpvNative.RuntimePath, new RisePlayerSettings
         {
             Options = PlayerOptions(),
-            LoudnessLog = Path.Combine(ApplicationData.Current.LocalFolder.Path, "loudness.txt"),
+            LoudnessLog = Path.Combine(AppFolders.Here.State, "loudness.txt"),
             Plugins = MpvPluginStore.TryGetScriptsFolder(),
             Volume = volume,
             VolumeBoost = volumeBoostPercent,
@@ -615,39 +531,38 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         return player;
     }
 
-    // Held under the gate, as is ReleaseRenderer.
-    private void EnsureRenderer(RisePlayer engine)
+    // Held under the gate, as is CloseScreen.
+    private void OpenScreen(RisePlayer engine)
     {
-        if (renderContext != IntPtr.Zero) return;
-        gpuDevice = GpuRenderingEnabled ? GpuRenderDevice.TryCreate() : null;
-        try
-        {
-            CreateRenderer(engine.MpvHandle);
-            ChooseDecoder(engine);
-        }
+        if (screen is not null) return;
+        var opened = new RiseScreen(engine, ReportVideoFailure);
+        try { ChooseDecoder(engine, opened); }
         catch
         {
-            FreeRenderer();
+            opened.Dispose();
             throw;
         }
-        RendererCreated?.Invoke(this, EventArgs.Empty);
+        screen = opened;
+        RenderDiagnostics.Write($"render context created gpu={opened.IsOnCard}");
+        ScreenOpened?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ChooseDecoder(RisePlayer engine) =>
-        engine.SetHardwareDecoding(rendersOnGpu && PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoHardware));
+    private static void ChooseDecoder(RisePlayer engine, RiseScreen screen) =>
+        engine.SetHardwareDecoding(screen.IsOnCard && PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoHardware));
 
     private void OnSettingChanged(string key)
     {
         if (key != SettingKey.PlayerVideoHardware) return;
         lock (gate)
-            if (!disposed && player is { } engine && renderContext != IntPtr.Zero) ChooseDecoder(engine);
+            if (!disposed && player is { } engine && screen is { } open) ChooseDecoder(engine, open);
     }
 
-    private void ReleaseRenderer()
+    private void CloseScreen()
     {
-        if (renderContext == IntPtr.Zero) return;
-        FreeRenderer();
-        RendererReleased?.Invoke(this, EventArgs.Empty);
+        if (screen is not { } closed) return;
+        screen = null;
+        closed.Dispose();
+        ScreenClosed?.Invoke(this, EventArgs.Empty);
     }
 
     private Dictionary<string, string> PlayerOptions()
@@ -667,62 +582,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             SpeedPercent = settings.IsOn(SettingKey.PlayerSpeedKeep) ? settings.Number(SettingKey.PlayerSpeedPercent) : null,
         });
     }
-
-    private void CreateRenderer(IntPtr handle)
-    {
-        lock (renderGate)
-        {
-            rendersOnGpu = gpuDevice != null && MpvNative.CreateD3D11RenderContext(handle, gpuDevice.Device.NativePointer, out renderContext) >= 0;
-            if (rendersOnGpu)
-            {
-                gpuFramebuffer = Marshal.AllocHGlobal(IntPtr.Size);
-                gpuNoTimingWait = Marshal.AllocHGlobal(sizeof(int));
-                Marshal.WriteInt32(gpuNoTimingWait, 0);
-                gpuRenderParameters = new[]
-                {
-                    new MpvNative.RenderParam(22, gpuFramebuffer),
-                    new MpvNative.RenderParam(12, gpuNoTimingWait),
-                    new MpvNative.RenderParam(0, IntPtr.Zero)
-                };
-            }
-            else
-            {
-                gpuDevice?.Dispose();
-                gpuDevice = null;
-                var error = MpvNative.CreateRenderContext(handle, out renderContext);
-                if (error < 0)
-                    throw new InvalidOperationException($"Unable to create software render context: {MpvNative.ErrorMessage(error)} (mpv error {error}).");
-            }
-            frameReadyHandle = GCHandle.Alloc(frameReady);
-            unsafe { MpvNative.mpv_render_context_set_update_callback(renderContext, &OnFrameReady, GCHandle.ToIntPtr(frameReadyHandle)); }
-            RenderDiagnostics.Write($"render context created gpu={rendersOnGpu}");
-        }
-    }
-
-    private void FreeRenderer()
-    {
-        lock (renderGate)
-        {
-            if (renderContext != IntPtr.Zero)
-            {
-                // Closes the video, if one is still open. The callback is not called any more once this returns.
-                MpvNative.mpv_render_context_free(renderContext);
-                renderContext = IntPtr.Zero;
-            }
-            if (frameReadyHandle.IsAllocated) frameReadyHandle.Free();
-            if (gpuFramebuffer != IntPtr.Zero) Marshal.FreeHGlobal(gpuFramebuffer);
-            if (gpuNoTimingWait != IntPtr.Zero) Marshal.FreeHGlobal(gpuNoTimingWait);
-            gpuFramebuffer = gpuNoTimingWait = IntPtr.Zero;
-            gpuRenderParameters = null;
-            rendersOnGpu = false;
-            gpuDevice?.Dispose();
-            gpuDevice = null;
-        }
-    }
-
-    // Comes on a thread of mpv's, which must not be called back from here.
-    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void OnFrameReady(IntPtr data) => ((AutoResetEvent)GCHandle.FromIntPtr(data).Target!).Set();
 
     public void ExecuteCommand(string command)
     {
@@ -791,17 +650,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         lock (gate)
         {
             if (disposed || player == null) return PlaybackRequirement.None;
-            var known = player.Features;
-            var features = PlaybackRequirement.None;
-            if (known.Audio > 0) features |= PlaybackRequirement.Audio;
-            if (known.Video > 0) features |= PlaybackRequirement.Video;
-            if (known.Subtitles > 0) features |= PlaybackRequirement.Subtitles;
-            if (known.Audio > 1) features |= PlaybackRequirement.MultipleAudio;
-            if (known.Video > 1) features |= PlaybackRequirement.MultipleVideo;
-            if (known.Subtitles > 1) features |= PlaybackRequirement.MultipleSubtitles;
-            if (known.Chapters > 0) features |= PlaybackRequirement.Chapters;
-            if (known.Seekable) features |= PlaybackRequirement.Seekable;
-            return features;
+            return (PlaybackRequirement)player.Features.Bits;
         }
     }
 
@@ -836,23 +685,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
                     RiseTrackKind.Subtitle => PlaybackTrackType.Subtitle,
                     _ => PlaybackTrackType.Video,
                 },
-                track.Id, track.Title, ValidLanguageTag(track.Language), track.Codec, track.Selected,
+                track.Id, track.Title, track.Language ?? "", track.Codec, track.Selected,
                 track.Width, track.Height, track.Bitrate, track.Secondary, track.IsPicture)).ToArray();
-        }
-    }
-
-    // Media files and streams can carry malformed language tags (YouTube audio does), which .NET culture APIs reject.
-    private static string ValidLanguageTag(string? tag)
-    {
-        if (string.IsNullOrWhiteSpace(tag)) return string.Empty;
-        try
-        {
-            _ = System.Globalization.CultureInfo.GetCultureInfo(tag.Trim());
-            return tag.Trim();
-        }
-        catch (System.Globalization.CultureNotFoundException)
-        {
-            return string.Empty;
         }
     }
 
@@ -929,7 +763,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             disposed = true;
         }
         // Without the lock: this waits for the player's own thread, which may be telling a listener something.
-        FreeRenderer();
+        screen?.Dispose();
         player?.Dispose();
     }
 }

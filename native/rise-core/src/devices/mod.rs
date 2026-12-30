@@ -4,11 +4,13 @@
 pub mod apple;
 mod apple_looks;
 mod apple_models;
+pub mod details;
 pub mod firmware;
 pub mod ipod;
 pub mod itunes_db;
 pub mod plist;
 pub mod portable;
+pub mod sidebar;
 pub mod telemetry;
 pub mod usbmux;
 pub mod wallpapers;

@@ -23,6 +23,9 @@ pub struct Inspection {
     pub encoder: String,
     /// Of a video that is seen from inside.
     pub projection: Option<Layout>,
+    /// How far around it shows; 0 for an ordinary video.
+    pub degrees: u32,
+    pub is_3d: bool,
     /// When it was recorded or written, as the file says it.
     pub created: String,
     pub video: Vec<Video>,
@@ -107,6 +110,16 @@ fn number(from: &Value, name: &str) -> f64 {
 
 fn milliseconds(seconds: f64) -> u64 {
     whole(seconds * 1000.0).into()
+}
+
+/// A date as the file says it. Many files that do not know it say the first their format can hold.
+fn written(date: String) -> String {
+    let year = date.split('-').next().and_then(|year| year.parse().ok());
+    if year.is_some_and(|year: u32| year > 1971) {
+        date
+    } else {
+        String::new()
+    }
 }
 
 /// The name people know a codec by. mpv's own is long, or an abbreviation.
@@ -402,7 +415,7 @@ fn describe(
             .next()
             .unwrap_or_default()
             .to_owned(),
-        created: named(metadata, "creation_time"),
+        created: written(named(metadata, "creation_time")),
         video: films
             .enumerate()
             // Only the first was decoded.
@@ -482,6 +495,10 @@ pub fn inspect(library: &Path, path: &str) -> Result<Inspection, MpvError> {
         &metadata,
     );
     found.projection = spherical::layout_of(Path::new(path));
+    if let Some(layout) = found.projection {
+        found.degrees = if layout.is_half() { 180 } else { 360 };
+        found.is_3d = layout.is_3d();
+    }
     found.duration_ms = milliseconds(mpv.number("duration").unwrap_or(0.0));
     Ok(found)
 }
@@ -490,6 +507,15 @@ pub fn inspect(library: &Path, path: &str) -> Result<Inspection, MpvError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_date_nobody_set_is_none() {
+        let real = "2021-05-01T10:00:00.000000Z";
+        assert_eq!(written(real.into()), real);
+        assert_eq!(written("1970-01-01T00:00:00Z".into()), "");
+        assert_eq!(written("1904-01-01T00:00:00Z".into()), "");
+        assert_eq!(written("soon".into()), "");
+    }
 
     #[test]
     fn a_film_is_described_in_the_names_people_know() {

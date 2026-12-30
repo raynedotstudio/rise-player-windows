@@ -38,7 +38,6 @@ internal static class AudioCdService
     private static async Task<OnlineDetails?> LookUpAsync(string discId, int trackCount, CancellationToken cancellationToken)
     {
         if (await StreamingShell.Client.DiscReleaseAsync(discId, trackCount, cancellationToken).ConfigureAwait(false) is not { } release) return null;
-        var hasCover = release is { HasFrontArt: true, ReleaseId.Length: > 0 };
-        return new OnlineDetails(release, hasCover ? await StreamingShell.Client.DiscCoverAsync(release.ReleaseId, cancellationToken).ConfigureAwait(false) : null);
+        return new OnlineDetails(release, release.HasFrontArt ? await StreamingShell.Client.DiscCoverAsync(release.ReleaseId, cancellationToken).ConfigureAwait(false) : null);
     }
 }

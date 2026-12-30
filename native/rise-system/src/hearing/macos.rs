@@ -2,7 +2,7 @@
 //! and changes nothing about how it sounds. macOS asks the listener for permission, for which the
 //! app's `Info.plist` has to have `NSAudioCaptureUsageDescription`. Without it there is only silence.
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -10,7 +10,7 @@ use std::time::Duration;
 use libloading::os::unix::Library;
 use objc2::rc::{autoreleasepool, Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{msg_send, ClassType};
+use objc2::msg_send;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use super::{Memory, SAMPLE_RATE};

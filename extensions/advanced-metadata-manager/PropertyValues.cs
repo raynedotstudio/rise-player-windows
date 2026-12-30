@@ -22,10 +22,11 @@ public sealed class ValueRow(string? original, string text, int count)
 /// The separate values of a field. They are in its text, except while the songs of an album differ: the text is then
 /// empty, and what is done to each value is kept here until the album is saved.
 /// </summary>
-/// <param name="saved">The text as the file has it, whose lists are only separated by ";".</param>
+/// <param name="core">Takes the values out of the text, and puts them back.</param>
+/// <param name="saved">The text as the file has it.</param>
 /// <param name="isList">Whether a song can have several.</param>
 /// <param name="mixed">What the songs have. Null when they have it alike.</param>
-public sealed class PropertyValues(Func<string> get, Action<string> set, string saved, bool isList, IReadOnlyList<AlbumValue>? mixed = null, int songs = 1)
+public sealed class PropertyValues(TagCore core, Func<string> get, Action<string> set, string saved, bool isList, IReadOnlyList<AlbumValue>? mixed = null, int songs = 1)
 {
     private readonly List<ValueRow> shared = (mixed ?? []).Select(value => new ValueRow(value.Text, value.Text, value.Count)).ToList();
     private readonly List<ValueRow> typed = [];
@@ -47,7 +48,7 @@ public sealed class PropertyValues(Func<string> get, Action<string> set, string 
     public void Load()
     {
         typed.Clear();
-        if (!IsMixed) typed.AddRange(Split(get()).Select(text => new ValueRow(null, text, songs)));
+        if (!IsMixed) typed.AddRange(core.ValuesIn(get(), saved).Select(text => new ValueRow(null, text, songs)));
     }
 
     public void Rename(ValueRow row, string text)
@@ -80,30 +81,14 @@ public sealed class PropertyValues(Func<string> get, Action<string> set, string 
 
     private void Apply()
     {
-        if (!IsMixed) set(Join(typed.Select(row => row.Text.Trim()).Where(text => text.Length > 0).ToArray()));
+        if (!IsMixed) set(core.TextOf(typed.Select(row => row.Text)));
         // One that was chosen for all songs would hide what is changed here.
         else if (get().Length > 0) set("");
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>What to do with the values of the songs. Null when nothing, or when the text replaces them.</summary>
-    public ValueChange? Change
-    {
-        get
-        {
-            if (mixed is null || get().Length > 0) return null;
-            var replace = mixed
-                .Select(value => new ValueReplace(value.Text, shared.FirstOrDefault(row => row.Original == value.Text)?.Text.Trim() ?? ""))
-                .Where(value => value.From != value.To).ToArray();
-            var add = shared.Where(row => row.IsForAll).Select(row => row.Text.Trim()).Where(text => text.Length > 0).ToArray();
-            return replace.Length == 0 && add.Length == 0 ? null : new ValueChange(replace, add);
-        }
-    }
-
-    private string[] Split(string text) =>
-        text.Split(text == saved || text.Contains(';') ? ';' : ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-    // A comma separates too when there is nothing else, so a name with one in it needs a ";".
-    private static string Join(string[] values) =>
-        values is [var only] && only.Contains(',') && !only.Contains(';') ? only + ";" : string.Join("; ", values);
+    public ValueChange? Change => mixed is null || get().Length > 0
+        ? null
+        : core.ChangeOf(mixed.Select(value => value.Text), shared.Select(row => new TypedValue(row.Original, row.Text, row.IsForAll)));
 }

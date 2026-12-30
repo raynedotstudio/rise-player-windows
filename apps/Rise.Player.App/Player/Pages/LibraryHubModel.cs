@@ -55,7 +55,8 @@ public sealed class LibraryHubEntry
 
     public string YearText => Year == 0 ? string.Empty : Year.ToString();
     public string TrackNumberText => TrackNumber == 0 ? string.Empty : TrackNumber.ToString();
-    public string TrackCountText => TrackCount == 1 ? "1 track" : $"{TrackCount} tracks";
+    public string TrackCountText => TrackCountOf(TrackCount);
+    internal static string TrackCountOf(int count) => count == 1 ? "1 track" : $"{count} tracks";
     public string ModifiedText => FormatDate(Modified);
     public string LengthText => Duration <= TimeSpan.Zero ? "" : Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss") : Duration.ToString(@"m\:ss");
     public double RatingValue => Rating ?? 0;
@@ -88,7 +89,7 @@ public static class LibraryHubEntries
             : FromCore(catalog.RowsForPaths(paths));
 
     // Songs repeat their album, artist and genre, so the rows share one copy of each.
-    private static List<LibraryHubEntry> FromCore(HubEntry[] entries)
+    internal static List<LibraryHubEntry> FromCore(HubEntry[] entries)
     {
         var names = new Dictionary<string, string>();
         var rows = new List<LibraryHubEntry>(entries.Length);
@@ -118,37 +119,13 @@ public static class LibraryHubEntries
         Paths = entry.Paths,
         Elsewhere = entry.Elsewhere,
         IsVideo = entry.IsVideo,
-        Source = SourceOf(entry, out var inLibrary),
-        InLibrary = inLibrary,
+        Source = (LibraryItemSource)entry.Source,
+        InLibrary = entry.InLibrary,
         ArtworkUrl = entry.ArtworkUrl,
     };
 
-    // Only songs a service's own player plays come from the user's library there; a link to the service was put in a
-    // playlist by hand.
-    private static LibraryItemSource SourceOf(HubEntry entry, out bool inLibrary)
-    {
-        var source = LibraryItemSource.None;
-        inLibrary = true;
-        foreach (var path in entry.Paths)
-        {
-            var origin = SourceOfPath(path);
-            if (origin != LibraryItemSource.Local && (source & origin) == 0) inLibrary &= MediaSource.PlaysInService(path);
-            source |= origin;
-        }
-        foreach (var path in entry.Elsewhere) source |= SourceOfPath(path);
-        return source == LibraryItemSource.None ? LibraryItemSource.Local : source;
-    }
-
-    // Where one path plays from. A song the service's own player plays and a page on the service's site (an album
-    // or playlist opened from the service) both count as that service; any other address is Online. A path that is
-    // not an address is checked no further, so a file costs what it always did.
-    internal static LibraryItemSource SourceOfPath(string path) =>
-        MediaSource.IsAppleMusic(path) ? LibraryItemSource.AppleMusic
-        : MediaSource.IsSpotify(path) ? LibraryItemSource.Spotify
-        : !MediaSource.IsStream(path) ? LibraryItemSource.Local
-        : AppleMusicLinkParser.IsAppleMusicUrl(path) ? LibraryItemSource.AppleMusic
-        : SpotifyLinkParser.IsSpotifyUrl(path) ? LibraryItemSource.Spotify
-        : LibraryItemSource.Online;
+    // Where one path plays from.
+    internal static LibraryItemSource SourceOfPath(string path) => (LibraryItemSource)LibraryPages.PlaceOf(path);
 
     // For an item that already names its service, such as one from the streaming home.
     internal static LibraryItemSource SourceOfProvider(StreamingProvider provider) => provider switch

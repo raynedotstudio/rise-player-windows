@@ -14,7 +14,6 @@ public sealed class SpotifyPlaybackTests
         Assert.AreEqual("spotify:track:" + TrackId, path);
         Assert.IsTrue(SpotifyTrackUri.TryGetTrackId(path, out var id));
         Assert.AreEqual(TrackId, id);
-        Assert.AreEqual("https://open.spotify.com/track/" + TrackId, SpotifyTrackUri.WebUrl(TrackId));
     }
 
     [TestMethod]
@@ -25,7 +24,6 @@ public sealed class SpotifyPlaybackTests
         Assert.AreEqual("spotify:episode:" + TrackId, path);
         Assert.IsTrue(SpotifyTrackUri.TryGetTrackId(path, out var id));
         Assert.AreEqual(episode, id);
-        Assert.AreEqual("https://open.spotify.com/episode/" + TrackId, SpotifyTrackUri.WebUrl(episode));
     }
 
     [TestMethod]

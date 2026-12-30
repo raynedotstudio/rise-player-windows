@@ -18,7 +18,7 @@ internal static class SongTasteMenu
     internal static void AddTo(IList<MenuFlyoutItemBase> items, LibraryHubEntry entry, IContentHubHost host)
     {
         var canKeep = EntrySongs.CanKeep(entry.Paths);
-        var canSuggest = !entry.IsVideo && entry.Paths.Count > 0 && entry.Paths.All(CanSuggest);
+        var canSuggest = !entry.IsVideo && entry.Paths.Count > 0 && LibraryPages.CanSuggest(entry.Paths);
         if (!canKeep && !canSuggest) return;
         var songs = EntrySongs.Known(entry, host);
         if (canKeep) items.Add(FavouriteItem(entry, songs, host));
@@ -70,9 +70,4 @@ internal static class SongTasteMenu
     }
 
     private static NamedSong Named(PlaylistSong song) => new(song.Path, song.Title, song.Artist);
-
-    // Discs and radio have no songs that Smart queue could come up with.
-    private static bool CanSuggest(string path) =>
-        !MediaSource.IsDisc(path) && !AppleMusicTrackUri.TryGetStationId(path, out _) &&
-        (!MediaSource.IsOnline(path) || MediaSource.PlaysInService(path) || MediaSource.IsYouTube(path) || EntrySongs.IsServiceMusic(path));
 }

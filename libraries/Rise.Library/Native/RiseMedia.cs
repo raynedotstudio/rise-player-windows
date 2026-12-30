@@ -142,19 +142,6 @@ public static unsafe class RiseImaging
     }
 
     /// <summary>
-    /// Turns an artist's logo of one shade of grey black or white, so it stands out from the page behind it. False when
-    /// it is in colour or stands out already. The pixels have straight alpha.
-    /// </summary>
-    public static bool RecolourLogo(Span<byte> pixels, bool onLight)
-    {
-        fixed (byte* p = pixels)
-        {
-            Check(RiseNative.rise_imaging_recolour_logo(p, (nuint)pixels.Length, onLight, out var changed));
-            return changed;
-        }
-    }
-
-    /// <summary>
     /// Whether the frame under a caption is dark enough to need light text. True when the frame
     /// cannot be sampled, since captions default to sitting on dark footage.
     /// </summary>

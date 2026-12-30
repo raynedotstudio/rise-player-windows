@@ -236,10 +236,10 @@ public static class LibraryContextMenu
         var links = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShareLink.Text") };
         var online = RiseNetwork.IsOnline;
         links.IsEnabled = online;
-        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareAppleMusicLink.Text"), StreamingLogos.AppleMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
-        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareSpotifyLink.Text"), StreamingLogos.Spotify, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));
-        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), StreamingLogos.YouTubeMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.YouTubeMusic, viewModel))));
-        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareDeezerLink.Text"), StreamingLogos.Deezer, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Deezer, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareAppleMusicLink.Text"), StreamingLogos.AppleMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, ShareLinkService.AppleMusic, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareSpotifyLink.Text"), StreamingLogos.Spotify, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, ShareLinkService.Spotify, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareYouTubeMusicLink.Text"), StreamingLogos.YouTubeMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, ShareLinkService.YouTubeMusic, viewModel))));
+        links.Items.Add(ServiceItem(Strings.Get("Menu_ShareDeezerLink.Text"), StreamingLogos.Deezer, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, ShareLinkService.Deezer, viewModel))));
         items.Add(links);
         // An album of the library is found by any of its songs on Apple Music.
         if (kind != LibraryHubKind.Artists && entry.Paths.FirstOrDefault(EmbedCode.CanCopy) is { } embedded)
@@ -251,56 +251,8 @@ public static class LibraryContextMenu
         }
     }
 
-    private static async Task ShareMusicLinkAsync(LibraryHubEntry entry, LibraryHubKind kind, MusicLinkService service, IContentHubHost viewModel)
-    {
-        var query = kind is LibraryHubKind.Albums or LibraryHubKind.Songs ? $"{entry.Title} {entry.Artist}".Trim() : entry.Title.Trim();
-        string? url;
-        var own = entry.Paths.Count > 0 ? MediaSource.PublicLinkFor(entry.Paths[0]) : null;
-        // An Apple Music or Spotify item is its own link on its own service.
-        if (own is not null &&
-            (service == MusicLinkService.AppleMusic && AppleMusicLinkParser.IsAppleMusicUrl(own) ||
-             service == MusicLinkService.Spotify && SpotifyLinkParser.IsSpotifyUrl(own)))
-        {
-            url = own;
-        }
-        else if (service == MusicLinkService.AppleMusic)
-        {
-            url = kind switch
-            {
-                LibraryHubKind.Albums => await viewModel.FindAppleMusicAlbumUrlAsync(entry.Title, entry.Artist),
-                LibraryHubKind.Artists => await viewModel.FindAppleMusicArtistUrlAsync(entry.Title),
-                _ => null,
-            };
-            // Fall back to Apple Music search when no exact artist or album page was found.
-            url ??= $"https://music.apple.com/us/search?term={Uri.EscapeDataString(query)}";
-        }
-        else if (service == MusicLinkService.Spotify)
-        {
-            url = $"https://open.spotify.com/search/{Uri.EscapeDataString(query)}";
-        }
-        else if (service == MusicLinkService.Deezer)
-        {
-            url = await StreamingShell.Client.DeezerPageAsync(kind switch
-            {
-                LibraryHubKind.Albums => DeezerItemKind.Album,
-                LibraryHubKind.Artists => DeezerItemKind.Artist,
-                _ => DeezerItemKind.Track,
-            }, entry.Title, entry.Artist) ?? DeezerLinks.SearchPage(query);
-        }
-        else
-        {
-            url = $"https://music.youtube.com/search?q={Uri.EscapeDataString(query)}";
-        }
-        await viewModel.ShareTextAsync(url, entry.Title);
-    }
-
-    private enum MusicLinkService
-    {
-        AppleMusic,
-        Spotify,
-        YouTubeMusic,
-        Deezer,
-    }
+    private static async Task ShareMusicLinkAsync(LibraryHubEntry entry, LibraryHubKind kind, ShareLinkService service, IContentHubHost viewModel) =>
+        await viewModel.ShareTextAsync(await StreamingShell.Client.ShareLinkAsync(service, kind, entry.Title, entry.Artist, entry.Paths.FirstOrDefault()), entry.Title);
 
     // Single-file actions that the library menu shares with the Explorer shell menu.
     private static MenuFlyoutSubItem MoreOptionsSubMenu(LibraryHubEntry entry, IContentHubHost viewModel)

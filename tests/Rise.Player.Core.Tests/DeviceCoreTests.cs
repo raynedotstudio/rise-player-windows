@@ -27,8 +27,9 @@ public sealed class DeviceCoreTests
             var number = await Core.StartWatchAsync(folder);
             var now = await Core.WaitForDevicesAsync(number, 0);
             Assert.IsTrue(now!.Version > 0);
-            await Core.RenameWatchedAsync(number, "gone", "Kitchen");
-            await Core.EjectWatchedAsync(number, "gone");
+            Assert.IsFalse(await Core.RenameAsync(number, "gone", "Kitchen"));
+            Assert.IsFalse(await Core.EjectAsync(number, "gone"));
+            Assert.IsNull(await Core.ReadDetailsAsync(number, "gone", folder));
             await Core.StopWatchAsync(number);
             Assert.IsNull(await Core.WaitForDevicesAsync(number, now.Version));
         }
@@ -43,23 +44,41 @@ public sealed class DeviceCoreTests
     {
         using var answer = JsonDocument.Parse("""
             {"version":3,"devices":[{"id":"a","name":"Kitchen","manufacturer":"Apple","model":"iPod","kind":"appleDevice","rootPath":"E:\\",
-            "totalBytes":10,"freeBytes":4,"systemIconPath":null,"hardware":{"deviceType":"iPod","generation":"","color":"","softwareVersion":"",
-            "modelNumber":"","serialNumber":"","boardName":"","udid":"","iconPath":"x.png"}}]}
+            "totalBytes":10,"freeBytes":4,"picture":"p.png","about":{"model":"iPod","family":"iPod","isIos":false,"isPad":false,"platform":""},"hardware":{"deviceType":"iPod","generation":"","color":"","softwareVersion":"",
+            "modelNumber":"","serialNumber":"","boardName":"","udid":"","iconPath":"x.png"}}],"gone":[{"id":"b","rootPath":null}]}
             """);
-        var device = DeviceCore.Take<MediaDevicesNow>(answer.RootElement)!.Devices.Single();
+        var now = DeviceCore.Take<MediaDevicesNow>(answer.RootElement)!;
+        Assert.AreEqual(new MediaDeviceGone("b", null), now.Gone.Single());
+        var device = now.Devices.Single();
         Assert.AreEqual(MediaDeviceKind.AppleDevice, device.Kind);
         Assert.AreEqual("E:\\", device.RootPath);
         Assert.AreEqual(4UL, device.FreeBytes);
-        Assert.AreEqual("x.png", device.Hardware!.IconPath);
+        Assert.AreEqual("p.png", device.Picture);
+        Assert.AreEqual("iPod", device.About!.Family);
+    }
+
+    [TestMethod]
+    public void Details_AreUnderstood()
+    {
+        using var answer = JsonDocument.Parse("""
+            {"name":"Kitchen","build":"24D60","wallpaper":null,"music":[{"title":"A","subtitle":"B","durationMs":5,"path":"E:\\a.mp3","id":null,"name":""}],
+            "movies":[],"tvShows":[],"photos":[],"apps":[{"name":"VLC","bundleId":"vlc","version":"1","sharesFiles":true}],
+            "battery":{"levelPercent":50,"isCharging":true,"externalConnected":true},"space":{"total":10,"free":4},
+            "storage":[{"kind":"audio","bytes":6,"percent":60}]}
+            """);
+        var details = DeviceCore.Take<AppleDeviceDetails>(answer.RootElement)!;
+        Assert.AreEqual(new AppleDeviceItem("A", "B", 5, "E:\\a.mp3", null, ""), details.Music.Single());
+        Assert.AreEqual(new AppleDeviceSpace(10, 4), details.Space);
+        Assert.AreEqual(new AppleDevicePart(AppleDevicePartKind.Audio, 6, 60), details.Storage.Single());
+        Assert.IsTrue(details.Apps.Single().SharesFiles && details.Battery!.IsCharging);
     }
 
     [TestMethod]
     public async Task Files_OfADeviceThatIsGone()
     {
         var file = new AppleDeviceFile("gone", "none", "o1", "a.jpg");
-        Assert.AreEqual(0, (await Core.FindMediaAsync("gone", "none")).Media.Count);
         Assert.IsNull(await Core.ReadPictureAsync(file));
-        await Assert.ThrowsExactlyAsync<RiseCoreException>(() => Core.CopyFileAsync(file, Path.GetTempPath()));
+        await Assert.ThrowsExactlyAsync<RiseCoreException>(() => Core.OpenFileAsync(file));
     }
 
     [TestMethod]
@@ -67,11 +86,8 @@ public sealed class DeviceCoreTests
     {
         // Pretends to be a device that is not there. With a real one plugged in, that would answer instead.
         if (await Core.OpenDocumentsAsync("none", "com.none") is not null) Assert.Inconclusive("A device is connected.");
-        Assert.IsFalse(await Core.EjectAsync("gone", null));
         var folder = Path.Combine(Path.GetTempPath(), $"rise-none-{Guid.NewGuid():N}");
         Assert.AreEqual(0, (await Core.ReadAppIconsAsync("none", ["com.none"], folder)).Count);
-        var reading = await Core.ReadIosAsync("none", folder);
-        if (reading.Storage is null) Assert.AreEqual(0, reading.Apps.Count);
         Assert.IsFalse(Directory.Exists(folder));
     }
 
@@ -82,39 +98,6 @@ public sealed class DeviceCoreTests
         var error = await Assert.ThrowsExactlyAsync<RiseCoreException>(() => documents.ListAsync(AppleAppDocuments.RootPath));
         Assert.AreEqual("The documents were closed.", error.Message);
         await documents.CloseAsync();
-    }
-
-    [TestMethod]
-    public async Task Ipod_IsReadAndRenamed()
-    {
-        var root = Directory.CreateTempSubdirectory("rise-ipod-").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, "iPod_Control", "iTunes"));
-            Directory.CreateDirectory(Path.Combine(root, "TV Shows"));
-            var episode = Path.Combine(root, "TV Shows", "Pilot.mkv");
-            await File.WriteAllBytesAsync(episode, new byte[3]);
-
-            Assert.AreNotEqual("Kitchen", (await Core.ReadIpodAsync(root)).Name);
-            Assert.IsTrue(await Core.RenameIpodAsync(root, "Kitchen"));
-
-            var library = await Core.ReadIpodAsync(root);
-            Assert.AreEqual("Kitchen", library.Name);
-            Assert.AreEqual(new IpodMedia("Pilot", string.Empty, 0, episode, AppleDeviceMediaCategory.TvShow), library.Media.Single());
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [TestMethod]
-    public async Task Wallpaper_SuitsTheVersion()
-    {
-        string[] names = ["17.png", "18pad.png", "18phonetouch.png"];
-        Assert.AreEqual("18pad.png", await Core.PickWallpaperAsync(names, "18.1", isPad: true));
-        Assert.AreEqual("17.png", await Core.PickWallpaperAsync(names, "17.5", isPad: true));
-        Assert.IsNull(await Core.PickWallpaperAsync([], "17.5", isPad: true));
     }
 
     [TestMethod]

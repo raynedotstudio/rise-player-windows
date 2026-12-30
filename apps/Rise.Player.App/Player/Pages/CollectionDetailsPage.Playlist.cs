@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.Library;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -99,49 +100,8 @@ public sealed partial class CollectionDetailsPage
         await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
     }
 
-    // The library has the details of its own songs. Those of any other file are read from the file.
-    private async Task<LibraryHubEntry[]> PlaylistRowsAsync(IReadOnlyList<string> paths)
-    {
-        var rows = LibraryHubEntries.FromPaths(viewModel.HubCatalog, paths).ToArray();
-        // Streamed songs need not be in the library.
-        for (var i = 0; i < rows.Length; i++)
-        {
-            if (rows[i].Modified != default || !MediaSource.IsOnline(paths[i]) || StreamingShell.Client.TrackDetails(paths[i]) is not { } known) continue;
-            rows[i] = new LibraryHubEntry
-            {
-                Title = known.Title,
-                Artist = known.Artist,
-                Album = known.Album,
-                ArtworkUrl = known.ArtworkUrl,
-                Duration = known.Duration,
-                TrackCount = 1,
-                Paths = rows[i].Paths,
-                Source = rows[i].Source,
-                InLibrary = false,
-            };
-        }
-        var others = Enumerable.Range(0, rows.Length)
-            .Where(i => rows[i] is { Modified.Ticks: 0, Source: LibraryItemSource.Local } row && !MediaSource.IsStream(row.Paths[0]) && !MediaSource.IsDisc(row.Paths[0]))
-            .ToArray();
-        if (others.Length == 0) return rows;
-        var read = await Task.Run(() => Array.ConvertAll(others, i => StreamingShell.Client.ReadSong(paths[i])));
-        for (var i = 0; i < others.Length; i++)
-        {
-            var row = rows[others[i]];
-            var tags = read[i];
-            rows[others[i]] = new LibraryHubEntry
-            {
-                Title = tags.Title,
-                Artist = tags.Artist,
-                Album = tags.Album,
-                Duration = tags.Duration,
-                FileName = row.FileName,
-                TrackCount = row.TrackCount,
-                Paths = row.Paths,
-            };
-        }
-        return rows;
-    }
+    private async Task<LibraryHubEntry[]> PlaylistRowsAsync(IReadOnlyList<string> paths) =>
+        [.. LibraryHubEntries.FromCore(await StreamingShell.Client.PlaylistRowsAsync(viewModel.HubCatalog, paths))];
 
     private async Task ShowPlaylistChangesAsync()
     {
@@ -173,6 +133,7 @@ public sealed partial class CollectionDetailsPage
         var collection = await StreamingService.Instance.ResolveCollectionAsync(url, ct);
         if (ct.IsCancellationRequested) return;
         remoteTracks = collection.Tracks;
+        var pages = SongPages.Of(collection.Tracks, url);
         ShowTracks(collection.Tracks.Select((track, index) => new LibraryHubEntry
         {
             Title = track.Title,
@@ -181,7 +142,7 @@ public sealed partial class CollectionDetailsPage
             TrackNumber = (uint)(index + 1),
             Duration = track.Duration,
             ArtworkUrl = track.ArtworkUrl,
-            Paths = SongPaths(track, url),
+            Paths = SongPaths(pages[index]),
         }).ToArray());
         if (collection.Error is not null)
         {
@@ -268,22 +229,8 @@ public sealed partial class CollectionDetailsPage
     // The first albums in the playlist with animated art on Apple Music; null when none has any.
     private Task<ArtistHeroMedia?> FindAlbumAnimatedArtAsync(CancellationToken ct)
     {
-        if (!settings.AnimatedArt) return NoAnimatedArt();
-        var albums = tracks
-            .Where(t => !t.IsVideo && !string.IsNullOrWhiteSpace(t.Album))
-            .Select(t => (t.Album, t.Artist))
-            .Distinct()
-            .Take(MaxAnimatedArtLookups)
-            .ToArray();
-        return Task.Run(async () =>
-        {
-            foreach (var (album, artist) in albums)
-            {
-                var media = await ArtistCardArtwork.LoadAlbumHeroMediaAsync(album, artist, settings, cancellationToken: ct).ConfigureAwait(false);
-                if (media?.Video is not null) return media;
-            }
-            return null;
-        }, ct);
+        var songs = tracks.Select(t => new SongOnAlbum(t.Album, t.Artist, t.IsVideo)).ToArray();
+        return Task.Run(() => ArtistCardArtwork.LoadMovingAlbumAsync(songs, settings, ct), ct);
     }
 
     // Fills the hero with the items' covers, tints the page, and starts any animated art on the cover. The tint comes
@@ -375,7 +322,7 @@ public sealed partial class CollectionDetailsPage
         {
             var service = item.Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
             flyout.Items.Add(MenuItem(Strings.Format("Menu_OpenInService.Text", service), Icons.OpenInNewWindow,
-                () => _ = Windows.System.Launcher.LaunchUriAsync(uri)));
+                () => RiseDesktop.OpenLink(uri.AbsoluteUri)));
         }
         return flyout;
     }

@@ -14,11 +14,14 @@ mod chunks;
 mod id3;
 mod matroska;
 mod movie;
+pub mod numbering;
 mod program;
 mod room;
 mod small;
 pub mod subtitles;
 mod theora;
+pub mod values;
+pub mod window;
 mod xiph;
 
 use std::fs::{File, OpenOptions};
@@ -653,7 +656,7 @@ fn details_of(path: &Path, with_artwork: bool) -> CoreResult<Details> {
 }
 
 /// What to change, as the user typed it. What is absent stays, and what is empty is removed.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Edit {
     pub title: Option<String>,

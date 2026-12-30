@@ -8,9 +8,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+walkdir.workspace = true
 libloading.workspace = true
 png.workspace = true
 rise-core.workspace = true
+rise-extension = { path = "../rise-extension" }
 serde.workspace = true
 serde_json.workspace = true
 
@@ -29,7 +31,7 @@ dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "s
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "NSArray", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSJSONSerialization", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSUUID", "NSValue",
+    "std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSGeometry", "NSJSONSerialization", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSUUID", "NSValue",
 ] }
 objc2-web-kit = { version = "0.3", default-features = false, features = [
     "std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "WKScriptMessage",

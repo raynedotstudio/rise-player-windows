@@ -1,10 +1,12 @@
 //! Watches for devices, for the listeners that ask.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use rise_core::devices::details::Details;
 use rise_core::CoreError;
 use rise_system::devices::watch::{Now, Places, Watch};
 
@@ -37,16 +39,17 @@ pub fn after(number: u32, version: u64) -> Option<Now> {
     watch(number)?.after(version, LIMIT)
 }
 
-pub fn eject(number: u32, id: &str) {
-    if let Some(watch) = watch(number) {
-        watch.eject(id);
-    }
+pub fn eject(number: u32, id: &str) -> bool {
+    watch(number).is_some_and(|watch| watch.eject(id))
 }
 
-pub fn rename(number: u32, id: &str, name: &str) {
-    if let Some(watch) = watch(number) {
-        watch.rename(id, name);
-    }
+pub fn rename(number: u32, id: &str, name: &str) -> bool {
+    watch(number).is_some_and(|watch| watch.rename(id, name))
+}
+
+/// What the page of an Apple device shows. `None` when it is gone.
+pub fn details(number: u32, id: &str, wallpapers: &Path) -> Option<Arc<Details>> {
+    watch(number)?.details(id, wallpapers)
 }
 
 pub fn stop(number: u32) {
@@ -67,8 +70,9 @@ mod tests {
         let number = start(places).expect("started");
         let now = after(number, 0).expect("goes on");
         assert!(now.version > 0);
-        eject(number, "none");
-        rename(number, "none", "a");
+        assert!(!eject(number, "none"));
+        assert!(!rename(number, "none", "a"));
+        assert!(details(number, "none", Path::new("")).is_none());
         stop(number);
         assert!(after(number, now.version).is_none());
     }

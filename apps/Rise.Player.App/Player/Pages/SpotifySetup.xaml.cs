@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.Web.WebView2.Core;
 using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using Launcher = Windows.System.Launcher;
 
 namespace Rise.App.Player;
@@ -249,12 +250,12 @@ public sealed partial class SpotifySetup : UserControl
             var link = new Hyperlink { UnderlineStyle = UnderlineStyle.None };
             link.Inlines.Add(run);
             // One to another place in the terms stays here.
-            link.Click += async (_, _) =>
+            link.Click += (_, _) =>
             {
                 if (address.Fragment.Length > 1 && headings.TryGetValue(address.Fragment[1..], out var heading))
                     heading.StartBringIntoView(new() { VerticalAlignmentRatio = 0 });
                 else
-                    await Launcher.LaunchUriAsync(address);
+                    RiseDesktop.OpenLink(address.AbsoluteUri);
             };
             text.Inlines.Add(link);
         }

@@ -60,7 +60,7 @@ pub(crate) fn compare_names(a: &str, b: &str) -> Ordering {
 }
 
 /// Whether two texts are the same apart from case.
-pub(crate) fn same_ignoring_case(a: &str, b: &str) -> bool {
+pub fn same_ignoring_case(a: &str, b: &str) -> bool {
     a.chars()
         .map(|c| single(c.to_uppercase(), c))
         .eq(b.chars().map(|c| single(c.to_uppercase(), c)))
@@ -311,7 +311,7 @@ pub fn encode_base64(bytes: &[u8]) -> String {
 }
 
 /// Decodes base64; `None` when it is not valid.
-pub(crate) fn decode_base64(text: &str) -> Option<Vec<u8>> {
+pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     decode_base64url(&text.replace('+', "-").replace('/', "_"))
 }
 

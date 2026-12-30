@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -285,8 +284,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     {
         get
         {
-            var usual = CoreCall.Ask("settings.languagesFor",
-                CoreCall.With("region", RegionInfo.CurrentRegion.TwoLetterISORegionName), CoreCall.Json.String)!;
+            var usual = CoreCall.Ask("settings.usualLanguages", new RiseArguments(), CoreCall.Json.String)!;
             return (Read(() => File.GetString(SettingKey.PlayerTracksPreferredAudio)) ?? usual,
                     Read(() => File.GetString(SettingKey.PlayerTracksPreferredSubtitles)) ?? usual);
         }
@@ -338,6 +336,11 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public void UpdateResumePosition(string path, long positionMs, long durationMs) => Try(() => File.ResumeUpdate(path, positionMs, durationMs));
 
     public void ClearResumePositions(string? path = null) => Try(() => File.ResumeClear(path));
+
+    /// <summary>How a page of the library was last shown; null when that is not known or not to be remembered. See <see cref="HubViews"/>.</summary>
+    internal static string? ChosenView(string name) => Read(() => File.ChosenView(name));
+
+    internal static void ChooseView(string name, string value) => Store(SettingKey.HubViews, () => File.ChooseView(name, value));
 
     // For the settings that nothing but their control and one place in the app knows of.
     internal bool IsOn(string key) => Bool(key);
@@ -422,7 +425,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     {
         try
         {
-            var settings = RiseSettings.Open(Path.Combine(ApplicationData.Current.LocalFolder.Path, "settings.json"), out var opened);
+            var settings = RiseSettings.Open(Path.Combine(AppFolders.Here.State, "settings.json"), out var opened);
             if (opened == SettingsOpened.Recovered)
                 AppLog.Append(LogFile, "The settings file was damaged; it was set aside and defaults are in use.");
             if (opened == SettingsOpened.New) Import(settings);

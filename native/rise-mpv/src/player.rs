@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use rise_core::media::spherical::Layout;
 use rise_core::media::{display_aspect, formats, source};
+use rise_core::playback::actions;
 use rise_core::playback::chapters::{chapters, Chapter};
 use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
 use rise_core::playback::plugins::plugins_in;
@@ -249,6 +250,8 @@ pub struct Features {
     pub subtitles: u32,
     pub chapters: u32,
     pub seekable: bool,
+    /// All of it, in the bits of [`rise_core::playback::actions::has`].
+    pub bits: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -875,7 +878,7 @@ impl Player {
                 kind,
                 id: entry.id,
                 title: entry.title.clone(),
-                language: entry.lang.clone(),
+                language: actions::language_tag(&entry.lang).to_owned(),
                 codec: entry.codec.clone(),
                 is_picture: kind == TrackKind::Subtitle
                     && PICTURE_SUBTITLES.contains(&entry.codec.as_str()),
@@ -907,7 +910,7 @@ impl Player {
                 .find(|entry| entry.kind() == Some(TrackKind::Audio) && entry.id == sound.track)?;
             Some(Track {
                 title: sound.name,
-                language: sound.language,
+                language: actions::language_tag(&sound.language).to_owned(),
                 ..track(entry)?
             })
         });
@@ -2097,6 +2100,15 @@ impl Shared {
                 None => {}
             }
         }
+        let Features {
+            audio,
+            video,
+            subtitles,
+            chapters,
+            seekable,
+            ..
+        } = features;
+        features.bits = actions::features(audio, video, subtitles, chapters, seekable);
         features
     }
 

@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Rise.App.Player.Services;
 using Rise.Library;
 
 namespace Rise.App.Player;
 
-/// <summary>What a library page is grouped by. Up to Length they are the names of <see cref="LibrarySortField"/>.</summary>
+/// <summary>What a library page is grouped by.</summary>
 public enum LibraryGrouping
 {
     None,
@@ -23,60 +24,70 @@ public enum LibraryGrouping
     Source,
 }
 
+/// <summary>The groups of a library page, in words. The core decides which rows are in each.</summary>
 internal static class LibraryGroups
 {
-    internal static LibraryGrouping Of(LibrarySortField field) => Enum.Parse<LibraryGrouping>(field.ToString());
-
-    /// <summary>
-    /// The groups in order. Grouped by what the list is sorted by they are ranges of it, so they follow it unless they
-    /// are to go the other way. Otherwise text goes from A to Z and dates, counts and lengths from the lowest, or the
-    /// other way round when <paramref name="descending"/>. What is not known comes last.
-    /// </summary>
-    internal static List<LibraryHubGroup> Build(IEnumerable<LibraryHubEntry> entries, LibraryGrouping by, LibraryHubKind kind, bool descending)
+    /// <summary>The groups in order, and for groups by title the letters to jump to.</summary>
+    internal static (List<LibraryHubGroup> Groups, List<LibraryHubGroup>? Letters) Build(
+        IReadOnlyList<LibraryHubEntry> entries, LibraryGrouping by, LibraryHubKind kind, bool descending)
     {
-        var compare = Comparer<IGrouping<string, LibraryHubEntry>>.Create((a, b) =>
-        {
-            var order = RankOf(a.First(), by).CompareTo(RankOf(b.First(), by));
-            if (order == 0) order = StringComparer.CurrentCultureIgnoreCase.Compare(a.Key, b.Key);
-            return descending ? -order : order;
-        });
-        return entries.GroupBy(entry => KeyOf(entry, by, kind), StringComparer.OrdinalIgnoreCase)
-            .OrderBy(group => group.Key == Unknown)
-            .ThenBy(group => group, compare)
-            .Select(group => new LibraryHubGroup(group.Key, group)).ToList();
+        if (by != LibraryGrouping.Title) return (InWords(entries, Rows(entries, by, kind, descending), by, kind), null);
+        var found = LibraryPages.GroupByTitle([.. entries.Select(entry => entry.Title)], descending);
+        var groups = InWords(entries, found.Groups, by, kind);
+        return (groups, [.. found.Letters.Select(letter => letter.Group is { } at ? groups[at] : new LibraryHubGroup(letter.Letter, []) { IsEmpty = true })]);
     }
 
-    /// <summary>The newest years and dates and the longest albums are more often wanted first than the oldest.</summary>
-    internal static bool StartsDescending(LibraryGrouping by) => by is LibraryGrouping.TrackCount or LibraryGrouping.Year
-        or LibraryGrouping.Decade or LibraryGrouping.Created or LibraryGrouping.Modified;
-
-    private static string KeyOf(LibraryHubEntry entry, LibraryGrouping by, LibraryHubKind kind) => by switch
+    private static List<LibraryHubGroup> InWords(IReadOnlyList<LibraryHubEntry> entries, RowGroup[] groups, LibraryGrouping by, LibraryHubKind kind)
     {
-        LibraryGrouping.Title => FirstCharacter(entry.Title),
-        LibraryGrouping.Album => OrUnknown(entry.Album),
-        LibraryGrouping.Artist => OrUnknown(entry.Artist),
-        LibraryGrouping.Genre => OrUnknown(entry.Genre),
-        LibraryGrouping.TrackCount => entry.TrackCountText,
-        LibraryGrouping.Year => entry.Year == 0 ? Unknown : entry.YearText,
-        LibraryGrouping.Created => DayKey(entry.Created),
-        LibraryGrouping.Modified => DayKey(entry.Modified),
-        LibraryGrouping.Length => entry.Duration == TimeSpan.Zero ? Unknown : LengthBand.Of(kind, entry.Duration).Text,
-        LibraryGrouping.Decade => entry.Year == 0 ? Unknown : LibraryFilterMenu.DecadeText(entry.Year / 10 * 10),
-        LibraryGrouping.Source => SourceKey(entry.Source),
-        _ => entry.Title,
-    };
+        var word = Words(by, kind);
+        return [.. groups.Select(group => new LibraryHubGroup(word(group.Key), group.Rows.Select(row => entries[row])))];
+    }
 
-    private static double RankOf(LibraryHubEntry entry, LibraryGrouping by) => by switch
+    private static RowGroup[] Rows(IReadOnlyList<LibraryHubEntry> entries, LibraryGrouping by, LibraryHubKind kind, bool descending)
     {
-        LibraryGrouping.TrackCount => entry.TrackCount,
-        LibraryGrouping.Year or LibraryGrouping.Decade => entry.Year,
-        LibraryGrouping.Created => entry.Created.ToLocalTime().Date.Ticks,
-        LibraryGrouping.Modified => entry.Modified.ToLocalTime().Date.Ticks,
-        LibraryGrouping.Length => entry.Duration.TotalMinutes,
-        // What is in one place comes before what is in several.
-        LibraryGrouping.Source => System.Numerics.BitOperations.PopCount((uint)entry.Source) * 16 + (int)entry.Source,
-        _ => 0,
-    };
+        return by switch
+        {
+            LibraryGrouping.Album => Texts(entry => entry.Album),
+            LibraryGrouping.Artist => Texts(entry => entry.Artist),
+            LibraryGrouping.Genre => Texts(entry => entry.Genre),
+            LibraryGrouping.TrackCount => Numbers(entry => entry.TrackCount),
+            LibraryGrouping.Year or LibraryGrouping.Decade => Numbers(entry => entry.Year),
+            LibraryGrouping.Created => Numbers(entry => DayOf(entry.Created)),
+            LibraryGrouping.Modified => Numbers(entry => DayOf(entry.Modified)),
+            LibraryGrouping.Length => Numbers(entry => (long)entry.Duration.TotalMilliseconds),
+            LibraryGrouping.Source => Numbers(entry => (long)entry.Source),
+            _ => Texts(entry => entry.Title),
+        };
+
+        RowGroup[] Texts(Func<LibraryHubEntry, string> has) => LibraryPages.Group([.. entries.Select(has)], CoreCall.NameOf(by), kind, descending);
+
+        RowGroup[] Numbers(Func<LibraryHubEntry, long> has) => LibraryPages.Group([.. entries.Select(has)], CoreCall.NameOf(by), kind, descending);
+    }
+
+    private static Func<JsonElement, string> Words(LibraryGrouping by, LibraryHubKind kind)
+    {
+        var unknown = Strings.Get("Hub_Group_Unknown");
+        var lengths = by == LibraryGrouping.Length ? LibraryPages.Lengths(kind) : [];
+        return key => key.ValueKind switch
+        {
+            JsonValueKind.String => key.GetString()!,
+            JsonValueKind.Number => Word(key.GetInt64()),
+            _ => unknown,
+        };
+
+        string Word(long number) => by switch
+        {
+            LibraryGrouping.TrackCount => LibraryHubEntry.TrackCountOf((int)number),
+            LibraryGrouping.Created or LibraryGrouping.Modified => DateOnly.FromDayNumber((int)number).ToString("yyyy-MM-dd"),
+            LibraryGrouping.Length => LibraryFilterMenu.LengthText(lengths[number]),
+            LibraryGrouping.Decade => LibraryFilterMenu.DecadeText((uint)number),
+            LibraryGrouping.Source => SourceKey((LibraryItemSource)number),
+            _ => number.ToString(),
+        };
+    }
+
+    // The day it is where the listener is; 0 when it is not known.
+    private static long DayOf(DateTimeOffset date) => date == default ? 0 : DateOnly.FromDateTime(date.ToLocalTime().Date).DayNumber;
 
     /// <summary>Every place that an item is in, in words.</summary>
     internal static string SourceKey(LibraryItemSource source)
@@ -89,13 +100,4 @@ internal static class LibraryGroups
         return places.Count < 2 ? places.FirstOrDefault() ?? ""
             : Strings.Format("Hub_Source_Both", string.Join(", ", places.SkipLast(1)), places[^1]);
     }
-
-    internal static string FirstCharacter(string text) =>
-        text.Length > 0 && char.IsLetter(text[0]) ? char.ToUpperInvariant(text[0]).ToString() : "#";
-
-    private static string Unknown => Strings.Get("Hub_Group_Unknown");
-
-    private static string OrUnknown(string text) => text.Length > 0 ? text : Unknown;
-
-    private static string DayKey(DateTimeOffset date) => date == default ? Unknown : date.ToLocalTime().ToString("yyyy-MM-dd");
 }

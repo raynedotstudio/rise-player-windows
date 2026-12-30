@@ -297,7 +297,8 @@ internal sealed partial class LyricsView
     // Each part has a heading and a card of rows. What is left out here is in the player's settings, one click away.
     private void OpenCustomise()
     {
-        var settings = host.Settings;
+        // Read again after each change.
+        LyricsSettings Settings() => host.Settings;
         var flyout = new Flyout();
         var panel = new StackPanel { Spacing = 8, Width = 308 };
         panel.Children.Add(new TextBlock
@@ -308,16 +309,16 @@ internal sealed partial class LyricsView
             Margin = new Thickness(0, 0, 0, 4),
         });
         panel.Children.Add(Group("Lyrics_Customise_Text",
-            Stepper("\uE8E9", "Lyrics_Customise_Size", null, () => settings.FontSize.ToString("0", CultureInfo.CurrentCulture),
-                steps => host.ChangeSettings(s => s.FontSize += steps * FontSizeStep)),
-            Stepper("\uE8FD", "Lyrics_Customise_Spacing", null, () => settings.LineSpacing.ToString("0", CultureInfo.CurrentCulture),
-                steps => host.ChangeSettings(s => s.LineSpacing += steps * FontSizeStep))));
+            Stepper("\uE8E9", "Lyrics_Customise_Size", null, () => Settings().FontSize.ToString("0", CultureInfo.CurrentCulture),
+                steps => host.ChangeSetting("fontSize", Settings().FontSize + (steps * FontSizeStep))),
+            Stepper("\uE8FD", "Lyrics_Customise_Spacing", null, () => Settings().LineSpacing.ToString("0", CultureInfo.CurrentCulture),
+                steps => host.ChangeSetting("lineSpacing", Settings().LineSpacing + (steps * FontSizeStep)))));
         panel.Children.Add(Group("Lyrics_Customise_Timing",
-            Stepper("\uE916", "Lyrics_Customise_SyncOffset", "Lyrics_Customise_SyncOffset_Hint", () => FormatOffset(settings.SyncOffsetMs),
-                steps => host.ChangeSettings(s => s.SyncOffsetMs += steps * OffsetStepMs))));
+            Stepper("\uE916", "Lyrics_Customise_SyncOffset", "Lyrics_Customise_SyncOffset_Hint", () => FormatOffset(Settings().SyncOffsetMs),
+                steps => host.ChangeSetting("syncOffsetMs", Settings().SyncOffsetMs + (steps * OffsetStepMs)))));
         panel.Children.Add(Group("Lyrics_Customise_Highlight",
-            Toggle("\uE7E6", "Lyrics_Customise_WordSync", settings.WordSync, isOn => host.ChangeSettings(s => s.WordSync = isOn)),
-            Toggle("\uE793", "Lyrics_Customise_FadeInactive", settings.FadeInactiveLines, isOn => host.ChangeSettings(s => s.FadeInactiveLines = isOn))));
+            Toggle("\uE7E6", "Lyrics_Customise_WordSync", Settings().WordSync, isOn => host.ChangeSetting("wordSync", isOn)),
+            Toggle("\uE793", "Lyrics_Customise_FadeInactive", Settings().FadeInactiveLines, isOn => host.ChangeSetting("fadeInactiveLines", isOn))));
 
         var moreContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         moreContent.Children.Add(new FontIcon { Glyph = "\uE713", FontSize = 14 });

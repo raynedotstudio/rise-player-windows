@@ -168,7 +168,7 @@ internal sealed class DevicesPage : UserControl
             Text = ResourceStrings.Get("Devices_OpenInExplorer"),
             Icon = new FontIcon { Glyph = "\uEC50" },
         };
-        openItem.Click += (_, _) => _ = DevicesViewModel.OpenDeviceInExplorerAsync(device);
+        openItem.Click += (_, _) => _ = viewModel.OpenDeviceInExplorerAsync(device);
 
         var ejectItem = new MenuFlyoutItem
         {

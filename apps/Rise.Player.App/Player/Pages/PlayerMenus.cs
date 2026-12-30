@@ -403,15 +403,11 @@ internal sealed class PlayerMenus : IDisposable
         {
             var entry = (host, item);
             // Extension actions (properties, convert) work on the playing file, so streamed media does not offer them.
-            Add(items, item.Title, item.Glyph ?? "\uE8A5", new RelayCommand(() => model.RunExtensionRequest(() => entry.host.Invoke(entry.item.Command, CurrentPathPayload(model)))),
+            Add(items, item.Title, item.Glyph ?? "\uE8A5", new RelayCommand(() => model.RunExtensionItem(entry.host, entry.item.Command)),
                 enabled: () => model.CanOpenFileLocation, shortcutText: () => ExtensionMenuRegistry.ShortcutText(entry.item.Shortcut));
             extensionItems.Add(items[^1]);
         }
     }
-
-    // Extension menu items act on the file that is playing, so the path is sent with the request.
-    private static System.Text.Json.JsonElement? CurrentPathPayload(PlayerViewModel model) =>
-        System.Text.Json.JsonSerializer.SerializeToElement(new PathPayload(model.CurrentFilePath ?? ""), AppJsonContext.Default.PathPayload);
 
     private void ComposeShowMore(IList<MenuFlyoutItemBase> items, bool context)
     {
@@ -503,10 +499,8 @@ internal sealed class PlayerMenus : IDisposable
         _ => group
     };
 
-    private static bool IsMpvToolAction(AdvancedPlaybackAction action) =>
-        action.Group != "Video adjustments" && action.Group != "Tracks and chapters" && action.Group != "Subtitles and audio" &&
-        action.Label is not ("Action_Toggle_Sub_Visibility" or "Action_Larger_Subs" or "Action_Smaller_Subs") &&
-        action.Command is not ("cycle mute" or "set loop-file inf" or "set loop-file no" or "cycle aid" or "cycle sid" or "set sid auto" or "set sid no");
+    // The other groups have menus or panels of their own.
+    private static bool IsMpvToolAction(AdvancedPlaybackAction action) => action.Group == "Frames and repeat";
 
     private void ShowVideoSettingsFlyout() => showVideoPanel();
 
@@ -671,10 +665,8 @@ internal sealed class PlayerMenus : IDisposable
         Radio(items, Strings.Get("Menu_Aspect_Fill.Text"), null, model.SelectVideoFitCommand, VideoFitMode.Fill.ToString(),
             () => model.FitMode == VideoFitMode.Fill);
         items.Add(new MenuFlyoutSeparator());
-        var auto = AdvancedPlaybackActions.All.First(a => a.Label == "Action_Aspect_Auto");
-        AspectRadio(items, Strings.Get("Action_Aspect_Auto.Text"), model, auto, "-1");
-        foreach (var action in AdvancedPlaybackActions.All.Where(a => a.Group == "Video adjustments" && a.Label.StartsWith("Action_Aspect_", StringComparison.Ordinal) && a.Label != "Action_Aspect_Auto" && a.Label != "Action_Aspect_Custom"))
-            AspectRadio(items, Strings.Get(action.Label + ".Text"), model, action, action.Command["set video-aspect-override ".Length..]);
+        foreach (var action in AdvancedPlaybackActions.All)
+            if (action.Aspect is { } shape) AspectRadio(items, Strings.Get(action.Label + ".Text"), model, action, shape);
         var custom = new MenuFlyoutItem { Text = Strings.Get("Menu_Aspect_Custom.Text"), Command = new RelayCommand(ShowCustomAspectFlyout) };
         items.Add(custom);
         updates.Add(() => custom.IsEnabled = model.CanSetVideoFit);

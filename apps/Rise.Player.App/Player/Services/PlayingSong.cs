@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace Rise.App.Player.Services;
 
@@ -21,18 +19,7 @@ internal static class PlayingSong
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// Whether this is the song, from wherever it plays. A song on a service's own page carries its link, and can play
-    /// from another place that has it too, so it is also known by its name.
-    /// </summary>
-    internal static bool Is(LibraryHubEntry entry)
-    {
-        if (item is not { } song || entry.Paths.Count == 0) return false;
-        if (Has(entry.Paths, song.Path) || Has(entry.Elsewhere, song.Path)) return true;
-        if (!entry.Paths[0].StartsWith("http", StringComparison.OrdinalIgnoreCase)) return false;
-        return (StreamingItemRef.TryParse(entry.Paths[0], out var link) && link.QueuePath == song.Path)
-            || new SongTraits(entry.Paths[0], entry.Title, entry.Artist).SongKey == new SongTraits(song.Path, song.Title, song.Artist).SongKey;
-    }
-
-    private static bool Has(IReadOnlyList<string> paths, string path) => paths.Any(one => string.Equals(one, path, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Whether this is the song, from wherever it plays.</summary>
+    internal static bool Is(LibraryHubEntry entry) => item is { } song && entry.Paths.Count > 0 &&
+        new SongRow([.. entry.Paths], [.. entry.Elsewhere], entry.Title, entry.Artist).IsPlaying(new SongPlaying(song.Path, song.Title, song.Artist));
 }

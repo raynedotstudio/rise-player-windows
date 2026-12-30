@@ -13,133 +13,45 @@ namespace Rise.Amm;
 /// </summary>
 public sealed class MediaTagService(TagCore core)
 {
-    private static readonly HashSet<string> LyricCapableExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".mp3", ".flac", ".ogg", ".oga", ".opus", ".spx",
-        ".m4a", ".aac", ".wma", ".wav", ".aif", ".aiff",
-        ".ape", ".wv", ".mpc", ".tak"
-    };
+    /// <summary>The rules themselves.</summary>
+    public TagCore Core => core;
 
     public async Task<MediaTagData> ReadAsync(MediaTagInput input, string? defaultAppName = null)
     {
-        var path = input.PathOrEmpty;
-        var isLocal = !input.IsStream && !IsDiscUri(path) && File.Exists(path);
-        var title = input.TitleOrEmpty;
-        var artist = input.ArtistOrEmpty;
-        var album = input.AlbumOrEmpty;
-        var track = "";
-        var genres = "";
-        var year = "";
-        var albumArtist = "";
-        var disc = "";
-        var bitrate = 0;
-        var rating = -1d;
-        var artwork = input.AlbumArt;
-        var lyrics = input.FallbackLyricsOrEmpty;
-        var subtitle = "";
-        var composers = "";
-        var conductor = "";
-        var grouping = "";
-        var bpm = "";
-        var trackCount = "";
-        var discCount = "";
-        var copyright = "";
-        var comment = "";
-        var filename = input.IsStream ? path : Path.GetFileName(path);
-        var ext = input.IsStream ? ResourceStrings.Get("Common_Network_Stream") : Path.GetExtension(path).ToUpperInvariant().TrimStart('.');
-        if (string.IsNullOrWhiteSpace(ext)) ext = ResourceStrings.Get("Common_Unknown_Value");
-        var opensWith = string.IsNullOrWhiteSpace(defaultAppName) ? "Rise Media Player" : defaultAppName;
-        var location = input.IsStream ? path : (Path.GetDirectoryName(path) ?? path);
-        var size = input.SizeTextOrEmpty;
-        var sizeInBytes = input.Size;
-        VideoTags? video = null;
-        var createdDate = DateTimeOffset.Now;
-        var modifiedDate = DateTimeOffset.Now;
-        var resolution = "—";
-        var durationText = "—";
-        var supportsLyrics = !input.IsVideo && isLocal && LyricCapableExtensions.Contains(Path.GetExtension(path));
-
-        if (isLocal)
-        {
-            try
-            {
-                var info = new FileInfo(path);
-                size = FormatFileSize(info.Length);
-                sizeInBytes = info.Length;
-                createdDate = new DateTimeOffset(info.CreationTime);
-                modifiedDate = new DateTimeOffset(info.LastWriteTime);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The file went away or is protected. The size and dates sent by the player are shown instead.
-                Debug.WriteLine($"File details for '{path}' could not be read: {ex.Message}");
-            }
-
-            TagDetails? details = null;
-            try
-            {
-                details = await core.ReadAsync(path).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                // Another program may have the file open. The player's own details are still shown.
-                Debug.WriteLine($"Tags of '{path}' could not be read: {ex.Message}");
-            }
-
-            if (details != null)
-            {
-                if (!string.IsNullOrWhiteSpace(details.Title)) title = details.Title;
-                if (!string.IsNullOrWhiteSpace(details.Artist)) artist = details.Artist;
-                if (!string.IsNullOrWhiteSpace(details.Album)) album = details.Album;
-                if (!string.IsNullOrWhiteSpace(details.Lyrics)) lyrics = details.Lyrics;
-                track = NumberText(details.Track);
-                genres = details.Genres;
-                year = NumberText(details.Year);
-                albumArtist = details.AlbumArtist;
-                disc = NumberText(details.Disc);
-                bitrate = details.Kbps;
-                rating = details.Rating ?? -1;
-                subtitle = details.Subtitle;
-                composers = details.Composers;
-                conductor = details.Conductor;
-                grouping = details.Grouping;
-                bpm = NumberText(details.BeatsPerMinute);
-                trackCount = NumberText(details.TrackCount);
-                discCount = NumberText(details.DiscCount);
-                copyright = details.Copyright;
-                comment = details.Comment;
-                if (details.DurationMs > 0) durationText = FormatDuration(TimeSpan.FromMilliseconds(details.DurationMs));
-                if (details.Width > 0 && details.Height > 0) resolution = $"{details.Width} × {details.Height}";
-                if (input.IsVideo)
-                {
-                    video = new VideoTags(
-                        details.Description, details.Directors, details.Producers, details.Writers, details.Publisher, details.EncodedBy,
-                        details.AgeRating, details.Keywords, details.Show, NumberText(details.Season), NumberText(details.Episode), details.Network);
-                }
-                if (artwork is not { Length: > 0 }) artwork = details.Artwork ?? artwork;
-            }
-        }
-
+        var shown = await core.ShownAsync(input).ConfigureAwait(false);
+        var tags = shown.Details;
+        var kind = input.IsStream ? ResourceStrings.Get("Common_Network_Stream") : shown.Kind;
+        var video = input.IsVideo
+            ? new VideoTags(
+                tags.Description, tags.Directors, tags.Producers, tags.Writers, tags.Publisher, tags.EncodedBy,
+                tags.AgeRating, tags.Keywords, tags.Show, NumberText(tags.Season), NumberText(tags.Episode), tags.Network)
+            : null;
         return new MediaTagData(
-            path, isLocal, input.IsVideo, supportsLyrics,
-            title, artist, album, track, genres, year, albumArtist, disc,
-            bitrate, rating, artwork, lyrics,
-            subtitle, composers, conductor, grouping, bpm, trackCount, discCount, copyright, comment,
-            filename, ext, opensWith, location, size, createdDate, modifiedDate,
-            resolution, durationText, sizeInBytes, video ?? (input.IsVideo ? new VideoTags() : null));
+            input.PathOrEmpty, shown.IsLocal, input.IsVideo, shown.HoldsLyrics,
+            tags.Title, tags.Artist, tags.Album, NumberText(tags.Track), tags.Genres, NumberText(tags.Year), tags.AlbumArtist, NumberText(tags.Disc),
+            tags.Kbps, tags.Rating ?? -1, tags.Artwork ?? input.AlbumArt, tags.Lyrics,
+            tags.Subtitle, tags.Composers, tags.Conductor, tags.Grouping, NumberText(tags.BeatsPerMinute), NumberText(tags.TrackCount),
+            NumberText(tags.DiscCount), tags.Copyright, tags.Comment,
+            shown.FileName,
+            kind.Length > 0 ? kind : ResourceStrings.Get("Common_Unknown_Value"),
+            string.IsNullOrWhiteSpace(defaultAppName) ? "Rise Media Player" : defaultAppName,
+            shown.Folder,
+            shown.Bytes is { } bytes ? FormatFileSize(bytes) : input.SizeTextOrEmpty,
+            DateOf(shown.CreatedMs), DateOf(shown.ModifiedMs),
+            tags is { Width: > 0, Height: > 0 } ? $"{tags.Width} × {tags.Height}" : "—",
+            tags.DurationMs > 0 ? MediaText.Time(tags.DurationMs) : "—",
+            shown.Bytes ?? input.Size, video);
     }
 
-    private static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
+    private static DateTimeOffset DateOf(long? unixMs) =>
+        unixMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : DateTimeOffset.Now;
+
+    internal static string NumberText(uint number) => number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "";
 
     /// <summary>Writes what the user entered. Throws when the file cannot be written.</summary>
     public async Task SaveAsync(MediaTagUpdate update)
     {
-        if (!await core.WriteAsync(update).ConfigureAwait(false)) throw new IOException(ResourceStrings.Get("Errors_Unable_To_Save_Tags"));
-        // Last, so that trying again after a failure does not put them in twice.
-        if (update.Subtitles is { } subtitles) await core.EditSubtitlesAsync(update.Path, subtitles).ConfigureAwait(false);
-        if (!update.DatesChanged) return;
-        if (update.CreatedDate.HasValue) File.SetCreationTime(update.Path, update.CreatedDate.Value.LocalDateTime);
-        if (update.ModifiedDate.HasValue) File.SetLastWriteTime(update.Path, update.ModifiedDate.Value.LocalDateTime);
+        if (!await core.SaveAsync(update).ConfigureAwait(false)) throw new IOException(ResourceStrings.Get("Errors_Unable_To_Save_Tags"));
     }
 
     /// <summary>Null when they cannot be read. The window is still useful then.</summary>
@@ -185,11 +97,6 @@ public sealed class MediaTagService(TagCore core)
         }
     }
 
-    private static bool IsDiscUri(string path) =>
-        path.StartsWith("cdda://", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("dvd://", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("dvdnav://", StringComparison.OrdinalIgnoreCase);
-
     internal static string FormatFileSize(long bytes)
     {
         string[] units = { "B", "KB", "MB", "GB" };
@@ -202,7 +109,4 @@ public sealed class MediaTagService(TagCore core)
         }
         return $"{value:0.##} {units[unitIndex]} ({bytes:N0} bytes)";
     }
-
-    private static string FormatDuration(TimeSpan duration) =>
-        duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss") : duration.ToString(@"m\:ss");
 }

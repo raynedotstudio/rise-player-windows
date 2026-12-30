@@ -7,47 +7,33 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Threading;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
+/// <summary>
+/// The place of the video on the page. The shared <see cref="RiseScreen"/> draws it: on a surface this shows, or without a
+/// graphics card as pictures this asks for.
+/// </summary>
 public partial class MpvVideoView : UserControl, IDisposable
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform };
     private readonly SwapChainPanel presenter = new() { Visibility = Visibility.Collapsed };
-    private readonly DispatcherQueueTimer renderTimer;
-    private readonly int[] renderSize = new int[2];
-    private readonly UIntPtr[] renderStride = new UIntPtr[1];
-    private readonly GCHandle renderSizeHandle;
-    private readonly GCHandle renderStrideHandle;
-    private readonly IntPtr renderFormat;
-    private readonly IntPtr noTimingWait;
-    private Stream? bitmapStream;
-    private readonly MpvNative.RenderParam[] renderParameters;
+    private readonly DispatcherQueueTimer pictures;
     private readonly OnScreenWatcher onScreen;
     private MpvPlaybackService? attached;
-    // Null until mpv has started.
-    private MpvPlaybackService? playback;
-    private volatile GpuPresentSurface? presentSurface;
-    private bool presentingOnGpu;
-    private Thread? gpuRenderThread;
-    private DispatcherQueue? uiDispatcher;
-    private volatile bool gpuRenderRunning;
-    private volatile bool gpuPresentActive;
-    private byte[] nativeFrame = Array.Empty<byte>();
-    private byte[] bitmapFrame = Array.Empty<byte>();
-    private GCHandle frameHandle;
-    private int width;
-    private int height;
-    private int stride;
+    // Null while no video is open.
+    private RiseScreen? screen;
+    private long framesBefore;
     private bool disposed;
-    private WriteableBitmap? bitmap;
 
-    internal long PresentedFrames { get; private set; }
-    private long gpuFrames;
+    // Without a graphics card
+    private byte[] frame = [];
+    private WriteableBitmap? bitmap;
+    private Stream? bitmapStream;
+
     /// <summary>Counts the pictures shown, whichever way they are drawn.</summary>
-    internal long ShownFrames => PresentedFrames + Interlocked.Read(ref gpuFrames);
-    internal double RenderMilliseconds { get; private set; }
+    internal long ShownFrames => framesBefore + (screen?.Frames ?? 0);
 
     public static readonly DependencyProperty FitModeProperty = DependencyProperty.Register(
         nameof(FitMode), typeof(VideoFitMode), typeof(MpvVideoView), new PropertyMetadata(VideoFitMode.Fit,
@@ -57,23 +43,6 @@ public partial class MpvVideoView : UserControl, IDisposable
     {
         get => (VideoFitMode)GetValue(FitModeProperty);
         set => SetValue(FitModeProperty, value);
-    }
-
-    private void UpdateStretch()
-    {
-        image.Stretch = Stretch.Fill;
-        UpdateImageLayout();
-        playback?.ApplyVideoFit(FitMode);
-    }
-
-    private void UpdateImageLayout()
-    {
-        var (targetWidth, targetHeight) = VideoLayout.GetSize(ActualWidth, ActualHeight,
-            bitmap?.PixelWidth ?? ActualWidth, bitmap?.PixelHeight ?? ActualHeight, FitMode);
-        image.Width = targetWidth;
-        image.Height = targetHeight;
-        Canvas.SetLeft(image, (ActualWidth - targetWidth) / 2);
-        Canvas.SetTop(image, (ActualHeight - targetHeight) / 2);
     }
 
     public MpvVideoView()
@@ -90,27 +59,13 @@ public partial class MpvVideoView : UserControl, IDisposable
             Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, ActualWidth, ActualHeight) };
             presenter.Width = ActualWidth;
             presenter.Height = ActualHeight;
-            UpdatePresentSurface();
+            FitScreen();
         };
-        presenter.CompositionScaleChanged += (_, _) => UpdatePresentSurface();
-        renderSizeHandle = GCHandle.Alloc(renderSize, GCHandleType.Pinned);
-        renderStrideHandle = GCHandle.Alloc(renderStride, GCHandleType.Pinned);
-        renderFormat = Marshal.StringToCoTaskMemUTF8("bgr0");
-        noTimingWait = Marshal.AllocHGlobal(sizeof(int));
-        Marshal.WriteInt32(noTimingWait, 0);
-        renderParameters = new[]
-        {
-            new MpvNative.RenderParam(17, renderSizeHandle.AddrOfPinnedObject()),
-            new MpvNative.RenderParam(18, renderFormat),
-            new MpvNative.RenderParam(19, renderStrideHandle.AddrOfPinnedObject()),
-            new MpvNative.RenderParam(20, IntPtr.Zero),
-            new MpvNative.RenderParam(12, noTimingWait),
-            new MpvNative.RenderParam(0, IntPtr.Zero)
-        };
-        renderTimer = DispatcherQueue.CreateTimer();
-        renderTimer.Interval = TimeSpan.FromMilliseconds(33);
-        renderTimer.Tick += RenderFrame;
-        onScreen = new OnScreenWatcher(this, UpdateRenderTimer);
+        presenter.CompositionScaleChanged += (_, _) => FitScreen();
+        pictures = DispatcherQueue.CreateTimer();
+        pictures.Interval = TimeSpan.FromMilliseconds(33);
+        pictures.Tick += (_, _) => ShowPicture();
+        onScreen = new OnScreenWatcher(this, UpdateShown);
     }
 
     public void Attach(MpvPlaybackService service)
@@ -118,154 +73,93 @@ public partial class MpvVideoView : UserControl, IDisposable
         ArgumentNullException.ThrowIfNull(service);
         ObjectDisposedException.ThrowIf(disposed, this);
         attached = service;
-        service.RendererCreated += OnRendererCreated;
-        service.RendererReleased += OnRendererReleased;
-        if (service.HasRenderer) StartRendering(service);
+        service.ScreenOpened += OnScreenOpened;
+        service.ScreenClosed += OnScreenClosed;
+        Start(service);
     }
 
-    private void OnRendererCreated(object? sender, EventArgs args) =>
-        DispatcherQueue.TryEnqueue(() => StartRendering((MpvPlaybackService)sender!));
+    private void OnScreenOpened(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => Start((MpvPlaybackService)sender!));
 
-    private void OnRendererReleased(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(StopRendering);
+    private void OnScreenClosed(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(Stop);
 
-    private void StopRendering()
+    private void Start(MpvPlaybackService service)
     {
-        if (playback is null) return;
-        SetPresenting(false);
-        renderTimer.Stop();
-        gpuRenderRunning = false;
-        playback.WakeRenderer();
-        gpuRenderThread?.Join();
-        gpuRenderThread = null;
-        playback = null;
-        presentSurface?.Dispose();
-        presentSurface = null;
+        // It may have gone again since this was asked for.
+        if (disposed || screen is not null || service.Screen is not { } opened) return;
+        screen = opened;
+        presenter.Visibility = opened.IsOnCard.ToVisibility();
+        image.Visibility = (!opened.IsOnCard).ToVisibility();
+        service.ApplyVideoFit(FitMode);
+        FitScreen();
+        UpdateShown();
+    }
+
+    private void Stop()
+    {
+        if (screen is not { } closed) return;
+        framesBefore += closed.Frames;
+        screen = null;
+        pictures.Stop();
+        presenter.Show(0);
+        presenter.Visibility = Visibility.Collapsed;
         image.Source = null;
         bitmapStream?.Dispose();
         bitmapStream = null;
         bitmap = null;
-        if (frameHandle.IsAllocated) frameHandle.Free();
-        nativeFrame = bitmapFrame = [];
-        width = height = 0;
+        frame = [];
     }
 
-    private void StartRendering(MpvPlaybackService service)
+    private void UpdateShown()
     {
-        // It may have gone again since this was asked for.
-        if (disposed || playback != null || service.IsDisposed || !service.HasRenderer) return;
-        playback = service;
-        renderTimer.Interval = TimeSpan.FromMilliseconds(service.RendersOnGpu ? 16 : 33);
-        UpdatePresentSurface();
-        service.ApplyVideoFit(FitMode);
-        StartGpuRenderThread();
-        UpdateRenderTimer();
+        if (screen is null) return;
+        screen.Show(onScreen.IsOnScreen);
+        if (onScreen.IsOnScreen && !screen.IsOnCard) pictures.Start();
+        else pictures.Stop();
     }
 
-    private void StartGpuRenderThread()
+    private void FitScreen()
     {
-        if (gpuRenderThread != null || playback is null) return;
-        uiDispatcher = DispatcherQueue;
-        gpuRenderRunning = true;
-        gpuRenderThread = new Thread(GpuRenderLoop) { IsBackground = true, Name = "Rise video render" };
-        gpuRenderThread.Start();
-    }
-
-    private volatile bool isShown;
-
-    // Runs only mpv_render_* calls and presentation. Keeping every other libmpv call on the UI thread means
-    // the render thread never waits on a thread that is waiting for it, which is the deadlock mpv's render API warns about.
-    private void GpuRenderLoop()
-    {
-        while (gpuRenderRunning)
-        {
-            var service = playback;
-            var surface = presentSurface;
-            // Nobody sees the picture. mpv waits a fifth of a second for each one that is not taken, and every skip, seek
-            // and question to it with that.
-            if (!isShown && service is { IsDisposed: false })
-            {
-                service.SkipFrame();
-                service.WaitForFrame();
-                continue;
-            }
-            if (!gpuPresentActive || service == null || service.IsDisposed || surface == null)
-            {
-                Thread.Sleep(50);
-                continue;
-            }
-            try
-            {
-                surface.TryPresent((texture, force) =>
-                {
-                    var isDrawn = service.RenderToTexture(surface.Owner, texture, force);
-                    if (isDrawn) Interlocked.Increment(ref gpuFrames);
-                    return isDrawn;
-                });
-            }
-            catch (Exception ex)
-            {
-                gpuPresentActive = false;
-                uiDispatcher?.TryEnqueue(() => service.ReportVideoRendererFailure(ex));
-            }
-            service.WaitForFrame();
-        }
-    }
-
-    private void UpdatePresentSurface()
-    {
-        if (playback is not { RendersOnGpu: true, GpuDevice: { } device }) return;
-        var scale = presenter.CompositionScaleX;
-        if (ActualWidth <= 0 || ActualHeight <= 0 || scale <= 0 || presenter.CompositionScaleY <= 0) return;
-        if (presentSurface is { } old && old.Owner != device)
-        {
-            presentSurface = null;
-            old.Dispose();
-        }
-        presentSurface ??= new GpuPresentSurface(device, presenter);
-        RenderDiagnostics.Write($"present surface target {ActualWidth}x{ActualHeight} scale={scale}");
-        presentSurface.Resize((int)Math.Max(1, Math.Round(ActualWidth * scale)),
-            (int)Math.Max(1, Math.Round(ActualHeight * presenter.CompositionScaleY)));
-        playback.WakeRenderer();
-    }
-
-    private void UpdateRenderTimer()
-    {
-        isShown = onScreen.IsOnScreen;
-        gpuPresentActive = presentingOnGpu && isShown;
-        if (disposed || playback == null || playback.IsDisposed || !onScreen.IsOnScreen)
-            renderTimer.Stop();
-        else if (!renderTimer.IsRunning)
-            renderTimer.Start();
-    }
-
-    private void RenderFrame(DispatcherQueueTimer sender, object args)
-    {
-        var service = playback;
-        if (disposed || service == null || service.IsDisposed || !onScreen.IsOnScreen)
-        {
-            UpdateRenderTimer();
-            return;
-        }
-
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (screen is not { IsOnCard: true }) return;
+        var (scaleX, scaleY) = (presenter.CompositionScaleX, presenter.CompositionScaleY);
+        if (ActualWidth <= 0 || ActualHeight <= 0 || scaleX <= 0 || scaleY <= 0) return;
+        RenderDiagnostics.Write($"present surface target {ActualWidth}x{ActualHeight} scale={scaleX}");
         try
         {
-            service.GetRenderSize(out var renderWidth, out var renderHeight);
-            if (renderWidth <= 0 || renderHeight <= 0) return;
-            if (service.RendersOnGpu)
-            {
-                if (presentSurface == null) UpdatePresentSurface();
-                SetPresenting(true);
-                return;
-            }
+            var surface = screen.Fit((int)Math.Round(ActualWidth * scaleX), (int)Math.Round(ActualHeight * scaleY));
+            if (surface == 0) return;
+            presenter.Show(surface);
+            Marshal.Release(surface);
+        }
+        catch (RiseCoreException ex) { attached?.ReportVideoFailure(ex.Message); }
+    }
 
-            SetPresenting(false);
-            if (renderWidth != width || renderHeight != height) ConfigureFrame(renderWidth, renderHeight);
-            renderParameters[3] = new MpvNative.RenderParam(20, frameHandle.AddrOfPinnedObject());
-            if (!service.Render(renderParameters)) return;
-            if (!Rise.Library.Native.RiseImaging.TryCopyBgraOpaque(nativeFrame, stride, bitmapFrame, width, height)) return;
+    private void UpdateStretch()
+    {
+        image.Stretch = Stretch.Fill;
+        UpdateImageLayout();
+        if (screen is not null) attached?.ApplyVideoFit(FitMode);
+    }
 
-            if (bitmap == null || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
+    private void UpdateImageLayout()
+    {
+        var (targetWidth, targetHeight) = VideoLayout.GetSize(ActualWidth, ActualHeight,
+            bitmap?.PixelWidth ?? ActualWidth, bitmap?.PixelHeight ?? ActualHeight, FitMode);
+        image.Width = targetWidth;
+        image.Height = targetHeight;
+        Canvas.SetLeft(image, (ActualWidth - targetWidth) / 2);
+        Canvas.SetTop(image, (ActualHeight - targetHeight) / 2);
+    }
+
+    private void ShowPicture()
+    {
+        if (screen is null || attached is not { IsDisposed: false } service) return;
+        try
+        {
+            var (width, height) = service.PictureSize;
+            var length = width * height * 4;
+            if (frame.Length != length) frame = new byte[length];
+            if (!screen.Read(frame, width, height)) return;
+            if (bitmap is null || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
             {
                 bitmapStream?.Dispose();
                 bitmap = new WriteableBitmap(width, height);
@@ -274,38 +168,22 @@ public partial class MpvVideoView : UserControl, IDisposable
                 UpdateImageLayout();
             }
             bitmapStream!.Position = 0;
-            bitmapStream.Write(bitmapFrame);
+            bitmapStream.Write(frame);
             bitmap.Invalidate();
-            PresentedFrames++;
         }
-        catch (Exception ex)
+        catch (RiseCoreException ex)
         {
-            renderTimer.Stop();
-            service.ReportVideoRendererFailure(ex);
+            pictures.Stop();
+            service.ReportVideoFailure(ex.Message);
         }
-        finally
-        {
-            RenderMilliseconds += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        }
-    }
-
-    private void SetPresenting(bool onGpu)
-    {
-        if (presentingOnGpu == onGpu) return;
-        presentingOnGpu = onGpu;
-        gpuPresentActive = onGpu && onScreen.IsOnScreen;
-        // A video is drawn on a thread of its own, and this only looks whether that still is so.
-        renderTimer.Interval = TimeSpan.FromMilliseconds(onGpu ? 1000 : playback?.RendersOnGpu == true ? 16 : 33);
-        presenter.Visibility = onGpu ? Visibility.Visible : Visibility.Collapsed;
-        image.Visibility = onGpu ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal bool CaptionNeedsLightForeground(double captionWidth, double captionHeight, bool overlayVisible, double? left = null)
     {
-        // Video on the GPU is not read back, so the caption is treated as sitting on dark footage.
-        if (presentingOnGpu || bitmap == null || bitmapFrame.Length != width * height * 4 || image.Width <= 0 || image.Height <= 0) return true;
+        // Video on the graphics card is not read back, so the caption is treated as sitting on dark footage.
+        if (bitmap is null || frame.Length != bitmap.PixelWidth * bitmap.PixelHeight * 4 || image.Width <= 0 || image.Height <= 0) return true;
         var tint = overlayVisible ? 127d / 255 : 1;
-        var region = new Rise.Library.Native.CaptionRegion(
+        var region = new CaptionRegion(
             CaptionLeft: left ?? ActualWidth - captionWidth,
             CaptionWidth: captionWidth,
             CaptionHeight: captionHeight,
@@ -314,21 +192,7 @@ public partial class MpvVideoView : UserControl, IDisposable
             ImageWidth: image.Width,
             ImageHeight: image.Height,
             Tint: tint);
-        return Rise.Library.Native.RiseImaging.CaptionNeedsLightForeground(bitmapFrame, width, height, region);
-    }
-
-    private void ConfigureFrame(int newWidth, int newHeight)
-    {
-        if (frameHandle.IsAllocated) frameHandle.Free();
-        width = newWidth;
-        height = newHeight;
-        stride = checked((width * 4 + 63) & ~63);
-        nativeFrame = new byte[checked(stride * height)];
-        bitmapFrame = new byte[checked(width * height * 4)];
-        frameHandle = GCHandle.Alloc(nativeFrame, GCHandleType.Pinned);
-        renderSize[0] = width;
-        renderSize[1] = height;
-        renderStride[0] = (UIntPtr)(uint)stride;
+        return RiseImaging.CaptionNeedsLightForeground(frame, bitmap.PixelWidth, bitmap.PixelHeight, region);
     }
 
     public void Dispose()
@@ -336,31 +200,15 @@ public partial class MpvVideoView : UserControl, IDisposable
         if (disposed) return;
         disposed = true;
         GC.SuppressFinalize(this);
-        renderTimer.Stop();
         onScreen.Dispose();
-        if (attached != null)
+        if (attached is not null)
         {
-            attached.RendererCreated -= OnRendererCreated;
-            attached.RendererReleased -= OnRendererReleased;
+            attached.ScreenOpened -= OnScreenOpened;
+            attached.ScreenClosed -= OnScreenClosed;
         }
+        // The service closes it, which may be later.
+        screen?.Show(false);
+        Stop();
         attached = null;
-        playback = null;
-        gpuRenderRunning = false;
-        gpuPresentActive = false;
-        gpuRenderThread?.Join();
-        gpuRenderThread = null;
-        presentSurface?.Dispose();
-        presentSurface = null;
-        if (frameHandle.IsAllocated) frameHandle.Free();
-        renderSizeHandle.Free();
-        renderStrideHandle.Free();
-        Marshal.FreeCoTaskMem(renderFormat);
-        Marshal.FreeHGlobal(noTimingWait);
-        bitmapStream?.Dispose();
-        bitmapStream = null;
-        nativeFrame = Array.Empty<byte>();
-        bitmapFrame = Array.Empty<byte>();
-        image.Source = null;
-        bitmap = null;
     }
 }

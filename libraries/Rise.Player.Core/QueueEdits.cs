@@ -72,6 +72,10 @@ public static class QueueEdits
     public static int[] MixUpNext(IReadOnlyList<int> order, int current, Random random) =>
         Edit("queue.mixUpNext", On(order, current).Add("seed", random.NextInt64()));
 
+    /// <summary>The songs of a list in another order each time.</summary>
+    public static T[] Shuffled<T>(IReadOnlyList<T> songs) =>
+        MixUpNext(Enumerable.Range(0, songs.Count).ToArray(), -1, Random.Shared).Select(at => songs[at]).ToArray();
+
     private static RiseArguments On(IReadOnlyList<int> order, int current) =>
         With("order", order.ToArray(), Json.Int32Array).Add("current", current);
 

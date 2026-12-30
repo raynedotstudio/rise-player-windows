@@ -2269,9 +2269,11 @@ dependencies = [
  "objc2-core-location",
  "objc2-foundation",
  "objc2-media-player",
+ "png",
  "quick-xml",
  "serde",
  "windows",
+ "windows-core",
  "zbus",
 ]
 
@@ -2363,6 +2365,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "windows",
 ]
 
 [[package]]
@@ -2380,8 +2383,10 @@ dependencies = [
  "objc2-web-kit",
  "png",
  "rise-core",
+ "rise-extension",
  "serde",
  "serde_json",
+ "walkdir",
  "webview2-com",
  "windows",
  "windows-core",

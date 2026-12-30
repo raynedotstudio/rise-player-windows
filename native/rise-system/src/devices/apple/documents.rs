@@ -114,7 +114,9 @@ fn closed() -> CoreError {
 
 /// What is in a folder.
 pub fn list(number: u32, folder: &str) -> CoreResult<Vec<Entry>> {
-    with(number, |session| session.list(folder))
+    let mut entries = with(number, |session| session.list(folder))?;
+    entries.sort_by_cached_key(|entry| (!entry.is_folder, entry.name.to_lowercase()));
+    Ok(entries)
 }
 
 /// Copies files, and folders with all that is in them, into a folder of this computer.

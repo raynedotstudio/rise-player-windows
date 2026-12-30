@@ -1,52 +1,121 @@
-//! A short silent video, played round and round as a picture (motion album art).
+//! A short silent video, played round and round as a picture (motion album art). It plays by itself,
+//! and says when there is a picture to take.
 //!
-//! The system's full media player costs about three times the memory for this: it brings a
-//! graphics device and a pool of decoder threads. Here one caller asks for one frame at a time.
-//! Windows has a decoder of its own; elsewhere it is libmpv, from where `mpv.useLibrary` says.
+//! A full media player costs about three times the memory for this: it brings a graphics device and
+//! a pool of decoder threads. So Windows' own small decoder is used where it can, and libmpv for all
+//! else, from where `mpv.useLibrary` says.
 
-use std::sync::Mutex;
+use std::ffi::{c_char, c_void, CString};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use rise_core::playback::pace::Pace;
+use rise_mpv::{MpvError, VideoLoop};
 
 use crate::abi::{
-    bytes_arg, bytes_mut_arg, guard, handle_arg, lock, write_out, FfiError, FfiResult, RiseStatus,
+    bytes_arg, bytes_mut_arg, guard, handle_arg, lock, str_arg, write_out, FfiError, FfiResult,
+    RiseStatus,
 };
+
+/// Larger videos are given at half their size by Windows' decoder. Motion art is shown small, or
+/// faded. What is still larger is for the graphics card or libmpv to make smaller.
+#[cfg(windows)]
+const MOST_OWN_PIXELS: u32 = 800 * 800;
+/// Of the thread that plays, which holds little.
+const STACK: usize = 512 * 1024;
+
+/// Told on the thread that plays when there is a picture to take, with null, and otherwise why the
+/// video plays no more. `why` is valid during the call, which must not wait for the video.
+pub type RiseVideoLoopHappened = extern "C" fn(context: *mut c_void, why: *const c_char);
 
 /// An open looping video. Opaque to callers.
 #[derive(Debug)]
-pub struct RiseVideoLoop {
-    decoder: Mutex<decoder::Decoder>,
+pub struct RiseVideoLoop(Arc<Shared>);
+
+#[derive(Debug)]
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+    /// None once it is closed.
+    listener: Mutex<Option<Listener>>,
 }
 
-/// Opens the video file in `data` (an MP4), which is copied. Writes the size its frames are given in,
-/// which is half a large video's own, and the handle, to be released with `rise_video_loop_close`.
-/// Blocks while the file is examined.
+#[derive(Debug, Default)]
+struct State {
+    is_playing: bool,
+    is_over: bool,
+    /// The picture that nobody has taken yet. There is no new one until somebody does.
+    picture: Option<Vec<u8>>,
+    /// Room for the next, once that was taken.
+    room: Vec<u8>,
+}
+
+#[derive(Debug)]
+struct Listener {
+    call: RiseVideoLoopHappened,
+    context: *mut c_void,
+}
+
+// SAFETY: the context is only handed back to the caller, who agreed to be called on any thread.
+unsafe impl Send for Listener {}
+
+/// Opens a video: the file in `data` (an MP4), which is copied, or if that is empty the one at
+/// `address`, which is fetched again for each round. Writes the size of its pictures, of which the
+/// longer side is at most `most` where libmpv plays it, and the handle, to be released with
+/// `rise_video_loop_close`. It is held until `rise_video_loop_play`. Blocks while it is examined.
 ///
 /// # Safety
-/// `data` must be valid for `len` bytes; the out-parameters writable.
+/// `data` must be valid for `len` bytes, and `address` a valid string argument. `happened` must be
+/// callable from any thread with `context` until the video is closed. The out-parameters must be
+/// writable.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn rise_video_loop_open(
     data: *const u8,
     len: usize,
+    address: *const c_char,
+    most: u32,
+    happened: RiseVideoLoopHappened,
+    context: *mut c_void,
     out_width: *mut u32,
     out_height: *mut u32,
     out: *mut *mut RiseVideoLoop,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let decoder = decoder::Decoder::open(unsafe { bytes_arg(data, len, "data") }?)?;
+        let (data, address) =
+            unsafe { (bytes_arg(data, len, "data")?, str_arg(address, "address")?) };
+        let decoder = Decoder::open(data, address, most)?;
         let (width, height) = decoder.size();
-        let video = Box::new(RiseVideoLoop {
-            decoder: Mutex::new(decoder),
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                room: vec![0; width as usize * height as usize * 4],
+                ..State::default()
+            }),
+            changed: Condvar::new(),
+            listener: Mutex::new(Some(Listener {
+                call: happened,
+                context,
+            })),
         });
         // SAFETY: caller contract. The handle goes last, so a failure before it leaks nothing.
         unsafe {
             write_out(out_width, width, "out_width")?;
             write_out(out_height, height, "out_height")?;
-            write_out(out, Box::into_raw(video), "out")
         }
+        let playing = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("Cover video".to_owned())
+            .stack_size(STACK)
+            .spawn(move || playing.play(decoder))
+            .map_err(|error| FfiError::new(RiseStatus::Io, error.to_string()))?;
+        let video = Box::into_raw(Box::new(RiseVideoLoop(shared)));
+        // SAFETY: caller contract.
+        unsafe { write_out(out, video, "out") }
     })
 }
 
-/// Closes a looping video. Null is ignored.
+/// Closes a looping video. It is told nothing more, and lets go of the rest by itself. Null is ignored.
 ///
 /// # Safety
 /// `video` must be null or a handle from `rise_video_loop_open` that no other call is using and
@@ -55,21 +124,40 @@ pub unsafe extern "C" fn rise_video_loop_open(
 pub unsafe extern "C" fn rise_video_loop_close(video: *mut RiseVideoLoop) {
     if !video.is_null() {
         // SAFETY: the caller hands back ownership of a pointer from Box::into_raw.
-        drop(unsafe { Box::from_raw(video) });
+        let video = unsafe { Box::from_raw(video) };
+        lock(&video.0.listener).take();
+        video.0.change(|state| state.is_over = true);
     }
 }
 
-/// Decodes the next frame into `pixels` as tightly packed opaque BGRA, and writes when it is due,
-/// in milliseconds from the start of the video. After the last frame comes the first again.
+/// Plays the video, or holds the picture it is at.
 ///
 /// # Safety
-/// `video` must be a live handle; `pixels` valid for `len` bytes; `out_time_ms` writable.
+/// `video` must be a live handle.
 #[no_mangle]
-pub unsafe extern "C" fn rise_video_loop_next(
+pub unsafe extern "C" fn rise_video_loop_play(
+    video: *const RiseVideoLoop,
+    is_playing: bool,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let video = unsafe { handle_arg(video, "video") }?;
+        video.0.change(|state| state.is_playing = is_playing);
+        Ok(())
+    })
+}
+
+/// Copies the picture to show now into `pixels`, as tightly packed opaque BGRA. Writes false when
+/// there is none that was not taken before.
+///
+/// # Safety
+/// `video` must be a live handle; `pixels` valid for `len` bytes; `out_new` writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_video_loop_take(
     video: *const RiseVideoLoop,
     pixels: *mut u8,
     len: usize,
-    out_time_ms: *mut i64,
+    out_new: *mut bool,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
@@ -79,52 +167,140 @@ pub unsafe extern "C" fn rise_video_loop_next(
                 bytes_mut_arg(pixels, len, "pixels")?,
             )
         };
-        let time_ms = lock(&video.decoder).next(pixels)?;
+        let is_new = video.0.take(pixels)?;
         // SAFETY: caller contract.
-        unsafe { write_out(out_time_ms, time_ms, "out_time_ms") }
+        unsafe { write_out(out_new, is_new, "out_new") }
     })
 }
 
-/// The libmpv that plays everything else. It takes more memory than a decoder alone would.
-#[cfg(not(windows))]
-mod decoder {
-    use rise_mpv::{MpvError, VideoLoop};
-
-    use super::{FfiError, FfiResult, RiseStatus};
-
-    #[allow(clippy::needless_pass_by_value)] // It is what `map_err` gives.
-    fn failed(error: MpvError) -> FfiError {
-        FfiError::new(
-            RiseStatus::Unsupported,
-            format!("this video cannot be decoded: {error}"),
-        )
+impl Shared {
+    fn change(&self, how: impl FnOnce(&mut State)) {
+        how(&mut lock(&self.state));
+        self.changed.notify_all();
     }
 
-    #[derive(Debug)]
-    pub(super) struct Decoder(VideoLoop);
+    fn take(&self, pixels: &mut [u8]) -> FfiResult<bool> {
+        let mut state = lock(&self.state);
+        let Some(picture) = &state.picture else {
+            return Ok(false);
+        };
+        let room = pixels
+            .get_mut(..picture.len())
+            .ok_or_else(|| FfiError::invalid("`pixels` is too small for a picture"))?;
+        room.copy_from_slice(picture);
+        state.room = state.picture.take().unwrap_or_default();
+        self.changed.notify_all();
+        Ok(true)
+    }
 
-    impl Decoder {
-        pub(super) fn open(data: &[u8]) -> FfiResult<Self> {
-            VideoLoop::open(data).map(Self).map_err(failed)
+    fn tell(&self, why: Option<&str>) {
+        // Kept while it is told, so that nothing is told once the video is closed.
+        if let Some(listener) = &*lock(&self.listener) {
+            let why = why.map(|why| CString::new(why.replace('\0', " ")).unwrap_or_default());
+            let text = why.as_ref().map_or(std::ptr::null(), |why| why.as_ptr());
+            (listener.call)(listener.context, text);
         }
+    }
 
-        pub(super) fn size(&self) -> (u32, u32) {
-            self.0.size()
+    fn play(&self, mut decoder: Decoder) {
+        rise_system::priority::give_way();
+        if let Err(error) = self.play_until_over(&mut decoder) {
+            self.tell(Some(error.message()));
         }
+    }
 
-        pub(super) fn next(&mut self, pixels: &mut [u8]) -> FfiResult<i64> {
-            let (width, height) = self.size();
-            if pixels.len() < width as usize * height as usize * 4 {
-                return Err(FfiError::invalid("`pixels` is too small for a frame"));
+    fn play_until_over(&self, decoder: &mut Decoder) -> FfiResult<()> {
+        let since = Instant::now();
+        let now = || since.elapsed().as_millis() as i64;
+        let mut pace = Pace::default();
+        while let Some(mut room) = self.room(&mut pace) {
+            let due = decoder.next(&mut room)?;
+            if self.is_over_after(pace.wait_for(due, now())) {
+                break;
             }
-            self.0.next(pixels).map_err(failed)
+            lock(&self.state).picture = Some(room);
+            self.tell(None);
+        }
+        Ok(())
+    }
+
+    /// Waits until there is a use for another picture, and gives the room for it. None when the video
+    /// is closed.
+    fn room(&self, pace: &mut Pace) -> Option<Vec<u8>> {
+        let mut state = lock(&self.state);
+        while !state.is_over && (state.picture.is_some() || !state.is_playing) {
+            if !state.is_playing {
+                pace.hold();
+            }
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        (!state.is_over).then(|| std::mem::take(&mut state.room))
+    }
+
+    fn is_over_after(&self, milliseconds: i64) -> bool {
+        let wait = Duration::from_millis(milliseconds.unsigned_abs());
+        let waited = self
+            .changed
+            .wait_timeout_while(lock(&self.state), wait, |state| !state.is_over);
+        waited.unwrap_or_else(PoisonError::into_inner).0.is_over
+    }
+}
+
+enum Decoder {
+    #[cfg(windows)]
+    Own(own::Decoder),
+    Mpv(VideoLoop),
+}
+
+#[allow(clippy::needless_pass_by_value)] // It is what `map_err` gives.
+fn failed(error: MpvError) -> FfiError {
+    FfiError::new(
+        RiseStatus::Unsupported,
+        format!("this video cannot be decoded: {error}"),
+    )
+}
+
+impl Decoder {
+    fn open(data: &[u8], address: &str, most: u32) -> FfiResult<Self> {
+        if data.is_empty() {
+            let video = VideoLoop::open_address(address, most);
+            return video.map(Self::Mpv).map_err(failed);
+        }
+        #[cfg(windows)]
+        if let Ok(own) = own::Decoder::open(data) {
+            let (width, height) = own.size();
+            if width * height <= MOST_OWN_PIXELS {
+                return Ok(Self::Own(own));
+            }
+        }
+        VideoLoop::open(data, most).map(Self::Mpv).map_err(failed)
+    }
+
+    fn size(&self) -> (u32, u32) {
+        match self {
+            #[cfg(windows)]
+            Self::Own(own) => own.size(),
+            Self::Mpv(video) => video.size(),
+        }
+    }
+
+    /// Draws the next picture, and gives when it is due, in milliseconds from the start. After the last
+    /// one comes the first again.
+    fn next(&mut self, pixels: &mut [u8]) -> FfiResult<i64> {
+        match self {
+            #[cfg(windows)]
+            Self::Own(own) => own.next(pixels),
+            Self::Mpv(video) => video.next(pixels).map_err(failed),
         }
     }
 }
 
 /// Media Foundation, without a graphics device: the pictures are small enough for the processor.
 #[cfg(windows)]
-mod decoder {
+mod own {
     use rise_core::imaging::{nv12_to_bgra, Nv12Frame, YuvColours};
     use windows::core::{GUID, PROPVARIANT};
     use windows::Win32::Media::MediaFoundation::{
@@ -140,7 +316,7 @@ mod decoder {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     use windows::Win32::UI::Shell::SHCreateMemStream;
 
-    use super::{FfiError, FfiResult, RiseStatus};
+    use super::{FfiError, FfiResult, RiseStatus, MOST_OWN_PIXELS};
 
     #[allow(clippy::cast_sign_loss)] // The API's own constants for its unsigned parameter.
     const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -153,8 +329,6 @@ mod decoder {
 
     /// More pixels than any motion artwork; a file that claims more is not one.
     const MOST_PIXELS: u32 = 4096 * 4096;
-    /// Larger videos are given at half their size. Motion art is shown small, or faded.
-    const MOST_SHOWN_PIXELS: u32 = 800 * 800;
     /// Reads without a frame in a row before a file is given up on. A decoder needs a few to start.
     const MOST_EMPTY_READS: u32 = 256;
 
@@ -273,7 +447,7 @@ mod decoder {
         }
 
         fn is_halved(&self) -> bool {
-            self.size.0 * self.size.1 > MOST_SHOWN_PIXELS && self.size.0.min(self.size.1) > 1
+            self.size.0 * self.size.1 > MOST_OWN_PIXELS && self.size.0.min(self.size.1) > 1
         }
 
         pub(super) fn next(&mut self, pixels: &mut [u8]) -> FfiResult<i64> {
@@ -424,23 +598,139 @@ mod decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use std::sync::mpsc::{channel, Receiver, Sender};
 
-    #[test]
-    fn something_that_is_not_a_video_is_refused() {
-        let data = b"not a video at all";
+    extern "C" fn hear(context: *mut c_void, why: *const c_char) {
+        // SAFETY: the tests give one of these, which lives until the video is closed; and text that ends.
+        unsafe {
+            let why = (!why.is_null()).then(|| std::ffi::CStr::from_ptr(why));
+            let why = why.map(|why| why.to_string_lossy().into_owned());
+            let _ = (*context.cast::<Sender<Option<String>>>()).send(why);
+        }
+    }
+
+    struct Open {
+        video: *mut RiseVideoLoop,
+        size: (u32, u32),
+        heard: Receiver<Option<String>>,
+        _tell: Box<Sender<Option<String>>>,
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            // SAFETY: it is closed once.
+            unsafe { rise_video_loop_close(self.video) };
+        }
+    }
+
+    fn open(data: &[u8], address: &str, most: u32) -> Result<Open, RiseStatus> {
+        let (tell, heard) = channel();
+        let tell = Box::new(tell);
+        let address = CString::new(address).expect("text");
         let (mut width, mut height, mut video) = (0, 0, std::ptr::null_mut());
-        // SAFETY: live locals.
+        // SAFETY: live locals, and a context that goes after the video.
         let status = unsafe {
             rise_video_loop_open(
                 data.as_ptr(),
                 data.len(),
+                address.as_ptr(),
+                most,
+                hear,
+                (&raw const *tell).cast_mut().cast(),
                 &mut width,
                 &mut height,
                 &mut video,
             )
         };
-        assert_eq!(status, RiseStatus::Unsupported);
-        assert!(video.is_null());
+        if status != RiseStatus::Ok {
+            assert!(video.is_null());
+            return Err(status);
+        }
+        Ok(Open {
+            video,
+            size: (width, height),
+            heard,
+            _tell: tell,
+        })
+    }
+
+    impl Open {
+        fn play(&self, is_playing: bool) {
+            // SAFETY: a live handle.
+            let status = unsafe { rise_video_loop_play(self.video, is_playing) };
+            assert_eq!(status, RiseStatus::Ok);
+        }
+
+        fn take(&self, pixels: &mut [u8]) -> Result<bool, RiseStatus> {
+            let mut is_new = false;
+            // SAFETY: a live handle and live locals.
+            let status = unsafe {
+                rise_video_loop_take(self.video, pixels.as_mut_ptr(), pixels.len(), &mut is_new)
+            };
+            (status == RiseStatus::Ok).then_some(is_new).ok_or(status)
+        }
+    }
+
+    const FILM: &[u8] = include_bytes!("../../rise-mpv/tests/five-greys.mp4");
+    const SOON: Duration = Duration::from_secs(20);
+
+    /// None where there is no libmpv.
+    fn has_mpv() -> bool {
+        if cfg!(windows) {
+            let system = match std::env::consts::ARCH {
+                "aarch64" => "ARM64",
+                "x86_64" => "x64",
+                _ => "x86",
+            };
+            let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../apps/Rise.Player.App/Native")
+                .join(system)
+                .join("libmpv-2.dll");
+            rise_mpv::use_library(&library);
+            return library.is_file();
+        }
+        VideoLoop::open(FILM, 64).is_ok()
+    }
+
+    #[test]
+    fn something_that_is_not_a_video_is_refused() {
+        let refused = open(b"not a video at all", "", 100).err();
+        assert_eq!(refused, Some(RiseStatus::Unsupported));
+    }
+
+    #[test]
+    fn a_video_plays_when_its_pictures_are_taken() {
+        if !has_mpv() {
+            return;
+        }
+        let film = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../rise-mpv/tests/five-greys.mp4"
+        );
+        for (data, address) in [(FILM, ""), (&[][..], film)] {
+            let video = open(data, address, 64).expect("a video");
+            assert_eq!(video.size, (64, 48));
+            let mut pixels = vec![0; 64 * 48 * 4];
+            assert_eq!(video.take(&mut pixels), Ok(false));
+            video.play(true);
+            // Two rounds and a half.
+            let mut greys = Vec::new();
+            for _ in 0..12 {
+                assert_eq!(video.heard.recv_timeout(SOON), Ok(None));
+                assert_eq!(video.take(&mut [0; 16]), Err(RiseStatus::InvalidArgument));
+                assert_eq!(video.take(&mut pixels), Ok(true));
+                greys.push(pixels[0]);
+            }
+            assert!(greys[..5].windows(2).all(|two| two[0] < two[1]));
+            assert_eq!(greys[..5], greys[5..10]);
+
+            // One more may have been on its way. Nobody takes it, so there are no others.
+            video.play(false);
+            let _ = video.heard.recv_timeout(Duration::from_millis(300));
+            let more = video.heard.recv_timeout(Duration::from_millis(300));
+            assert!(more.is_err(), "it went on");
+        }
     }
 
     /// Plays a real file past its end when `RISE_TEST_LOOP` names one.
@@ -450,40 +740,24 @@ mod tests {
             return;
         };
         let data = std::fs::read(path).expect("the test video");
-        let (mut width, mut height, mut video) = (0, 0, std::ptr::null_mut());
-        // SAFETY: live locals, and a handle closed once at the end.
-        unsafe {
-            let opened = rise_video_loop_open(
-                data.as_ptr(),
-                data.len(),
-                &mut width,
-                &mut height,
-                &mut video,
-            );
-            assert_eq!(opened, RiseStatus::Ok);
-            let mut pixels = vec![0u8; width as usize * height as usize * 4];
-            let (mut last, mut loops, mut frames) = (-1, 0, 0);
-            while loops < 2 {
-                let mut time = 0;
-                let status =
-                    rise_video_loop_next(video, pixels.as_mut_ptr(), pixels.len(), &mut time);
-                assert_eq!(status, RiseStatus::Ok);
-                if time < last {
-                    loops += 1;
-                }
-                last = time;
-                frames += 1;
+        let mut decoder = Decoder::open(&data, "", 1280).unwrap_or_else(|_| panic!("a video"));
+        let (width, height) = decoder.size();
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        let (mut last, mut loops, mut frames) = (-1, 0, 0);
+        while loops < 2 {
+            let time = decoder
+                .next(&mut pixels)
+                .unwrap_or_else(|_| panic!("a frame"));
+            if time < last {
+                loops += 1;
             }
-            println!("{width}x{height}, {frames} frames in two rounds");
-            assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
-            assert_eq!(
-                rise_video_loop_next(video, pixels.as_mut_ptr(), 16, &mut last),
-                RiseStatus::InvalidArgument
-            );
-            if let Some(out) = std::env::var_os("RISE_TEST_LOOP_OUT") {
-                std::fs::write(out, &pixels).expect("the test picture");
-            }
-            rise_video_loop_close(video);
+            last = time;
+            frames += 1;
+        }
+        println!("{width}x{height}, {frames} frames in two rounds");
+        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        if let Some(out) = std::env::var_os("RISE_TEST_LOOP_OUT") {
+            std::fs::write(out, &pixels).expect("the test picture");
         }
     }
 }

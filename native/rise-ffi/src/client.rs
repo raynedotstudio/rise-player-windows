@@ -14,13 +14,15 @@ use std::time::Duration;
 
 use rise_core::extensions::store::Store;
 use rise_core::lyrics::services::Service;
+use rise_core::pictures::ColourFor;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
-    ChannelOrder, Client, DirectOrder, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent,
-    Request, Response, Shell, SignInLook, SoloistOrder,
+    ChannelOrder, Client, DirectOrder, Entry, Failure, HomeTitles, LyricsQuestion, OnAlbum, Order,
+    PlayerEvent, Request, Response, SharedCatalog, Shell, SignInLook, SoloistOrder, StillReader,
 };
 use rise_core::streaming::model::Provider;
-use rise_core::tasks::Task;
+use rise_core::tasks::{aside, Task};
+use rise_core::visualiser::shelf::Shelf;
 use rise_http::{ChannelHappened, Http};
 use rise_system::network;
 use serde::Serialize;
@@ -30,10 +32,11 @@ use crate::abi::{
     bytes_arg, guard, handle_arg, json_arg, json_buffer, lock, str_arg, write_out, FfiError,
     FfiResult, RiseBuffer, RiseStatus,
 };
-use crate::call::Args;
+use crate::call::{open_args, open_method, Args};
 use crate::hub::RiseHubCatalog;
 use crate::system;
 use crate::system::{Browser, Direct, DirectTell, Happened, Soloist, SoloistHappened};
+use crate::visualiser::picture_file;
 
 /// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
 /// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. While the computer is
@@ -114,6 +117,8 @@ pub type RiseClientEvents = extern "C" fn(
     data_len: usize,
     sink: *mut RiseSink,
 );
+
+const LOOK_FOR_DISCS_MS: u64 = 800;
 
 #[derive(Clone, Copy)]
 struct Listener {
@@ -328,11 +333,30 @@ pub struct RiseClient {
     listener: Listener,
     http: Option<Arc<Http>>,
     running: Running,
+    /// The last question of extensions to each method that only wants its newest answered.
+    asked: Mutex<HashMap<String, u64>>,
 }
 
 impl std::fmt::Debug for RiseClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RiseClient").finish_non_exhaustive()
+    }
+}
+
+impl RiseClient {
+    /// Gives up the last question to `method`, as `id` now asks it.
+    fn replace(&self, method: &str, id: u64) {
+        let last = lock(&self.asked).insert(method.to_owned(), id);
+        let Some(last) = last else { return };
+        // One that is not running is over.
+        let Some(task) = lock(&self.running).remove(&last) else {
+            return;
+        };
+        if let Some(task) = task {
+            task.cancel();
+        }
+        self.listener
+            .tell(RiseClientEvent::Finished, last, "", b"null");
     }
 }
 
@@ -489,6 +513,7 @@ pub unsafe extern "C" fn rise_client_open(
             listener,
             http,
             running: Running::default(),
+            asked: Mutex::default(),
         };
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(Box::new(client)), "out") }
@@ -622,6 +647,7 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "readyStream" => return json_buffer(&client.ready_stream(a.text("url")?)),
         "forgetStream" => client.forget_stream(a.text("url")?),
         "forgetPages" => client.forget_pages(),
+        "forgetStills" => client.forget_stills(),
         // The fused library. The first time, this reads the library that was saved.
         "fuseLibrary" => client.fuse_library(a.get("isOn")?, a.get("coverFolder")?),
         "libraryStatus" => return json_buffer(&client.library_status()),
@@ -646,6 +672,8 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
                 &client.with_search_page(a.get("page")?, |page| page.answered(&question, kinds)),
             );
         }
+        // The songs of playlists, as those have them.
+        "noteSongs" => client.note_songs(a.get("songs")?),
         "noteStationSong" => {
             return json_buffer(&client.note_station_song(a.text("path")?, a.get("song")?));
         }
@@ -738,38 +766,138 @@ pub unsafe extern "C" fn rise_client_start(
     })
 }
 
-/// Finds songs for Smart queue to add, as another question like those of `rise_client_start`. Its
-/// answer is a JSON array of paths. `args` is a JSON object: `playing` (`{path, title, artist}`),
-/// `queued` (an array of the same), `taste` (from the settings) and `isOnline` (whether to ask the
-/// services). `library` may be null, and may be closed before the question is over.
+/// Asks something that the library helps to answer, as another question like those of
+/// `rise_client_start`. The names and arguments are in the table in `ask_with_library`. `library` may
+/// be null, and may be closed before the question is over.
 ///
 /// # Safety
-/// `client` must be a live handle, `library` null or a live handle, and `args` a valid string
-/// argument.
+/// `client` must be a live handle, `library` null or a live handle, and `method` and `args` valid
+/// string arguments.
 #[no_mangle]
-pub unsafe extern "C" fn rise_client_more_songs(
+pub unsafe extern "C" fn rise_client_ask_library(
     client: *const RiseClient,
     id: u64,
     library: *const RiseHubCatalog,
+    method: *const c_char,
     args: *const c_char,
 ) -> RiseStatus {
     guard(|| {
         // SAFETY: caller contract.
-        let (client, library, a) = unsafe {
+        let (client, library, method, a) = unsafe {
             (
                 handle_arg(client, "client")?,
                 library.as_ref().map(|library| Arc::clone(&library.0)),
+                str_arg(method, "method")?,
                 Args(json_arg(args, "args")?),
             )
         };
-        let c = Arc::clone(&client.client);
-        let (playing, queued) = (a.get("playing")?, a.get("queued")?);
-        let (taste, is_online) = (a.get("taste")?, a.get("isOnline")?);
-        Question { client, id }.run(async move {
-            c.more_songs(library, playing, queued, taste, is_online)
-                .await
-        })
+        ask_with_library(&Question { client, id }, library, method, &a)
     })
+}
+
+/// Asks something that the library helps to answer and that needs no network, and writes the answer as
+/// JSON. The only `method` is `knownSongs`: the songs that `entry` stands for, or null when a service
+/// has to be asked.
+///
+/// # Safety
+/// As `rise_client_ask_library`; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn rise_client_call_library(
+    client: *const RiseClient,
+    library: *const RiseHubCatalog,
+    method: *const c_char,
+    args: *const c_char,
+    out: *mut RiseBuffer,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (client, library, method, a) = unsafe {
+            (
+                handle_arg(client, "client")?,
+                library.as_ref().map(|library| Arc::clone(&library.0)),
+                str_arg(method, "method")?,
+                Args(json_arg(args, "args")?),
+            )
+        };
+        let answer = match method {
+            "knownSongs" => json_buffer(&client.client.known_songs(&library, &a.get("entry")?)),
+            _ => Err(FfiError::invalid(format!("unknown method `{method}`"))),
+        }?;
+        // SAFETY: caller contract.
+        unsafe { write_out(out, answer, "out") }
+    })
+}
+
+/// Windows has stills of its own, which the file manager shows too.
+#[cfg(windows)]
+const STILLS: StillReader = StillReader(rise_system::still::of);
+#[cfg(not(windows))]
+const STILLS: StillReader = StillReader(rise_mpv::still::of);
+
+/// `isOnline` is whether to ask the services.
+fn ask_with_library(
+    question: &Question<'_>,
+    library: SharedCatalog,
+    method: &str,
+    a: &Args,
+) -> FfiResult<()> {
+    let c = Arc::clone(&question.client.client);
+    match method {
+        // Songs for Smart queue to add, by path. `playing` is `{path, title, artist}`, `queued` an
+        // array of the same, and `taste` is from the settings.
+        "moreSongs" => {
+            let (playing, queued) = (a.get("playing")?, a.get("queued")?);
+            let (taste, is_online) = (a.get("taste")?, a.get("isOnline")?);
+            question.run(async move {
+                c.more_songs(library, playing, queued, taste, is_online)
+                    .await
+            })
+        }
+        // The page an item's album has: `{library?, service?, miss?}`, with an entry of the library or
+        // an album of the service.
+        "albumPlace" => {
+            let (paths, is_online) = (a.get("paths")?, a.get("isOnline")?);
+            let (title, artist) = (a.text("title")?.to_owned(), a.text("artist")?.to_owned());
+            question.run(async move {
+                c.album_place(library, paths, &title, &artist, is_online)
+                    .await
+            })
+        }
+        // As above, for its artist: `{name?, service?, miss?}`.
+        "artistPlace" => {
+            let (paths, is_online): (Vec<String>, _) = (a.get("paths")?, a.get("isOnline")?);
+            let (title, artist) = (a.text("title")?.to_owned(), a.text("artist")?.to_owned());
+            question.run(async move {
+                c.artist_place(library, &paths, &title, &artist, is_online)
+                    .await
+            })
+        }
+        // The songs that `entry` stands for: `{songs, problem}`.
+        "songsOf" => {
+            let (entry, all) = (a.get::<Entry>("entry")?, a.get("all")?);
+            question.run(async move { c.songs_behind(library, entry, all).await })
+        }
+        // Entries of the library, one for each of `paths`, which it need not have.
+        "playlistRows" => {
+            let paths = a.get("paths")?;
+            question.run(async move { c.playlist_rows(library, paths).await })
+        }
+        // `{library, service, isSignedIn}`. `url` is the album's page on Apple Music, or null.
+        "moreAlbums" => {
+            let (title, artist) = (a.text("title")?.to_owned(), a.text("artist")?.to_owned());
+            let url: Option<String> = a.get("url")?;
+            question.run(async move {
+                c.more_albums(library, &title, &artist, url.as_deref())
+                    .await
+            })
+        }
+        // `{path, title, artist}` for each of `paths`.
+        "namesOf" => {
+            let paths = a.get("paths")?;
+            question.run(async move { c.names_of(library, paths) })
+        }
+        _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
+    }
 }
 
 /// Stops a question. Nothing more is told of it, unless that is being told right now.
@@ -859,6 +987,16 @@ impl Question<'_> {
         let c = Arc::clone(&self.client.client);
         let text = |name: &str| a.text(name).map(str::to_owned);
         match method {
+            // For an extension: another `method` with its `args`, if that is one it may use. With
+            // `replacesLast`, an earlier question to the same method is given up, and answered null.
+            "extensions.ask" => {
+                let method = open_method(a)?;
+                if a.get::<Option<bool>>("replacesLast")?.unwrap_or_default() {
+                    self.client.replace(method, self.id);
+                }
+                self.start(method, &open_args(a)?)
+            }
+
             // What a link plays, and what a playlist's page shows.
             "collection" => {
                 let url = text("url")?;
@@ -913,10 +1051,15 @@ impl Question<'_> {
                     async move { c.embed_code(&item, of_album, c.known_song(&item)).await },
                 )
             }
-            "deezerPage" => {
+            // `kind` is one of the library's, and `path` where the item is, if anywhere.
+            "shareLink" => {
                 let (title, artist) = (text("title")?, text("artist")?);
-                let kind = a.get("kind")?;
-                self.run(async move { c.deezer_page(kind, &title, &artist).await })
+                let (service, kind) = (a.get("service")?, a.get("kind")?);
+                let path: Option<String> = a.get("path")?;
+                self.run(async move {
+                    c.share_link(service, kind, &title, &artist, path.as_deref())
+                        .await
+                })
             }
             "discRelease" => {
                 let (id, count) = (text("discId")?, a.get("trackCount")?);
@@ -931,6 +1074,18 @@ impl Question<'_> {
                 let (url, most) = (text("url")?, a.get("maxBytes")?);
                 self.run_as(async move { Ok(c.download(url, most).await) }, bytes_of)
             }
+            // Presets of the visualiser. The `shelf` is where the files are.
+            "visualiser.install" => {
+                let (shelf, url, name) =
+                    (a.get::<Shelf>("shelf")?, text("url")?, text("fileName")?);
+                self.run(async move { c.install_preset(&shelf, &url, &name).await })
+            }
+            // The file of a picture `of` one, which is drawn if it has not been. Null when it could
+            // not be downloaded.
+            "visualiser.picture" => {
+                let (shelf, of) = (a.get("shelf")?, a.get("of")?);
+                self.try_run(async move { picture_file(&c, shelf, of).await })
+            }
             // The whole video of a playlist that `artworkStream` gave.
             "artworkFile" => {
                 let playlist = text("playlist")?;
@@ -941,6 +1096,11 @@ impl Question<'_> {
             "lyrics.online" => {
                 let (song, services) = (a.get("song")?, a.get::<Vec<Service>>("services")?);
                 self.run(async move { c.online_lyrics(song, &services).await })
+            }
+            // As the listener's `settings` have it, which may also keep them in the song's file.
+            "lyrics.find" => {
+                let (song, settings) = (a.get::<LyricsQuestion>("song")?, a.get("settings")?);
+                self.run(async move { c.find_lyrics(song, settings).await })
             }
             "lyrics.from" => {
                 let (service, song) = (a.get("service")?, a.get::<LyricsQuestion>("song")?);
@@ -1046,13 +1206,37 @@ impl Question<'_> {
                 let name = text("name")?;
                 self.run(async move { c.artist_url(&name).await })
             }
-            "albumUrl" => {
-                let (title, artist) = (text("title")?, text("artist")?);
-                self.run(async move { c.album_url(&title, &artist).await })
-            }
             "publicArtistAlbums" => {
                 let name = text("name")?;
                 self.run(async move { c.public_artist_albums(&name).await })
+            }
+            // `{video, background}` for the top of a page. `motion` is how large its motion artwork is
+            // shown, in pixels, or null to go without.
+            "artistHero" => {
+                let (name, id) = (text("name")?, a.get("id")?);
+                let (folder, motion) = (a.get("folder")?, a.get("motion")?);
+                self.run(async move { c.artist_hero(&name, id, folder, motion).await })
+            }
+            "albumHero" => {
+                let (title, artist, url) = (text("title")?, text("artist")?, a.get("url")?);
+                let (folder, motion) = (a.get("folder")?, a.get("motion")?);
+                self.run(async move { c.album_hero(&title, &artist, url, folder, motion).await })
+            }
+            // As above, of the first album with motion artwork among `songs`.
+            "firstMovingAlbum" => {
+                let songs = a.get::<Vec<OnAlbum>>("songs")?;
+                let (folder, motion) = (a.get("folder")?, a.get("motion")?);
+                self.run(async move { c.first_moving_album(&songs, folder, motion).await })
+            }
+            // The colour of a picture at a web address or in a file, `for` a `page` or an `accent`.
+            "pictureColour" => {
+                let (picture, what) = (text("picture")?, a.get::<ColourFor>("for")?);
+                self.run(async move { c.picture_colour(&picture, what).await })
+            }
+            // The file of a still of a video.
+            "videoStill" => {
+                let (video, folder) = (text("video")?, a.get("folder")?);
+                self.run(async move { c.video_still(&video, folder, STILLS).await })
             }
             "artworkStream" => {
                 let (url, size) = (text("url")?, a.get("shownSize")?);
@@ -1178,6 +1362,12 @@ impl Question<'_> {
                 self.run(async move { c.account(provider).await })
             }
             "libraryPlaylists" => self.run(async move { c.library_playlists().await }),
+            // The drive with an audio CD, or the address of the DVD or Blu-ray, once there is one.
+            // Cancel the question to stop looking.
+            "waitForDisc" => {
+                let is_video = a.get("isVideo")?;
+                self.run(async move { wait_for_disc(&c, is_video).await })
+            }
             // What the services have as liked, or as favourites, and which of them did not say.
             "likedSongs" => self.run(async move { c.liked_on_services().await }),
             "lookAtSignIn" => {
@@ -1185,6 +1375,21 @@ impl Question<'_> {
                 self.run(async move { c.look_at_sign_in(provider, &look).await })
             }
             _ => Err(FfiError::invalid(format!("unknown method `{method}`"))),
+        }
+    }
+}
+
+async fn wait_for_disc(client: &Client, is_video: bool) -> String {
+    loop {
+        client.pause(LOOK_FOR_DISCS_MS).await;
+        // A drive can take seconds to answer.
+        let found = aside(rise_system::cd::inserted).await.unwrap_or_default();
+        if let Some(disc) = if is_video {
+            found.video
+        } else {
+            found.audio_cd
+        } {
+            return disc;
         }
     }
 }

@@ -35,11 +35,7 @@ public sealed partial class VisualiserCard : ObservableObject
     {
         effect = AudioVisualisation.Custom;
         (Id, Online) = (id, online);
-        // Their files are called "who made it - what it is".
-        var name = Path.HasExtension(fileName) ? Path.GetFileNameWithoutExtension(fileName) : fileName;
-        var split = name.IndexOf(" - ", StringComparison.Ordinal);
-        (Author, Title) = split > 0 ? (name[..split].Trim(), name[(split + 3)..].Trim()) : ("", name.Trim());
-        if (Title.Length == 0) Title = name;
+        (Author, Title) = online is null ? PresetName.Of(fileName) : new PresetName(online.Author, online.Title);
         IsInstalled = online is null;
     }
 
@@ -107,7 +103,7 @@ public sealed partial class VisualiserCard : ObservableObject
     public bool HasTool => CanDownload || CanDelete && !IsBusy;
 
     /// <summary>Whether something about it can be changed.</summary>
-    public bool HasSettings => IsInstalled && !IsStyle && VisualiserTweaks.For(Id).Count > 0;
+    public bool HasSettings => IsInstalled && !IsStyle && VisualiserTweaks.Of(Id).Tweaks.Length > 0;
 
     public string SettingsName => Strings.Format("Visualiser_Tweaks", Title);
 
@@ -136,11 +132,11 @@ public sealed partial class VisualiserCard : ObservableObject
                 return;
             }
             // Neither looking for files nor working out their names holds up the scrolling.
-            var path = await Task.Run(() => VisualiserLibrary.KeptPicture(PictureName()), token);
+            var path = await Task.Run(() => VisualiserLibrary.Shelf.KeptPicture(Subject), token);
             if (path is null)
             {
                 while (IsScrolling) await Task.Delay(Rests, token);
-                path = await Task.Run(() => DrawAsync(token), token);
+                path = await Task.Run(() => VisualiserLibrary.Shelf.PictureAsync(StreamingShell.Client, Subject, token), token);
             }
             if (path is not null && !token.IsCancellationRequested) Picture = new BitmapImage { DecodePixelWidth = 320, UriSource = new Uri(path) };
         }
@@ -157,17 +153,11 @@ public sealed partial class VisualiserCard : ObservableObject
         }
     }
 
-    private string PictureName() =>
-        !IsPreset ? VisualiserLibrary.PictureName(effect)
-        : Online is { } online ? VisualiserLibrary.PictureName(online)
-        : Id == VisualiserTweaks.Magnetosphere ? VisualiserLibrary.PictureName(Style ?? UsualStyle)
-        : VisualiserLibrary.PictureName(Id);
-
-    private Task<string?> DrawAsync(CancellationToken token) =>
-        !IsPreset ? VisualiserLibrary.DrawAsync(effect, token)
-        : Online is { } online ? VisualiserLibrary.DrawAsync(online, token)
-        : Id == VisualiserTweaks.Magnetosphere ? VisualiserLibrary.DrawAsync(Style ?? UsualStyle, token)
-        : VisualiserLibrary.DrawAsync(Id, token);
+    private VisualiserSubject Subject =>
+        !IsPreset ? VisualiserSubject.OfEffect(effect.ToString())
+        : Online is { } online ? VisualiserSubject.Of(online)
+        : Id == VisualiserTweaks.Magnetosphere ? VisualiserSubject.OfStyle(Style ?? UsualStyle)
+        : VisualiserSubject.OfPreset(Id);
 
     /// <summary>It has gone out of sight.</summary>
     internal void Hide()

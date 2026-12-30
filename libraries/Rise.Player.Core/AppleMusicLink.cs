@@ -20,8 +20,6 @@ public enum AppleMusicLinkKind
 /// </summary>
 public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string Storefront)
 {
-    public const string DefaultStorefront = "us";
-
     /// <summary>
     /// Reads a music.apple.com link such as <c>/us/album/name/123?i=456</c>, <c>/gb/playlist/name/pl.abc</c>,
     /// <c>/library/playlist/p.abc</c>, <c>/us/station/name/ra.123</c> or <c>/us/music-video/name/123</c>. A song inside
@@ -36,14 +34,6 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
 
     internal static bool IsWebAddress([NotNullWhen(true)] string? text) =>
         text is not null && text.AsSpan().TrimStart().StartsWith("http", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// The music.apple.com link of one song, by its catalog id (in <paramref name="storefront"/>) or library <c>i.</c> id,
-    /// so a song taken from a playlist or album can be played, queued and shared on its own.
-    /// </summary>
-    public static string SongUrl(string songId, string storefront) => IsLibraryId(songId)
-        ? $"https://music.apple.com/library/song/{Uri.EscapeDataString(songId)}"
-        : $"https://music.apple.com/{storefront}/song/{Uri.EscapeDataString(songId)}";
 
     internal static bool IsLibraryId(string id) =>
         id.StartsWith("p.", StringComparison.Ordinal) ||

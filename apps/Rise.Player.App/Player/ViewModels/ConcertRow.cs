@@ -7,6 +7,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -39,13 +40,9 @@ public sealed class ConcertRow
     {
         var details = await StreamingShell.Client.ConcertAsync(Concert.Url);
         if (details is null) host.ShowStatusNotice(Strings.Get("Concert_Failure.Message"));
-        else if (details.Tickets.Select(shop => WebPage(shop.Url)).FirstOrDefault(page => page is not null) is { } page) await Windows.System.Launcher.LaunchUriAsync(page);
+        else if (details.Tickets.Count > 0) RiseDesktop.OpenLink(details.Tickets[0].Url);
         else host.ShowStatusNotice(Strings.Get("Concert_NoTickets"));
     }
-
-    /// <summary>A link a concert's page gives, when it is one to a web page. Nothing else is opened.</summary>
-    internal static Uri? WebPage(string? address) =>
-        Uri.TryCreate(address, UriKind.Absolute, out var page) && page.Scheme == Uri.UriSchemeHttps ? page : null;
 
     // What a screen reader reads out for the card.
     public override string ToString() => $"{City}, {Details}";

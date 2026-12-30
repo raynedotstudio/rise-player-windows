@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
 
@@ -14,18 +13,18 @@ internal static class ShareService
     // Only files that exist are shared. Titles fall back to the first file name when none is given.
     public static async Task ShareFilesAsync(IntPtr owner, IReadOnlyList<string> paths, string title)
     {
-        var existing = paths.Where(File.Exists).ToList();
-        if (existing.Count == 0) return;
+        var share = RiseDesktop.ToShare(paths, title);
+        if (share.Files.Length == 0) return;
         try
         {
-            var files = new List<StorageFile>(existing.Count);
-            foreach (var path in existing) files.Add(await StorageFile.GetFileFromPathAsync(path));
-            ShowShareUi(owner, string.IsNullOrEmpty(title) ? files[0].Name : title, data => data.SetStorageItems(files));
+            var files = new List<StorageFile>(share.Files.Length);
+            foreach (var path in share.Files) files.Add(await StorageFile.GetFileFromPathAsync(path));
+            ShowShareUi(owner, share.Title, data => data.SetStorageItems(files));
         }
         catch (Exception ex)
         {
             AppLog.Append("share.log", $"Share sheet unavailable, copying paths instead: {ex}");
-            await CopyTextAsync(string.Join(Environment.NewLine, existing));
+            await CopyTextAsync(string.Join(Environment.NewLine, share.Files));
         }
     }
 
@@ -62,9 +61,7 @@ internal static class ShareService
     {
         try
         {
-            var package = new DataPackage();
-            package.SetText(text);
-            Clipboard.SetContent(package);
+            await Task.Run(() => RiseDesktop.CopyText(text));
             return true;
         }
         catch (Exception ex)

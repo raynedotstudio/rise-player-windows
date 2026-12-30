@@ -1,4 +1,30 @@
-//! Gives memory that the app is done with back to the system.
+//! How much memory the computer has, and giving back to the system what the app is done with.
+
+/// How much is installed, in kilobytes. Windows and macOS say; Linux only what is left of it after its
+/// own part, so there it is rounded up.
+pub fn installed() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
+        let mut kilobytes = 0;
+        // SAFETY: there is room for the answer.
+        unsafe { GetPhysicallyInstalledSystemMemory(&mut kilobytes) }.ok()?;
+        Some(kilobytes)
+    }
+    #[cfg(unix)]
+    {
+        const GIGABYTE: u64 = 1024 * 1024;
+        // SAFETY: plain questions.
+        let (pages, size) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        let kilobytes = u64::try_from(pages).ok()? * u64::try_from(size).ok()? / 1024;
+        Some(kilobytes.div_ceil(GIGABYTE) * GIGABYTE)
+    }
+}
 
 /// Has the system's own heaps let go of the blocks they keep to hand out again.
 pub fn give_back_heaps() {
@@ -50,6 +76,12 @@ pub fn give_back_pages() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn there_is_some_memory() {
+        let kilobytes = super::installed().expect("an answer");
+        assert!(kilobytes > 256 * 1024, "{kilobytes}");
+    }
+
     #[test]
     fn what_is_in_use_stays() {
         let kept = vec![7_u8; 1 << 20];

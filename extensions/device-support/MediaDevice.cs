@@ -23,11 +23,23 @@ public sealed record MediaDeviceInfo(
     ulong? TotalBytes = null,
     ulong? FreeBytes = null,
     AppleDeviceHardwareInfo? Hardware = null,
-    string? SystemIconPath = null);
+    AppleDeviceKind? About = null,
+    string? Picture = null);
+
+/// <summary>What kind of Apple device it is.</summary>
+/// <param name="Model">What it is, such as "iPhone 15 Pro".</param>
+/// <param name="Family">"iPhone", "iPad" or "iPod". Empty for anything else.</param>
+/// <param name="IsIos">An iPhone, iPad or iPod touch, and not an iPod with buttons.</param>
+/// <param name="Platform">What its software is called. Empty for an iPod with buttons.</param>
+public sealed record AppleDeviceKind(string Model, string Family, bool IsIos, bool IsPad, string Platform);
+
+/// <summary>A device that was unplugged.</summary>
+internal sealed record MediaDeviceGone(string Id, string? RootPath);
 
 /// <summary>The devices at one moment.</summary>
 /// <param name="Version">Goes up with every change.</param>
-internal sealed record MediaDevicesNow(ulong Version, IReadOnlyList<MediaDeviceInfo> Devices);
+/// <param name="Gone">Those that were unplugged since the version that was asked about, but for ones that were ejected.</param>
+internal sealed record MediaDevicesNow(ulong Version, IReadOnlyList<MediaDeviceInfo> Devices, IReadOnlyList<MediaDeviceGone> Gone);
 
 internal static class DeviceStorageText
 {

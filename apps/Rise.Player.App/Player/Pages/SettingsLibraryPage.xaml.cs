@@ -80,7 +80,7 @@ public sealed partial class SettingsLibraryPage : UserControl
         try
         {
             UpdateSummary();
-            AmmContextMenuExpander.Visibility = ShellContextMenuRegistrar.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
+            AmmContextMenuExpander.Visibility = FileMenu.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
             ComboBoxTagHelper.SelectByTag(CdRipFormatCombo, Preferences.CdRipFormat, selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(CdRipBitrateCombo, Preferences.CdRipBitrate.ToString(CultureInfo.InvariantCulture), selectFirstWhenMissing: true);
             UpdateCdRipBitrateEnabled();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
@@ -42,7 +43,6 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private IReadOnlyList<LibraryHubEntry> songs = [];
     private List<LibraryHubEntry> displayedSongs = [];
     // Null until the page is ready, and the items it was last filled from after that.
-    private List<IndexedMediaItem>? libraryMusic;
     private IReadOnlyList<IndexedMediaItem>? shownItems;
     private Windows.UI.Color? sourceColor;
     private CancellationTokenSource? loadCts;
@@ -135,31 +135,24 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private void ShowLibrary(IReadOnlyList<IndexedMediaItem> libraryItems)
     {
         shownItems = libraryItems;
-        libraryMusic = libraryItems.Where(i => !LibraryHubRules.IsVideo(i)).ToList();
 
         // The catalogue knows which songs credit this artist, including those they share with others.
-        songs = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Songs, scope: new HubScope(Artist: artistName))
-            .OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        songs = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Songs, LibrarySortField.Title, scope: new HubScope(Artist: artistName));
         artistPaths = songs.SelectMany(s => s.Paths).ToList();
         ShareButton.Flyout = BuildShareMenu();
         // Sharing goes by the artist's songs in the library, so without any there is nothing on the menu.
         ShareButton.Visibility = artistPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Albums come from the same aggregation as the Albums hub, limited to this artist's files.
-        albums = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums, scope: new HubScope(Artist: artistName))
-            .OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        albums = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Albums, LibrarySortField.Title, scope: new HubScope(Artist: artistName));
         // Commands are set before the cards bind, because the bindings do not refresh when a command is assigned later.
         foreach (var album in albums)
             LibraryHubController.AttachCommands(album, a => PlayPaths(a.Paths), a => AlbumOpened?.Invoke(this, a));
 
         AlbumsList.ItemsSource = albums;
         // Songs are grouped by album, in track-number order within each album.
-        var albumGroups = songs
-            .GroupBy(s => string.IsNullOrWhiteSpace(s.Album) ? "Unknown album" : s.Album, StringComparer.CurrentCultureIgnoreCase)
-            .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => new LibraryHubGroup(g.Key, g.OrderBy(s => s.TrackNumber).ThenBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)))
+        var albumGroups = LibraryPages.GroupByAlbum(songs.Select(s => new AlbumOrderSong(s.Album, s.TrackNumber, s.Title)))
+            .Select(group => new LibraryHubGroup(group.Key.ValueKind == JsonValueKind.String ? group.Key.GetString()! : "Unknown album", group.Rows.Select(row => songs[row])))
             .ToList();
         displayedSongs = albumGroups.SelectMany(g => g).ToList();
         // The play button on each row starts the song the same way a click on the row does.
@@ -341,42 +334,16 @@ public sealed partial class HubArtistDetailsPage : UserControl
     }
 
     // The genre this artist's files are most often tagged with, or null when none are tagged.
-    private string? MainGenre() => songs
-        .Where(s => !string.IsNullOrWhiteSpace(s.Genre))
-        .GroupBy(s => s.Genre, StringComparer.OrdinalIgnoreCase)
-        .OrderByDescending(g => g.Count())
-        .Select(g => g.Key)
-        .FirstOrDefault();
+    private string? MainGenre() => LibraryPages.MainGenre(songs.Select(song => song.Genre));
 
     // Same main genre from the library first, then Apple's similar artists. Duplicates and this artist are dropped.
     private async Task LoadRelatedArtistsAsync(CancellationToken ct)
     {
-        var names = new List<string>();
-        var mainGenre = MainGenre();
-        var libraryArtists = LibraryHubEntries.Build(viewModel.HubCatalog, LibraryHubKind.Artists);
-        if (mainGenre is not null)
-        {
-            var sameGenre = libraryMusic!
-                .Where(i => string.Equals(i.Genre, mainGenre, StringComparison.OrdinalIgnoreCase))
-                .Select(i => i.Path)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            names.AddRange(libraryArtists.Where(a => a.Paths.Any(sameGenre.Contains)).Select(a => a.Title));
-        }
-
         // With similar artists off, only artists already in the library are shown and the switch is hidden.
         var similarEnabled = settings.SimilarArtists;
         RelatedSwitch.Visibility = similarEnabled ? Visibility.Visible : Visibility.Collapsed;
-        if (similarEnabled) names.AddRange(await ArtistCardArtwork.LoadSimilarArtistsAsync(artistName, AppleMusicId, ct));
-
-        var libraryPaths = libraryArtists
-            .GroupBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.First().Paths.ToList(), StringComparer.OrdinalIgnoreCase);
-        var related = names
-            .Where(n => !string.Equals(n, artistName, StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(24)
-            .Select(n => CreateRelatedArtist(n, libraryPaths))
-            .ToList();
+        var similar = similarEnabled ? await ArtistCardArtwork.LoadSimilarArtistsAsync(artistName, AppleMusicId, ct) : [];
+        var related = (viewModel.HubCatalog?.RelatedArtists(artistName, MainGenre(), similar) ?? []).Select(CreateRelatedArtist).ToList();
         if (related.Count == 0) return;
 
         relatedArtists = related;
@@ -385,14 +352,13 @@ public sealed partial class HubArtistDetailsPage : UserControl
     }
 
     // Artists in the library can be played. Artists outside it have no library files, so their play button is hidden.
-    private LibraryHubEntry CreateRelatedArtist(string name, IReadOnlyDictionary<string, IReadOnlyList<string>> libraryPaths)
+    private LibraryHubEntry CreateRelatedArtist(RelatedArtist artist)
     {
-        var hasPaths = libraryPaths.TryGetValue(name, out var paths);
-        var entry = new LibraryHubEntry { Title = name, Artist = name, Paths = hasPaths ? paths! : Array.Empty<string>() };
+        var entry = new LibraryHubEntry { Title = artist.Name, Artist = artist.Name, Paths = artist.Paths };
         // Related artists sit in a compact shelf, so they always use the small card size.
         entry.Card.SetSize(LibraryCardSize.Small);
-        if (hasPaths)
-            LibraryHubController.AttachCommands(entry, _ => PlayPaths(paths!), _ => ArtistOpened?.Invoke(this, name));
+        if (artist.Paths.Length > 0)
+            LibraryHubController.AttachCommands(entry, _ => PlayPaths(artist.Paths), _ => ArtistOpened?.Invoke(this, artist.Name));
         else
             entry.Card.PlayButtonVisibility = Visibility.Collapsed;
         return entry;
@@ -403,12 +369,9 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // Shows related artists that are, or are not, in the library, based on the segmented control.
     private void ApplyRelatedFilter()
     {
-        var libraryArtists = new HashSet<string>(
-            libraryMusic!.Where(i => !string.IsNullOrWhiteSpace(i.Artist)).Select(i => i.Artist!),
-            StringComparer.OrdinalIgnoreCase);
         var wantInLibrary = !settings.SimilarArtists || RelatedSwitch.SelectedIndex == 0;
         var shown = relatedArtists
-            .Where(a => libraryArtists.Contains(a.Title) == wantInLibrary)
+            .Where(a => a.Paths.Count > 0 == wantInLibrary)
             .ToList();
         RelatedArtistsList.ItemsSource = shown;
         RelatedArtistsSection.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -418,7 +381,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
     // The segmented control raises SelectionChanged while InitializeComponent runs, before the library data is set, so ignore it until the page is ready.
     private void OnRelatedSwitchChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (libraryMusic is not null) ApplyRelatedFilter();
+        if (shownItems is not null) ApplyRelatedFilter();
     }
 
     // The library's covers are loaded by the page; the service's albums bring the address of theirs.

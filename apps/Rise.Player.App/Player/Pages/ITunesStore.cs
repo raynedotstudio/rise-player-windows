@@ -2,7 +2,7 @@ using System;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
-using Windows.System;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -24,6 +24,6 @@ internal static class ITunesStore
         }
         // Without iTunes, the same page opens in the browser.
         var browserPage = new UriBuilder(page) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
-        await Launcher.LaunchUriAsync(new Uri(page), new LauncherOptions { FallbackUri = browserPage });
+        if (!RiseDesktop.OpenLink(page)) RiseDesktop.OpenLink(browserPage.AbsoluteUri);
     });
 }

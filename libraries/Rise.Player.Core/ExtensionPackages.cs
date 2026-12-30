@@ -31,7 +31,10 @@ public enum ExtensionRemoval
 /// <summary>An extension that was taken away, and what to show of it one last time.</summary>
 public sealed record RemovedExtension(ExtensionRemoval Outcome, string? Glyph, string? Icon);
 
-internal sealed record ExtensionHostDto(string Root, long Api);
+/// <summary>An installed extension at the start of the app. <paramref name="Prepared"/> is null when it may not be loaded.</summary>
+public sealed record StartingExtension(string Id, PreparedExtension? Prepared);
+
+internal sealed record ExtensionHostDto(string Root);
 
 internal sealed record ExtensionAnswer<T>(T? Value, string[] Log);
 
@@ -39,9 +42,9 @@ internal sealed record ExtensionAnswer<T>(T? Value, string[] Log);
 /// The installed extensions, each in a folder of its own under a root folder. Checking packages and keeping the folders
 /// is shared with the macOS and Linux apps. Every method may be called from any thread, and reads or writes files.
 /// </summary>
-public sealed class ExtensionPackages(string root, long api, Action<string> log)
+public sealed class ExtensionPackages(string root, Action<string> log)
 {
-    private readonly ExtensionHostDto host = new(root, api);
+    private readonly ExtensionHostDto host = new(root);
 
     /// <summary>The installed extensions, in the order of their folders. Damaged ones are left out.</summary>
     public IReadOnlyList<ExtensionListing> Installed() => Ask("installed", [], Json.ExtensionAnswerExtensionListingArray)!;
@@ -61,11 +64,11 @@ public sealed class ExtensionPackages(string root, long api, Action<string> log)
     /// <summary>Installs the packages in a folder that are missing or older, except those the user removed.</summary>
     public void InstallBundled(string folder) => Ask("installBundled", [("folder", folder)], Json.ExtensionAnswerString);
 
-    /// <summary>Tidies up what an earlier run could not. Call it before anything is loaded.</summary>
-    public void Begin() => Ask("begin", [], Json.ExtensionAnswerString);
-
-    /// <summary>Copies an extension for this process and checks the copy. Throws when it may not be loaded.</summary>
-    public PreparedExtension Prepare(string id) => Ask("prepare", [("id", id)], Json.ExtensionAnswerPreparedExtension)!;
+    /// <summary>
+    /// Tidies up what an earlier run could not, then copies and checks every installed extension for this process to load,
+    /// in this order.
+    /// </summary>
+    public StartingExtension[] Start() => Ask("start", [], Json.ExtensionAnswerStartingExtensionArray)!;
 
     /// <summary>Removes an extension and what it saved. Its icon is kept where it can still be shown.</summary>
     public RemovedExtension Remove(string id) => Ask("remove", [("id", id)], Json.ExtensionAnswerRemovedExtension)!;

@@ -1,23 +1,22 @@
 using System;
 using System.IO;
-using Windows.Storage;
+using Rise.Library.Native;
+using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player.Services;
 
-// Appends timestamped lines to a log file in the app's local folder. Logging failures are ignored so they never mask the original error.
+// Adds lines with the time to a log file in the app's local folder. Logging failures are ignored so they never mask the original error.
 internal static class AppLog
 {
     public static void Append(string fileName, string message)
     {
         try
         {
-            var path = Path.Combine(ApplicationData.Current.LocalFolder.Path, fileName);
-            File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss}] {message}\n");
+            var file = Path.Combine(AppFolders.Here.State, fileName);
+            Ask("log.append", With("file", file).Add("message", message), Json.JsonElement);
         }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
+        // Without the native library there is an error to log too, and nothing to log it with.
+        catch (Exception ex) when (ex is RiseCoreException or IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TypeInitializationException)
         {
         }
     }

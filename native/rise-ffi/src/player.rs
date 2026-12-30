@@ -1,6 +1,5 @@
 //! The player (libmpv, loaded at runtime): opening, following on without a gap or with a crossfade,
-//! smart volume and what is known about the open item. The shell draws the picture, with a render
-//! context it makes on `rise_player_mpv_handle`.
+//! smart volume and what is known about the open item. `rise_screen_open` shows its picture.
 
 use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
@@ -18,7 +17,7 @@ use crate::system;
 
 /// A player. Opaque to callers. Every call is thread-safe.
 #[derive(Debug)]
-pub struct RisePlayer(Player);
+pub struct RisePlayer(pub(crate) Player);
 
 /// Where an item is.
 #[repr(C)]
@@ -115,7 +114,7 @@ pub unsafe extern "C" fn rise_player_open(
 }
 
 /// Stops the player for good, and makes a `rise_player_load` in progress return. No event comes
-/// after this, unless it is called from one. Render contexts must have been freed.
+/// after this, unless it is called from one. Its screen must have been closed.
 ///
 /// # Safety
 /// `player` must be a live handle.
@@ -138,17 +137,6 @@ pub unsafe extern "C" fn rise_player_close(player: *mut RisePlayer) {
         // SAFETY: the caller hands back ownership of a pointer from Box::into_raw.
         drop(unsafe { Box::from_raw(player) });
     }
-}
-
-/// The player's `mpv_handle*`, to make a render context or add a stream protocol with. It is valid
-/// until `rise_player_close`, and must not be destroyed or waited on for events.
-///
-/// # Safety
-/// `player` must be null or a live handle.
-#[no_mangle]
-pub unsafe extern "C" fn rise_player_mpv_handle(player: *const RisePlayer) -> *mut c_void {
-    // SAFETY: caller contract.
-    unsafe { player.as_ref() }.map_or(std::ptr::null_mut(), |player| player.0.mpv().raw_handle())
 }
 
 /// Opens an item and waits until it plays, or is ready if it is to start paused.

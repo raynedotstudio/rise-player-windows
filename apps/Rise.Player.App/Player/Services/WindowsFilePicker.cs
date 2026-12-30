@@ -43,14 +43,7 @@ internal sealed class WindowsFilePicker(IntPtr owner) : IFilePicker
 
 internal sealed class WindowsClipboardImage : IClipboardImage
 {
-    public async Task SetImageFromFileAsync(string path)
-    {
-        var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-        var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        pkg.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
-        Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-    }
+    public Task SetImageFromFileAsync(string path) => Task.Run(() => Rise.Library.Native.RiseDesktop.CopyPicture(path));
 }
 
 internal sealed class WindowsFolderPicker(IntPtr owner) : IFolderPicker

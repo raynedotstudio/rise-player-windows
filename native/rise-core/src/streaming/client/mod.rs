@@ -3,6 +3,7 @@
 //! is here, the same on every platform.
 
 mod apple;
+mod artwork;
 mod catalog;
 mod connect;
 mod details;
@@ -10,6 +11,7 @@ mod devices;
 mod direct;
 #[cfg(test)]
 mod direct_tests;
+mod entry_songs;
 mod extensions;
 mod fused;
 #[cfg(test)]
@@ -19,6 +21,7 @@ mod library;
 mod lyrics;
 mod net;
 mod pages;
+mod places;
 mod playback;
 #[cfg(test)]
 mod playing_tests;
@@ -36,6 +39,7 @@ mod spotify;
 #[cfg(test)]
 mod tests;
 mod updates;
+mod visualisers;
 mod web_player;
 #[cfg(test)]
 mod web_player_tests;
@@ -47,10 +51,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub use artwork::{Hero, NoStill, OnAlbum, StillReader};
 pub use catalog::{AlbumSongs, ArtistStart, SearchCategory};
 pub use connect::{ChannelOrder, SpotifyDevice};
 pub use details::TrackDetails;
 pub use direct::{DirectEvent, DirectOrder, DirectSong};
+pub use entry_songs::{Entry, EntrySongs, NoSongs};
 pub use extensions::Offered;
 pub use fused::{FusedSongs, LibraryStatus};
 pub use home::{is_fresh, service_to_show, ConcertsPage, Feed, HomeTitles, Notice, Tab};
@@ -58,6 +64,7 @@ pub use library::{CoverAnswer, LikedSongs};
 pub use lyrics::LyricsQuestion;
 pub use net::{Priority, Request, Response, Shell};
 pub use pages::Picture;
+pub use places::{AlbumPlace, ArtistPlace, LinkService, Miss, SharedCatalog};
 pub use playback::{
     DirectStream, Expanded, LeftOut, OpenedStream, Placed, StreamFailure, StreamInfo, YtDlpInfo,
 };
@@ -81,6 +88,7 @@ use crate::cd_metadata::LookupRelease;
 use crate::error::{CoreError, CoreResult};
 use crate::extensions::store::Listing;
 use crate::media::known_tags::KnownTags;
+use crate::playlists::service::PlaylistSong;
 use crate::tasks::{lock, Found, Lookups, Shared, Slots};
 
 /// Why a question was not answered.
@@ -188,6 +196,11 @@ pub struct Client {
     shrinking: Slots,
     public_albums: Cache<Vec<CatalogAlbum>>,
     artwork_streams: Cache<String>,
+    /// `None` for a video that has none.
+    stills: Cache<Option<PathBuf>>,
+    making_stills: Slots,
+    /// The songs behind the links of menus so far, so that one can offer to take back what was said.
+    entry_songs: Mutex<HashMap<String, Vec<PlaylistSong>>>,
 
     yt_dlp: YtDlp,
     song_uploads: Cache<String>,
@@ -230,6 +243,11 @@ pub struct Client {
 }
 
 impl Client {
+    /// Waits, for work of the shell's own that goes on until it is cancelled.
+    pub async fn pause(&self, ms: u64) {
+        self.net.pause(ms).await;
+    }
+
     /// `folder` is where the sign-ins and the library are kept, and `cache_folder` what can be found
     /// again.
     pub fn new(folder: PathBuf, cache_folder: PathBuf, shell: Box<dyn Shell>) -> Arc<Self> {
@@ -267,6 +285,9 @@ impl Client {
             shrinking: Slots::new(2),
             public_albums: Lookups::new(64),
             artwork_streams: Lookups::new(128),
+            stills: Lookups::new(4096),
+            making_stills: Slots::new(3),
+            entry_songs: Mutex::default(),
             yt_dlp,
             // A long playlist looks for every one of its songs, so there is room for several.
             song_uploads: Lookups::new(4096),

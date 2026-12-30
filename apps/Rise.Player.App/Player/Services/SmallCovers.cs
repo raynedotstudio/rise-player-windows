@@ -24,7 +24,7 @@ internal static class SmallCovers
             {
                 var address = fitting.IsFile ? fitting.LocalPath : fitting.AbsoluteUri;
                 var pixels = LibraryHubController.PixelsAcross(width);
-                var folder = ArtworkCache.FolderFor(ArtworkCache.SmallFolder, PlayerSettingsStore.Instance.CacheAlbumArt);
+                var folder = PictureFolders.Here.For(PictureFolders.Here.Small, PlayerSettingsStore.Instance.CacheAlbumArt);
                 // A picture in a file is read and made smaller on the thread that asks.
                 if (await Task.Run(() => StreamingShell.Client.SmallCoverAsync(address, pixels, folder)) is { } small)
                     fitting = new Uri(small);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Windows.Storage;
 
 namespace Rise.App.Player.Services;
 
@@ -9,7 +8,7 @@ namespace Rise.App.Player.Services;
 internal static class PlaylistStore
 {
     internal static SavedPlaylists Instance { get; } =
-        new(PlayerSettingsStore.File, Path.Combine(ApplicationData.Current.LocalFolder.Path, "Playlists"));
+        new(PlayerSettingsStore.File, Path.Combine(AppFolders.Here.State, "Playlists"));
 
     /// <summary>The list, or nothing when it cannot be read.</summary>
     internal static IReadOnlyList<SavedPlaylist> Load()

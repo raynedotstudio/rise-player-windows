@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -14,42 +12,11 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.Player.Extensions;
-using Windows.Devices.Portable;
 
 namespace Rise.DeviceSupport;
 
 internal sealed class DeviceHostBridge
 {
-    private const string IconArchiveName = "device-icons.zip";
-
-    // The device pictures ship once, in an archive at the package root beside the arch folders. In a development build
-    // it is beside the DLL.
-    private static readonly string? IconArchivePath = FindIconArchive();
-
-    // Each picture's file name, with its place in the archive.
-    private static readonly Lazy<Dictionary<string, string>> BundledIcons = new(() =>
-    {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (IconArchivePath is null) return map;
-        using var archive = ZipFile.OpenRead(IconArchivePath);
-        foreach (var entry in archive.Entries)
-            if (entry.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                map.TryAdd(entry.Name, entry.FullName);
-        return map;
-    });
-
-    private static string? FindIconArchive()
-    {
-        var asmDir = Path.GetDirectoryName(typeof(DeviceHostBridge).Assembly.Location);
-        if (string.IsNullOrEmpty(asmDir)) return null;
-        string[] candidates =
-        [
-            Path.GetFullPath(Path.Combine(asmDir, "..", "..", IconArchiveName)),
-            Path.Combine(asmDir, IconArchiveName),
-        ];
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
     private readonly IExtensionHost host;
     private readonly string iconCacheDir;
 
@@ -66,48 +33,18 @@ internal sealed class DeviceHostBridge
         Directory.CreateDirectory(iconCacheDir);
     }
 
-    public string ResolveIconPath(string? relativePath)
-    {
-        var fileName = Path.GetFileName(string.IsNullOrWhiteSpace(relativePath) ? "iPodGeneric.png" : relativePath);
-        if (!BundledIcons.Value.TryGetValue(fileName, out var entryName))
-        {
-            fileName = relativePath?.Contains("iphone", StringComparison.OrdinalIgnoreCase) == true ? "iphone.png"
-                : relativePath?.Contains("ipad", StringComparison.OrdinalIgnoreCase) == true ? "ipad.png"
-                : relativePath?.Contains("touch", StringComparison.OrdinalIgnoreCase) == true ? "ipod-touch.png"
-                : "iPodGeneric.png";
-            if (!BundledIcons.Value.TryGetValue(fileName, out entryName))
-                return string.Empty;
-        }
-
-        var cached = Path.Combine(iconCacheDir, fileName);
-        if (!File.Exists(cached))
-        {
-            // Written aside and moved into place, so an interrupted copy is not taken for the icon from then on.
-            var partial = cached + ".part";
-            try
-            {
-                using (var archive = ZipFile.OpenRead(IconArchivePath!))
-                    archive.GetEntry(entryName)!.ExtractToFile(partial, overwrite: true);
-                File.Move(partial, cached, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The device list is built on the UI thread, so a full disk must cost only the picture.
-                Debug.WriteLine($"Device icon could not be cached: {ex.Message}");
-                return string.Empty;
-            }
-        }
-        return cached;
-    }
-
-    public BitmapImage? LoadIconBitmap(string? relativePath)
-    {
-        var path = ResolveIconPath(relativePath);
-        return string.IsNullOrEmpty(path) ? null : new BitmapImage(new Uri(path));
-    }
-
     public Task OpenPathsAsync(string[] paths) =>
         host.Request("host.openPaths", DeviceJson.Element(new JsonObject { ["paths"] = DeviceJson.List(paths) }));
+
+    public async Task OpenDeviceInExplorerAsync(MediaDeviceItemViewModel item)
+    {
+        try { await Core.ShowAsync(item.Id, string.IsNullOrWhiteSpace(item.RootPath) ? null : item.RootPath); }
+        catch (Exception ex)
+        {
+            // A device was unplugged before the click, and no window opens.
+            Debug.WriteLine($"Device could not be opened in Explorer: {ex.Message}");
+        }
+    }
 
     public Task QueuePathsAsync(string[] paths, int startIndex) =>
         host.Request("host.queuePaths", DeviceJson.Element(new JsonObject { ["paths"] = DeviceJson.List(paths), ["startIndex"] = startIndex }));
@@ -143,7 +80,7 @@ internal sealed class DeviceHostBridge
 
 internal sealed class MediaDeviceItemViewModel
 {
-    public MediaDeviceItemViewModel(MediaDeviceInfo info, DeviceHostBridge bridge)
+    public MediaDeviceItemViewModel(MediaDeviceInfo info)
     {
         Id = info.Id;
         Name = info.Name;
@@ -164,29 +101,21 @@ internal sealed class MediaDeviceItemViewModel
         StorageUsedPercent = info.TotalBytes is > 0 && info.FreeBytes is not null && info.FreeBytes <= info.TotalBytes
             ? Math.Clamp(100.0 * (info.TotalBytes.Value - info.FreeBytes.Value) / info.TotalBytes.Value, 0, 100)
             : 0;
-        (Glyph, IconPath) = ResolveGlyphAndIconPath(info, bridge);
-        IconBitmap = string.IsNullOrEmpty(IconPath) ? null : new BitmapImage(new Uri(IconPath));
+        About = info.About;
+        Glyph = GlyphOf(info);
+        IconBitmap = info.Picture is { } picture ? new BitmapImage(new Uri(picture)) : null;
     }
 
-    public static (string Glyph, string IconPath) ResolveGlyphAndIconPath(MediaDeviceInfo info, DeviceHostBridge bridge)
+    public static string GlyphOf(MediaDeviceInfo info) => info.Kind switch
     {
-        var label = FormatKindLabel(info);
-
-        var glyph = info.Kind switch
-        {
-            MediaDeviceKind.Phone => "\uE8EA",
-            MediaDeviceKind.Camera => "\uE722",
-            MediaDeviceKind.AudioRecorder => "\uE720",
-            MediaDeviceKind.AppleDevice when label.Contains("iPad", StringComparison.OrdinalIgnoreCase) => "\uE70A",
-            MediaDeviceKind.AppleDevice when label.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || label.Contains("touch", StringComparison.OrdinalIgnoreCase) => "\uE8EA",
-            MediaDeviceKind.AppleDevice or MediaDeviceKind.Zune or MediaDeviceKind.MediaPlayer => "\uEC4F",
-            _ => "\uE88E",
-        };
-        var iconPath = info.Kind == MediaDeviceKind.AppleDevice && info.Hardware is { IconPath.Length: > 0 } hardware
-            ? bridge.ResolveIconPath(hardware.IconPath)
-            : info.SystemIconPath ?? string.Empty;
-        return (glyph, iconPath);
-    }
+        MediaDeviceKind.Phone => "\uE8EA",
+        MediaDeviceKind.Camera => "\uE722",
+        MediaDeviceKind.AudioRecorder => "\uE720",
+        MediaDeviceKind.AppleDevice when info.About is { IsPad: true } => "\uE70A",
+        MediaDeviceKind.AppleDevice when info.About is { IsIos: true } => "\uE8EA",
+        MediaDeviceKind.AppleDevice or MediaDeviceKind.Zune or MediaDeviceKind.MediaPlayer => "\uEC4F",
+        _ => "\uE88E",
+    };
 
     public string Id { get; }
     public string Name { get; }
@@ -197,22 +126,18 @@ internal sealed class MediaDeviceItemViewModel
     public ulong? FreeBytes { get; }
     public MediaDeviceKind Kind { get; }
     public AppleDeviceHardwareInfo? Hardware { get; }
+    public AppleDeviceKind? About { get; }
     public string KindLabel { get; }
     public string Subtitle { get; }
     public string StorageText { get; }
     public bool HasStorage { get; }
     public double StorageUsedPercent { get; }
     public string Glyph { get; }
-    public string IconPath { get; }
     public BitmapImage? IconBitmap { get; }
     public bool HasImage => IconBitmap is not null;
     public Visibility GlyphVisibility => HasImage ? Visibility.Collapsed : Visibility.Visible;
 
-    // An Apple device goes by its generation when that names the product ("iPhone 15 Pro"), and by its type otherwise.
-    private static string FormatKindLabel(MediaDeviceInfo info) =>
-        info.Kind != MediaDeviceKind.AppleDevice || info.Hardware is not { } hardware ? FormatKind(info.Kind)
-        : hardware.Generation.StartsWith(hardware.DeviceType, StringComparison.OrdinalIgnoreCase) ? hardware.Generation
-        : hardware.DeviceType;
+    private static string FormatKindLabel(MediaDeviceInfo info) => info.About?.Model ?? FormatKind(info.Kind);
 
     private static string FormatKind(MediaDeviceKind kind) => kind switch
     {
@@ -257,12 +182,14 @@ internal sealed partial class DevicesViewModel : ObservableObject
     public void SyncNow() => SyncDevices();
 
     [RelayCommand]
-    private async Task RefreshAsync()
+    private void Refresh()
     {
         IsScanning = true;
         StateChanged?.Invoke(this, EventArgs.Empty);
-        await service.RefreshAsync();
+        service.Refresh();
     }
+
+    public Task OpenDeviceInExplorerAsync(MediaDeviceItemViewModel item) => bridge.OpenDeviceInExplorerAsync(item);
 
     [RelayCommand]
     private Task OpenDeviceAsync(MediaDeviceItemViewModel? item)
@@ -273,36 +200,15 @@ internal sealed partial class DevicesViewModel : ObservableObject
             AppleDeviceRequested?.Invoke(this, item);
             return Task.CompletedTask;
         }
-        return OpenDeviceInExplorerAsync(item);
+        return bridge.OpenDeviceInExplorerAsync(item);
     }
 
     [RelayCommand]
     private async Task EjectDeviceAsync(MediaDeviceItemViewModel? item)
     {
         if (item is null) return;
-        if (await service.EjectDeviceAsync(item.Id, item.RootPath))
+        if (await service.EjectDeviceAsync(item.Id))
             await bridge.ShowNoticeAsync(ResourceStrings.Get("Devices_SafeToDisconnect"), "\uF847");
-    }
-
-    internal static async Task OpenDeviceInExplorerAsync(MediaDeviceItemViewModel? item)
-    {
-        if (item is null) return;
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(item.RootPath))
-            {
-                await Windows.System.Launcher.LaunchFolderPathAsync(item.RootPath);
-                return;
-            }
-
-            var folder = await Task.Run(() => StorageDevice.FromId(item.Id));
-            await Windows.System.Launcher.LaunchFolderAsync(folder);
-        }
-        catch (Exception ex)
-        {
-            // Kept broad: a device unplugged before the click fails with any HRESULT, and no window opens.
-            Debug.WriteLine($"Device could not be opened in Explorer: {ex.Message}");
-        }
     }
 
     private void OnServiceDevicesChanged(object? sender, EventArgs e) =>
@@ -313,7 +219,7 @@ internal sealed partial class DevicesViewModel : ObservableObject
         var snapshot = service.GetDevices();
         Devices.Clear();
         foreach (var info in snapshot)
-            Devices.Add(new MediaDeviceItemViewModel(info, bridge));
+            Devices.Add(new MediaDeviceItemViewModel(info));
 
         IsScanning = false;
         OnPropertyChanged(nameof(HasDevices));

@@ -1,8 +1,5 @@
-using System;
-using System.IO;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
-using Windows.Storage;
 
 namespace Rise.App.Player;
 
@@ -16,24 +13,8 @@ internal sealed class StreamingShell : IRiseClientShell
     {
     }
 
-    private static StreamingClient Open()
-    {
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RiseMediaPlayer");
-        return new StreamingClient(folder, CacheFolder(), new StreamingShell(), RiseCoreTasks.Network | RiseCoreTasks.Secrets | RiseCoreTasks.Browser);
-    }
-
-    // Windows may clear this folder. The app has one only while it is packaged.
-    private static string CacheFolder()
-    {
-        try
-        {
-            return ApplicationData.Current.LocalCacheFolder.Path;
-        }
-        catch (InvalidOperationException)
-        {
-            return Path.Combine(Path.GetTempPath(), "RiseMediaPlayer");
-        }
-    }
+    private static StreamingClient Open() => new(
+        AppFolders.Here.Data, AppFolders.Here.Cache, new StreamingShell(), RiseCoreTasks.Network | RiseCoreTasks.Secrets | RiseCoreTasks.Browser);
 
     public void Log(string line) => AppLog.Append("streaming.log", line);
 }

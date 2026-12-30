@@ -66,6 +66,10 @@ pub(crate) fn call(method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             s.begin();
             answer(s, &())
         }
+        "extensions.start" => {
+            let starting = s.start();
+            answer(s, &starting)
+        }
         "extensions.prepare" => {
             let prepared = s.prepare(a.text("id")?)?;
             answer(s, &prepared)

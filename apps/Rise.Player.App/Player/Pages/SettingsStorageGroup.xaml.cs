@@ -74,7 +74,7 @@ public sealed partial class SettingsStorageGroup : UserControl, ISettingsPart
 
     private void OnClearAlbumArtCacheClick(object sender, RoutedEventArgs e)
     {
-        ArtworkCache.ClearAlbums();
+        PictureFolders.Clear(PictureKind.Albums);
         AlbumCardArtwork.ClearMemory();
     }
 
@@ -86,7 +86,7 @@ public sealed partial class SettingsStorageGroup : UserControl, ISettingsPart
 
     private void OnClearArtistArtCacheClick(object sender, RoutedEventArgs e)
     {
-        ArtworkCache.ClearArtists();
+        PictureFolders.Clear(PictureKind.Artists);
         ArtistCardArtwork.ClearMemory();
         Preferences.NotifyInternetArtistArtChanged();
     }
@@ -99,7 +99,7 @@ public sealed partial class SettingsStorageGroup : UserControl, ISettingsPart
 
     private void OnClearVideoThumbnailsCacheClick(object sender, RoutedEventArgs e)
     {
-        ArtworkCache.ClearVideoThumbnails();
+        PictureFolders.Clear(PictureKind.Videos);
         VideoThumbnailArtwork.ClearMemory();
     }
 }

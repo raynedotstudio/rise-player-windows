@@ -98,14 +98,19 @@ impl Drop for Stage {
     }
 }
 
+/// The real one would search the internet, where the answer is another each day.
+fn no_yt_dlp(folder: PathBuf) -> YtDlp {
+    YtDlp::fake(folder, Arc::new(|_, _, _| Err("there is none".to_owned())))
+}
+
 impl Stage {
     pub fn new() -> Self {
-        Self::with(YtDlp::new)
+        Self::with(no_yt_dlp)
     }
 
     /// The next start of the app, with what `other` kept.
     pub fn reopen(other: &Self) -> Self {
-        Self::at(other.folder.clone(), YtDlp::new)
+        Self::at(other.folder.clone(), no_yt_dlp)
     }
 
     /// `yt_dlp` makes one for the folder it is given.
@@ -1060,4 +1065,179 @@ fn addresses_in_the_log_have_no_query() {
     run!(stage, |client| client.search("something private"));
     assert!(stage.log().contains("HTTP 500"));
     assert!(!stage.log().contains("private"));
+}
+
+fn moving_page(colour: &str) -> String {
+    let artwork = json!({ "bgColor": colour });
+    json!({ "artwork": artwork }).to_string()
+}
+
+#[test]
+fn a_page_without_motion_or_colour_has_no_hero() {
+    let stage = Stage::new();
+    stage.reply("/album/x/1", 200, moving_page("none"));
+    let url = Some("https://music.apple.com/gb/album/x/1".to_owned());
+    let hero = run!(stage, |client| client.album_hero(
+        "",
+        "",
+        url,
+        None,
+        Some(640)
+    ));
+    assert_eq!(hero, None);
+    let songs = [
+        ("A", "x", false),
+        ("A", "x", false),
+        ("", "x", false),
+        ("V", "x", true),
+    ];
+    let songs = songs.map(|(album, artist, is_video)| OnAlbum {
+        album: album.into(),
+        artist: artist.into(),
+        is_video,
+    });
+    let found = run!(stage, |client| async move {
+        client.first_moving_album(&songs, None, 640).await
+    });
+    assert_eq!(found, None);
+    // The album is looked up once, however many of its songs there are.
+    assert_eq!(stage.asked("itunes.apple.com"), 1);
+}
+
+#[test]
+fn a_still_is_asked_for_again_while_it_is_being_made() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let stage = Stage::new();
+    let video = stage.folder.join("a.mkv");
+    fs::create_dir_all(&stage.folder).expect("folder");
+    fs::write(&video, b"1").expect("write");
+    let reader = StillReader(|_| match ASKED.fetch_add(1, Ordering::SeqCst) {
+        0 | 1 => Err(NoStill::NotYet),
+        _ => Ok(b"still".to_vec()),
+    });
+    let path = video.to_string_lossy().into_owned();
+    let folder = stage.folder.join("stills");
+    for _ in 0..2 {
+        let (path, folder) = (path.clone(), folder.clone());
+        let still = run!(stage, |client| async move {
+            client.video_still(&path, folder, reader).await
+        });
+        assert_eq!(fs::read(still.expect("a still")).expect("read"), b"still");
+    }
+    assert_eq!(ASKED.load(Ordering::SeqCst), 3);
+
+    // One that has none is not asked about again, until that is forgotten.
+    static NEVER: AtomicUsize = AtomicUsize::new(0);
+    let none = StillReader(|_| {
+        NEVER.fetch_add(1, Ordering::SeqCst);
+        Err(NoStill::Never)
+    });
+    let other = stage.folder.join("b.mkv");
+    fs::write(&other, b"1").expect("write");
+    let look = || {
+        let path = other.to_string_lossy().into_owned();
+        let folder = folder.clone();
+        run!(stage, |client| async move {
+            client.video_still(&path, folder, none).await
+        })
+    };
+    assert_eq!((look(), look()), (None, None));
+    assert_eq!(NEVER.load(Ordering::SeqCst), 1);
+    stage.client.forget_stills();
+    assert_eq!(look(), None);
+    assert_eq!(NEVER.load(Ordering::SeqCst), 2);
+}
+
+fn entry(paths: &[&str]) -> Entry {
+    Entry {
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+        title: "Card".into(),
+        artist: "Band".into(),
+        artwork_url: Some("https://a.example/1.jpg".into()),
+        ..Entry::default()
+    }
+}
+
+#[test]
+fn a_menu_knows_the_songs_it_need_not_ask_about() {
+    let stage = Stage::new();
+    let known = |paths: &[&str]| stage.client.known_songs(&None, &entry(paths));
+    let one = known(&["https://music.apple.com/gb/song/x/5"]).expect("known");
+    assert_eq!(
+        (&*one[0].path, &*one[0].title),
+        ("applemusic://song/5", "Card")
+    );
+    let two = known(&["C:/a.mp3", "C:/b.mp3"]).expect("known");
+    assert_eq!((two.len(), &*two[1].title), (2, "b.mp3"));
+    assert_eq!(known(&["https://music.apple.com/gb/album/x/7"]), None);
+
+    // What was noted of a song goes first; the card fills in the cover.
+    let noted = TrackDetails {
+        title: "Noted".into(),
+        ..TrackDetails::default()
+    };
+    stage.client.set_track_details("applemusic://song/5", noted);
+    let one = known(&["https://music.apple.com/gb/song/x/5"]).expect("known");
+    assert_eq!(one[0].title, "Noted");
+    assert_eq!(
+        one[0].artwork_url.as_deref(),
+        Some("https://a.example/1.jpg")
+    );
+}
+
+#[test]
+fn an_albums_songs_are_asked_for_once() {
+    let stage = Stage::apple();
+    stage.reply("/albums/7/tracks", 200, songs(1..4, None));
+    let album = entry(&["https://music.apple.com/gb/album/x/7"]);
+    let wanted = album.clone();
+    let found = run!(stage, |client| client.songs_behind(None, wanted, false));
+    assert_eq!(found.problem, None);
+    let paths: Vec<_> = found.songs.iter().map(|song| &*song.path).collect();
+    let expected = [
+        "applemusic://song/1",
+        "applemusic://song/2",
+        "applemusic://song/3",
+    ];
+    assert_eq!(paths, expected);
+    assert_eq!(stage.client.known_songs(&None, &album), Some(found.songs));
+}
+
+#[test]
+fn a_menu_says_why_there_are_no_songs() {
+    let stage = Stage::new();
+    let link = "https://music.apple.com/gb/playlist/x/pl.u-1";
+    let found = run!(stage, |client| client.songs_behind(
+        None,
+        entry(&[link]),
+        true
+    ));
+    assert!(found.songs.is_empty());
+    assert!(
+        matches!(&found.problem, Some(NoSongs::Service { link: from, .. }) if from == link),
+        "{found:?}"
+    );
+    let video = Entry {
+        is_video: true,
+        ..entry(&["https://music.apple.com/gb/music-video/x/9"])
+    };
+    let found = run!(stage, |client| client.songs_behind(None, video, true));
+    assert_eq!(found.problem, Some(NoSongs::VideoNotFound));
+}
+
+#[test]
+fn a_pictures_colour_is_found_by_its_address() {
+    let stage = Stage::new();
+    let grey = u32::from(crate::colour::Colour(crate::imaging::Rgb {
+        r: 32,
+        g: 32,
+        b: 32,
+    }));
+    let gone = "https://a.example/gone.jpg";
+    let page = run!(stage, |client| client
+        .picture_colour(gone, crate::pictures::ColourFor::Page));
+    assert_eq!(page.map(u32::from), Some(grey));
+    let accent = run!(stage, |client| client
+        .picture_colour("C:/none.jpg", crate::pictures::ColourFor::Accent));
+    assert_eq!(accent, None);
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
@@ -51,14 +50,11 @@ internal sealed class LyricsLoader(LyricsCore core)
             }
         }
 
-        var sheet = await Try(() => core.ReadAsync(song.Path), LyricsSheet.Empty);
-        // Untimed text is replaced, not kept as a fallback.
-        var needsOnline = sheet.Rows.Count == 0 || (settings.InternetUntimed && !sheet.IsTimed);
-        if (needsOnline && settings.InternetFallback && !string.IsNullOrWhiteSpace(song.Title))
+        var (sheet, looksFurther) = await Try(() => core.ReadAsync(song, settings), new OwnLyrics(LyricsSheet.Empty, LooksFurther: false));
+        if (looksFurther)
         {
             Show(LyricsState.Loading);
-            sheet = await Try(async () => await core.FindAsync(song, Services(settings)) ?? LyricsSheet.Empty, LyricsSheet.Empty);
-            if (settings.Embed && sheet.SyncedText.Length > 0) _ = Try(async () => { await core.EmbedAsync(song.Path, sheet.SyncedText); return true; }, false);
+            sheet = await Try(async () => await core.FindAsync(song, settings) ?? LyricsSheet.Empty, LyricsSheet.Empty);
         }
         var state = new LyricsState(sheet);
         Show(state);
@@ -67,15 +63,6 @@ internal sealed class LyricsLoader(LyricsCore core)
         if (!settings.ShowCredits || sheet.Rows.Count == 0) return;
         var people = await Try(() => core.CreditsAsync(song, settings.InternetFallback), SongPeople.None);
         if (!people.IsEmpty) Show(state with { People = people });
-    }
-
-    private static List<string> Services(LyricsSettings settings)
-    {
-        var services = new List<string>(3);
-        if (settings.Unison) services.Add("unison");
-        if (settings.Lrcmux) services.Add("lrcmux");
-        if (settings.Lrclib) services.Add("lrclib");
-        return services;
     }
 
     // Lyrics are an extra: whatever goes wrong with one source, the panel shows what the others have.

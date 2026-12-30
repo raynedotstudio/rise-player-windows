@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
 using Windows.ApplicationModel;
-using Windows.System;
 
 namespace Rise.App.Player;
 
@@ -59,14 +58,13 @@ public sealed partial class SettingsGeneralPage : UserControl
     private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e) =>
         _ = ErrorDialog.Guard(XamlRoot, OpenDefaultAppsAsync);
 
-    internal static async Task OpenDefaultAppsAsync()
+    internal static Task OpenDefaultAppsAsync() => Task.Run(() =>
     {
         // Packaged apps that declare file types are addressed by their AUMID rather than a registered app name.
         var aumid = Uri.EscapeDataString($"{Package.Current.Id.FamilyName}!App");
-        var launched = await Launcher.LaunchUriAsync(new Uri($"ms-settings:defaultapps?registeredAUMID={aumid}"));
-        if (!launched)
-            await Launcher.LaunchUriAsync(new Uri("ms-settings:defaultapps"));
-    }
+        if (!RiseDesktop.OpenLink($"ms-settings:defaultapps?registeredAUMID={aumid}"))
+            RiseDesktop.OpenLink("ms-settings:defaultapps");
+    });
 
     private void OnShowRecentToggled(object sender, RoutedEventArgs e)
     {

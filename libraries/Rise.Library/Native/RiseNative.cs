@@ -43,22 +43,57 @@ internal static unsafe partial class RiseNative
     internal static partial RiseStatus rise_imaging_caption_needs_light_foreground(
         byte* pixels, nuint length, nuint width, nuint height, in CaptionRegion region, [MarshalAs(UnmanagedType.U1)] out bool light);
 
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_imaging_recolour_logo(
-        byte* pixels, nuint length, [MarshalAs(UnmanagedType.U1)] bool onLight, [MarshalAs(UnmanagedType.U1)] out bool changed);
-
     // Looping video
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_video_loop_open(byte* data, nuint length, out uint width, out uint height, out nint video);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_video_loop_open(
+        byte* data, nuint length, string address, uint most, delegate* unmanaged[Cdecl]<nint, byte*, void> happened, nint context,
+        out uint width, out uint height, out nint video);
 
     [LibraryImport(Lib)] internal static partial void rise_video_loop_close(nint video);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_video_loop_play(nint video, [MarshalAs(UnmanagedType.U1)] bool isPlaying);
 
     [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_video_loop_next(nint video, byte* pixels, nuint length, out long timeMs);
+    internal static partial RiseStatus rise_video_loop_take(nint video, byte* pixels, nuint length, [MarshalAs(UnmanagedType.U1)] out bool isNew);
+
+    // The video of a player
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_screen_open(
+        RisePlayerHandle player, delegate* unmanaged[Cdecl]<nint, byte*, void> failed, nint context,
+        [MarshalAs(UnmanagedType.U1)] out bool isOnCard, out nint screen);
+
+    [LibraryImport(Lib)] internal static partial void rise_screen_close(nint screen);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_screen_fit(nint screen, uint width, uint height, out nint surface);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_screen_show(nint screen, [MarshalAs(UnmanagedType.U1)] bool isShown);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_screen_redraw(nint screen);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_screen_read(
+        nint screen, byte* pixels, nuint length, uint width, uint height, [MarshalAs(UnmanagedType.U1)] out bool isNew);
+
+    [LibraryImport(Lib)] internal static partial ulong rise_screen_frames(nint screen);
 
     // The desktop
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_desktop_listen(delegate* unmanaged[Cdecl]<nint, byte*, void> events, nint context);
+
+    // Native extensions
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static unsafe partial RiseStatus rise_native_extension_load(string path, string dataFolder, delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, ulong, void> callback, nint context, out nint extension);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_native_extension_start(nint extension);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_native_extension_invoke(nint extension, string name, string? json, ulong token);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_native_extension_deliver(nint extension, string name, string? json);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_native_extension_reply(nint extension, ulong token, string? json);
+
+    // The lyrics that are sung now
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_lyrics_clock_open(out nint clock);
+    [LibraryImport(Lib)] internal static partial void rise_lyrics_clock_close(nint clock);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_lyrics_clock_sample(nint clock, double positionMs, [MarshalAs(UnmanagedType.U1)] bool isPlaying);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_lyrics_clock_jump(nint clock, double positionMs);
+    [LibraryImport(Lib)] internal static unsafe partial RiseStatus rise_lyrics_clock_lines(nint clock, long* starts, nuint count);
+    [LibraryImport(Lib)] internal static partial RiseLyricsNow rise_lyrics_clock_now(nint clock, double offsetMs);
 
     // The beat, and the network
     [LibraryImport(Lib)] internal static partial RiseStatus rise_beat_open(out nint beat);
@@ -77,14 +112,21 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)] internal static partial RiseStatus rise_visual_resize(nint visual, float width, float height, float scale);
     [LibraryImport(Lib)] internal static partial ulong rise_visual_frames(nint visual);
 
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_visual_picture(string subjectJson, out uint width, out uint height, out RiseBuffer pixels);
-
     // Conversion
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_convert(
-        string libraryPath, string requestJson,
+    internal static partial RiseStatus rise_conversion_new(string requestJson, out nint conversion);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_conversion_run(
+        nint conversion, string libraryPath,
         delegate* unmanaged[Cdecl]<nint, double, byte> progress, nint context);
+    [LibraryImport(Lib)] internal static partial void rise_conversion_free(nint conversion);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_conversion_stop(string source);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_rip(
+        string libraryPath, string requestJson, byte* cover, nuint coverLen,
+        delegate* unmanaged[Cdecl]<nint, nuint, double, byte> progress, nint context);
 
     // Player
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
@@ -93,7 +135,6 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_player_shut_down(RisePlayerHandle player);
     [LibraryImport(Lib)] internal static partial void rise_player_close(nint player);
-    [LibraryImport(Lib)] internal static partial nint rise_player_mpv_handle(RisePlayerHandle player);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_player_state(RisePlayerHandle player, out RisePlayerState state);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
@@ -121,11 +162,17 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_client_start(RiseClientHandle client, ulong id, string method, byte* args);
 
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_client_more_songs(RiseClientHandle client, ulong id, HubCatalogHandle library, byte* args);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_ask_library(RiseClientHandle client, ulong id, HubCatalogHandle library, string method, byte* args);
 
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_client_more_songs(RiseClientHandle client, ulong id, nint library, byte* args);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_ask_library(RiseClientHandle client, ulong id, nint library, string method, byte* args);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_call_library(RiseClientHandle client, HubCatalogHandle library, string method, byte* args, out RiseBuffer answer);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_client_call_library(RiseClientHandle client, nint library, string method, byte* args, out RiseBuffer answer);
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_client_cancel(RiseClientHandle client, ulong id);
 

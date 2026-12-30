@@ -4,8 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace Rise.Amm;
@@ -14,18 +12,11 @@ public sealed record FormattedLyricLine(string TooltipText, string Text);
 
 public sealed partial class SongPropertiesViewModel : ObservableObject, IPropertiesEditor
 {
-    private static readonly Regex LrcTimestampRegex = new(
-        @"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]",
-        RegexOptions.Compiled);
-
-    private static readonly Regex EnhancedLrcWordTagRegex = new(
-        @"<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>",
-        RegexOptions.Compiled);
-
     private readonly AmmHostServices host;
     private readonly Func<MediaTagUpdate, Task<(bool Success, string? Error)>> saveAsync;
     private readonly bool lyricsAvailable;
-    private readonly MediaTagData original;
+    // As the file was, to save only what was changed.
+    private readonly TagEdit original;
     private readonly Action<string> convert;
     private bool artworkChanged;
     private bool lyricsChanged;
@@ -41,7 +32,6 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         bool lyricsAvailable,
         Action<string> convert)
     {
-        original = data;
         this.convert = convert;
         Subtitles = new SubtitlesViewModel(data.Path, host);
         this.host = host;
@@ -105,6 +95,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         Season = video.Season;
         Episode = video.Episode;
         Network = video.Network;
+        original = Typed;
 
         RefreshLyricsState();
     }
@@ -240,7 +231,7 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
         if (still is not null) Still = await still;
     }
 
-    private IReadOnlyList<FormattedLyricLine> parsedLrcLines = Array.Empty<FormattedLyricLine>();
+    private IReadOnlyList<FormattedLyricLine> parsedLrcLines = [];
 
     public string HeaderSubtitle => IsVideo
         ? (Resolution == "—" ? DurationText : $"{Resolution} • {DurationText}")
@@ -260,7 +251,9 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
 
     private void RefreshLyricsState()
     {
-        parsedLrcLines = ParseLrcLines(Lyrics);
+        parsedLrcLines = HasLyrics
+            ? [.. host.Tags.Core.SungLines(Lyrics).Select(line => new FormattedLyricLine(FormatTooltipTime(TimeSpan.FromMilliseconds(line.TimeMs)), line.Text))]
+            : [];
         OnPropertyChanged(nameof(HasLyrics));
         OnPropertyChanged(nameof(HasNoLyrics));
         OnPropertyChanged(nameof(IsLrcLyrics));
@@ -323,35 +316,16 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
     {
         if (!SupportsEmbeddedLyrics || !lyricsAvailable) return;
 
-        var unison = await host.FetchUnisonLyricsAsync(Title, Artist, Album, null);
-        if (unison != null && unison.Lines.Count > 0)
+        if (await host.FindLyricsAsync(Title, Artist, Album) is { } found)
         {
-            EditorLyrics = BuildLrcText(unison.Lines);
-            OnlineLyricsSource = ResourceStrings.Format("Properties_Lyrics_Source_Unison", unison.Submitter);
-            return;
-        }
-
-        var lrclib = await host.FetchLrclibLyricsAsync(Title, Artist, Album, 0);
-        if (lrclib != null)
-        {
-            EditorLyrics = lrclib.SyncedText;
-            OnlineLyricsSource = ResourceStrings.Get("Properties_Lyrics_Source_Lrclib");
+            EditorLyrics = found.SyncedText;
+            OnlineLyricsSource = found.Credit.Source == "Unison"
+                ? ResourceStrings.Format("Properties_Lyrics_Source_Unison", found.Credit.Submitter)
+                : ResourceStrings.Get("Properties_Lyrics_Source_Lrclib");
             return;
         }
 
         OnlineLyricsSource = ResourceStrings.Get("Properties_No_Online_Lyrics");
-    }
-
-    private static string BuildLrcText(IReadOnlyList<AmmLyricLine> lines)
-    {
-        var sb = new StringBuilder();
-        foreach (var line in lines)
-        {
-            if (!line.HasTimestamp) continue;
-            var t = TimeSpan.FromMilliseconds(line.TimeMs);
-            sb.Append(CultureInfo.InvariantCulture, $"[{(int)t.TotalMinutes:00}:{t.Seconds:00}.{t.Milliseconds / 10:00}]{line.Text}\n");
-        }
-        return sb.ToString().TrimEnd();
     }
 
     [RelayCommand]
@@ -420,87 +394,55 @@ public sealed partial class SongPropertiesViewModel : ObservableObject, IPropert
     {
         var field = GetType().GetProperty(property)!;
         string Get() => (string?)field.GetValue(this) ?? "";
-        return new PropertyValues(Get, text => field.SetValue(this, text), SavedText(property), isList: true);
+        var saved = (string?)typeof(TagEdit).GetProperty(property)!.GetValue(original) ?? "";
+        return new PropertyValues(host.Tags.Core, Get, text => field.SetValue(this, text), saved, isList: true);
     }
 
-    private string SavedText(string property) => property switch
+    // The lyrics and the picture are not here, as the window may show ones the file does not have.
+    private TagEdit Typed => new()
     {
-        nameof(Artist) => original.Artist,
-        nameof(Genres) => original.Genres,
-        nameof(AlbumArtist) => original.AlbumArtist,
-        nameof(Composers) => original.Composers,
-        nameof(Directors) => original.Video?.Directors,
-        nameof(Producers) => original.Video?.Producers,
-        nameof(Writers) => original.Video?.Writers,
-        nameof(Keywords) => original.Video?.Keywords,
-        _ => null,
-    } ?? "";
+        Title = Title,
+        Subtitle = Subtitle,
+        Artist = Artist,
+        Album = Album,
+        AlbumArtist = AlbumArtist,
+        Composers = Composers,
+        Conductor = Conductor,
+        Genres = Genres,
+        Grouping = Grouping,
+        Copyright = Copyright,
+        Comment = Comment,
+        Description = Description,
+        Directors = Directors,
+        Producers = Producers,
+        Writers = Writers,
+        Publisher = Publisher,
+        EncodedBy = EncodedBy,
+        AgeRating = AgeRating,
+        Keywords = Keywords,
+        Show = Show,
+        Network = Network,
+        Season = Season,
+        Episode = Episode,
+        Year = Year,
+        Track = Track,
+        TrackCount = TrackCount,
+        Disc = Disc,
+        DiscCount = DiscCount,
+        BeatsPerMinute = BeatsPerMinute,
+        Rating = Rating,
+    };
 
-    // Only what was changed, so another window that is open for the same song does not lose what it saved.
-    private MediaTagUpdate Changes()
-    {
-        var before = original;
-        return new MediaTagUpdate(
-            PathLocation, IsVideo,
-            Changed(before.Title, Title), Changed(before.Artist, Artist), Changed(before.Album, Album), Changed(before.Track, Track),
-            Changed(before.Genres, Genres), Changed(before.Year, Year), Changed(before.AlbumArtist, AlbumArtist), Changed(before.Disc, Disc),
-            Rating == before.Rating ? null : Rating, artworkChanged ? Artwork : null, artworkChanged, lyricsChanged ? Lyrics : null, lyricsChanged,
-            Changed(before.Subtitle, Subtitle), Changed(before.Composers, Composers), Changed(before.Conductor, Conductor),
-            Changed(before.Grouping, Grouping), Changed(before.BeatsPerMinute, BeatsPerMinute), Changed(before.TrackCount, TrackCount),
-            Changed(before.DiscCount, DiscCount), Changed(before.Copyright, Copyright), Changed(before.Comment, Comment),
-            CreatedDate, ModifiedDate, datesChanged,
-            IsVideo ? VideoChanges(before.Video ?? new VideoTags()) : null,
-            Subtitles.Edit);
-    }
-
-    private VideoEdit VideoChanges(VideoTags before) => new(
-        Changed(before.Description, Description), Changed(before.Directors, Directors), Changed(before.Producers, Producers),
-        Changed(before.Writers, Writers), Changed(before.Publisher, Publisher), Changed(before.EncodedBy, EncodedBy),
-        Changed(before.AgeRating, AgeRating), Changed(before.Keywords, Keywords), Changed(before.Show, Show),
-        Changed(before.Season, Season), Changed(before.Episode, Episode), Changed(before.Network, Network));
-
-    private static string? Changed(string? before, string? now) => (before ?? "") == (now ?? "") ? null : now ?? "";
-
-    private static IReadOnlyList<FormattedLyricLine> ParseLrcLines(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<FormattedLyricLine>();
-
-        var result = new List<(TimeSpan Time, string Text)>();
-        foreach (var line in raw.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+    private MediaTagUpdate Changes() => new(
+        PathLocation, IsVideo,
+        host.Tags.Core.Changes(Typed, original) with
         {
-            var matches = LrcTimestampRegex.Matches(line);
-            if (matches.Count == 0) continue;
-
-            var text = EnhancedLrcWordTagRegex.Replace(LrcTimestampRegex.Replace(line, ""), "").Trim();
-            if (string.IsNullOrWhiteSpace(text)) continue;
-
-            foreach (Match match in matches)
-            {
-                if (!int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
-                    continue;
-                if (!int.TryParse(match.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
-                    continue;
-
-                var ms = 0;
-                if (match.Groups[3].Success)
-                {
-                    var frac = match.Groups[3].Value.PadRight(3, '0')[..3];
-                    int.TryParse(frac, NumberStyles.Integer, CultureInfo.InvariantCulture, out ms);
-                }
-
-                var time = TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(seconds) + TimeSpan.FromMilliseconds(ms);
-                result.Add((time, text));
-            }
-        }
-
-        if (result.Count == 0) return Array.Empty<FormattedLyricLine>();
-        result.Sort((a, b) => a.Time.CompareTo(b.Time));
-
-        var formatted = new List<FormattedLyricLine>(result.Count);
-        foreach (var (time, text) in result)
-            formatted.Add(new FormattedLyricLine(FormatTooltipTime(time), text));
-        return formatted;
-    }
+            Lyrics = lyricsChanged ? Lyrics : null,
+            Artwork = artworkChanged ? Artwork ?? [] : null,
+        },
+        datesChanged ? CreatedDate.ToUnixTimeMilliseconds() : null,
+        datesChanged ? ModifiedDate.ToUnixTimeMilliseconds() : null,
+        Subtitles.Edit);
 
     private static string FormatTooltipTime(TimeSpan time) =>
         time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");

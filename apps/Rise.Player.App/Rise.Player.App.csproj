@@ -79,7 +79,6 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" ExcludeAssets="all" />
-    <PackageReference Include="Vortice.Direct3D11" />
   </ItemGroup>
   <ItemGroup>
     <!-- Its native code is 41 MB, of which hardly any is used. Compiling that little while running takes no measurable time. -->

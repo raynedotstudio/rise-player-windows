@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 iana-time-zone = "0.1"
+png.workspace = true
 quick-xml.workspace = true
 serde.workspace = true
 
@@ -33,6 +34,7 @@ objc2-media-player = { version = "0.3", default-features = false, features = [
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_SystemServices"] }
+windows-core.workspace = true
 
 [lints]
 workspace = true

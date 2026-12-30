@@ -12,10 +12,7 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class StreamingWebEnvironment
 {
-    private static readonly string UserDataFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RiseMediaPlayer",
-        "StreamingWebView");
+    private static readonly string UserDataFolder = Path.Combine(AppFolders.Here.Data, "StreamingWebView");
 
     private static Task<CoreWebView2Environment>? environment;
 

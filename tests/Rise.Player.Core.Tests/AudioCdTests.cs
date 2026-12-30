@@ -37,8 +37,6 @@ public sealed class AudioCdTests
         Assert.AreEqual(new InsertedDiscs("D:", "dvd://?device=E:", HasDrive: true), discs);
         var here = InsertedDiscs.Find();
         Assert.IsTrue(here.HasDrive || here is { AudioCd: null, Video: null });
-        Assert.AreEqual(@"C:\Music\Song.mp3", DiscAddress.OpenedWith("\"C:\\Music\\Song.mp3\""));
-        Assert.IsNull(DiscAddress.OpenedWith(@"C:\Music\Notes.txt"));
     }
 
     [TestMethod]

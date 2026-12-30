@@ -79,7 +79,7 @@ public sealed class LibraryHubController
         this.kind = kind;
         sortField = HubViews.Get($"{kind}.Sort", defaultSort);
         descending = HubViews.IsOn($"{kind}.Descending", false);
-        grouping = HubViews.Get($"{kind}.Group", defaultGrouped ? LibraryGroups.Of(sortField) : LibraryGrouping.None);
+        grouping = HubViews.Get($"{kind}.Group", defaultGrouped ? Of(sortField) : LibraryGrouping.None);
         groupsDescend = HubViews.IsOn($"{kind}.GroupDescending", GroupsStartDescending(grouping));
         this.zoom = zoom;
         this.zoomedIn = zoomedIn;
@@ -163,7 +163,7 @@ public sealed class LibraryHubController
         var menu = new MenuFlyoutSubItem { Text = Strings.Get("Hub_GroupBy") };
         Add(Strings.Get("Hub_GroupBy_None"), LibraryGrouping.None);
         menu.Items.Add(new MenuFlyoutSeparator());
-        foreach (var (label, field) in fields) Add(label, LibraryGroups.Of(field));
+        foreach (var (label, field) in fields) Add(label, Of(field));
         if (fields.Any(field => field.Field == LibrarySortField.Year)) Add(Strings.Get("Hub_Filter_Decade"), LibraryGrouping.Decade);
         if (kind != LibraryHubKind.Videos) Add(Strings.Get("Hub_Source"), LibraryGrouping.Source);
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -188,8 +188,10 @@ public sealed class LibraryHubController
         }
     }
 
-    // Groups that are ranges of the sorted list start out going the same way as the list.
-    private bool GroupsStartDescending(LibraryGrouping by) => by == LibraryGroups.Of(sortField) ? descending : LibraryGroups.StartsDescending(by);
+    private bool GroupsStartDescending(LibraryGrouping by) => LibraryPages.StartsDescending(CoreCall.NameOf(by), sortField, descending);
+
+    // Up to Length, a page is grouped by what it can be sorted by.
+    private static LibraryGrouping Of(LibrarySortField field) => Enum.Parse<LibraryGrouping>(field.ToString());
 
     // While all there is comes from this device, there is one source and nothing to group by it.
     private LibraryGrouping Grouping =>
@@ -557,8 +559,8 @@ public sealed class LibraryHubController
 
     private void SetSort(LibrarySortField field, bool isDescending)
     {
-        // Groups that are ranges of the sorted list stay so, and go the same way.
-        if (grouping == LibraryGroups.Of(sortField)) (grouping, groupsDescend) = (LibraryGroups.Of(field), isDescending);
+        var kept = LibraryPages.AfterSort(new PageGrouping(CoreCall.NameOf(grouping), groupsDescend), sortField, field, isDescending);
+        (grouping, groupsDescend) = (Enum.Parse<LibraryGrouping>(kept.By, ignoreCase: true), kept.Descending);
         sortField = field;
         descending = isDescending;
         HubViews.Set($"{kind}.Sort", sortField);
@@ -596,10 +598,10 @@ public sealed class LibraryHubController
         zoom.CanChangeViews = by != LibraryGrouping.None;
         if (by != LibraryGrouping.None)
         {
-            var groups = LibraryGroups.Build(entries, by, kind, groupsDescend);
+            var (groups, letters) = LibraryGroups.Build(entries, by, kind, groupsDescend);
             var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
             zoomedIn.ItemsSource = source.View;
-            zoomedOut.ItemsSource = by == LibraryGrouping.Title ? AlphabetGroups(groups, groupsDescend) : groups;
+            zoomedOut.ItemsSource = letters ?? groups;
         }
         else
         {
@@ -611,17 +613,6 @@ public sealed class LibraryHubController
         filter?.Sync();
         UpdateLayout();
         EntriesRefreshed?.Invoke(this, EventArgs.Empty);
-    }
-
-    // &, # then A-Z for the title sort. Letters with no items are kept so they can be shown disabled.
-    private static List<LibraryHubGroup> AlphabetGroups(List<LibraryHubGroup> groups, bool isDescending)
-    {
-        var keys = new[] { "&", "#" }.Concat(Enumerable.Range('A', 26).Select(c => ((char)c).ToString())).ToList();
-        if (isDescending) keys.Reverse();
-        return keys
-            .Select(key => groups.FirstOrDefault(g => string.Equals(g.Key, key, StringComparison.OrdinalIgnoreCase))
-                ?? new LibraryHubGroup(key, Array.Empty<LibraryHubEntry>()) { IsEmpty = true })
-            .ToList();
     }
 
     // Header text uses the same name as the menu item for the page, falling back to a readable default.

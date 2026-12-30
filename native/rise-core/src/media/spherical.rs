@@ -34,6 +34,17 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// Whether each eye has a picture of its own.
+    pub fn is_3d(self) -> bool {
+        matches!(
+            self,
+            Self::FullTopBottom
+                | Self::FullSideBySide
+                | Self::HalfSideBySide
+                | Self::FisheyeSideBySide
+        )
+    }
+
     /// Whether there is nothing behind the viewer.
     pub fn is_half(self) -> bool {
         matches!(

@@ -16,9 +16,6 @@ namespace Rise.App.Player;
 /// </summary>
 internal sealed class LibraryFilterMenu
 {
-    private static readonly int[] AddedDays = [7, 30, 90, 365];
-    private static readonly int[] Ratings = [5, 4, 3, 2, 1];
-
     private readonly LibraryHubKind kind;
     private readonly Run label;
     private readonly Func<RiseHubCatalog?> catalog;
@@ -29,7 +26,7 @@ internal sealed class LibraryFilterMenu
     private uint? decade;
     private int? addedDays;
     private int? rating;
-    private LengthBand? length;
+    private LengthRange? length;
 
     internal LibraryFilterMenu(LibraryHubKind kind, DropDownButton button, Run label, Func<RiseHubCatalog?> catalog, Action changed)
     {
@@ -103,7 +100,7 @@ internal sealed class LibraryFilterMenu
         if (decade is { } first) parts.Add(DecadeText(first));
         if (addedDays is { } days) parts.Add(AddedText(days));
         if (rating is { } least) parts.Add(RatingText(least));
-        if (length is { } band) parts.Add(band.Text);
+        if (length is { } range) parts.Add(LengthText(range));
         label.Text = parts.Count switch
         {
             0 => Strings.Get("Hub_Filter_None"),
@@ -116,6 +113,7 @@ internal sealed class LibraryFilterMenu
     {
         items.Clear();
         var choices = catalog()?.FilterChoices(kind);
+        var usual = LibraryPages.UsualFilters(kind);
         if (HasSource && SourceSubMenu() is { } source) items.Add(source);
 
         var favourites = new ToggleMenuFlyoutItem { Text = Strings.Get("Hub_Filter_Favourites"), Icon = MenuIcons.Create(Icons.Favourite), IsChecked = onlyFavourites };
@@ -131,13 +129,12 @@ internal sealed class LibraryFilterMenu
         if (decade is not null && !decades.Contains(decade)) decades = [.. decades, decade];
         AddChoices(items, "Hub_Filter_Decade", Icons.Calendar, decades, first => DecadeText(first!.Value), decade, value => decade = value);
 
-        AddChoices(items, "Hub_Sort_DateAdded", Icons.Recent, AddedDays.Select(days => (int?)days), days => AddedText(days!.Value), addedDays, value => addedDays = value);
+        AddChoices(items, "Hub_Sort_DateAdded", Icons.Recent, usual.AddedDays.Select(days => (int?)days), days => AddedText(days!.Value), addedDays, value => addedDays = value);
 
         if (choices?.HasRatings == true || rating is not null)
-            AddChoices(items, "Hub_Toggle_Rating", Icons.Rating, Ratings.Select(least => (int?)least), least => RatingText(least!.Value), rating, value => rating = value);
+            AddChoices(items, "Hub_Toggle_Rating", Icons.Rating, usual.Ratings.Select(least => (int?)least), least => RatingText(least!.Value), rating, value => rating = value);
 
-        if (kind is LibraryHubKind.Songs or LibraryHubKind.Videos)
-            AddChoices(items, "Hub_Sort_Length", Icons.Duration, LengthBand.For(kind), band => band.Text, length, value => length = value);
+        AddChoices(items, "Hub_Sort_Length", Icons.Duration, usual.Lengths, LengthText, length, value => length = value);
 
         items.Add(new MenuFlyoutSeparator());
         var clear = MenuIcons.Item(Strings.Get("Hub_Filter_Clear"), Icons.ClearFilter, Clear);
@@ -191,6 +188,10 @@ internal sealed class LibraryFilterMenu
         _ => Strings.Get("Hub_Source_All.Text"),
     };
 
+    internal static string LengthText(LengthRange length) => length.From is not { } from ? Strings.Format("Hub_Length_Under", length.To)
+        : length.To is not { } to ? Strings.Format("Hub_Length_Over", from)
+        : Strings.Format("Hub_Length_Between", from, to);
+
     internal static string DecadeText(uint first) => Strings.Format("Hub_Decade", first);
 
     private static string AddedText(int days) => days == 365 ? Strings.Get("Hub_Filter_LastYear") : Strings.Format("Hub_Filter_LastDays", days);
@@ -215,20 +216,4 @@ internal sealed class LibraryFilterMenu
         page.Children.Add(view);
         return view;
     }
-}
-
-/// <summary>A range of lengths in whole minutes; the end is not in it.</summary>
-internal sealed record LengthBand(int? From, int? To)
-{
-    private static readonly LengthBand[] Songs = [new(null, 2), new(2, 5), new(5, 10), new(10, null)];
-    private static readonly LengthBand[] Videos = [new(null, 5), new(5, 20), new(20, 60), new(60, null)];
-
-    internal static IReadOnlyList<LengthBand> For(LibraryHubKind kind) => kind == LibraryHubKind.Videos ? Videos : Songs;
-
-    internal static LengthBand Of(LibraryHubKind kind, TimeSpan length) =>
-        For(kind).First(band => band.To is not { } to || length.TotalMinutes < to);
-
-    internal string Text => From is not { } from ? Strings.Format("Hub_Length_Under", To)
-        : To is not { } to ? Strings.Format("Hub_Length_Over", from)
-        : Strings.Format("Hub_Length_Between", from, to);
 }

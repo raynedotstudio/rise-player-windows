@@ -236,21 +236,13 @@ public sealed partial class CollectionDetailsPage : UserControl
     private void OnShuffleClick(object sender, RoutedEventArgs e)
     {
         if (remoteTracks.Count > 0)
-            viewModel.Run(() => viewModel.OpenRemoteTracksAsync(remoteTracks.OrderBy(_ => Random.Shared.Next()).ToArray(), 0));
+            viewModel.Run(() => viewModel.OpenRemoteTracksAsync(QueueEdits.Shuffled(remoteTracks), 0));
         else if (playPaths.Count > 0)
             viewModel.Run(() => viewModel.OpenShuffledAsync(playPaths));
     }
 
-    // A streamed song's own link (its Spotify page, or its Apple Music page in the album's or playlist's storefront),
-    // so its menu acts on that song alone. Songs without one get no path, and so no menu; clicking still plays them.
-    private static IReadOnlyList<string> SongPaths(MusicTrack track, string collectionUrl)
-    {
-        if (SpotifyLinkParser.IsSpotifyUrl(collectionUrl) && SpotifyTrackUri.IsTrackId(track.SpotifyId))
-            return new[] { SpotifyTrackUri.WebUrl(track.SpotifyId) };
-        if (track.AppleMusicId is not { } songId || !AppleMusicTrackUri.IsSongId(songId)) return Array.Empty<string>();
-        var storefront = AppleMusicLink.TryParse(collectionUrl, out var link) ? link.Storefront : AppleMusicLink.DefaultStorefront;
-        return new[] { AppleMusicLink.SongUrl(songId, storefront) };
-    }
+    // Songs without a page of their own get no path, and so no menu; clicking still plays them.
+    private static string[] SongPaths(string? page) => page is null ? [] : [page];
 
     private void OnSongClick(object sender, ItemClickEventArgs e)
     {

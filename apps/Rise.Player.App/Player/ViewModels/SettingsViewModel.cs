@@ -232,7 +232,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
             if (part == RenewedPart.Theme) ThemeChanged?.Invoke(Theme);
             else if (part == RenewedPart.Shortcuts) ShortcutStore.ResetAll();
             else if (part == RenewedPart.StreamingLibrary) StreamingLibraryStore.SettingsChanged();
-            else if (part == RenewedPart.ShellMenu && ShellContextMenuRegistrar.IsAmmInstalled()) ExtensionLifecycle.RefreshShellMenuInBackground();
+            else if (part == RenewedPart.ShellMenu && FileMenu.IsAmmInstalled()) ExtensionLifecycle.RefreshShellMenuInBackground();
         }
         await player.TakeUpSettingsAsync(area);
         if (hadFont) player.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));

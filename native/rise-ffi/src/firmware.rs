@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use rise_core::devices::firmware::file_name;
 use rise_core::CoreError;
@@ -41,7 +42,7 @@ pub struct Update {
     build: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
     #[default]
@@ -54,7 +55,7 @@ pub enum Step {
 }
 
 /// How far it is.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub step: Step,
@@ -67,6 +68,7 @@ pub struct Progress {
 #[derive(Default)]
 struct Job {
     progress: Mutex<Progress>,
+    changed: Condvar,
     is_stopped: AtomicBool,
 }
 
@@ -81,6 +83,7 @@ impl Job {
             percent,
             status: status.into(),
         };
+        self.changed.notify_all();
     }
 }
 
@@ -118,14 +121,26 @@ pub fn start(order: Order) -> Result<u32, CoreError> {
     Ok(number)
 }
 
-/// How far it is. Once that is `Done`, `Stopped` or `Failed` the number is not known any more.
-pub fn progress(number: u32) -> Result<Progress, CoreError> {
-    let mut jobs = lock(jobs());
-    let job = jobs.get(&number);
+/// How far it is, once that is not what is `known`, or after a while. Once it is `Done`, `Stopped` or
+/// `Failed` the number is not known any more.
+pub fn progress(number: u32, known: Option<Progress>) -> Result<Progress, CoreError> {
+    /// A download gets on many times a second, which nobody can follow.
+    const LEAST: Duration = Duration::from_millis(150);
+    const MOST: Duration = Duration::from_secs(20);
+    let job = lock(jobs()).get(&number).cloned();
     let job = job.ok_or_else(|| CoreError::InvalidArgument("number".to_owned()))?;
-    let progress = lock(&job.progress).clone();
+    let progress = if let Some(known) = known {
+        std::thread::sleep(LEAST);
+        let now = lock(&job.progress);
+        let waited = job
+            .changed
+            .wait_timeout_while(now, MOST, |now| *now == known);
+        waited.unwrap_or_else(PoisonError::into_inner).0.clone()
+    } else {
+        lock(&job.progress).clone()
+    };
     if matches!(progress.step, Step::Done | Step::Stopped | Step::Failed) {
-        jobs.remove(&number);
+        lock(jobs()).remove(&number);
     }
     Ok(progress)
 }
@@ -193,7 +208,7 @@ fn download(update: &Update, job: &Job) -> Result<String, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
 
@@ -211,17 +226,15 @@ mod tests {
         .expect("an order");
         let number = start(order).expect("started");
         let since = Instant::now();
-        let end = loop {
-            let now = progress(number).expect("known");
-            if now.step != Step::Downloading {
-                break now;
-            }
+        let mut now = progress(number, None).expect("known");
+        while now.step == Step::Downloading {
             assert!(since.elapsed() < Duration::from_secs(30));
-            std::thread::sleep(Duration::from_millis(20));
-        };
+            now = progress(number, Some(now)).expect("known");
+        }
+        let end = now;
         assert_eq!(end.step, Step::Failed);
         assert!(!end.status.is_empty());
-        assert!(progress(number).is_err());
+        assert!(progress(number, None).is_err());
         stop(number);
         // Empty again, as nothing of the download is left.
         let _ = std::fs::remove_dir(std::env::temp_dir().join("rise-firmware"));

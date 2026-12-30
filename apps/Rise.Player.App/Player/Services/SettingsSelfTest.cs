@@ -3,7 +3,6 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Rise.App;
-using Windows.Storage;
 
 namespace Rise.App.Player.Services;
 
@@ -14,7 +13,7 @@ internal static class SettingsSelfTest
 
     public static async Task RunAsync(ShellWindow shellWindow)
     {
-        var logPath = Path.Combine(ApplicationData.Current.LocalFolder.Path, LogFileName);
+        var logPath = Path.Combine(AppFolders.Here.State, LogFileName);
         void Log(string msg)
         {
             try { File.AppendAllText(logPath, msg + "\n"); }

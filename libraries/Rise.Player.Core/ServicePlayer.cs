@@ -45,7 +45,8 @@ public enum ServicePlayerProblem
 }
 
 /// <summary>An item that was opened, or why it was not. <paramref name="Detail"/> is what the service said about that.</summary>
-public sealed record ServicePlayerOpened(string Title, string Artist, string Album, ServicePlayerProblem? Problem, string Detail);
+/// <param name="PlaysElsewhere">Whether another source can play it instead.</param>
+public sealed record ServicePlayerOpened(string Title, string Artist, string Album, ServicePlayerProblem? Problem, string Detail, bool PlaysElsewhere = false);
 
 /// <summary>The song a station is on. <paramref name="Path"/> is the station's place in the queue.</summary>
 public sealed record StationSong(string Path, string Title, string Artist, string Album, string? ArtworkUrl);

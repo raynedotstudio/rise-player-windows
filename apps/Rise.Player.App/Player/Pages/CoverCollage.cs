@@ -117,7 +117,7 @@ internal static class CoverCollage
         if (!uri.IsFile) return uri.AbsoluteUri;
         try
         {
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(uri.LocalPath)));
+            return CoreFiles.NameFor(File.ReadAllBytes(uri.LocalPath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

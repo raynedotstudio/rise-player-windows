@@ -713,10 +713,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var shortcut = ShortcutStore.Pressed(args.Key);
         if (ViewModel.HasMedia)
         {
-            if (!ShortcutKeys.IsDown(VirtualKey.Menu) &&
-                ExtensionMenuRegistry.FindShortcut(args.Key, ShortcutKeys.IsDown(VirtualKey.Control), ShortcutKeys.IsDown(VirtualKey.Shift)) is { } extension)
+            if (ExtensionMenuRegistry.FindShortcut(ShortcutKeys.PressedAny(args.Key)) is { } extension)
             {
-                _ = extension.Host.Request(extension.Item.Command);
+                ViewModel.RunExtensionItem(extension.Host, extension.Item.Command);
                 args.Handled = true;
                 return;
             }
@@ -791,40 +790,20 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             XamlRoot = xamlRoot
         };
 
-        string? detectedDrive = null;
-        bool polling = false;
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(800);
-        timer.Tick += async (_, _) =>
-        {
-            if (polling) return;
-            polling = true;
-            try
-            {
-                var found = await System.Threading.Tasks.Task.Run(() => InsertedDiscs.Find() is var discs && dvd ? discs.Video : discs.AudioCd);
-                if (!string.IsNullOrEmpty(found))
-                {
-                    detectedDrive = found;
-                    timer.Stop();
-                    dialog.Hide();
-                }
-            }
-            catch (Exception ex)
-            {
-                // A failed poll is retried on the next tick; the dialog stays open until a drive is found or cancelled.
-                AppLog.Append("crash.log", $"Disc poll failed: {ex.Message}");
-            }
-            finally { polling = false; }
-        };
-        timer.Start();
-
+        using var stop = new CancellationTokenSource();
+        var waiting = WaitAsync();
         try { await dialog.ShowInAppThemeAsync(); }
-        finally { timer.Stop(); }
+        finally { stop.Cancel(); }
 
-        if (!string.IsNullOrEmpty(detectedDrive))
+        if (await waiting is not { } disc) return;
+        if (dvd) await ViewModel.OpenAsync([disc]);
+        else await ViewModel.ShowAudioCdAsync(disc);
+
+        async Task<string?> WaitAsync()
         {
-            if (dvd) await ViewModel.OpenAsync([detectedDrive]);
-            else await ViewModel.ShowAudioCdAsync(detectedDrive);
+            var found = await InsertedDiscs.WaitAsync(StreamingShell.Client, dvd, stop.Token);
+            if (found is not null) dialog.Hide();
+            return found;
         }
     }
 

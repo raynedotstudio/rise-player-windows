@@ -16,12 +16,16 @@ mod meter;
 mod opening;
 mod place;
 mod player;
+mod render;
+mod rip;
+mod screen;
+pub mod still;
 mod stream;
 pub mod values;
 mod video_loop;
 
 pub use controls::{Chosen, Fit, TrackUse, VideoLook};
-pub use convert::{Conversion, ConvertError};
+pub use convert::{stop_converting, Conversion, ConversionJob, ConvertError, ConvertRequest};
 pub use disc::{Disc, Title};
 pub use meter::LoudnessMeter;
 pub use opening::{Asked, Found, Opened};
@@ -29,6 +33,8 @@ pub use player::{
     AudioDevice, Direct, Event as PlayerEvent, Features, Held, Kind, LoadError, LoadRequest,
     Loaded, Metadata, NextSong, Player, QualityLimit, Readings, Settings, State, Track, TrackKind,
 };
+pub use rip::{Rip, RipTrack};
+pub use screen::{Failed, Screen};
 pub use stream::use_sound_font;
 pub use video_loop::{use_library, VideoLoop};
 

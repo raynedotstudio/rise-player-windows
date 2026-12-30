@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
-using Windows.Storage;
 using Windows.Storage.Pickers;
 
 namespace Rise.App.Player;
@@ -12,16 +11,7 @@ internal static class MpvPluginStore
 {
     internal static string GetScriptsFolder()
     {
-        string baseDir;
-        try
-        {
-            baseDir = ApplicationData.Current.LocalFolder.Path;
-        }
-        catch
-        {
-            baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RiseMediaPlayer");
-        }
-        var dir = Path.Combine(baseDir, "mpv", "scripts");
+        var dir = Path.Combine(AppFolders.Here.State, "mpv", "scripts");
         Directory.CreateDirectory(dir);
         return dir;
     }

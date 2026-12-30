@@ -71,16 +71,30 @@ pub struct Prepared {
     pub runtime: Runtime,
 }
 
+/// An installed extension at the start of the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Starting {
+    pub id: String,
+    /// `None` when it may not be loaded; the log says why.
+    pub prepared: Option<Prepared>,
+}
+
 /// What this copy of the player is.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Host {
     pub root: PathBuf,
     /// The extension API it speaks.
+    #[serde(default = "this_api")]
     pub api: i64,
     /// The kind of build it loads, such as `win-arm64`: that of this library, unless it is said.
     #[serde(default = "this_build")]
     pub rid: String,
+}
+
+fn this_api() -> i64 {
+    super::HOST_API
 }
 
 /// As .NET names it, which is how packages name their folders.
@@ -395,6 +409,46 @@ impl Store {
         }
     }
 
+    /// Tidies up and prepares every installed extension, to be started in the order they come in.
+    /// Copying and checking takes most of the time and none needs another for it, so it is done for
+    /// all of them at once.
+    pub fn start(&mut self) -> Vec<Starting> {
+        self.begin();
+        let installed = self.installed();
+        let prepare = |id: &str| {
+            let mut own = Self::signed_by(self.host.clone(), self.signer.clone());
+            let prepared = own.prepare(id);
+            (prepared, own.take_log())
+        };
+        let prepared: Vec<_> = std::thread::scope(|scope| {
+            let prepare = &prepare;
+            let running: Vec<_> = installed
+                .iter()
+                .map(|listing| scope.spawn(move || prepare(&listing.id)))
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| thread.join().ok())
+                .collect()
+        });
+        let mut starting = Vec::new();
+        for (Listing { id, .. }, prepared) in installed.into_iter().zip(prepared) {
+            let (prepared, log) = prepared.map_or((None, Vec::new()), |(p, log)| (Some(p), log));
+            self.log.extend(log);
+            let prepared = match prepared {
+                Some(Ok(prepared)) => Some(prepared),
+                Some(Err(error)) => {
+                    let line = format!("Extension '{id}' failed its checks: {error}");
+                    self.log.push(line);
+                    None
+                }
+                None => None,
+            };
+            starting.push(Starting { id, prepared });
+        }
+        starting
+    }
+
     /// Copies an installed extension for this process and checks the copy, so that a file that was
     /// changed after it was installed is never loaded.
     pub fn prepare(&mut self, id: &str) -> CoreResult<Prepared> {
@@ -660,6 +714,24 @@ mod tests {
         install(&mut store, "a", "1.0").expect("install");
         store.begin();
         assert_eq!(versions(&store), ["a 1.0"]);
+    }
+
+    #[test]
+    fn every_extension_is_prepared_in_order_and_a_damaged_one_left_out() {
+        let folder = Folder::new("store-start");
+        let mut store = store(&folder);
+        for id in ["c", "a", "b"] {
+            install(&mut store, id, "1.0").expect("install");
+        }
+        fs::write(store.folder("b").expect("id").join("extra"), b"1").expect("write");
+        let starting = store.start();
+        let loaded: Vec<_> = starting
+            .iter()
+            .map(|one| (one.id.as_str(), one.prepared.is_some()))
+            .collect();
+        assert_eq!(loaded, [("a", true), ("b", false), ("c", true)]);
+        let log = store.take_log();
+        assert!(log.len() == 1 && log[0].starts_with("Extension 'b' failed its checks: "));
     }
 
     #[test]

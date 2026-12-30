@@ -55,7 +55,7 @@ pub struct Storage {
     pub other_bytes: i64,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Battery {
     pub level_percent: i32,
@@ -63,7 +63,7 @@ pub struct Battery {
     pub external_connected: bool,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
     pub name: String,

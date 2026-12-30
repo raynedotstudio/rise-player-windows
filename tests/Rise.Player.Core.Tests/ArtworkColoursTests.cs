@@ -1,3 +1,4 @@
+using System;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.App.Player;
 
@@ -6,15 +7,14 @@ namespace Rise.Player.Core.Tests;
 [TestClass]
 public sealed class ArtworkColoursTests
 {
+    // One pixel of 0xE61E1E.
+    private static readonly byte[] RedPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4JicHAAMQASNXtbz+AAAAAElFTkSuQmCC");
+
     [TestMethod]
     public void PicturesGiveTheirColours()
     {
-        byte[] redAndGrey = [30, 30, 230, 255, 128, 128, 128, 255, 30, 30, 230, 255, 128, 128, 128, 255];
-        Assert.AreEqual(0xE61E1E, ArtworkColours.Accent(redAndGrey, 2));
-        Assert.IsNotNull(ArtworkColours.PageBackground(redAndGrey, 2));
-        byte[] grey = [128, 128, 128, 255];
-        Assert.IsNull(ArtworkColours.Accent(grey, 1));
-        Assert.IsNull(ArtworkColours.PageBackground(grey, 1));
+        Assert.AreEqual(0xE61E1E, ArtworkColours.OfPlaying(RedPng));
+        Assert.IsNull(ArtworkColours.OfPlaying([1, 2, 3]));
     }
 
     [TestMethod]

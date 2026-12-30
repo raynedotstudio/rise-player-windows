@@ -2,10 +2,13 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::Path;
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
+use windows::Devices::Portable::StorageDevice;
+use windows::System::Launcher;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
-    AssocQueryStringW, ShellExecuteExW, ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, SEE_MASK_FLAG_NO_UI,
-    SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW,
+    AssocQueryStringW, ShellExecuteExW, ASSOCF, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL,
+    ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, SEE_MASK_FLAG_NO_UI, SEE_MASK_INVOKEIDLIST,
+    SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, SW_SHOWNORMAL};
 
@@ -31,12 +34,34 @@ fn run(program: &OsStr, arguments: &OsStr) -> io::Result<()> {
     Ok(unsafe { ShellExecuteExW(&mut what) }?)
 }
 
+pub fn start(program: &Path, arguments: &[&OsStr]) -> io::Result<()> {
+    let mut all = OsString::new();
+    for argument in arguments {
+        all.push(quoted("", Path::new(argument)));
+        all.push(" ");
+    }
+    run(program.as_os_str(), &all)
+}
+
 pub fn reveal(path: &Path) -> io::Result<()> {
     run(OsStr::new("explorer.exe"), &quoted("/select,", path))
 }
 
 pub fn open_folder(path: &Path) -> io::Result<()> {
     run(OsStr::new("explorer.exe"), &quoted("", path))
+}
+
+pub fn open_link(address: &str) -> io::Result<()> {
+    run(OsStr::new(address), OsStr::new(""))
+}
+
+pub fn open_device(id: &str) -> io::Result<()> {
+    let folder = StorageDevice::FromId(&HSTRING::from(id))?;
+    if Launcher::LaunchFolderAsync(&folder)?.get()? {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::Other.into())
+    }
 }
 
 pub fn open(path: &Path) -> io::Result<()> {
@@ -65,15 +90,24 @@ pub fn properties(path: &Path, window: isize) -> io::Result<()> {
     Ok(unsafe { ShellExecuteExW(&mut what) }?)
 }
 
+/// Without this Windows would offer to look for an app in its store.
+pub fn can_open_link(_address: &str, scheme: &str) -> bool {
+    app_for(scheme, ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN).is_some()
+}
+
 pub fn default_app(_path: &Path, ending: &str) -> Option<String> {
-    let ending = HSTRING::from(format!(".{ending}"));
+    app_for(&format!(".{ending}"), ASSOCF_NONE)
+}
+
+fn app_for(what: &str, how: ASSOCF) -> Option<String> {
+    let what = HSTRING::from(what);
     let ask = |into: PWSTR, length: &mut u32| {
         // SAFETY: There is room for `length` letters, or nowhere to write and only the length is asked.
         unsafe {
             AssocQueryStringW(
-                ASSOCF_NONE,
+                how,
                 ASSOCSTR_FRIENDLYAPPNAME,
-                PCWSTR(ending.as_ptr()),
+                PCWSTR(what.as_ptr()),
                 PCWSTR::null(),
                 into,
                 length,

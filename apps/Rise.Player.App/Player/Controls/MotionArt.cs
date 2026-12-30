@@ -21,7 +21,7 @@ internal sealed class MotionArt
     private readonly FrameworkElement page;
     private readonly Dictionary<Border, Action<bool>> places = new();
     private readonly OnScreenWatcher onScreen;
-    private ICoverVideo? video;
+    private LoopingCover? video;
     private ImageSource? picture;
     private bool isInView = true;
 
@@ -73,7 +73,7 @@ internal sealed class MotionArt
     {
         if (onScreen.IsOnScreen && PerformancePlan.Current.PlaysMotionArt)
         {
-            if (video is null) Start(LoopingCover.CanPlay(Source));
+            if (video is null) Start();
             return;
         }
         Stop();
@@ -81,10 +81,9 @@ internal sealed class MotionArt
         if (!page.IsLoaded) HideAll();
     }
 
-    private void Start(bool withOwnDecoder)
+    private void Start()
     {
-        Stop();
-        ICoverVideo started = withOwnDecoder ? new LoopingCover(Source) : new AnimatedCover(Source, MostPixels);
+        var started = new LoopingCover(Source, MostPixels);
         started.Shown += () =>
         {
             if (started != video) return;
@@ -94,12 +93,6 @@ internal sealed class MotionArt
         started.Failed += error =>
         {
             if (started != video) return;
-            if (withOwnDecoder)
-            {
-                AppLog.Append("render.log", $"Motion art needs the system's player: {error}");
-                Start(withOwnDecoder: false);
-                return;
-            }
             AppLog.Append("render.log", $"Motion art failed: {error}");
             Stop();
             HideAll();

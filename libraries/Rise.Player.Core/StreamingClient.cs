@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Rise.Library;
 using Rise.Library.Native;
 using static Rise.App.Player.CoreCall;
 
@@ -229,10 +230,6 @@ public sealed class StreamingClient : IDisposable
     public Task<string?> EmbedCodeAsync(string item, bool ofAlbum, CancellationToken cancellationToken = default) =>
         AskAsync("embedCode", With("item", item).Add("ofAlbum", ofAlbum, Json.Boolean), Json.String, cancellationToken);
 
-    /// <summary>A Deezer page to share; null when Deezer does not have it, or does not answer soon.</summary>
-    public Task<string?> DeezerPageAsync(DeezerItemKind kind, string title, string artist, CancellationToken cancellationToken = default) =>
-        AskAsync("deezerPage", Named(title, artist).Add("kind", kind, Json.DeezerItemKind), Json.String, cancellationToken);
-
     /// <summary>
     /// A few songs for Smart queue to play after <paramref name="playing"/>, by path: what a signed-in service recommends,
     /// or else songs alike from the library. None is given twice, nor one that is queued already from any source.
@@ -243,8 +240,44 @@ public sealed class StreamingClient : IDisposable
     /// <param name="isOnline">Whether to ask the services.</param>
     public Task<string[]> MoreSongsAsync(
         RiseHubCatalog? library, NamedSong playing, IEnumerable<NamedSong> queued, JsonElement taste, bool isOnline, CancellationToken cancellationToken = default) =>
-        client.MoreSongsAsync(library, With("playing", playing, Json.NamedSong).Add("queued", queued.ToArray(), Json.NamedSongArray)
+        MoreAsync(library, With("playing", playing, Json.NamedSong).Add("queued", queued.ToArray(), Json.NamedSongArray)
             .Add("taste", taste, Json.JsonElement).Add("isOnline", isOnline), cancellationToken);
+
+    private async Task<string[]> MoreAsync(RiseHubCatalog? library, RiseArguments arguments, CancellationToken cancellationToken) =>
+        await client.AskAsync("moreSongs", library, arguments, Json.StringArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>The page of a song's album: the library's, or else its streaming service's.</summary>
+    internal async Task<AlbumPlace> AlbumPlaceAsync(
+        RiseHubCatalog? library, IEnumerable<string> paths, string title, string artist, bool isOnline, CancellationToken cancellationToken) =>
+        (await client.AskAsync("albumPlace", library, Named(title, artist).Add("paths", paths.ToArray(), Json.StringArray).Add("isOnline", isOnline),
+            Json.AlbumPlace, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>The page of the artist of a song or album, or of the artist that a link leads to.</summary>
+    internal async Task<ArtistPlace> ArtistPlaceAsync(
+        RiseHubCatalog? library, IEnumerable<string> paths, string title, string artist, bool isOnline, CancellationToken cancellationToken) =>
+        (await client.AskAsync("artistPlace", library, Named(title, artist).Add("paths", paths.ToArray(), Json.StringArray).Add("isOnline", isOnline),
+            Json.ArtistPlace, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>A row for each item of a playlist, also for those the library does not have.</summary>
+    internal async Task<HubEntry[]> PlaylistRowsAsync(RiseHubCatalog? library, IEnumerable<string> paths) =>
+        await client.AskAsync("playlistRows", library, With("paths", paths.ToArray(), Json.StringArray), Json.HubEntryArray).ConfigureAwait(false) ?? [];
+
+    /// <summary>Other albums by the artist of an album, without other editions of it.</summary>
+    /// <param name="url">The album's own page on Apple Music, which tells artists of one name apart.</param>
+    internal async Task<MoreAlbums> MoreAlbumsAsync(RiseHubCatalog? library, string title, string artist, string? url, CancellationToken cancellationToken) =>
+        (await client.AskAsync("moreAlbums", library, Named(title, artist).Add("url", url), Json.MoreAlbums, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>What songs are called, for Smart queue: as the library has them, or else as they were noted.</summary>
+    internal async Task<NamedSong[]> NamesOfAsync(RiseHubCatalog? library, IEnumerable<string> paths) =>
+        await client.AskAsync("namesOf", library, With("paths", paths.ToArray(), Json.StringArray), Json.NamedSongArray).ConfigureAwait(false) ?? [];
+
+    /// <summary>Notes what the streamed songs of playlists are called, where nothing else says.</summary>
+    internal void NoteSongs(IEnumerable<PlaylistSong> songs) => Do("noteSongs", With("songs", songs.ToArray(), Json.PlaylistSongArray));
+
+    /// <summary>A link to share of an item: its own page on the service, or else a search for it there.</summary>
+    internal async Task<string> ShareLinkAsync(ShareLinkService service, LibraryHubKind kind, string title, string artist, string? path) =>
+        (await AskAsync("shareLink", Named(title, artist).Add("service", service, Json.ShareLinkService).Add("kind", NameOf(kind)).Add("path", path),
+            Json.String, CancellationToken.None).ConfigureAwait(false))!;
 
     /// <summary>What MusicBrainz knows of the audio CD with this disc id.</summary>
     public Task<CdLookupRelease?> DiscReleaseAsync(string discId, int trackCount, CancellationToken cancellationToken = default) =>
@@ -406,8 +439,6 @@ public sealed class StreamingClient : IDisposable
 
     public Task<string?> ArtistUrlAsync(string name) => AskAsync("artistUrl", With("name", name), Json.String, CancellationToken.None);
 
-    public Task<string?> AlbumUrlAsync(string title, string artist) => AskAsync("albumUrl", Named(title, artist), Json.String, CancellationToken.None);
-
     /// <summary>An artist's albums from the public search, in every edition.</summary>
     public async Task<IReadOnlyList<CatalogAlbum>?> PublicArtistAlbumsAsync(string name, CancellationToken cancellationToken = default) =>
         await AskAsync("publicArtistAlbums", With("name", name), Json.CatalogAlbumArray, cancellationToken).ConfigureAwait(false);
@@ -427,6 +458,43 @@ public sealed class StreamingClient : IDisposable
     /// </summary>
     public Task<string?> SmallCoverAsync(string cover, int pixels, string folder) =>
         AskAsync("smallCover", With("cover", cover).Add("pixels", pixels).Add("folder", folder), Json.String, CancellationToken.None);
+
+    /// <summary>The top of the page of the artist with exactly this name; null when it has neither motion artwork nor a colour.</summary>
+    /// <param name="motion">How large motion artwork is shown, in physical pixels; null to go without.</param>
+    public Task<PageHero?> ArtistHeroAsync(string name, string? id, string? folder, int? motion, CancellationToken cancellationToken = default) =>
+        AskAsync("artistHero", With("name", name).Add("id", id).Add("folder", folder).Add("motion", motion, Json.NullableInt32), Json.PageHero, cancellationToken);
+
+    /// <summary>As <see cref="ArtistHeroAsync"/>, for the page of an album, or of the playlist at <paramref name="url"/>.</summary>
+    public Task<PageHero?> AlbumHeroAsync(string title, string artist, string? url, string? folder, int? motion, CancellationToken cancellationToken = default) =>
+        AskAsync("albumHero", Named(title, artist).Add("url", url).Add("folder", folder).Add("motion", motion, Json.NullableInt32), Json.PageHero, cancellationToken);
+
+    /// <summary>The top of the first album with motion artwork among some songs; null when none of the first few has any.</summary>
+    public Task<PageHero?> FirstMovingAlbumAsync(SongOnAlbum[] songs, string? folder, int motion, CancellationToken cancellationToken = default) =>
+        AskAsync("firstMovingAlbum", With("songs", songs, Json.SongOnAlbumArray).Add("folder", folder).Add("motion", motion), Json.PageHero, cancellationToken);
+
+    /// <summary>
+    /// The colour of a picture at a web address or in a file: a deep shade for the background of a page, which is grey when there is no
+    /// other, or else its liveliest colour, if it has any.
+    /// </summary>
+    public Task<int?> PictureColourAsync(Uri picture, bool forPage) =>
+        AskAsync("pictureColour", With("picture", picture.IsFile ? picture.LocalPath : picture.AbsoluteUri).Add("for", forPage ? "page" : "accent"),
+            Json.NullableInt32, CancellationToken.None);
+
+    /// <summary>The file of a still of a video, kept in <paramref name="folder"/>; null when it has none.</summary>
+    public Task<string?> VideoStillAsync(string video, string folder) =>
+        AskAsync("videoStill", With("video", video).Add("folder", folder), Json.String, CancellationToken.None);
+
+    /// <summary>Forgets which videos have stills, after those on disk were cleared.</summary>
+    public void ForgetStills() => Do("forgetStills", null);
+
+    /// <summary>The songs an item stands for as far as they are known without asking a service; null when it has to be asked.</summary>
+    internal PlaylistSong[]? KnownSongs(RiseHubCatalog? library, SongsEntry entry) =>
+        client.Call("knownSongs", library, With("entry", entry, Json.SongsEntry), Json.PlaylistSongArray);
+
+    /// <summary>The songs, asking the service when it has to.</summary>
+    /// <param name="all">Whether music videos and songs that have to be looked for elsewhere are among them.</param>
+    internal async Task<FoundSongs> SongsOfAsync(RiseHubCatalog? library, SongsEntry entry, bool all) =>
+        (await client.AskAsync("songsOf", library, With("entry", entry, Json.SongsEntry).Add("all", all), Json.FoundSongs).ConfigureAwait(false))!;
 
     /// <summary>Forgets the pages and pictures read this session, after the ones on disk were cleared.</summary>
     public void ForgetPages() => Do("forgetPages", null);
@@ -621,7 +689,7 @@ public sealed class StreamingClient : IDisposable
 
     private void Do(string method, RiseArguments? arguments) => client.Call(method, arguments, Json.String);
 
-    private Task<T?> AskAsync<T>(string method, RiseArguments? arguments, JsonTypeInfo<T> type, CancellationToken cancellationToken) =>
+    internal Task<T?> AskAsync<T>(string method, RiseArguments? arguments, JsonTypeInfo<T> type, CancellationToken cancellationToken) =>
         client.AskAsync(method, arguments, type, cancellationToken);
 
     private static RiseArguments Of(StreamingProvider provider) => With("provider", provider, Json.StreamingProvider);

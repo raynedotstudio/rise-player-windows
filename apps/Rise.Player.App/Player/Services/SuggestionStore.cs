@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Rise.Library.Native;
 
 namespace Rise.App.Player.Services;
@@ -19,7 +20,7 @@ internal static class SuggestionStore
     internal static void Clear() => PlayerSettingsStore.File.ClearSuggestions();
 
     /// <summary>What to suggest more, less and never. Not for the UI thread.</summary>
-    internal static JsonElement Taste(RiseHubCatalog? catalog) => PlayerSettingsStore.File.Taste(FavouritesStore.Names(catalog));
+    internal static async Task<JsonElement> TasteAsync(RiseHubCatalog? catalog) => PlayerSettingsStore.File.Taste(await FavouritesStore.NamesAsync(catalog).ConfigureAwait(false));
 
     private static T Try<T>(Func<T> read, T fallback)
     {

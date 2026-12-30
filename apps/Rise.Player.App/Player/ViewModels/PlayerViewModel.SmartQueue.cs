@@ -34,7 +34,7 @@ public sealed partial class PlayerViewModel
             var library = libraryCatalog ??= new LibraryCatalog(LibraryIndexer);
             var playing = new NamedSong(queue.Current, Properties?.Title ?? "", Properties?.Artist ?? "");
             var queued = QueueItems.Select(item => new NamedSong(item.Path, item.Title ?? "", item.Artist ?? "")).ToArray();
-            var (catalog, taste) = await Task.Run(() => (library.Current, SuggestionStore.Taste(library.Current)));
+            var (catalog, taste) = await Task.Run(async () => (library.Current, await SuggestionStore.TasteAsync(library.Current)));
             var isOnline = PlayerSettingsStore.Instance.StreamingEnabled && RiseNetwork.IsOnline;
             return await StreamingShell.Client.MoreSongsAsync(catalog, playing, queued, taste, isOnline);
         }

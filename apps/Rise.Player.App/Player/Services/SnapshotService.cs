@@ -29,8 +29,15 @@ internal sealed class SnapshotService
     public async Task<bool> CopyToClipboardAsync()
     {
         var temp = Path.Combine(Path.GetTempPath(), $"rise_snap_{Guid.NewGuid():N}.png");
-        if (!CaptureToFile(temp)) return false;
-        await clipboardImage.SetImageFromFileAsync(temp);
-        return true;
+        try
+        {
+            if (!CaptureToFile(temp)) return false;
+            await clipboardImage.SetImageFromFileAsync(temp);
+            return true;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 }

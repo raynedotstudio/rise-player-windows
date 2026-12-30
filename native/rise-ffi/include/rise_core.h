@@ -86,6 +86,29 @@ enum RiseClientEvent
 typedef int32_t RiseClientEvent;
 #endif // __cplusplus
 
+// What an extension asks.
+enum RiseExtensionAsked
+#ifdef __cplusplus
+  : int32_t
+#endif // __cplusplus
+ {
+  // An event for the player, with a `name` and perhaps `json`.
+  RISE_EXTENSION_ASKED_RAISE = 0,
+  // To be told of the event `name`.
+  RISE_EXTENSION_ASKED_SUBSCRIBE = 1,
+  // It handles the request `name`.
+  RISE_EXTENSION_ASKED_HANDLE = 2,
+  // The service `name`, to be answered with `rise_native_extension_reply` and the same `token`.
+  RISE_EXTENSION_ASKED_REQUEST = 3,
+  // `json` is `{title, command, glyph, shortcut: {key, ctrl, shift}}`; the last two can be null.
+  RISE_EXTENSION_ASKED_ADD_MENU_ITEM = 4,
+  // The answer to `rise_native_extension_invoke` with the same `token`.
+  RISE_EXTENSION_ASKED_COMPLETE = 5,
+};
+#ifndef __cplusplus
+typedef int32_t RiseExtensionAsked;
+#endif // __cplusplus
+
 // What a song that was looked up did to a queue being filled from a list.
 enum RiseGathered
 #ifdef __cplusplus
@@ -256,17 +279,29 @@ typedef struct RiseBeat RiseBeat;
 // A client. Opaque to callers. Every call is thread-safe.
 typedef struct RiseClient RiseClient;
 
+// A conversion that was asked for.
+typedef struct RiseConversion RiseConversion;
+
 // A snapshot of the library's sections. Opaque to callers.
 typedef struct RiseHubCatalog RiseHubCatalog;
 
 // An open library index. Opaque to callers.
 typedef struct RiseLibrary RiseLibrary;
 
+// Follows a song. Opaque to callers, and may be used from any thread.
+typedef struct RiseLyricsClock RiseLyricsClock;
+
+// An extension that was loaded. It is never released. May be used from any thread.
+typedef struct RiseNativeExtension RiseNativeExtension;
+
 // A player. Opaque to callers. Every call is thread-safe.
 typedef struct RisePlayer RisePlayer;
 
 // A play queue, and what conducts the playing of it. Opaque to callers.
 typedef struct RiseQueue RiseQueue;
+
+// The screen of a player. Opaque to callers. Every call is thread-safe.
+typedef struct RiseScreen RiseScreen;
 
 // An open settings file. Opaque to callers.
 typedef struct RiseSettings RiseSettings;
@@ -302,8 +337,12 @@ typedef void (*RiseClientEvents)(void *context,
 // Told how many hundredths are done, several times a second. Answer `false` to stop.
 typedef bool (*RiseConvertProgress)(void *context, double percent);
 
+// Told the position of the track being copied and how many hundredths of the disc are done, several
+// times a second. Answer `false` to stop.
+typedef bool (*RiseRipProgress)(void *context, size_t track, double percent);
+
 // Told what happens on the desktop, on any thread: `event` is a JSON object, valid during the
-// call, whose `event` is `key`, `casting`, `placeAccess` or `placeAnswer`.
+// call, whose `event` is `key`, `button`, `casting`, `placeAccess` or `placeAnswer`.
 typedef void (*RiseDesktopEvents)(void *context, const char *event);
 
 // Where a caption sits over a video frame, in layout units (mirrors `CaptionRegion`).
@@ -318,6 +357,14 @@ typedef struct {
   // Brightness multiplier already applied to the frame, 0..=1.
   double tint;
 } RiseCaptionRegion;
+
+// Where the lyrics are.
+typedef struct {
+  double position_ms;
+  // The line that is sung, or -1 before the first.
+  int32_t line;
+  bool is_playing;
+} RiseLyricsNow;
 
 // What a queue path is. One can be several of these.
 typedef struct {
@@ -339,6 +386,13 @@ typedef struct {
   uint32_t actions;
 } RiseMediaSource;
 
+// `name` and `json` can be null, and are only there during the call.
+typedef void (*RiseExtensionCallback)(void *context,
+                                      RiseExtensionAsked asked,
+                                      const char *name,
+                                      const char *json,
+                                      uint64_t token);
+
 // Told what happens while playing, on the player's own thread: `event` is a JSON object, valid
 // during the call, whose `event` is `completed`, `advanced`, `failed` or `videoSize`.
 typedef void (*RisePlayerEvents)(void *context, const char *event);
@@ -350,6 +404,14 @@ typedef struct {
   int64_t position_ms;
   int64_t duration_ms;
 } RisePlayerState;
+
+// Told why the video cannot be drawn, on the thread that draws. `why` is valid during the call,
+// which must not wait for the screen to be closed.
+typedef void (*RiseScreenFailed)(void *context, const char *why);
+
+// Told on the thread that plays when there is a picture to take, with null, and otherwise why the
+// video plays no more. `why` is valid during the call, which must not wait for the video.
+typedef void (*RiseVideoLoopHappened)(void *context, const char *why);
 
 // What the transport shows. The length is 0 while it is not known.
 typedef struct {
@@ -489,18 +551,30 @@ RiseStatus rise_client_start(const RiseClient *client,
                              const char *method,
                              const char *args);
 
-// Finds songs for Smart queue to add, as another question like those of `rise_client_start`. Its
-// answer is a JSON array of paths. `args` is a JSON object: `playing` (`{path, title, artist}`),
-// `queued` (an array of the same), `taste` (from the settings) and `isOnline` (whether to ask the
-// services). `library` may be null, and may be closed before the question is over.
+// Asks something that the library helps to answer, as another question like those of
+// `rise_client_start`. The names and arguments are in the table in `ask_with_library`. `library` may
+// be null, and may be closed before the question is over.
 //
 // # Safety
-// `client` must be a live handle, `library` null or a live handle, and `args` a valid string
-// argument.
-RiseStatus rise_client_more_songs(const RiseClient *client,
-                                  uint64_t id,
-                                  const RiseHubCatalog *library,
-                                  const char *args);
+// `client` must be a live handle, `library` null or a live handle, and `method` and `args` valid
+// string arguments.
+RiseStatus rise_client_ask_library(const RiseClient *client,
+                                   uint64_t id,
+                                   const RiseHubCatalog *library,
+                                   const char *method,
+                                   const char *args);
+
+// Asks something that the library helps to answer and that needs no network, and writes the answer as
+// JSON. The only `method` is `knownSongs`: the songs that `entry` stands for, or null when a service
+// has to be asked.
+//
+// # Safety
+// As `rise_client_ask_library`; `out` must be writable.
+RiseStatus rise_client_call_library(const RiseClient *client,
+                                    const RiseHubCatalog *library,
+                                    const char *method,
+                                    const char *args,
+                                    RiseBuffer *out);
 
 // Stops a question. Nothing more is told of it, unless that is being told right now.
 //
@@ -508,17 +582,48 @@ RiseStatus rise_client_more_songs(const RiseClient *client,
 // `client` must be a live handle.
 RiseStatus rise_client_cancel(const RiseClient *client, uint64_t id);
 
-// Converts, as `request_json` says (the members of `rise_mpv::Conversion`), with the libmpv at
-// `library_path`. Returns when the file is there: call it off the UI thread. One that fails or is
-// stopped (`Cancelled`) leaves nothing behind.
+// Notes a conversion that an extension asked for: `request_json` has the members of
+// `rise_mpv::ConvertRequest`. From now on `rise_conversion_stop` stops it.
 //
 // # Safety
-// Both strings must be valid string arguments, and `progress` callable with `context` on this
-// thread until this returns.
-RiseStatus rise_convert(const char *library_path,
-                        const char *request_json,
-                        RiseConvertProgress progress,
-                        void *context);
+// `request_json` must be a valid string argument, and `out` writable.
+RiseStatus rise_conversion_new(const char *request_json, RiseConversion **out);
+
+// Converts with the libmpv at `library_path`. Returns when the file is there: call it off the UI
+// thread. One that fails or is stopped (`Cancelled`) leaves nothing behind.
+//
+// # Safety
+// `conversion` must be from `rise_conversion_new`, `library_path` a valid string argument, and
+// `progress` callable with `context` on this thread until this returns.
+RiseStatus rise_conversion_run(const RiseConversion *conversion,
+                               const char *library_path,
+                               RiseConvertProgress progress,
+                               void *context);
+
+// # Safety
+// `conversion` must be null or from `rise_conversion_new`, and not be used any more.
+void rise_conversion_free(RiseConversion *conversion);
+
+// Stops the conversions of the item `source`, if there are any.
+//
+// # Safety
+// `source` must be a valid string argument.
+RiseStatus rise_conversion_stop(const char *source);
+
+// Copies an audio CD to files, as `request_json` says (the members of `rise_mpv::Rip`), with the
+// libmpv at `library_path` and the front cover in `cover`, which can be empty. Returns when the last
+// file is there: call it off the UI thread. The tracks that were done stay when it fails or is
+// stopped (`Cancelled`).
+//
+// # Safety
+// Both strings must be valid string arguments, `cover` readable for `cover_len` bytes, and
+// `progress` callable with `context` on this thread until this returns.
+RiseStatus rise_rip(const char *library_path,
+                    const char *request_json,
+                    const uint8_t *cover,
+                    size_t cover_len,
+                    RiseRipProgress progress,
+                    void *context);
 
 // Has `events` told what happens on the desktop from now on, in place of the one before.
 //
@@ -546,7 +651,8 @@ void rise_hub_catalog_close(RiseHubCatalog *catalog);
 
 // Writes a section's entries as a JSON array of `{title, album, artist, genre, year,
 // trackNumber, trackCount, createdMs, modifiedMs, durationMs, rating?, fileName, paths,
-// elsewhere?, isVideo, artworkUrl?}`, where `elsewhere` has the song's copies in other places.
+// elsewhere?, isVideo, artworkUrl?, source, inLibrary}`, where `elsewhere` has the song's copies in other
+// places and `source` is in the bits of `rise_core::media::source::from`.
 // `request_json` is `{kind, sort?, descending?, scope?: {artist?, paths?,
 // source?, filter?}}`, where a source is `local|streaming|appleMusic|spotify` and a filter `{among?, genre?, decade?,
 // addedSinceMs?, minRating?, minLengthMs?, maxLengthMs?}`, with
@@ -647,13 +753,6 @@ RiseStatus rise_imaging_caption_needs_light_foreground(const uint8_t *pixels,
                                                        const RiseCaptionRegion *region,
                                                        bool *out);
 
-// Makes an artist's logo of one shade of grey stand out from the page behind it, by turning it
-// black or white. `pixels` is unpremultiplied BGRA. Writes whether it was changed.
-//
-// # Safety
-// `pixels` must be valid for reads and writes of `len` bytes; `out` writable.
-RiseStatus rise_imaging_recolour_logo(uint8_t *pixels, size_t len, bool on_light, bool *out);
-
 // Opens (creating if needed) the index at `db_path` and writes the handle to `out`. Release it
 // with `rise_library_close`. A pre-SQLite cache file at that path is replaced; an index from an
 // older schema is emptied and refilled by the next scan.
@@ -724,6 +823,50 @@ RiseStatus rise_library_query(const RiseLibrary *library,
 // `library` must be a live handle; `out_ms` writable.
 RiseStatus rise_library_last_indexed(const RiseLibrary *library, int64_t *out_ms);
 
+// Makes one, to be released with `rise_lyrics_clock_close`.
+//
+// # Safety
+// `out` must be writable.
+RiseStatus rise_lyrics_clock_open(RiseLyricsClock **out);
+
+// Releases one. Null is ignored.
+//
+// # Safety
+// `clock` must be null or a handle from `rise_lyrics_clock_open` that no other call is using and that
+// is not used again.
+void rise_lyrics_clock_close(RiseLyricsClock *clock);
+
+// Takes a position the player reports, which it need only do now and then.
+//
+// # Safety
+// `clock` must be a live handle.
+RiseStatus rise_lyrics_clock_sample(const RiseLyricsClock *clock,
+                                    double position_ms,
+                                    bool is_playing);
+
+// Goes to a position the player is asked to seek to, before it reports being there. A negative one is
+// the start of the next song.
+//
+// # Safety
+// `clock` must be a live handle.
+RiseStatus rise_lyrics_clock_jump(const RiseLyricsClock *clock,
+                                  double position_ms);
+
+// Sets when each line starts, in milliseconds and in order; none for lyrics without times.
+//
+// # Safety
+// `clock` must be a live handle, and `starts` readable for `count` numbers (null is allowed when that
+// is 0).
+RiseStatus rise_lyrics_clock_lines(const RiseLyricsClock *clock,
+                                   const int64_t *starts,
+                                   size_t count);
+
+// Where the lyrics are now, `offset_ms` later than the song.
+//
+// # Safety
+// `clock` must be null or a live handle.
+RiseLyricsNow rise_lyrics_clock_now(const RiseLyricsClock *clock, double offset_ms);
+
 // Writes the extension tables as JSON `{media, audio, video, picture, subtitle, midi}`: each a
 // sorted array of lowercase extensions with the leading dot. Shells load them once and classify paths
 // locally, so the hot path (filtering folder listings) needs no calls.
@@ -766,6 +909,48 @@ double rise_media_display_aspect(double width,
                                  double height,
                                  double rotation_degrees,
                                  double reported_aspect);
+
+// Loads the extension at `path`. It does nothing before `rise_native_extension_start`.
+//
+// # Safety
+// The texts must be valid string arguments and `out` writable. `callback` and `context` must stay
+// usable, from any thread, for as long as the program runs.
+RiseStatus rise_native_extension_load(const char *path,
+                                      const char *data_folder,
+                                      RiseExtensionCallback callback,
+                                      void *context,
+                                      RiseNativeExtension **out);
+
+// Creates the extension, which then says what it handles. Fails when it does not want to start.
+//
+// # Safety
+// `extension` must be from `rise_native_extension_load`.
+RiseStatus rise_native_extension_start(const RiseNativeExtension *extension);
+
+// Asks the extension something it handles. The callback gets the answer, with the same `token`.
+//
+// # Safety
+// As `rise_native_extension_start`; `name` a valid string argument, and `json` one or null.
+RiseStatus rise_native_extension_invoke(const RiseNativeExtension *extension,
+                                        const char *name,
+                                        const char *json,
+                                        uint64_t token);
+
+// Tells the extension of an event it subscribed to.
+//
+// # Safety
+// As `rise_native_extension_invoke`.
+RiseStatus rise_native_extension_deliver(const RiseNativeExtension *extension,
+                                         const char *name,
+                                         const char *json);
+
+// Answers a service that the extension requested.
+//
+// # Safety
+// As `rise_native_extension_invoke`.
+RiseStatus rise_native_extension_reply(const RiseNativeExtension *extension,
+                                       uint64_t token,
+                                       const char *json);
 
 // The repeat mode the repeat button moves to from `current` (0 = off, 1 = all, 2 = one).
 //
@@ -1068,7 +1253,7 @@ RiseStatus rise_player_open(const char *library_path,
                             RisePlayer **out);
 
 // Stops the player for good, and makes a `rise_player_load` in progress return. No event comes
-// after this, unless it is called from one. Render contexts must have been freed.
+// after this, unless it is called from one. Its screen must have been closed.
 //
 // # Safety
 // `player` must be a live handle.
@@ -1079,13 +1264,6 @@ RiseStatus rise_player_shut_down(const RisePlayer *player);
 // # Safety
 // `player` must be null or a handle from `rise_player_open` that is not in use and not used again.
 void rise_player_close(RisePlayer *player);
-
-// The player's `mpv_handle*`, to make a render context or add a stream protocol with. It is valid
-// until `rise_player_close`, and must not be destroyed or waited on for events.
-//
-// # Safety
-// `player` must be null or a live handle.
-void *rise_player_mpv_handle(const RisePlayer *player);
 
 // Opens an item and waits until it plays, or is ready if it is to start paused.
 // `request_json` has the members of `rise_mpv::Asked`; only `path` is required. Writes what
@@ -1128,6 +1306,66 @@ RiseStatus rise_playlists_call(const RiseSettings *settings,
                                const char *method,
                                const char *args,
                                RiseBuffer *out);
+
+// Makes a player a screen, on which the videos it opens after this are seen. Writes whether it
+// `is_on_card`: then `rise_screen_fit` gives a surface to show, and otherwise `rise_screen_read` the
+// pictures. A player can have one screen at a time.
+//
+// # Safety
+// `player` must be a live handle, and stay so until `rise_screen_close`. `failed` must be callable
+// from any thread with `context` until then. The out-parameters must be writable.
+RiseStatus rise_screen_open(const RisePlayer *player,
+                            RiseScreenFailed failed,
+                            void *context,
+                            bool *is_on_card,
+                            RiseScreen **out);
+
+// Closes a screen, and with it the video that is open. No call comes after this. Null is ignored.
+//
+// # Safety
+// `screen` must be null or a handle from `rise_screen_open` that is not in use and not used again.
+void rise_screen_close(RiseScreen *screen);
+
+// Says how large the screen is on the page, in the pixels of the computer's. Writes the surface to
+// show from now on, which the caller has to release: on Windows an `IDXGISwapChain1`. Null when it is
+// not on a card.
+//
+// # Safety
+// `screen` must be a live handle and `out_surface` writable.
+RiseStatus rise_screen_fit(const RiseScreen *screen,
+                           uint32_t width,
+                           uint32_t height,
+                           void **out_surface);
+
+// Says whether anybody can see the screen. Nobody can until this is called.
+//
+// # Safety
+// `screen` must be a live handle.
+RiseStatus rise_screen_show(const RiseScreen *screen, bool is_shown);
+
+// Has the picture drawn again though the video has no new one.
+//
+// # Safety
+// `screen` must be a live handle.
+RiseStatus rise_screen_redraw(const RiseScreen *screen);
+
+// Draws the picture into `pixels` as tightly packed opaque BGRA of this size. Writes false when it
+// is the one from before, or the screen is on a card.
+//
+// # Safety
+// `screen` must be a live handle; `pixels` valid for writes of `len` bytes; `out_new` writable.
+RiseStatus rise_screen_read(const RiseScreen *screen,
+                            uint8_t *pixels,
+                            size_t len,
+                            uint32_t width,
+                            uint32_t height,
+                            bool *out_new);
+
+// How many pictures were drawn so far.
+//
+// # Safety
+// `screen` must be null or a live handle.
+uint64_t rise_screen_frames(const RiseScreen *screen);
 
 // Opens (creating its folder if needed) the settings file at `path`. Release it with
 // `rise_settings_close`.
@@ -1257,34 +1495,47 @@ RiseStatus rise_settings_call(const RiseSettings *settings,
 // `url` must be a valid string argument; `out` writable.
 RiseStatus rise_streaming_parse_link(const char *url, RiseBuffer *out);
 
-// Opens the video file in `data` (an MP4), which is copied. Writes the size its frames are given in,
-// which is half a large video's own, and the handle, to be released with `rise_video_loop_close`.
-// Blocks while the file is examined.
+// Opens a video: the file in `data` (an MP4), which is copied, or if that is empty the one at
+// `address`, which is fetched again for each round. Writes the size of its pictures, of which the
+// longer side is at most `most` where libmpv plays it, and the handle, to be released with
+// `rise_video_loop_close`. It is held until `rise_video_loop_play`. Blocks while it is examined.
 //
 // # Safety
-// `data` must be valid for `len` bytes; the out-parameters writable.
+// `data` must be valid for `len` bytes, and `address` a valid string argument. `happened` must be
+// callable from any thread with `context` until the video is closed. The out-parameters must be
+// writable.
 RiseStatus rise_video_loop_open(const uint8_t *data,
                                 size_t len,
+                                const char *address,
+                                uint32_t most,
+                                RiseVideoLoopHappened happened,
+                                void *context,
                                 uint32_t *out_width,
                                 uint32_t *out_height,
                                 RiseVideoLoop **out);
 
-// Closes a looping video. Null is ignored.
+// Closes a looping video. It is told nothing more, and lets go of the rest by itself. Null is ignored.
 //
 // # Safety
 // `video` must be null or a handle from `rise_video_loop_open` that no other call is using and
 // that is not used again.
 void rise_video_loop_close(RiseVideoLoop *video);
 
-// Decodes the next frame into `pixels` as tightly packed opaque BGRA, and writes when it is due,
-// in milliseconds from the start of the video. After the last frame comes the first again.
+// Plays the video, or holds the picture it is at.
 //
 // # Safety
-// `video` must be a live handle; `pixels` valid for `len` bytes; `out_time_ms` writable.
-RiseStatus rise_video_loop_next(const RiseVideoLoop *video,
+// `video` must be a live handle.
+RiseStatus rise_video_loop_play(const RiseVideoLoop *video, bool is_playing);
+
+// Copies the picture to show now into `pixels`, as tightly packed opaque BGRA. Writes false when
+// there is none that was not taken before.
+//
+// # Safety
+// `video` must be a live handle; `pixels` valid for `len` bytes; `out_new` writable.
+RiseStatus rise_video_loop_take(const RiseVideoLoop *video,
                                 uint8_t *pixels,
                                 size_t len,
-                                int64_t *out_time_ms);
+                                bool *out_new);
 
 // Makes a visualiser, to be released with `rise_visual_close`. It takes a moment, so not on the
 // thread of the page. `out_surface` is what the page is to show: on Windows an `IDXGISwapChain1`,

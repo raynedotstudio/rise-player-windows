@@ -6,7 +6,9 @@ use url::Url;
 
 use super::disc_image;
 use super::formats::{self, SourceKind};
-use crate::streaming::apple::link::{self, DEFAULT_STOREFRONT};
+use crate::playback::opening::is_collection_link;
+use crate::streaming::apple::link::{self, Link, LinkKind, DEFAULT_STOREFRONT};
+use crate::streaming::item_ref::{self, RefKind};
 use crate::streaming::links;
 use crate::streaming::spotify::{playable_id, web_page_of};
 use crate::text::decode_component;
@@ -81,6 +83,64 @@ fn youtube_kinds(host: &str) -> u32 {
         "youtu.be" | "youtube.com" => is::YOUTUBE,
         host if host.ends_with(".youtube.com") => is::YOUTUBE,
         _ => 0,
+    }
+}
+
+/// Where an item is from, as bits: an album can have songs from several places.
+pub mod from {
+    /// This device.
+    pub const LOCAL: u32 = 1;
+    pub const APPLE_MUSIC: u32 = 1 << 1;
+    pub const SPOTIFY: u32 = 1 << 2;
+    /// Anywhere else online, such as `YouTube`.
+    pub const ONLINE: u32 = 1 << 3;
+}
+
+/// Where one path plays from. A song a service's own player plays and a page on the service's site
+/// both count as that service.
+pub fn place_of(path: &str) -> u32 {
+    // Most are files, whose names say so.
+    if !path.contains("://") && !path.contains("spotify:") {
+        return from::LOCAL;
+    }
+    let kinds = kinds_of(path);
+    if kinds & is::APPLE_MUSIC != 0 || links::is_apple_music_url(path) {
+        from::APPLE_MUSIC
+    } else if kinds & is::SPOTIFY != 0 || links::try_parse_spotify_url(path).is_some() {
+        from::SPOTIFY
+    } else if kinds & is::STREAM != 0 {
+        from::ONLINE
+    } else {
+        from::LOCAL
+    }
+}
+
+/// Whether playlists can have it. A station never ends, and is named after the song that is on. Of
+/// the links to a service's pages, only an artist's is no list of songs.
+pub fn can_keep(path: &str) -> bool {
+    actions_for(kinds_of(path)) & can::ADD_TO_PLAYLIST != 0
+        && link::station_id_of(path).is_none()
+        && (!is_collection_link(path) || is_service_music(path))
+}
+
+/// Whether Smart queue can be told to play it more or less: discs and radio have no songs that it
+/// could come up with.
+pub fn can_suggest(path: &str) -> bool {
+    let kinds = kinds_of(path);
+    let is_known = is::APPLE_MUSIC | is::SPOTIFY | is::YOUTUBE;
+    kinds & is::DISC == 0
+        && link::station_id_of(path).is_none()
+        && (kinds & is::ONLINE == 0 || kinds & is_known != 0 || is_service_music(path))
+}
+
+/// Whether it is a link to a song, album, playlist or music video on a streaming service.
+pub fn is_service_music(path: &str) -> bool {
+    if let Some(item) = item_ref::parse(path) {
+        return item.kind != RefKind::Artist;
+    }
+    match Link::parse(path) {
+        Some(link) => matches!(link.kind, LinkKind::Playlist | LinkKind::MusicVideo),
+        None => links::try_parse_spotify_url(path).is_some(),
     }
 }
 
@@ -293,6 +353,40 @@ mod tests {
         assert_eq!(actions("applemusic://song/1") & can::DETAILS, can::DETAILS);
         assert_ne!(actions("https://youtu.be/1") & can::ADD_TO_PLAYLIST, 0);
         assert_eq!(actions("dvd://?device=E:"), can::PLAY | can::QUEUE);
+    }
+
+    #[test]
+    fn a_path_is_from_one_place() {
+        for (path, place) in [
+            (r"C:\Music\a.flac", from::LOCAL),
+            ("cdda://?device=E:", from::LOCAL),
+            ("applemusic://song/1", from::APPLE_MUSIC),
+            ("https://music.apple.com/us/album/a/1", from::APPLE_MUSIC),
+            ("https://open.spotify.com/album/1", from::SPOTIFY),
+            ("https://youtu.be/1", from::ONLINE),
+        ] {
+            assert_eq!(place_of(path), place, "{path}");
+        }
+    }
+
+    #[test]
+    fn stations_discs_and_artists_are_no_songs() {
+        for (path, keeps, suggests) in [
+            ("a.mp3", true, true),
+            ("cdda://?device=E:&track=1", false, false),
+            ("applemusic://station/ra.1", false, false),
+            ("https://example.com/radio", true, false),
+            ("https://youtu.be/1", true, true),
+            ("https://music.apple.com/us/artist/a/1", false, false),
+            ("https://music.apple.com/us/album/a/1", true, true),
+            ("https://open.spotify.com/playlist/1", true, true),
+        ] {
+            assert_eq!(
+                (can_keep(path), can_suggest(path)),
+                (keeps, suggests),
+                "{path}"
+            );
+        }
     }
 
     #[test]

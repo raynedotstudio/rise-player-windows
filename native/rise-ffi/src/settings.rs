@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use rise_core::playback::taste::{NamedSong, Suggestions};
 use rise_core::playback::{RecentItem, ResumeStart};
 use rise_core::settings::shortcuts::Shortcuts;
-use rise_core::settings::{Opened, Store};
+use rise_core::settings::{views, Opened, Store};
 use serde_json::Value;
 
 use crate::abi::{
@@ -497,7 +497,18 @@ pub unsafe extern "C" fn rise_settings_call(
                 json_buffer(&shortcuts.give(&id, &key, instead_of.as_deref())?)
             }
             "shortcuts.take" => json_buffer(&shortcuts.take(&text("id")?, &text("key")?)?),
+            "shortcuts.undo" => json_buffer(&shortcuts.undo()?),
+            "shortcuts.isCustom" => json_buffer(&shortcuts.is_custom()),
+            "shortcuts.useCustom" => json_buffer(&shortcuts.use_custom(a.get("isCustom")?)?),
+            "shortcuts.resetAll" => json_buffer(&shortcuts.reset_all()?),
             "shortcuts.reset" => json_buffer(&shortcuts.reset(&text("id")?)?),
+            // How a page of the library was last shown; null when that is not known.
+            "views.chosen" => json_buffer(&views::chosen(&settings.0, &text("name")?)),
+            "views.choose" => json_buffer(&views::choose(
+                &settings.0,
+                &text("name")?,
+                &text("value")?,
+            )?),
             _ => Err(FfiError::invalid(format!(
                 "settings have no method `{method}`"
             ))),

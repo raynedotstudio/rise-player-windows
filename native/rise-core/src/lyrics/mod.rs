@@ -1,18 +1,20 @@
 //! Lyrics: reading them from files and from what the online services answer, when each line and
 //! word is sung, and who made the song. Asking the services is in `streaming::client`.
 
+pub mod clock;
 pub mod credits;
 pub mod file;
 mod lrc;
 mod lyricsfile;
 pub mod musicbrainz;
 pub mod services;
+pub mod settings;
 mod timeline;
 mod ttml;
 
 use serde::{Deserialize, Serialize};
 
-pub use lrc::{format, parse_lrc};
+pub use lrc::{format, parse_lrc, sung_lines};
 pub use lyricsfile::parse_lyricsfile;
 pub use timeline::{rows, Row, RowKind, TimedWord};
 pub use ttml::{needs_spacing, parse_ttml, runs_together};

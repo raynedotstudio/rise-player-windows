@@ -11,7 +11,7 @@ namespace Rise.DeviceSupport;
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters =
 [
     typeof(CamelCase<MediaDeviceKind>),
-    typeof(CamelCase<AppleDeviceMediaCategory>),
+    typeof(CamelCase<AppleDevicePartKind>),
     typeof(CamelCase<AppleFirmwareStep>),
 ])]
 [JsonSerializable(typeof(JsonNode))]
@@ -21,9 +21,7 @@ namespace Rise.DeviceSupport;
 [JsonSerializable(typeof(byte[]))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(MediaDevicesNow))]
-[JsonSerializable(typeof(PortableMedia))]
-[JsonSerializable(typeof(AppleIosReading))]
-[JsonSerializable(typeof(IpodLibrary))]
+[JsonSerializable(typeof(AppleDeviceDetails))]
 [JsonSerializable(typeof(AppleFirmwareUpdateInfo))]
 [JsonSerializable(typeof(AppleFirmwareDownload))]
 [JsonSerializable(typeof(AppleFirmwareProgress))]

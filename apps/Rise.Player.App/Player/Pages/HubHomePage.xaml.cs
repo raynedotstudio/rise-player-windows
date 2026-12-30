@@ -116,8 +116,8 @@ public sealed partial class HubHomePage : UserControl
     {
         IEnumerable<LibraryHubEntry> ordered = sortField switch
         {
-            RecentSort.Title => cards.OrderBy(c => c.Title, StringComparer.CurrentCultureIgnoreCase),
-            RecentSort.Artist => cards.OrderBy(c => c.Artist, StringComparer.CurrentCultureIgnoreCase),
+            RecentSort.Title => LibraryPages.ByName(cards, card => card.Title),
+            RecentSort.Artist => LibraryPages.ByName(cards, card => card.Artist),
             _ => cards,
         };
         Show(ordered.ToArray());

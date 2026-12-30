@@ -152,6 +152,18 @@ pub enum PlayerProblem {
     Unavailable,
 }
 
+impl PlayerProblem {
+    /// Whether another source can play what this service's player could not. Spotify has no stations, so
+    /// what is slow there is always a song.
+    fn plays_elsewhere(self, provider: Option<Provider>) -> bool {
+        match self {
+            Self::SongFailed | Self::Unavailable => true,
+            Self::TooSlow => provider == Some(Provider::Spotify),
+            _ => false,
+        }
+    }
+}
+
 /// An item that was opened, or why it was not.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +174,8 @@ pub struct PlayerOpened {
     pub problem: Option<PlayerProblem>,
     /// What the service said about the problem.
     pub detail: String,
+    /// Whether another source can play it instead.
+    pub plays_elsewhere: bool,
 }
 
 /// Settings of a player; one that is not given stays as it is.
@@ -970,13 +984,15 @@ impl Client {
 
     /// Opens an item and starts it. It is played by the service its path belongs to.
     pub async fn open_in_player(self: &Arc<Self>, path: &str) -> PlayerOpened {
-        let opened = match PlayerItem::parse(path) {
-            Some(item) => self.try_open(path, &item).await,
+        let item = PlayerItem::parse(path);
+        let opened = match &item {
+            Some(item) => self.try_open(path, item).await,
             None => trouble(PlayerProblem::NotSupported, path),
         };
         opened.unwrap_or_else(|Trouble(problem, detail)| PlayerOpened {
             problem: Some(problem),
             detail,
+            plays_elsewhere: problem.plays_elsewhere(item.as_ref().map(PlayerItem::provider)),
             ..PlayerOpened::default()
         })
     }

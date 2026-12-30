@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::window::{together, Together};
 use super::{details_of, write, Details, Edit, BETWEEN};
 use crate::{CoreError, CoreResult};
 
@@ -34,7 +35,9 @@ pub struct Album {
     pub mixed: Vec<String>,
     /// Every value of those that differ, the most common first.
     pub values: BTreeMap<String, Vec<Shared>>,
+    /// By disc and number, with those that have no number last.
     pub songs: Vec<Song>,
+    pub files: Together,
 }
 
 #[derive(Debug, Serialize)]
@@ -51,7 +54,7 @@ pub struct Song {
 }
 
 /// What to change in one song. It goes before what is changed in all of them.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SongEdit {
     pub path: String,
@@ -68,7 +71,7 @@ pub struct Shared {
 }
 
 /// What to do with the separate values of a member that differs between the songs.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ValueChange {
     /// Only for the songs that have them.
@@ -77,7 +80,7 @@ pub struct ValueChange {
     pub add: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Replace {
     pub from: String,
@@ -219,11 +222,71 @@ pub fn read(paths: &[String]) -> Album {
     for all in values.values_mut() {
         all.sort_by_key(|value| std::cmp::Reverse(value.count));
     }
+    songs.sort_by_key(|song| (song.disc, song.track == 0, song.track));
     Album {
         details: shared,
         mixed,
         values,
         songs,
+        files: together(paths),
+    }
+}
+
+/// A song of the album, and what it is to have.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Typed {
+    pub is_known: bool,
+    #[serde(flatten)]
+    pub now: SongEdit,
+    /// What it had. None stays as it is.
+    pub before: SongEdit,
+}
+
+/// What [`write_all`] is to do.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Update {
+    pub paths: Vec<String>,
+    pub edit: Edit,
+    pub songs: Vec<SongEdit>,
+    pub values: BTreeMap<String, ValueChange>,
+}
+
+/// What to write once the user changed `edit`, the `values` of the songs and the songs themselves.
+/// Files in which nothing changes are left out, so they are not opened.
+pub fn update(edit: Edit, values: BTreeMap<String, ValueChange>, songs: Vec<Typed>) -> Update {
+    let is_for_all = edit != Edit::default() || !values.is_empty();
+    let mut paths = Vec::new();
+    let mut edits = Vec::new();
+    for Typed {
+        is_known,
+        now,
+        before,
+    } in songs
+    {
+        let song = SongEdit {
+            title: now
+                .title
+                .filter(|title| Some(title) != before.title.as_ref()),
+            track: now
+                .track
+                .filter(|track| Some(track) != before.track.as_ref()),
+            disc: now.disc.filter(|disc| Some(disc) != before.disc.as_ref()),
+            path: now.path,
+        };
+        let is_changed = song.title.is_some() || song.track.is_some() || song.disc.is_some();
+        if (is_for_all && is_known) || (!is_for_all && is_changed) {
+            paths.push(song.path.clone());
+        }
+        if is_changed {
+            edits.push(song);
+        }
+    }
+    Update {
+        paths,
+        edit,
+        songs: edits,
+        values,
     }
 }
 
@@ -295,7 +358,13 @@ mod tests {
         assert!(album.details["artwork"].is_string());
 
         let lost = vec![paths[0].clone(), "missing.mp3".to_owned()];
-        assert!(!read(&lost).songs[1].is_known);
+        let mut found = read(&lost).songs.into_iter();
+        assert!(
+            !found
+                .find(|song| song.path == "missing.mp3")
+                .expect("listed")
+                .is_known
+        );
         assert_eq!(write_all(&lost, &other, &[], &BTreeMap::new()).len(), 1);
     }
 
@@ -348,5 +417,49 @@ mod tests {
         let album = read(&paths);
         assert_eq!(album.details["genres"], "Folk, old");
         assert!(!album.mixed.contains(&"genres".to_owned()));
+    }
+
+    #[test]
+    fn only_files_that_change_are_written() {
+        let song = |path: &str, title: &str, is_known| Typed {
+            is_known,
+            now: SongEdit {
+                path: path.into(),
+                title: Some(title.into()),
+                track: Some("1".into()),
+                disc: None,
+            },
+            before: SongEdit {
+                title: Some("Old".into()),
+                track: Some("1".into()),
+                ..SongEdit::default()
+            },
+        };
+        let songs = || {
+            vec![
+                song("a", "Old", true),
+                song("b", "New", true),
+                song("c", "Old", false),
+            ]
+        };
+        let one = update(Edit::default(), BTreeMap::new(), songs());
+        assert_eq!(one.paths, ["b"]);
+        assert_eq!(one.songs.len(), 1);
+        assert_eq!(
+            (one.songs[0].title.as_deref(), &one.songs[0].track),
+            (Some("New"), &None)
+        );
+        let edit = Edit {
+            year: Some("1999".into()),
+            ..Edit::default()
+        };
+        assert_eq!(update(edit, BTreeMap::new(), songs()).paths, ["a", "b"]);
+        let none = songs()
+            .into_iter()
+            .filter(|song| song.now.path != "b")
+            .collect();
+        assert!(update(Edit::default(), BTreeMap::new(), none)
+            .paths
+            .is_empty());
     }
 }

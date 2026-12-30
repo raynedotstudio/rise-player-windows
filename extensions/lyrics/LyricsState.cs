@@ -68,25 +68,4 @@ internal sealed record LyricsState(LyricsSheet Sheet, bool IsLoading = false)
     internal static LyricsState Empty { get; } = new(LyricsSheet.Empty);
 
     internal static LyricsState Loading { get; } = Empty with { IsLoading = true };
-
-    /// <summary>The last timed row that has started, or -1 before the first.</summary>
-    internal int ActiveIndex(double positionMs)
-    {
-        if (Rows.Count == 0 || !Rows[0].IsTimed) return -1;
-        int low = 0, high = Rows.Count - 1, active = -1;
-        while (low <= high)
-        {
-            var middle = low + ((high - low) / 2);
-            if (Rows[middle].StartMs <= positionMs)
-            {
-                active = middle;
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle - 1;
-            }
-        }
-        return active;
-    }
 }

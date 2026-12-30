@@ -49,8 +49,8 @@ public interface IContentHubHost : INotifyPropertyChanged
     Task OpenAlbumPropertiesAsync(IReadOnlyList<string> paths);
     Task ShareFilesAsync(IReadOnlyList<string> paths, string title);
     Task ShareTextAsync(string text, string title);
-    Task<string?> FindAppleMusicArtistUrlAsync(string artistName);
-    Task<string?> FindAppleMusicAlbumUrlAsync(string albumTitle, string artistName);
+
+
     void RevealInExplorer(string path);
     void OpenWithDialog(string path);
     void OpenConvert(string path);

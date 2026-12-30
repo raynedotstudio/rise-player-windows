@@ -16,6 +16,9 @@ internal static class CoreCall
 
     public static RiseArguments With<T>(string name, T value, JsonTypeInfo<T> type) => new RiseArguments().Add(name, value, type);
 
+    /// <summary>The name the core has for a value.</summary>
+    public static string NameOf<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+
     /// <summary>Calls a rule with its arguments.</summary>
     public static T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> result) =>
         RiseCall.Invoke(method, arguments, [], result);
@@ -70,7 +73,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(UnixMillisecondsConverter),
         typeof(NamedConverter<ApplePicture>),
         typeof(NamedConverter<AppleMusicLinkKind>),
-        typeof(NamedConverter<DeezerItemKind>),
+        typeof(NamedConverter<LinkMiss>),
+        typeof(NamedConverter<ShareLinkService>),
         typeof(NamedConverter<ExploreTab>),
         typeof(NamedConverter<ExtensionActionKind>),
         typeof(NamedConverter<ExtensionRemoval>),
@@ -87,6 +91,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<AfterFailure>),
         typeof(NamedConverter<SentAction>),
         typeof(NamedConverter<OpenLookUp>),
+        typeof(NamedConverter<PictureKind>),
         typeof(NamedConverter<PlaybackEngine>),
         typeof(NamedConverter<PreviousAction>),
         typeof(NamedConverter<QueueMoved>),
@@ -121,6 +126,42 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(Dictionary<string, double>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(AccentShades))]
+[JsonSerializable(typeof(AppFolders))]
+[JsonSerializable(typeof(PictureFolders))]
+[JsonSerializable(typeof(PictureKind))]
+[JsonSerializable(typeof(Launch))]
+[JsonSerializable(typeof(LaunchPlan))]
+[JsonSerializable(typeof(PlaybackAction[]))]
+[JsonSerializable(typeof(SongsEntry))]
+[JsonSerializable(typeof(FoundSongs))]
+[JsonSerializable(typeof(SongOnAlbum[]))]
+[JsonSerializable(typeof(PlaylistSong[]))]
+[JsonSerializable(typeof(PageHero))]
+[JsonSerializable(typeof(SystemAccent))]
+[JsonSerializable(typeof(AlbumOrderSong[]))]
+[JsonSerializable(typeof(AlbumPlace))]
+[JsonSerializable(typeof(MoreAlbums))]
+[JsonSerializable(typeof(HubEntry[]))]
+[JsonSerializable(typeof(PlayerNews))]
+[JsonSerializable(typeof(ShownNotice[]))]
+[JsonSerializable(typeof(WindowSize))]
+[JsonSerializable(typeof(ExtensionKey[]))]
+[JsonSerializable(typeof(NativeMenuItem))]
+[JsonSerializable(typeof(SidebarDevice[]))]
+[JsonSerializable(typeof(SongRow))]
+[JsonSerializable(typeof(SongPlaying))]
+[JsonSerializable(typeof(SongIds[]))]
+[JsonSerializable(typeof(ArtistPlace))]
+[JsonSerializable(typeof(LengthRange[]))]
+[JsonSerializable(typeof(OnlineVisualiser[]))]
+[JsonSerializable(typeof(PageGrouping))]
+[JsonSerializable(typeof(PresetName))]
+[JsonSerializable(typeof(RowGroup[]))]
+[JsonSerializable(typeof(SettingsAreaDto))]
+[JsonSerializable(typeof(ShareLinkService))]
+[JsonSerializable(typeof(TitleGroups))]
+[JsonSerializable(typeof(UsualFilters))]
+[JsonSerializable(typeof(VisualiserTuning))]
 [JsonSerializable(typeof(AppleMusicLink))]
 [JsonSerializable(typeof(AppleMusicPage))]
 [JsonSerializable(typeof(ApplePicture))]
@@ -132,8 +173,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(CdDiscNames))]
 [JsonSerializable(typeof(CdLookupRelease))]
 [JsonSerializable(typeof(CdRipFormat))]
-[JsonSerializable(typeof(CdRipPlan))]
-[JsonSerializable(typeof(CdRipTrackDto[]))]
 [JsonSerializable(typeof(CdText))]
 [JsonSerializable(typeof(ChapterItem[]))]
 [JsonSerializable(typeof(ChapterPlace))]
@@ -165,7 +204,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(StreamingHomeItem))]
 [JsonSerializable(typeof(QueueWindow))]
 [JsonSerializable(typeof(AlbumSong[]))]
-[JsonSerializable(typeof(DeezerItemKind))]
 [JsonSerializable(typeof(DirectStream))]
 [JsonSerializable(typeof(DiscAddress))]
 [JsonSerializable(typeof(ExploreTab))]
@@ -174,7 +212,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionListing[]>))]
 [JsonSerializable(typeof(ExtensionAction))]
 [JsonSerializable(typeof(ExtensionAnswer<RemovedExtension>))]
-[JsonSerializable(typeof(ExtensionAnswer<PreparedExtension>))]
+[JsonSerializable(typeof(ExtensionAnswer<StartingExtension[]>))]
 [JsonSerializable(typeof(ExtensionAnswer<string>))]
 [JsonSerializable(typeof(ExtensionHostDto))]
 [JsonSerializable(typeof(ExtensionListing))]
@@ -252,8 +290,11 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(StreamingSignInLook))]
 [JsonSerializable(typeof(StreamingSignInPage))]
 [JsonSerializable(typeof(StreamingSignInStep))]
+[JsonSerializable(typeof(PerformanceSettings))]
 [JsonSerializable(typeof(StyledText[]))]
 [JsonSerializable(typeof(SubtitleStyle))]
 [JsonSerializable(typeof(TransportLayoutDto))]
+[JsonSerializable(typeof(VisualiserShelf))]
+[JsonSerializable(typeof(VisualiserSubject))]
 [JsonSerializable(typeof(YtDlpInfo))]
 internal sealed partial class CoreJson : JsonSerializerContext;

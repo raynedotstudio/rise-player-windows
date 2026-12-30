@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -21,59 +20,38 @@ public sealed record AppleDeviceHardwareInfo(
     string Udid = "",
     string IconPath = "");
 
-internal enum AppleDeviceMediaCategory
-{
-    Music,
-    Movie,
-    TvShow,
-}
+/// <summary>A song, video or photo on a device. It has a path, or an id the device knows it by.</summary>
+/// <param name="Name">Its file's name with the extension, for one that has an id.</param>
+internal sealed record AppleDeviceItem(string Title, string Subtitle, long DurationMs, string? Path, string? Id, string Name);
 
-internal sealed record IpodMedia(string Title, string Subtitle, long DurationMs, string Path, AppleDeviceMediaCategory Category);
+internal enum AppleDevicePartKind { Audio, Video, Photos, Apps, Books, Documents, Other, Free }
 
-internal sealed record IpodPhoto(string Name, string Path);
+/// <summary>A part of the storage bar.</summary>
+internal sealed record AppleDevicePart(AppleDevicePartKind Kind, long Bytes, double Percent);
 
-/// <summary>What is on an iPod. Its name is that of its drive when it gives itself none, and can be empty.</summary>
-internal sealed record IpodLibrary(
+internal sealed record AppleDeviceSpace(long Total, long Free);
+
+/// <summary>What the page of a device shows.</summary>
+/// <param name="Build">The build of its software.</param>
+/// <param name="Wallpaper">A picture file: the device's own, or one that suits its software. Null for an iPod with buttons.</param>
+/// <param name="Apps">Those that share files are first.</param>
+/// <param name="Space">Set when the device says it more exactly than Windows.</param>
+internal sealed record AppleDeviceDetails(
     string Name,
-    IReadOnlyList<IpodMedia> Media,
-    IReadOnlyList<IpodPhoto> Photos,
-    long AudioBytes,
-    long VideoBytes,
-    long PhotoBytes);
-
-/// <param name="Id">What the device knows the file by.</param>
-/// <param name="Name">With its extension.</param>
-/// <param name="Subtitle">The folder it is in.</param>
-internal sealed record PortableItem(string Id, string Name, string Title, string Subtitle, AppleDeviceMediaCategory Category);
-
-internal sealed record PortablePhoto(string Id, string Name);
-
-internal sealed record PortableMedia(IReadOnlyList<PortableItem> Media, IReadOnlyList<PortablePhoto> Photos);
-
-internal sealed record AppleIosDiskUsage(
-    long TotalBytes,
-    long FreeBytes,
-    long AudioBytes,
-    long VideoBytes,
-    long PhotoBytes,
-    long AppBytes,
-    long DocumentsBytes,
-    long BookBytes,
-    long OtherBytes);
+    string Build,
+    string? Wallpaper,
+    IReadOnlyList<AppleDeviceItem> Music,
+    IReadOnlyList<AppleDeviceItem> Movies,
+    IReadOnlyList<AppleDeviceItem> TvShows,
+    IReadOnlyList<AppleDeviceItem> Photos,
+    IReadOnlyList<AppleIosApp> Apps,
+    AppleIosBatteryInfo? Battery,
+    AppleDeviceSpace? Space,
+    IReadOnlyList<AppleDevicePart> Storage);
 
 internal sealed record AppleIosBatteryInfo(int LevelPercent, bool IsCharging, bool ExternalConnected);
 
 internal sealed record AppleIosApp(string Name, string BundleId, string Version, bool SharesFiles);
-
-/// <summary>What an iPhone, iPad or iPod touch says about itself.</summary>
-/// <param name="Build">The build of its software.</param>
-/// <param name="Wallpaper">A picture file.</param>
-internal sealed record AppleIosReading(
-    AppleIosDiskUsage? Storage,
-    AppleIosBatteryInfo? Battery,
-    IReadOnlyList<AppleIosApp> Apps,
-    string Build,
-    string? Wallpaper);
 
 /// <summary>A file or folder that an app shares.</summary>
 /// <param name="Modified">In milliseconds since 1970.</param>
@@ -117,40 +95,39 @@ internal sealed class DeviceCore(IExtensionHost host)
     internal async Task<MediaDevicesNow?> WaitForDevicesAsync(uint number, ulong version) =>
         Take<MediaDevicesNow>(await CallAsync("devices.watch.after", new() { ["number"] = number, ["version"] = version }).ConfigureAwait(false));
 
-    /// <summary>Leaves out a device that was ejected, until it is plugged in again.</summary>
-    internal Task EjectWatchedAsync(uint number, string id) => CallAsync("devices.watch.eject", new() { ["number"] = number, ["id"] = id });
+    /// <summary>Makes a device safe to unplug, and leaves it out until it is plugged in again. False when something still uses it.</summary>
+    internal async Task<bool> EjectAsync(uint number, string id) =>
+        Take<bool>(await CallAsync("devices.watch.eject", new() { ["number"] = number, ["id"] = id }).ConfigureAwait(false));
 
-    /// <summary>Lists a device by the name it was just given.</summary>
-    internal Task RenameWatchedAsync(uint number, string id, string name) => CallAsync("devices.watch.rename", new() { ["number"] = number, ["id"] = id, ["name"] = name });
+    /// <summary>Gives a device another name. False when it did not take it.</summary>
+    internal async Task<bool> RenameAsync(uint number, string id, string name) =>
+        Take<bool>(await CallAsync("devices.watch.rename", new() { ["number"] = number, ["id"] = id, ["name"] = name }).ConfigureAwait(false));
+
+    /// <summary>
+    /// What the page of an Apple device shows. It is asked the first time, for half a minute at most, and then known until
+    /// it is unplugged. Null when it is gone.
+    /// </summary>
+    /// <param name="wallpapers">Where the wallpapers of devices are kept.</param>
+    internal async Task<AppleDeviceDetails?> ReadDetailsAsync(uint number, string id, string wallpapers) =>
+        Take<AppleDeviceDetails>(await CallAsync("devices.watch.details", new() { ["number"] = number, ["id"] = id, ["wallpapers"] = wallpapers }).ConfigureAwait(false));
 
     internal Task StopWatchAsync(uint number) => CallAsync("devices.watch.stop", new() { ["number"] = number });
 
-    /// <summary>The songs, videos and photos on a device that is no drive, as far as they are found in a short time.</summary>
-    internal async Task<PortableMedia> FindMediaAsync(string id, string udid) =>
-        Take<PortableMedia>(await CallAsync("devices.files.media", new() { ["place"] = PlaceOf(id, udid) }).ConfigureAwait(false)) ?? new([], []);
-
     /// <summary>A picture of a photo: a small one when the device has it. Null when it cannot be read.</summary>
     internal async Task<byte[]?> ReadPictureAsync(AppleDeviceFile file) =>
-        Take<byte[]>(await CallAsync("devices.files.picture", new() { ["place"] = PlaceOf(file.DeviceId, file.Udid), ["id"] = file.Id }).ConfigureAwait(false));
+        Take<byte[]>(await CallAsync("devices.files.picture", new() { ["place"] = PlaceOf(file), ["id"] = file.Id }).ConfigureAwait(false));
 
-    /// <summary>Copies a file into a folder of the PC, and gives where it is then.</summary>
-    internal async Task<string> CopyFileAsync(AppleDeviceFile file, string folder) =>
-        Take<string>(await CallAsync("devices.files.copy", new() { ["place"] = PlaceOf(file.DeviceId, file.Udid), ["id"] = file.Id, ["name"] = file.Name, ["folder"] = folder }).ConfigureAwait(false))
-        ?? throw new InvalidOperationException("The file was not copied.");
+    /// <summary>Opens a file in its default app.</summary>
+    internal Task OpenFileAsync(string path) => CallAsync("devices.files.open", new() { ["path"] = path });
 
-    private static JsonObject PlaceOf(string id, string udid) => new() { ["id"] = id, ["udid"] = udid, ["libraries"] = Libraries };
+    /// <summary>Opens a copy of a file that is only on a device.</summary>
+    internal Task OpenFileAsync(AppleDeviceFile file) =>
+        CallAsync("devices.files.open", new() { ["place"] = PlaceOf(file), ["id"] = file.Id, ["name"] = file.Name });
 
-    /// <summary>Makes a device safe to unplug. False when something still uses it.</summary>
-    internal async Task<bool> EjectAsync(string id, string? path) =>
-        Take<bool>(await CallAsync("devices.eject", new() { ["id"] = id, ["path"] = path }).ConfigureAwait(false));
+    /// <summary>Shows a device in Explorer, by its drive or else its id.</summary>
+    internal Task ShowAsync(string id, string? path) => CallAsync("devices.show", new() { ["id"] = id, ["path"] = path });
 
-    /// <summary>Reads an iPhone, iPad or iPod touch. All is empty when it does not answer.</summary>
-    internal async Task<AppleIosReading> ReadIosAsync(string? udid, string wallpapers) =>
-        Take<AppleIosReading>(await CallAsync("devices.apple.read", new() { ["libraries"] = Libraries, ["udid"] = udid ?? string.Empty, ["wallpapers"] = wallpapers }).ConfigureAwait(false))
-        ?? new(null, null, [], string.Empty, null);
-
-    internal async Task<bool> RenameIosAsync(string? udid, string name) =>
-        Take<bool>(await CallAsync("devices.apple.rename", new() { ["libraries"] = Libraries, ["udid"] = udid ?? string.Empty, ["name"] = name }).ConfigureAwait(false));
+    private static JsonObject PlaceOf(AppleDeviceFile file) => new() { ["id"] = file.DeviceId, ["udid"] = file.Udid, ["libraries"] = Libraries };
 
     /// <summary>Keeps the icons of apps in a folder. Gives those there are, by bundle identifier.</summary>
     internal async Task<IReadOnlyDictionary<string, string>> ReadAppIconsAsync(string? udid, IEnumerable<string> apps, string folder) =>
@@ -161,17 +138,6 @@ internal sealed class DeviceCore(IExtensionHost host)
         Take<uint?>(await CallAsync("devices.documents.open", new() { ["libraries"] = Libraries, ["udid"] = udid ?? string.Empty, ["app"] = app }).ConfigureAwait(false)) is { } number
             ? new AppleAppDocuments(this, number)
             : null;
-
-    internal async Task<IpodLibrary> ReadIpodAsync(string path) =>
-        Take<IpodLibrary>(await CallAsync("devices.library", new() { ["path"] = path }).ConfigureAwait(false)) ?? new(string.Empty, [], [], 0, 0, 0);
-
-    /// <summary>Gives an iPod another name, in its own files and on its drive. False when neither took it.</summary>
-    internal async Task<bool> RenameIpodAsync(string path, string name) =>
-        Take<bool>(await CallAsync("devices.rename", new() { ["path"] = path, ["name"] = name }).ConfigureAwait(false));
-
-    /// <summary>Which of these wallpapers suits a device with this version of iOS.</summary>
-    internal async Task<string?> PickWallpaperAsync(IReadOnlyList<string> names, string version, bool isPad) =>
-        Take<string>(await CallAsync("devices.wallpaper", new() { ["names"] = DeviceJson.List(names), ["version"] = version, ["isPad"] = isPad }).ConfigureAwait(false));
 
     /// <summary>The newest software Apple signs for a device. Null when nobody knows, or nobody could be asked.</summary>
     internal async Task<AppleFirmwareUpdateInfo?> FindFirmwareAsync(string productType, string current) =>
@@ -198,15 +164,16 @@ internal sealed class DeviceCore(IExtensionHost host)
         AppleFirmwareProgress? last = null;
         while (true)
         {
-            var now = Take<AppleFirmwareProgress>(await CallAsync("devices.firmware.progress", new() { ["number"] = number }).ConfigureAwait(false))!;
-            switch (now.Step)
+            // It waits for something else than the last.
+            var known = last is null ? null : JsonSerializer.SerializeToNode(last, DeviceJson.Default.AppleFirmwareProgress);
+            last = Take<AppleFirmwareProgress>(await CallAsync("devices.firmware.progress", new() { ["number"] = number, ["known"] = known }).ConfigureAwait(false))!;
+            switch (last.Step)
             {
                 case AppleFirmwareStep.Done: return;
                 case AppleFirmwareStep.Stopped: throw new OperationCanceledException(cancellationToken);
-                case AppleFirmwareStep.Failed: throw new InvalidOperationException(now.Status);
+                case AppleFirmwareStep.Failed: throw new InvalidOperationException(last.Status);
             }
-            if (now != last) progress.Report(last = now);
-            await Task.Delay(150, CancellationToken.None).ConfigureAwait(false);
+            progress.Report(last);
         }
     }
 
@@ -224,11 +191,8 @@ internal sealed class AppleAppDocuments(DeviceCore core, uint number)
     public const string RootPath = "/Documents";
 
     /// <summary>What is in a folder: folders first, each group by name.</summary>
-    public async Task<IReadOnlyList<AppleAppFileEntry>> ListAsync(string folder)
-    {
-        var entries = DeviceCore.Take<AppleAppFileEntry[]>(await core.CallAsync("devices.documents.list", new() { ["number"] = number, ["folder"] = folder }).ConfigureAwait(false)) ?? [];
-        return [.. entries.OrderBy(entry => !entry.IsFolder).ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)];
-    }
+    public async Task<IReadOnlyList<AppleAppFileEntry>> ListAsync(string folder) =>
+        DeviceCore.Take<AppleAppFileEntry[]>(await core.CallAsync("devices.documents.list", new() { ["number"] = number, ["folder"] = folder }).ConfigureAwait(false)) ?? [];
 
     /// <summary>Copies files, and folders with all that is in them, to a folder on the PC.</summary>
     public Task SaveAsync(IEnumerable<string> paths, string folder) =>

@@ -75,3 +75,38 @@ fn is_deezer_page(link: &str) -> bool {
         url.scheme() == "https" && matches!(url.host_str(), Some("www.deezer.com" | "deezer.com"))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_result_with_the_same_title_and_artist_is_taken() {
+        let songs = br#"{"data":[
+            {"title":"Levitating (Remix)","link":"https://www.deezer.com/track/1","artist":{"name":"Dua Lipa"}},
+            {"title":"Levitating","link":"https://www.deezer.com/track/2","artist":{"name":"Someone Else"}},
+            {"title":"Levitating","link":"https://elsewhere.example/track/3","artist":{"name":"Dua Lipa"}},
+            {"title":"levitating","link":"https://www.deezer.com/track/4","artist":{"name":"Dua Lipa"}}]}"#;
+        let song = |title| find(songs, DeezerKind::Track, title, "Dua Lipa feat. DaBaby");
+        assert_eq!(
+            song("Levitating").as_deref(),
+            Some("https://www.deezer.com/track/4")
+        );
+        assert_eq!(song("Physical"), None);
+        let artists = br#"{"data":[{"name":"Dua Lipa","link":"https://www.deezer.com/artist/5"}]}"#;
+        assert_eq!(
+            find(artists, DeezerKind::Artist, "dua lipa", "").as_deref(),
+            Some("https://www.deezer.com/artist/5")
+        );
+        let error = br#"{"error":{"code":4}}"#;
+        assert_eq!(find(error, DeezerKind::Artist, "Dua Lipa", ""), None);
+    }
+
+    #[test]
+    fn a_search_page_has_the_words_escaped() {
+        assert_eq!(
+            search_page(" a & b "),
+            "https://www.deezer.com/search/a%20%26%20b"
+        );
+    }
+}
