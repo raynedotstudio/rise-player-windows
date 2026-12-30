@@ -1,0 +1,34 @@
+<UserControl x:Class="Rise.App.Player.SettingsStorageGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="2">
+            <controls:SettingsCard x:Name="CacheAlbumArtCard" x:Uid="Settings_CacheAlbumArt">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="ClearAlbumArtCacheButton" x:Uid="Settings_ClearAlbumArtCacheButton" Click="OnClearAlbumArtCacheClick" />
+                    <ToggleSwitch x:Name="CacheAlbumArtToggle" x:FieldModifier="internal" Toggled="OnCacheAlbumArtToggled" />
+                </StackPanel>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_CacheArtistArt">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="ClearArtistArtCacheButton" x:Uid="Settings_ClearArtistArtCacheButton" Click="OnClearArtistArtCacheClick" />
+                    <ToggleSwitch x:Name="CacheArtistArtToggle" x:FieldModifier="internal" Toggled="OnCacheArtistArtToggled" />
+                </StackPanel>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="CacheVideoThumbnailsCard" x:Uid="Settings_CacheVideoThumbnails">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="ClearVideoThumbnailsCacheButton" x:Uid="Settings_ClearVideoThumbnailsCacheButton" Click="OnClearVideoThumbnailsCacheClick" />
+                    <ToggleSwitch x:Name="CacheVideoThumbnailsToggle" x:FieldModifier="internal" Toggled="OnCacheVideoThumbnailsToggled" />
+                </StackPanel>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="UnhideAllCard" x:Uid="Settings_HiddenItems" Visibility="Collapsed">
+                <Button x:Name="UnhideAllButton" x:Uid="Settings_UnhideAllButton" Click="OnUnhideAllClick" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

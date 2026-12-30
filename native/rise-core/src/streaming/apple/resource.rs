@@ -120,6 +120,7 @@ fn item_url(
         ItemKind::Track => "song",
         ItemKind::Artist => "artist",
         ItemKind::Album => "album",
+        ItemKind::Concert => "concerts",
     };
     Some(format!("https://music.apple.com/{storefront}/{place}/{id}"))
 }

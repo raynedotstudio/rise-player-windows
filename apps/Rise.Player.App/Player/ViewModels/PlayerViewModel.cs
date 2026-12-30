@@ -331,6 +331,45 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     private bool restoringSettings;
 
+    /// <summary>Goes by what is stored again, after settings were put back to their defaults.</summary>
+    internal async Task TakeUpSettingsAsync(SettingsArea area)
+    {
+        var store = PlayerSettingsStore.Instance;
+        bool Has(string key) => area.Keys.Contains(key);
+
+        if (Has(SettingKey.PlayerSeekBackSeconds))
+        {
+            restoringSettings = true;
+            try { (SeekBackSeconds, SeekForwardSeconds) = (store.SeekBackSeconds, store.SeekForwardSeconds); }
+            finally { restoringSettings = false; }
+        }
+        if (Has(SettingKey.PlayerTransportPreset)) TakeUpTransportSettings();
+        if (Has(SettingKey.PlayerCrossfadeEnabled)) ApplyCrossfadeSettings();
+        if (Has(SettingKey.PlayerSmartVolume)) ApplySmartVolume();
+        if (Has(SettingKey.PlayerVolumeBoostPercent)) ApplyVolumeBoost();
+        if (Has(SettingKey.PlayerAudioDevice)) SetAudioDevice(store.AudioDevice);
+        if (Has(SettingKey.SubtitleFontSize))
+        {
+            CurrentSubtitleStyle = store.SubtitleStyle;
+            ApplySubtitleStyle();
+        }
+        if (Has(SettingKey.PlayerControlsShowWhenPaused)) NotifyControlsVisibilityChanged();
+        if (Has(SettingKey.PrivacyShowRecentMedia)) RefreshRecentlyPlayed();
+        if (area.HasSound)
+        {
+            if (!IsPitchPreserved) TogglePreservePitch();
+            if (SoundProfile != SoundProfile.Flat) SelectSoundProfile(nameof(SoundProfile.Flat));
+        }
+        if (Has(SettingKey.PlayerVisualisation))
+        {
+            // Changing one of them stores both.
+            var (visualisation, isVisualiser) = store.Visualisation;
+            RefreshVisualiserPalette();
+            await SelectVisualisationAsync(visualisation);
+            VisualiserMode = isVisualiser;
+        }
+    }
+
     // Runs a UI command requested by an extension on the UI thread and returns straight away.
     private Task<System.Text.Json.JsonElement?> InvokeOnUiAsync(Action action)
     {
@@ -1107,8 +1146,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public void SetAudioDevice(string device)
     {
-        if (playback is not IAdvancedPlaybackService service || device.Length == 0) return;
-        Guard(() => service.WriteProperty("audio-device", device), ex => Error = ex.Message);
+        if (playback is not IAdvancedPlaybackService service) return;
+        Guard(() => service.WriteProperty("audio-device", device.Length == 0 ? "auto" : device), ex => Error = ex.Message);
     }
 
     public void ApplySubtitleStyle()

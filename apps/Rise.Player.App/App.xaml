@@ -7,6 +7,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <ResourceDictionary Source="ms-appx:///JPSoftworks.DesktopToolkit.Styles/Themes/PillSearchBoxStyle.xaml" />
                 <local:LibraryHubStyles />
                 <ResourceDictionary Source="Player/Pages/SettingsSharedStyles.xaml" />
                 <ResourceDictionary Source="Player/Pages/PlayerControlStyles.xaml" />

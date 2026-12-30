@@ -600,6 +600,19 @@ fn shelves_for_people_without_a_subscription_are_renamed() {
     assert_eq!(sections[0].items[0].kind, ItemKind::Station);
 }
 
+#[test]
+fn a_concert_says_when_and_where_it_is() {
+    let more = r#","subtitleLinks":[{"title":"Celtic Park"}],"tertiaryText":"Fri 21 May""#;
+    let sections = shelves(&[shelf(
+        "concertSquareLockup",
+        "Concerts in Glasgow",
+        &[shelf_item("concert", "ce.1-a", "Oasis", more)],
+    )]);
+    let concert = &sections[0].items[0];
+    assert_eq!(concert.kind, ItemKind::Concert);
+    assert_eq!(concert.subtitle, "Fri 21 May\nCeltic Park");
+}
+
 // An artist's or album's page.
 
 fn page(json: &str) -> page::Page {

@@ -1,0 +1,26 @@
+<UserControl x:Class="Rise.App.Player.SettingsNotificationsGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="2">
+            <player:NoticePositionSettingCard x:Name="NoticePositionCard" x:FieldModifier="internal" Changed="OnNoticePositionChanged" />
+            <controls:SettingsCard x:Uid="Settings_NoticeTimeout">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE916;" />
+                </controls:SettingsCard.HeaderIcon>
+                <NumberBox x:Name="NoticeTimeoutBox" x:FieldModifier="internal" Minimum="0" Maximum="60" SpinButtonPlacementMode="Compact" MinWidth="180" ValueChanged="OnNoticeTimeoutChanged" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ReadingNotice">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8F1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Library.ReadingNotice" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

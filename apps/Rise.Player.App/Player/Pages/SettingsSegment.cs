@@ -5,13 +5,12 @@ namespace Rise.App.Player;
 /// <summary>The pages of the settings, which are also the tabs above them.</summary>
 internal enum SettingsPage
 {
-    /// <summary>Includes extensions.</summary>
     General,
-    Personalise,
+    Appearance,
+    Playback,
     /// <summary>Includes streaming services.</summary>
     Library,
-    /// <summary>Includes lyrics and subtitles.</summary>
-    Playback,
+    Extensions,
     About,
 }
 

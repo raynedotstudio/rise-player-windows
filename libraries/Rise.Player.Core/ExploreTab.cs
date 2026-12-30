@@ -10,7 +10,8 @@ public enum ExploreTab
     /// <summary>Apple Music's New: this week's releases and playlists, the same for everyone.</summary>
     New,
     Radio,
-    Charts,
+    /// <summary>Upcoming concerts in the big cities of the listener's country.</summary>
+    Concerts,
     /// <summary>Spotify's Home, whole or narrowed to one of its chips.</summary>
     Home
 }

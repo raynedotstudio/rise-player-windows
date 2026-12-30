@@ -3,6 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
     xmlns:player="using:Rise.App.Player">
 
     <StackPanel Spacing="2" HorizontalAlignment="Stretch">
@@ -11,7 +12,6 @@
                 <RepositionThemeTransition />
             </TransitionCollection>
         </StackPanel.ChildrenTransitions>
-        <!-- Startup -->
         <StackPanel Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionStartup" />
             <controls:SettingsCard x:Uid="Settings_StartInContentHub">
@@ -46,23 +46,21 @@
                     <ComboBoxItem x:Uid="Settings_WindowOpenAs_Maximised" Tag="Maximised" />
                 </ComboBox>
             </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_CheckForUpdates">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE895;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch playerctl:Setting.Key="App.CheckForUpdates" />
-            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionApp" />
             <controls:SettingsCard x:Uid="Settings_DefaultPlayer">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE713;" />
                 </controls:SettingsCard.HeaderIcon>
                 <Button x:Uid="Settings_OpenDefaultApps" Click="OnOpenDefaultAppsClick" />
             </controls:SettingsCard>
-        </StackPanel>
-
-        <!-- Performance -->
-        <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPerformance" />
+            <controls:SettingsCard x:Uid="Settings_CheckForUpdates">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE895;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="App.CheckForUpdates" />
+            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_Performance">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xEC4A;" />
@@ -73,31 +71,27 @@
                     <ComboBoxItem x:Uid="Settings_Performance_Maximum" Tag="Maximum" />
                 </ComboBox>
             </controls:SettingsCard>
-        </StackPanel>
-
-        <!-- Notifications -->
-        <StackPanel x:Name="NotificationsSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionNotifications" />
-            <player:NoticePositionSettingCard x:Name="NoticePositionCard" x:FieldModifier="internal" Changed="OnNoticePositionChanged" />
-
-            <controls:SettingsCard x:Uid="Settings_NoticeTimeout">
+            <controls:SettingsExpander x:Uid="Settings_Window">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE737;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard x:Uid="Settings_WindowOnTop">
+                        <ToggleSwitch playerctl:Setting.Key="Window.OnTop" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="Settings_SongInTitle">
+                        <ToggleSwitch playerctl:Setting.Key="Window.SongInTitle" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_Group_Notifications" playerctl:SettingsGroupCard.Opens="Notifications">
                 <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE916;" />
+                    <FontIcon Glyph="&#xEA8F;" />
                 </controls:SettingsCard.HeaderIcon>
-                <NumberBox x:Name="NoticeTimeoutBox" x:FieldModifier="internal" Minimum="0" Maximum="60" SpinButtonPlacementMode="Compact" MinWidth="180" ValueChanged="OnNoticeTimeoutChanged" />
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_ReadingNotice">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8F1;" />
-                </controls:SettingsCard.HeaderIcon>
-                <ToggleSwitch playerctl:Setting.Key="Library.ReadingNotice" />
             </controls:SettingsCard>
         </StackPanel>
-
-        <!-- Privacy -->
-        <StackPanel x:Name="PrivacySection" Spacing="2">
+        <StackPanel Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionPrivacy" />
-
             <controls:SettingsExpander x:Name="RecentMediaExpander" x:Uid="Settings_ShowRecentMedia">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xE81C;" />
@@ -117,7 +111,6 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
-
             <controls:SettingsExpander x:Name="PositionHistoryExpander" x:Uid="Settings_PlaybackPositionHistory">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xE916;" />

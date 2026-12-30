@@ -101,6 +101,14 @@ internal static class ShortcutStore
         Reload();
     }
 
+    /// <summary>Goes back to the default keys, and forgets the user's own.</summary>
+    internal static void ResetAll()
+    {
+        before = null;
+        PlayerSettingsStore.Instance.Reset([SettingKey.PlayerShortcutPreset, SettingKey.PlayerShortcuts]);
+        Reload();
+    }
+
     private static void Reload()
     {
         Read();

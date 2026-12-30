@@ -40,7 +40,6 @@ public sealed partial class SettingsLibraryPage : UserControl
             viewModel = value;
             viewModel.LibraryFolders.CollectionChanged += OnLibraryFoldersChanged;
             viewModel.LibraryIndexer.IndexChanged += OnLibraryIndexChanged;
-            LibraryHiddenStore.Changed += OnHiddenItemsChanged;
             UpdateSummary();
         }
     }
@@ -66,7 +65,6 @@ public sealed partial class SettingsLibraryPage : UserControl
     {
         previous.LibraryFolders.CollectionChanged -= OnLibraryFoldersChanged;
         previous.LibraryIndexer.IndexChanged -= OnLibraryIndexChanged;
-        LibraryHiddenStore.Changed -= OnHiddenItemsChanged;
     }
 
     private void OnLibraryFoldersChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateSummary();
@@ -74,18 +72,7 @@ public sealed partial class SettingsLibraryPage : UserControl
     private void OnLibraryIndexChanged(object? sender, EventArgs e) =>
         DispatcherQueue.TryEnqueue(UpdateSummary);
 
-    private void OnHiddenItemsChanged(object? sender, EventArgs e) =>
-        DispatcherQueue.TryEnqueue(UpdateUnhideAll);
-
     private void UpdateSummary() => LibraryLocationsExpander.Description = viewModel.LibrarySummary;
-
-    private void UpdateUnhideAll() => UnhideAllCard.Visibility = LibraryHiddenStore.Paths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-    private void OnUnhideAllClick(object sender, RoutedEventArgs e)
-    {
-        viewModel.UnhideFiles(LibraryHiddenStore.Paths);
-        UpdateUnhideAll();
-    }
 
     internal void SyncFromState()
     {
@@ -93,16 +80,7 @@ public sealed partial class SettingsLibraryPage : UserControl
         try
         {
             UpdateSummary();
-            UpdateUnhideAll();
-            AmmSection.Visibility = ShellContextMenuRegistrar.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
-            InternetArtistArtToggle.IsOn = Preferences.InternetArtistArt;
-            CacheArtistArtToggle.IsOn = Preferences.CacheArtistArt;
-            AnimatedArtToggle.IsOn = Preferences.AnimatedArt;
-            CacheAlbumArtToggle.IsOn = Preferences.CacheAlbumArt;
-            CacheVideoThumbnailsToggle.IsOn = Preferences.CacheVideoThumbnails;
-            ArtistInfoToggle.IsOn = Preferences.ArtistInfo;
-            AlbumInfoToggle.IsOn = Preferences.AlbumInfo;
-            SimilarArtistsToggle.IsOn = Preferences.SimilarArtists;
+            AmmContextMenuExpander.Visibility = ShellContextMenuRegistrar.IsAmmInstalled() ? Visibility.Visible : Visibility.Collapsed;
             ComboBoxTagHelper.SelectByTag(CdRipFormatCombo, Preferences.CdRipFormat, selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(CdRipBitrateCombo, Preferences.CdRipBitrate.ToString(CultureInfo.InvariantCulture), selectFirstWhenMissing: true);
             UpdateCdRipBitrateEnabled();
@@ -135,73 +113,4 @@ public sealed partial class SettingsLibraryPage : UserControl
         CdRipBitrateCombo.IsEnabled = !lossless;
         CdRipBitrateCard.Opacity = lossless ? 0.5 : 1;
     }
-
-    private void OnInternetArtistArtToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.InternetArtistArt = InternetArtistArtToggle.IsOn;
-    }
-
-    private void OnArtistInfoToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.ArtistInfo = ArtistInfoToggle.IsOn;
-    }
-
-    private void OnAlbumInfoToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.AlbumInfo = AlbumInfoToggle.IsOn;
-    }
-
-    private void OnSimilarArtistsToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.SimilarArtists = SimilarArtistsToggle.IsOn;
-    }
-
-    private void OnCacheArtistArtToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.CacheArtistArt = CacheArtistArtToggle.IsOn;
-    }
-
-    private void OnAnimatedArtToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.AnimatedArt = AnimatedArtToggle.IsOn;
-    }
-
-    private void OnClearArtistArtCacheClick(object sender, RoutedEventArgs e)
-    {
-        ArtworkCache.ClearArtists();
-        ArtistCardArtwork.ClearMemory();
-        Preferences.NotifyInternetArtistArtChanged();
-    }
-
-    private void OnCacheAlbumArtToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.CacheAlbumArt = CacheAlbumArtToggle.IsOn;
-        StreamingLibraryStore.SettingsChanged();
-    }
-
-    private void OnClearAlbumArtCacheClick(object sender, RoutedEventArgs e)
-    {
-        ArtworkCache.ClearAlbums();
-        AlbumCardArtwork.ClearMemory();
-    }
-
-    private void OnCacheVideoThumbnailsToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.CacheVideoThumbnails = CacheVideoThumbnailsToggle.IsOn;
-    }
-
-    private void OnClearVideoThumbnailsCacheClick(object sender, RoutedEventArgs e)
-    {
-        ArtworkCache.ClearVideoThumbnails();
-        VideoThumbnailArtwork.ClearMemory();
-    }
-
 }

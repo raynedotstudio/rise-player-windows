@@ -12,7 +12,8 @@ namespace Rise.App.Player;
 /// <param name="Element">Its card on the page; null for the row that says nothing was found.</param>
 /// <param name="Expanders">The expanders it is inside, outermost first.</param>
 /// <param name="Glyph">Its icon, or that of what it is in.</param>
-internal sealed record SettingsSearchResult(string Title, string Path, SettingsPage Page, FrameworkElement? Element, IReadOnlyList<SettingsExpander> Expanders, string Glyph, FontFamily Font)
+/// <param name="Group">The group whose dialog it is in; null for one that is on the page itself.</param>
+internal sealed record SettingsSearchResult(string Title, string Path, SettingsPage Page, FrameworkElement? Element, IReadOnlyList<SettingsExpander> Expanders, string Glyph, FontFamily Font, SettingsGroup? Group = null)
 {
     public Visibility PathVisibility => (Path.Length > 0).ToVisibility();
 
@@ -31,12 +32,14 @@ internal sealed class SettingsSearchIndex
     private readonly Style? headingStyle = Application.Current.Resources["SettingsSectionHeaderStyle"] as Style;
     private string heading = "";
     private string pageGlyph = "";
+    private SettingsGroup? pageGroup;
     private readonly FontFamily symbols = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"];
 
-    internal void AddPage(SettingsPage page, string name, string glyph, UserControl content)
+    internal void AddPage(SettingsPage page, string name, string glyph, UserControl content, SettingsGroup? group = null)
     {
         heading = "";
         pageGlyph = glyph;
+        pageGroup = group;
         Visit(content.Content, page, name, []);
     }
 
@@ -86,7 +89,7 @@ internal sealed class SettingsSearchIndex
         var (glyph, font) = expanders.Reverse().Prepend(element).Select(IconOf).FirstOrDefault(icon => icon is { Glyph.Length: > 0 }) is { } icon
             ? (icon.Glyph, icon.FontFamily)
             : (pageGlyph, symbols);
-        settings.Add(new SettingsSearchResult(title, string.Join(" › ", path), page, element, expanders, glyph, font));
+        settings.Add(new SettingsSearchResult(title, string.Join(" › ", path), page, element, expanders, glyph, font, pageGroup));
         entries.Add(new SettingsSearchEntry(title, $"{TextOf(description)} {string.Join(' ', Choices(content))}", string.Join(' ', path)));
     }
 

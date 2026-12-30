@@ -1,0 +1,28 @@
+<UserControl x:Class="Rise.App.Player.SettingsOnlineInfoGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="2">
+            <controls:SettingsCard x:Uid="Settings_InternetArtistArt">
+                <ToggleSwitch x:Name="InternetArtistArtToggle" Toggled="OnInternetArtistArtToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_AnimatedArt">
+                <ToggleSwitch x:Name="AnimatedArtToggle" x:FieldModifier="internal" Toggled="OnAnimatedArtToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ArtistInfo">
+                <ToggleSwitch x:Name="ArtistInfoToggle" x:FieldModifier="internal" Toggled="OnArtistInfoToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_AlbumInfo">
+                <ToggleSwitch x:Name="AlbumInfoToggle" x:FieldModifier="internal" Toggled="OnAlbumInfoToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SimilarArtists">
+                <ToggleSwitch x:Name="SimilarArtistsToggle" x:FieldModifier="internal" Toggled="OnSimilarArtistsToggled" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

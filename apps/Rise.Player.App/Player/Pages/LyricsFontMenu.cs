@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using JPSoftworks.DesktopToolkit.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -21,7 +22,7 @@ internal static class LyricsFontMenu
 
     internal static MenuFlyout Create()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new SearchableMenuFlyout();
         var fontMenu = new MenuFlyoutSubItem { Text = Strings.Get("Lyrics_Font_Family.Text") };
         var sizeMenu = new MenuFlyoutSubItem { Text = Strings.Get("Lyrics_Font_Size.Text") };
         var weightMenu = new MenuFlyoutSubItem { Text = Strings.Get("Lyrics_Font_Weight.Text") };
@@ -66,6 +67,7 @@ internal static class LyricsFontMenu
                 JsonSerializer.SerializeToElement(new FamilyPayload(family), AppJsonContext.Default.FamilyPayload));
             PopulateFontsMenu(fontMenu, fontInfo, family);
             PopulateWeightsMenu(weightMenu, fontInfo, weight);
+            flyout.Refresh();
         };
 
         flyout.Items.Add(fontMenu);

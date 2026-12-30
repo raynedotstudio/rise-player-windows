@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -53,7 +54,7 @@ public sealed partial class CustomiseControlsDialog : ContentDialog
     private (TransportSection Section, int Index)? droppedAt;
     private bool isRefreshing;
 
-    internal CustomiseControlsDialog(PlayerViewModel viewModel)
+    internal CustomiseControlsDialog(PlayerViewModel viewModel, Func<Task> reset)
     {
         this.viewModel = viewModel;
         TabItems =
@@ -68,6 +69,11 @@ public sealed partial class CustomiseControlsDialog : ContentDialog
 
         var title = Strings.Get("Settings_CustomiseControls.Header");
         TitleText.Text = title;
+        ResetPrompt.Attach(ResetButton, title, async () =>
+        {
+            HideUndo();
+            await reset();
+        });
         AutomationProperties.SetName(this, title);
         SetName(CloseButton, Strings.Get("Common_Close"));
         SetName(MenuButton, LabelOf(TransportSection.Overflow));

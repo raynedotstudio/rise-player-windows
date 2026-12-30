@@ -89,6 +89,10 @@ internal static partial class ShortcutKeys
     /// <summary>The key and its modifiers in the user's words, as menus show them.</summary>
     internal static string TextOf(string keys) => string.Join("+", keys.Split('+').Select(PartText));
 
+    /// <summary>What to put on each keycap: the user's words, or the name of a key that the keycap has a symbol for.</summary>
+    internal static IReadOnlyList<string> CapsOf(string keys) => keys.Split('+')
+        .Select(name => name is "Left" or "Right" or "Up" or "Down" or "Shift" or "Backspace" ? name : PartText(name)).ToArray();
+
     private static string PartText(string name) => name switch
     {
         "Left" => "←",

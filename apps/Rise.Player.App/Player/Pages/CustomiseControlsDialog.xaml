@@ -30,16 +30,20 @@
         </Grid.KeyboardAccelerators>
         <Border x:Name="ScrolledAway" Grid.RowSpan="4" IsHitTestVisible="False" />
 
-        <Grid Margin="4,0,0,12" ColumnSpacing="12">
+        <Grid Margin="4,0,0,12" ColumnSpacing="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock x:Name="TitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Uid="Settings_CustomiseControlsDialogHint" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
-            <Button x:Name="CloseButton" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
+            <Button x:Name="ResetButton" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}">
+                <FontIcon Glyph="&#xE777;" FontSize="14" />
+            </Button>
+            <Button x:Name="CloseButton" Grid.Column="2" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
                 <FontIcon Glyph="&#xE8BB;" FontSize="13" />
             </Button>
         </Grid>

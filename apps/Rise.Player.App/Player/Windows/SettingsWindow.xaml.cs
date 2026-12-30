@@ -16,6 +16,8 @@ public sealed partial class SettingsWindow : Window
     public SettingsWindow(Func<IntPtr, PlayerViewModel> createViewModel, Action<ElementTheme> onThemeChanged)
     {
         InitializeComponent();
+        // A window cannot take its title from the resources by itself.
+        Title = Strings.Get("Settings_Title.Text");
         WindowBackdropService.Apply(this, WindowBackground);
 
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);

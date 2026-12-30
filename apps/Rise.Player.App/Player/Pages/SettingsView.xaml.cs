@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Controls;
@@ -27,11 +28,12 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsGeneralPage? generalPage;
     private SettingsStreamingPage? streamingPage;
     private SettingsPlaybackPage? playbackPage;
-    private SettingsTextPage? textPage;
-    private SettingsPersonalisePage? personalisePage;
+    private SettingsAppearancePage? appearancePage;
     private SettingsLibraryPage? libraryPage;
     private SettingsExtensionsPage? extensionsPage;
     private SettingsAboutPage? aboutPage;
+    // The settings that open in dialogs. They are kept, as the pages are.
+    private readonly Dictionary<SettingsGroup, UserControl> groups = [];
     private readonly StackPanel shownParts = new() { Spacing = 24 };
     private bool isReady;
 
@@ -75,9 +77,6 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsStreamingPage StreamingPage => streamingPage ??= Ready(
         new SettingsStreamingPage { Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
 
-    private SettingsTextPage TextPage => textPage ??= Ready(
-        new SettingsTextPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
-
     private SettingsPlaybackPage PlaybackPage => playbackPage ??= Ready(
         new SettingsPlaybackPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
         page =>
@@ -89,22 +88,62 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsLibraryPage LibraryPage => libraryPage ??= Ready(
         new SettingsLibraryPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
 
-    private SettingsPersonalisePage PersonalisePage
+    private SettingsAppearancePage AppearancePage
     {
         get
         {
-            if (personalisePage is not null) return personalisePage;
-            personalisePage = Ready(
-                new SettingsPersonalisePage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
-                page =>
-                {
-                    page.SyncFromState();
-                    page.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
-                });
-            personalisePage.ThemeChanged += onThemeChanged;
-            return personalisePage;
+            if (appearancePage is not null) return appearancePage;
+            appearancePage = Ready(
+                new SettingsAppearancePage { ViewModel = ViewModel, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+            appearancePage.ThemeChanged += onThemeChanged;
+            return appearancePage;
         }
     }
+
+    private UserControl PartOf(SettingsGroup group)
+    {
+        if (groups.TryGetValue(group, out var part)) return part;
+        part = group switch
+        {
+            SettingsGroup.Notifications => new SettingsNotificationsGroup { Preferences = preferences },
+            SettingsGroup.Colours => new SettingsColoursGroup(),
+            SettingsGroup.LibraryLook => new SettingsLibraryLookGroup(),
+            SettingsGroup.Sidebar => new SettingsSidebarGroup { Preferences = preferences },
+            SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = ViewModel, Settings = settings, Preferences = preferences },
+            SettingsGroup.PopOut => new SettingsPopOutGroup(),
+            SettingsGroup.Lyrics => new SettingsLyricsGroup(),
+            SettingsGroup.Behaviour => new SettingsBehaviourGroup { ViewModel = ViewModel },
+            SettingsGroup.Video => new SettingsVideoGroup { Settings = settings, Preferences = preferences },
+            SettingsGroup.OnlineInfo => new SettingsOnlineInfoGroup { Preferences = preferences },
+            SettingsGroup.Storage => new SettingsStorageGroup { ViewModel = ViewModel, Preferences = preferences },
+            _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
+        };
+        (part as ISettingsPart)?.SyncFromState();
+        return groups[group] = part;
+    }
+
+    /// <summary>Opens a group of settings over the page.</summary>
+    /// <param name="target">A setting in it to go to.</param>
+    internal void OpenGroup(SettingsGroup group, FrameworkElement? target = null) => _ = ErrorDialog.Guard(XamlRoot, async () =>
+    {
+        Task Reset() => ResetAsync(SettingsArea.Of(group));
+        ContentDialog dialog;
+        switch (group)
+        {
+            case SettingsGroup.Controls: dialog = new CustomiseControlsDialog(ViewModel, Reset); break;
+            case SettingsGroup.Subtitles: dialog = new SubtitlesDialog(settings, Reset); break;
+            case SettingsGroup.Shortcuts: dialog = new ShortcutsDialog(Reset); break;
+            default:
+                var place = SettingsGroupPlace.All.First(place => place.Group == group);
+                var part = PartOf(group);
+                // Some of them can also be changed from the player's menus.
+                (part as ISettingsPart)?.SyncFromState();
+                dialog = new SettingsGroupDialog(place.Title, place.Hint, part, Reset, target);
+                break;
+        }
+        dialog.XamlRoot = XamlRoot;
+        await dialog.ShowInAppThemeAsync();
+    });
 
     private SettingsExtensionsPage ExtensionsPage => extensionsPage ??= new SettingsExtensionsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = ViewModel };
 
@@ -131,21 +170,16 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         generalPage?.SyncFromState();
         streamingPage?.SyncFromState();
-        textPage?.SyncFromState();
         playbackPage?.SyncFromState();
-        personalisePage?.SyncFromState();
+        appearancePage?.SyncFromState();
         libraryPage?.SyncFromState();
-    }
-
-    private void RefreshExtensionList()
-    {
-        UpdateComponentStates();
-        textPage?.RefreshLyricsExtensionState();
+        foreach (var part in groups.Values.OfType<ISettingsPart>()) part.SyncFromState();
     }
 
     private void OnExtensionsReloaded()
     {
-        RefreshExtensionList();
+        playbackPage?.ApplyComponentStates(IsEqualiserReady);
+        foreach (var part in groups.Values.OfType<ISettingsPart>()) part.SyncFromState();
         libraryPage?.SyncFromState();
         extensionsPage?.Refresh();
     }
@@ -167,8 +201,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // Opens the Library segment with the CD ripping options expander expanded.
     public void ShowCdRippingOptions() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandCdRipping());
 
-    // Opens the lyrics section, which is the second half of the Playback tab.
-    public void ShowLyricsSettings() => OpenAt(SettingsPage.Playback, () => BringIntoView(TextPage, ratio: 0));
+    public void ShowLyricsSettings() => OpenAt(SettingsPage.Appearance, () => OpenGroup(SettingsGroup.Lyrics));
 
     // The tabs go back to the first one when their template is applied, so on settings that have only just been made that
     // has to happen before a tab is chosen, and it can only happen once they are on the page.
@@ -210,7 +243,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         shownParts.Children.Clear();
         foreach (var part in PartsOf(page)) shownParts.Children.Add(part);
         // Its list is read afresh each time it is shown.
-        if (page == SettingsPage.General) ExtensionsPage.Refresh();
+        if (page == SettingsPage.Extensions) ExtensionsPage.Refresh();
         SettingsFrame.Content = shownParts;
         SettingsScroll.ChangeView(null, 0, null, disableAnimation: true);
         SlidePageUp(shownParts);
@@ -221,12 +254,18 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // What a tab holds, from the top down.
     private UserControl[] PartsOf(SettingsPage page) => page switch
     {
-        SettingsPage.General => [GeneralPage, ExtensionsPage],
-        SettingsPage.Personalise => [PersonalisePage],
-        SettingsPage.Library => [LibraryPage, StreamingPage],
-        SettingsPage.Playback => [PlaybackPage, TextPage],
-        _ => [AboutPage],
+        SettingsPage.General => [GeneralPage, ResetPart(page)],
+        SettingsPage.Appearance => [AppearancePage, ResetPart(page)],
+        SettingsPage.Playback => [PlaybackPage, ResetPart(page)],
+        SettingsPage.Library => [LibraryPage, StreamingPage, ResetPart(page)],
+        SettingsPage.Extensions => [ExtensionsPage],
+        _ => [AboutPage, ResetPart(page)],
     };
+
+    private readonly Dictionary<SettingsPage, SettingsResetPart> resetParts = [];
+
+    private SettingsResetPart ResetPart(SettingsPage page) => resetParts.TryGetValue(page, out var part) ? part
+        : resetParts[page] = new SettingsResetPart(page, segments.First(segment => segment.Page == page).Label, ResetAsync);
 
     // Fades the page in while sliding it up from slightly below its final position.
     private static void SlidePageUp(UIElement page)
@@ -256,9 +295,10 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private readonly SettingsSegment[] segments =
     {
         new(SettingsPage.General, "\uE713", "Settings_Segment_General.Content"),
-        new(SettingsPage.Personalise, "\uE771", "Settings_Segment_Personalise.Content"),
-        new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
+        new(SettingsPage.Appearance, "\uE771", "Settings_Segment_Appearance.Content"),
         new(SettingsPage.Playback, "\uE768", "Settings_Segment_Playback.Content"),
+        new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
+        new(SettingsPage.Extensions, "\uEA86", "Settings_Segment_Extensions.Content"),
         new(SettingsPage.About, "\uE946", "Settings_AboutCommand.Label"),
     };
 
@@ -343,6 +383,8 @@ public sealed partial class SettingsView : UserControl, IHubPage
         foreach (var segment in segments)
         {
             foreach (var part in PartsOf(segment.Page)) index.AddPage(segment.Page, segment.Label, segment.Glyph, part);
+            foreach (var place in SettingsGroupPlace.All.Where(place => place.Page == segment.Page))
+                index.AddPage(segment.Page, $"{segment.Label} › {place.Title}", place.Glyph, PartOf(place.Group), place.Group);
         }
         return index;
     }
@@ -377,6 +419,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         SelectSegment(setting.Page);
         ShowPage(setting.Page);
+        if (setting.Group is { } group)
+        {
+            OpenGroup(group, setting.Element);
+            return;
+        }
         foreach (var expander in setting.Expanders) expander.IsExpanded = true;
         if (setting.Element is SettingsExpander own) own.IsExpanded = true;
 
@@ -404,13 +451,16 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // Kept so the timer is not collected before it ticks, and so a newer search replaces an older one.
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? searchTimer;
 
-    private void PickOut(FrameworkElement setting)
+    private static Microsoft.UI.Dispatching.DispatcherQueueTimer? pickOutTimer;
+
+    // Outlines a setting for a moment.
+    internal static void PickOut(FrameworkElement setting)
     {
         if (setting is not Control card) return;
         card.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         card.BorderThickness = new Thickness(2);
-        var done = DispatcherQueue.CreateTimer();
-        searchTimer = done;
+        var done = card.DispatcherQueue.CreateTimer();
+        pickOutTimer = done;
         done.Interval = TimeSpan.FromSeconds(1.8);
         done.IsRepeating = false;
         done.Tick += (_, _) =>
@@ -421,44 +471,10 @@ public sealed partial class SettingsView : UserControl, IHubPage
         done.Start();
     }
 
-    private void OnResetSettingsClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, ConfirmResetAsync);
-
-    private async Task ConfirmResetAsync()
+    internal async Task ResetAsync(SettingsArea area)
     {
-        var confirm = new ContentDialog
-        {
-            Title = Strings.Get("Settings_ResetConfirm.Title"),
-            Content = Strings.Get("Settings_ResetConfirm.Content"),
-            PrimaryButtonText = Strings.Get("Settings_ResetConfirm.PrimaryButtonText"),
-            CloseButtonText = Strings.Get("Settings_ResetConfirm.CloseButtonText"),
-            DefaultButton = ContentDialogButton.Close,
-            Background = (Brush)Application.Current.Resources["AcrylicBackgroundFillColorDefaultBrush"],
-            XamlRoot = XamlRoot
-        };
-        if (await confirm.ShowInAppThemeAsync() != ContentDialogResult.Primary)
-            return;
-
-        ViewModel.Run(ResetAsync);
-    }
-
-    private async Task ResetAsync()
-    {
-        settings.ResetAppearance();
-
-        await ViewModel.ChangeVisualisationCommand.ExecuteAsync(AudioVisualisation.AlbumArt.ToString());
-        ViewModel.VisualiserMode = false;
-        await TextPage.ResetLyricsFromDefaultsAsync();
-        if (!ViewModel.IsPitchPreserved)
-            ViewModel.TogglePreservePitchCommand.Execute(null);
-        ViewModel.SelectSoundProfileCommand.Execute(SoundProfile.Flat.ToString());
-
+        await settings.ResetAsync(area);
+        if (area.HasLyrics) await ((SettingsLyricsGroup)PartOf(SettingsGroup.Lyrics)).ResetLyricsFromDefaultsAsync();
         SyncAllFromState();
-    }
-
-    private void UpdateComponentStates()
-    {
-        playbackPage?.ApplyComponentStates(IsEqualiserReady);
-        personalisePage?.ApplyComponentStates(ViewModel.VisualiserExtensionLoaded);
     }
 }

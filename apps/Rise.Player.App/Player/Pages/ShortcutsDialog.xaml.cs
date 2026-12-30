@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
+using JPSoftworks.DesktopToolkit.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -37,7 +39,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
     private string? takenKey;
     private bool isRefreshing;
 
-    public ShortcutsDialog()
+    internal ShortcutsDialog(Func<Task> reset)
     {
         rows = ShortcutStore.All.ToDictionary(shortcut => shortcut.Id, ShortcutRow.For);
         TabItems = [.. ShortcutStore.All.GroupBy(shortcut => shortcut.Group).Select(items => new ShortcutsTabItem(items.Key, Strings.Get($"Shortcuts_Group_{items.Key}"), items.Count()))];
@@ -47,6 +49,12 @@ public sealed partial class ShortcutsDialog : ContentDialog
 
         var title = Strings.Get("Settings_Shortcuts.Header");
         TitleText.Text = title;
+        ResetPrompt.Attach(ResetButton, title, async () =>
+        {
+            StopWaiting();
+            HideNotice();
+            await reset();
+        });
         AutomationProperties.SetName(this, title);
         var close = Strings.Get("Common_Close");
         AutomationProperties.SetName(CloseButton, close);
@@ -189,7 +197,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
     private const double KeyGap = 4;
 
     /// <summary>A key in the picture. One without a name cannot be a shortcut; Ctrl, Alt and Shift have their own.</summary>
-    private sealed record KeyCap(string? Name, string? Modifier, string Label, Border Border, ToggleButton Button, Rectangle Line);
+    private sealed record KeyCap(string? Name, string? Modifier, string Label, KeyVisual Face, ToggleButton Button, Rectangle Line);
 
     private bool ctrl, alt, shift;
 
@@ -208,23 +216,38 @@ public sealed partial class ShortcutsDialog : ContentDialog
         var line = 0;
         void Key(string? name, double width = 1, string? modifier = null, string label = "")
         {
-            var button = new ToggleButton { Style = (Style)Resources["KeyButtonStyle"], IsEnabled = name is not null || modifier is not null };
+            var isUsable = name is not null || modifier is not null;
             var text = name is not null ? ShortcutKeys.TextOf(name) : label;
-            button.Content = new TextBlock { Text = text, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+            // The keycap is only the picture; the button over it is what is pointed at, chosen and read out.
+            var face = new KeyVisual
+            {
+                Content = name is not null ? ShortcutKeys.CapsOf(name)[0] : modifier == "Shift" ? modifier : label,
+                RenderKeyAsGlyph = true,
+                IsEnabled = isUsable,
+                IsHitTestVisible = false,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(2),
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+            };
+            AutomationProperties.SetAccessibilityView(face, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            var button = new ToggleButton { Style = (Style)Resources["KeyButtonStyle"], IsEnabled = isUsable };
             var mark = new Rectangle { Style = (Style)Resources["KeyLineStyle"], Visibility = Visibility.Collapsed };
-            var border = new Border
+            var key = new Grid
             {
                 Width = width * (KeyWidth + KeyGap) - KeyGap,
                 Height = KeyHeight,
-                Child = new Grid { Children = { button, mark } },
+                Children = { face, button, mark },
             };
-            Canvas.SetLeft(border, x);
-            Canvas.SetTop(border, line * (KeyHeight + KeyGap));
+            Canvas.SetLeft(key, x);
+            Canvas.SetTop(key, line * (KeyHeight + KeyGap));
             x += width * (KeyWidth + KeyGap);
-            var cap = new KeyCap(name, modifier, text, border, button, mark);
+            var cap = new KeyCap(name, modifier, text, face, button, mark);
             button.Click += (_, _) => OnCapClick(cap);
             caps.Add(cap);
-            Keyboard.Children.Add(border);
+            Keyboard.Children.Add(key);
         }
         void NextLine() => (x, line) = (0, line + 1);
         void Letters(int row)
@@ -253,7 +276,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
         Key("Up");
         NextLine();
         Held("Ctrl", 1.5);
-        Key(null, label: "Win");
+        Key(null, label: "Windows");
         Held("Alt", 1.5);
         Key("Space", 6);
         Held("Alt", 1);
@@ -278,7 +301,7 @@ public sealed partial class ShortcutsDialog : ContentDialog
             if (cap.Modifier is { } modifier)
             {
                 cap.Button.IsChecked = modifier switch { "Ctrl" => ctrl, "Alt" => alt, _ => shift };
-                cap.Border.Style = (Style)Resources["KeyStyle"];
+                ShowFace(cap, cap.Button.IsChecked == true, isUsed: false);
                 SetName(cap.Button, cap.Label);
                 continue;
             }
@@ -286,12 +309,15 @@ public sealed partial class ShortcutsDialog : ContentDialog
             var use = keys is null ? null : ShortcutStore.With(keys);
             var does = keys is null ? null : ShortcutStore.ExtensionWith(keys) ?? (use is null ? null : rows[use.Id].Label);
             cap.Button.IsChecked = use is not null && use.Id == selected;
-            cap.Border.Style = (Style)Resources[does is null ? "KeyStyle" : "UsedKeyStyle"];
-            cap.Line.Visibility = (does is not null).ToVisibility();
+            ShowFace(cap, cap.Button.IsChecked == true, does is not null);
+            cap.Line.Visibility = (does is not null && cap.Button.IsChecked != true).ToVisibility();
             SetName(cap.Button, keys is null ? cap.Label : does is null ? ShortcutKeys.TextOf(keys) : $"{ShortcutKeys.TextOf(keys)}: {does}");
         }
         ShowKeyboardTitle();
     }
+
+    private void ShowFace(KeyCap cap, bool isChosen, bool isUsed) =>
+        cap.Face.Style = (Style)Resources[isChosen ? "AccentKeyVisualStyle" : isUsed ? "UsedKeyStyle" : "KeyStyle"];
 
     private static void SetName(FrameworkElement element, string name)
     {

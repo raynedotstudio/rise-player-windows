@@ -121,13 +121,13 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public bool NoticeAtBottom
     {
         get => Bool(SettingKey.PlayerNoticeAtBottom);
-        set { Write(SettingKey.PlayerNoticeAtBottom, value); NoticePositionChanged?.Invoke(value); }
+        set => Write(SettingKey.PlayerNoticeAtBottom, value);
     }
 
     public bool InternetArtistArt
     {
         get => Bool(SettingKey.InternetArtistArt);
-        set { Write(SettingKey.InternetArtistArt, value); NotifyInternetArtistArtChanged(); }
+        set => Write(SettingKey.InternetArtistArt, value);
     }
 
     public void NotifyInternetArtistArtChanged() => InternetArtistArtChanged?.Invoke();
@@ -135,21 +135,21 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public ElementTheme Theme
     {
         get => Choice<ElementTheme>(SettingKey.AppTheme);
-        set { Write(SettingKey.AppTheme, value.ToString()); AppThemeChanged?.Invoke(value); }
+        set => Write(SettingKey.AppTheme, value.ToString());
     }
 
     // When on, artist and album pages switch the whole app theme to match their artwork colour, instead of only recolouring the page.
     public bool AdaptiveAppTheme
     {
         get => Bool(SettingKey.PlayerAdaptiveAppTheme);
-        set { Write(SettingKey.PlayerAdaptiveAppTheme, value); AdaptiveAppThemeChanged?.Invoke(value); }
+        set => Write(SettingKey.PlayerAdaptiveAppTheme, value);
     }
 
     // One of the names above, or a colour.
     public string AccentColour
     {
         get => Text(SettingKey.PlayerAccentColour);
-        set { Write(SettingKey.PlayerAccentColour, value); AccentColourChanged?.Invoke(AccentColour); }
+        set => Write(SettingKey.PlayerAccentColour, value);
     }
 
     public int WindowGlazeOpacity
@@ -161,13 +161,13 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public string HubMaterial
     {
         get => Text(SettingKey.HubMaterial);
-        set { Write(SettingKey.HubMaterial, value); HubMaterialChanged?.Invoke(value); }
+        set => Write(SettingKey.HubMaterial, value);
     }
 
     public int AcrylicOpacity
     {
         get => Int(SettingKey.HubAcrylicOpacity);
-        set { Write(SettingKey.HubAcrylicOpacity, value); AcrylicOpacityChanged?.Invoke(AcrylicOpacity); }
+        set => Write(SettingKey.HubAcrylicOpacity, value);
     }
 
     // The core sees to it that every tab is there once.
@@ -304,7 +304,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public List<SidebarSection> SidebarLayout
     {
         get => Player.SidebarLayout.Read(Text(SettingKey.PlayerSidebarLayout));
-        set { Write(SettingKey.PlayerSidebarLayout, Player.SidebarLayout.Format(value)); SidebarLayoutChanged?.Invoke(); }
+        set => Write(SettingKey.PlayerSidebarLayout, Player.SidebarLayout.Format(value));
     }
 
     // Until the user first saves the list, it is the system's own music and video folders.
@@ -387,7 +387,23 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     {
         Try(change);
         Instance.Changed?.Invoke(key);
-        if (key == SettingKey.HubWindowGlazeOpacity) Instance.WindowGlazeChanged?.Invoke();
+        Instance.Tell(key);
+    }
+
+    private void Tell(string key)
+    {
+        switch (key)
+        {
+            case SettingKey.PlayerNoticeAtBottom: NoticePositionChanged?.Invoke(NoticeAtBottom); break;
+            case SettingKey.PlayerSidebarLayout: SidebarLayoutChanged?.Invoke(); break;
+            case SettingKey.InternetArtistArt: NotifyInternetArtistArtChanged(); break;
+            case SettingKey.HubWindowGlazeOpacity: WindowGlazeChanged?.Invoke(); break;
+            case SettingKey.HubMaterial: HubMaterialChanged?.Invoke(HubMaterial); break;
+            case SettingKey.HubAcrylicOpacity: AcrylicOpacityChanged?.Invoke(AcrylicOpacity); break;
+            case SettingKey.PlayerAccentColour: AccentColourChanged?.Invoke(AccentColour); break;
+            case SettingKey.PlayerAdaptiveAppTheme: AdaptiveAppThemeChanged?.Invoke(AdaptiveAppTheme); break;
+            case SettingKey.AppTheme: AppThemeChanged?.Invoke(Theme); break;
+        }
     }
 
     private static void LogFailure(Exception ex) => AppLog.Append(LogFile, ex.ToString());

@@ -263,7 +263,7 @@ public sealed partial class ExploreViewModel : ObservableObject
         ExploreTab.ListenNow => "\uE734",
         ExploreTab.New => "\uF0E2",
         ExploreTab.Radio => "\uEC05",
-        ExploreTab.Charts => "\uE9D2",
+        ExploreTab.Concerts => "\uE787",
         _ => "\uE80F"
     };
 }

@@ -12,7 +12,7 @@
         <DataTemplate x:Key="SearchSongRowTemplate" x:DataType="local:LibraryHubEntry">
             <local:SongRowControl Entry="{x:Bind}" ShowArt="True" />
         </DataTemplate>
-        </UserControl.Resources>
+    </UserControl.Resources>
 
     <Grid RowSpacing="16" Margin="0,8,0,0">
         <Grid.RowDefinitions>
@@ -26,6 +26,7 @@
             x:Name="SearchBox"
             Grid.Row="0"
             x:Uid="Search_Box"
+            Style="{StaticResource PillSearchBoxStyle}"
             QueryIcon="Find"
             TextChanged="OnSearchTextChanged"
             QuerySubmitted="OnSearchQuerySubmitted"

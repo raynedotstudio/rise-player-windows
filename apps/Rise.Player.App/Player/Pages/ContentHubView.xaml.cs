@@ -757,6 +757,7 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "search":
                 ShowHubPage(ref hubSearchPage, CreateSearchPage);
+                hubSearchPage?.FocusSearch();
                 break;
             case "explore":
                 ShowHubPage(ref hubExplorePage, CreateExplorePage);

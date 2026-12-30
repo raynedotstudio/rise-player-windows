@@ -5,31 +5,27 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
     <StackPanel x:Name="AboutSection" Spacing="2" HorizontalAlignment="Stretch">
-        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionAbout" />
+        <Border Margin="0,12,0,0" Padding="16,12" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="16" ColumnDefinitions="Auto,*,Auto">
+                <Image Width="48" Height="48" AutomationProperties.AccessibilityView="Raw">
+                    <Image.Source>
+                        <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="48" />
+                    </Image.Source>
+                </Image>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="AppName" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="VersionText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Uid="About_CopyButton" Click="OnCopyDetailsClick" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}">
+                        <FontIcon x:Name="CopyIcon" Glyph="&#xE8C8;" FontSize="14" />
+                    </Button>
+                    <Button x:Uid="About_WhatsNew" Click="OnWhatsNewClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
 
-        <Grid ColumnSpacing="16" Margin="0,4,0,16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Image Width="48" Height="48" AutomationProperties.AccessibilityView="Raw">
-                <Image.Source>
-                    <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="48" />
-                </Image.Source>
-            </Image>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock x:Name="AppName" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="VersionText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Uid="About_CopyButton" Click="OnCopyDetailsClick" Padding="8,7">
-                    <FontIcon x:Name="CopyIcon" Glyph="&#xE8C8;" FontSize="16" />
-                </Button>
-                <Button x:Uid="About_WhatsNew" Click="OnWhatsNewClick" />
-            </StackPanel>
-        </Grid>
-
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="About_SectionLinks" />
         <controls:SettingsCard x:Name="FeedbackCard" x:Uid="About_Feedback" IsClickEnabled="True" Click="OnFeedbackClick">
             <controls:SettingsCard.HeaderIcon>
                 <FontIcon Glyph="&#xED15;" />

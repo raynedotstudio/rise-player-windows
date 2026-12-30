@@ -9,7 +9,7 @@ using Windows.System;
 
 namespace Rise.App.Player;
 
-/// <summary>Settings about the app as a whole: how it starts, its notifications, and what it remembers.</summary>
+/// <summary>Settings about the app as a whole: how it starts, its window, and what it remembers.</summary>
 public sealed partial class SettingsGeneralPage : UserControl
 {
     private bool initializing;
@@ -17,7 +17,6 @@ public sealed partial class SettingsGeneralPage : UserControl
     public SettingsGeneralPage()
     {
         InitializeComponent();
-        SizeChanged += (_, e) => ResponsiveWidth.SetMinimum(NoticeTimeoutBox, 180, e.NewSize.Width);
     }
 
     public PlayerViewModel ViewModel { get; set; } = null!;
@@ -34,8 +33,6 @@ public sealed partial class SettingsGeneralPage : UserControl
             StartInContentHubToggle.IsOn = Preferences.StartInContentHub;
             // Shows what was picked for this PC when nothing has been chosen.
             ComboBoxTagHelper.SelectByTag(PerformanceCombo, PerformancePlan.Current.Name, selectFirstWhenMissing: true);
-            NoticePositionCard.IsAtBottom = Preferences.NoticeAtBottom;
-            NoticeTimeoutBox.Value = Preferences.NoticeTimeoutSeconds;
             ShowRecentToggle.IsOn = Preferences.ShowRecentMedia;
             PositionHistoryToggle.IsOn = Preferences.PlaybackPositionHistory;
             AutoResumeToggle.IsOn = ResumeStore.AutoResume;
@@ -57,18 +54,6 @@ public sealed partial class SettingsGeneralPage : UserControl
     {
         if (initializing || PerformanceCombo.SelectedItem is not ComboBoxItem { Tag: string choice }) return;
         PlayerSettingsStore.Instance.Put(SettingKey.AppPerformance, choice);
-    }
-
-    private void OnNoticePositionChanged(object sender, EventArgs e)
-    {
-        if (initializing) return;
-        Preferences.NoticeAtBottom = NoticePositionCard.IsAtBottom;
-    }
-
-    private void OnNoticeTimeoutChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-    {
-        if (initializing || double.IsNaN(args.NewValue)) return;
-        Preferences.NoticeTimeoutSeconds = (int)Math.Round(args.NewValue);
     }
 
     private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e) =>

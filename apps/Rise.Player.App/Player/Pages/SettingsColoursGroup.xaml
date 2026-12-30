@@ -1,0 +1,60 @@
+<UserControl x:Class="Rise.App.Player.SettingsColoursGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xE790;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Colour" />
+            <controls:SettingsCard x:Uid="Settings_Tint">
+                <ToggleSwitch x:Name="TintToggle" playerctl:Setting.Key="Look.Tint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_TintColour" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.TintColour">
+                    <ComboBoxItem x:Uid="Settings_TintColour_Soft" Tag="Soft" />
+                    <ComboBoxItem x:Uid="Settings_TintColour_Normal" Tag="Normal" />
+                    <ComboBoxItem x:Uid="Settings_TintColour_Vivid" Tag="Vivid" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_HeaderArt">
+                <ToggleSwitch playerctl:Setting.Key="Look.HeaderArt" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE737;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Where" />
+            <controls:SettingsCard x:Uid="Settings_WindowGlaze" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Hub.WindowGlaze.Enabled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_WindowGlazeStrength" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <Slider Width="180" StepFrequency="5" playerctl:Setting.Key="Hub.WindowGlaze.Opacity" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_AlbumTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.AlbumTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ArtistTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.ArtistTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlaylistTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.PlaylistTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlayingTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.PlayingTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_BarTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.BarTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VideoTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.VideoTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SidebarTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.SidebarTint" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutTint" IsEnabled="{x:Bind TintToggle.IsOn, Mode=OneWay}">
+                <ToggleSwitch playerctl:Setting.Key="Look.PopOutTint" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

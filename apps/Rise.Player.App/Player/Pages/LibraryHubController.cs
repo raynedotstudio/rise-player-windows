@@ -538,7 +538,7 @@ public sealed class LibraryHubController
     public static void SetPlayButtonOpacity(object? card, double opacity)
     {
         if (card is not DependencyObject root) return;
-        if (opacity > 0.5 && (card as ContentControl)?.Content is LibraryHubEntry entry) entry.Card.HasPlayButton = true;
+        if (opacity > 0.5 && (card as ContentControl)?.Content is LibraryHubEntry { Card.PlayButtonVisibility: Visibility.Visible } entry) entry.Card.HasPlayButton = true;
         if (FindPlayButton(root) is not { } play) return;
         if (opacity > 0.5) HoverAnimation.FadeIn(play);
         else HoverAnimation.FadeOut(play);

@@ -59,7 +59,7 @@
             </controls:TokenView.ItemTemplate>
         </controls:TokenView>
 
-        <AutoSuggestBox Grid.Row="3" x:Name="SearchBox" x:Uid="Queue_Search" Margin="0,0,12,8" QueryIcon="Find" Visibility="Collapsed" TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown" />
+        <AutoSuggestBox Grid.Row="3" x:Name="SearchBox" x:Uid="Queue_Search" Style="{StaticResource PillSearchBoxStyle}" Margin="0,0,12,8" QueryIcon="Find" Visibility="Collapsed" TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown" />
 
         <ListView Grid.Row="4" x:Name="QueueList" x:Uid="Queue_List" ItemsSource="{x:Bind ViewModel.ShownQueueItems}" SelectionMode="None" IsItemClickEnabled="True" CanDragItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" AllowDrop="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" CanReorderItems="{x:Bind ViewModel.CanReorderQueue, Mode=OneWay}" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted" ItemClick="OnItemClick" SelectionChanged="OnSelectionChanged" KeyDown="OnListKeyDown" RightTapped="OnListRightTapped" Padding="0,0,0,12">
             <ListView.ItemContainerStyle>

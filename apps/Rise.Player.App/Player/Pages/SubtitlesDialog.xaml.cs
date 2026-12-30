@@ -1,20 +1,42 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-/// <summary>Settings for lyrics and subtitles: where they come from and how they look.</summary>
-public sealed partial class SettingsTextPage : UserControl
+/// <summary>One of the dialog's tabs: a group of settings.</summary>
+public sealed class SubtitlesTabItem(string label, string glyph, FrameworkElement settings)
 {
+    public string Label { get; } = label;
+
+    public string Glyph { get; } = glyph;
+
+    internal FrameworkElement Settings { get; } = settings;
+
+    // What a screen reader reads out for the tab.
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// Changes how subtitles look: a preview of a line, a tab for each group of settings and the settings in it. Each change
+/// is saved, and shown on the video, as it is made.
+/// </summary>
+public sealed partial class SubtitlesDialog : ContentDialog
+{
+    private const double MaxLayoutWidth = 640;
+    private const double MaxLayoutHeight = 720;
+    // Below this the settings need the preview's room.
+    private const double PreviewMinHeight = 520;
+
     private static readonly (string Name, string Hex)[] SubtitleColours =
     [
         ("White", "#FFFFFF"),
@@ -25,17 +47,68 @@ public sealed partial class SettingsTextPage : UserControl
         ("Blue", "#0000FF"),
     ];
 
-    private bool initializing;
-    private bool syncingLyricsFonts;
+    private readonly SettingsViewModel settings;
+    // The controls report changes while they are being made and filled in, which are not the user's.
+    private bool initializing = true;
     private Brush? accentPreviewBackground;
 
-    public SettingsTextPage()
+    internal SubtitlesDialog(SettingsViewModel settings, Func<Task> reset)
     {
+        this.settings = settings;
         InitializeComponent();
+        TabItems =
+        [
+            new(Strings.Get("Settings_SubtitleText.Header"), "\uE8D2", TextSettings),
+            new(Strings.Get("Settings_SubtitleBackgroundGroup.Header"), "\uE81E", BackgroundSettings),
+            new(Strings.Get("Settings_SubtitlePosition.Header"), "\uE8A0", PositionSettings),
+        ];
+        Bindings.Update();
+        new ScrollEdge(ScrolledAway, ScrollEdgePlace.Panel).Follow(SettingsScroll);
+
+        var title = Strings.Get("Settings_Subtitles.Header");
+        TitleText.Text = title;
+        ResetPrompt.Attach(ResetButton, title, async () =>
+        {
+            await reset();
+            initializing = true;
+            try { SyncSubtitleControls(this.settings.SubtitleStyle); }
+            finally { initializing = false; }
+        });
+        AutomationProperties.SetName(this, title);
+        SetName(CloseButton, Strings.Get("Common_Close"));
+        SetName(SubtitlePreviewAccentSegment, Strings.Get("Subtitles_PreviewAccent"));
+        SetName(SubtitlePreviewPictureSegment, Strings.Get("Subtitles_PreviewPicture"));
+
+        SyncSubtitleControls(settings.SubtitleStyle);
         SubtitleTextColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleTextColourCombo, SubtitleTextColourPickButton));
         SubtitleOutlineColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleOutlineColourCombo, SubtitleOutlineColourPickButton));
         SubtitleBackgroundColourPickButton.RegisterPropertyChangedCallback(ColorPickerButton.SelectedColorProperty, (_, _) => OnSubtitleColorPicked(SubtitleBackgroundColourCombo, SubtitleBackgroundColourPickButton));
-        SizeChanged += (_, e) => ApplyResponsiveWidths(e.NewSize.Width);
+        initializing = false;
+        Tabs.SelectedIndex = 0;
+
+        Layout.SizeChanged += (_, e) => ApplyResponsiveWidths(e.NewSize.Width);
+        Opened += OnOpened;
+        Closed += OnClosed;
+    }
+
+    public SubtitlesTabItem[] TabItems { get; } = [];
+
+    private void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        XamlRoot.Changed += OnWindowChanged;
+        FitToWindow();
+    }
+
+    private void OnClosed(ContentDialog sender, ContentDialogClosedEventArgs args) => XamlRoot.Changed -= OnWindowChanged;
+
+    private void OnWindowChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitToWindow();
+
+    // One size for every tab, so the dialog does not jump as they are changed.
+    private void FitToWindow()
+    {
+        Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 272, MaxLayoutWidth);
+        Layout.Height = Math.Clamp(XamlRoot.Size.Height - 96, 320, MaxLayoutHeight);
+        PreviewCard.Visibility = (Layout.Height >= PreviewMinHeight).ToVisibility();
     }
 
     private void ApplyResponsiveWidths(double width)
@@ -44,9 +117,6 @@ public sealed partial class SettingsTextPage : UserControl
         ResponsiveWidth.SetMinimum(SubtitleTextColourCombo, 140, width);
         ResponsiveWidth.SetMinimum(SubtitleOutlineColourCombo, 140, width);
         ResponsiveWidth.SetMinimum(SubtitleBackgroundColourCombo, 140, width);
-        ResponsiveWidth.SetMinimum(LyricsFontCombo, 180, width);
-        ResponsiveWidth.SetMinimum(LyricsFontWeightCombo, 180, width);
-        ResponsiveWidth.SetMinimum(LyricsAlignmentCombo, 140, width);
         ResponsiveWidth.Set(SubtitleSizeSlider, 160, width);
         ResponsiveWidth.Set(SubtitleShadowSlider, 200, width);
         ResponsiveWidth.Set(SubtitleBackgroundOpacitySlider, 200, width);
@@ -54,55 +124,21 @@ public sealed partial class SettingsTextPage : UserControl
         ResponsiveWidth.Set(SubtitleCornerRadiusSlider, 200, width);
         ResponsiveWidth.Set(SubtitleBlurSlider, 200, width);
         ResponsiveWidth.Set(SubtitleBottomMarginSlider, 200, width);
-        ResponsiveWidth.Set(LyricsFontSizeSlider, 180, width);
-        ResponsiveWidth.Set(LyricsLineSpacingSlider, 180, width);
-        ResponsiveWidth.Set(LyricsSyncOffsetSlider, 180, width);
     }
 
-    public PlayerViewModel ViewModel { get; set; } = null!;
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Hide();
 
-    public LyricsSettingsViewModel Lyrics { get; } = new();
-
-    internal SettingsViewModel Settings { get; set; } = null!;
-
-    internal IPlayerSettings Preferences { get; set; } = null!;
-
-    internal void SetInitializing(bool value) => initializing = value;
-
-    internal void SyncFromState()
+    private void OnTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        initializing = true;
-        try
-        {
-            EmbedExternalSubtitlesToggle.IsOn = Settings.EmbedExternalSubtitles;
-            SyncSubtitleControls(Settings.SubtitleStyle);
-        }
-        finally
-        {
-            initializing = false;
-        }
-        RefreshLyricsExtensionState();
+        if (Tabs.SelectedItem is not SubtitlesTabItem chosen) return;
+        foreach (var tab in TabItems) tab.Settings.Visibility = (tab == chosen).ToVisibility();
+        SettingsScroll.ChangeView(null, 0, null, disableAnimation: true);
     }
 
-    // Re-reads the lyrics extension's state, so the section greys out or comes back after it is removed or installed.
-    internal void RefreshLyricsExtensionState()
+    private static void SetName(FrameworkElement element, string name)
     {
-        LyricsSection.Opacity = Lyrics.IsExtensionLoaded ? 1 : 0.5;
-        LyricsSection.IsHitTestVisible = Lyrics.IsExtensionLoaded;
-        _ = ErrorDialog.Guard(XamlRoot, LoadLyricsAppearanceAsync);
-    }
-
-    private void OnManageLyricsProvidersClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, async () =>
-        {
-            LyricsProvidersDialog.XamlRoot = XamlRoot;
-            await LyricsProvidersDialog.ShowInAppThemeAsync();
-        });
-
-    private void OnEmbedExternalSubtitlesToggled(object sender, RoutedEventArgs e)
-    {
-        if (initializing) return;
-        Settings.EmbedExternalSubtitles = EmbedExternalSubtitlesToggle.IsOn;
+        AutomationProperties.SetName(element, name);
+        ToolTipService.SetToolTip(element, name);
     }
 
     private void OnSubtitleColorPicked(ComboBox combo, ColorPickerButton picker)
@@ -127,7 +163,7 @@ public sealed partial class SettingsTextPage : UserControl
         SubtitlePaddingSlider.Value = style.Padding;
         SubtitleCornerRadiusSlider.Value = style.CornerRadius;
         SubtitleBlurSlider.Value = style.BlurRadius;
-        FillFontCombo(style.FontFamily);
+        FontPicker.Fill(SubtitleFontCombo, Strings.Get("Settings_SubtitleFont_Default.Text"), FontPicker.InstalledFamilies(), style.FontFamily);
         SubtitleOutlineToggle.IsOn = style.Outline;
         SubtitleBackgroundToggle.IsOn = style.Background;
         UpdateSubtitleDependentControls();
@@ -148,47 +184,6 @@ public sealed partial class SettingsTextPage : UserControl
         SubtitleBackgroundColourCombo.IsEnabled = SubtitleBackgroundToggle.IsOn;
         SubtitleBackgroundColourPickButton.IsEnabled = SubtitleBackgroundToggle.IsOn;
         SubtitleBackgroundOpacitySlider.IsEnabled = SubtitleBackgroundToggle.IsOn;
-    }
-
-    // Font names come from the installed-font registry table; the empty entry means the default font.
-    private void FillFontCombo(string selected)
-    {
-        SubtitleFontCombo.Items.Clear();
-        SubtitleFontCombo.Items.Add(new ComboBoxItem { Content = Strings.Get("Settings_SubtitleFont_Default.Text"), Tag = "" });
-        foreach (var family in InstalledFontFamilies())
-            SubtitleFontCombo.Items.Add(new ComboBoxItem { Content = family, Tag = family });
-        var index = 0;
-        for (var i = 0; i < SubtitleFontCombo.Items.Count; i++)
-        {
-            if (string.Equals((SubtitleFontCombo.Items[i] as ComboBoxItem)?.Tag?.ToString(), selected, StringComparison.OrdinalIgnoreCase))
-            {
-                index = i;
-                break;
-            }
-        }
-        SubtitleFontCombo.SelectedIndex = index;
-    }
-
-    internal static IEnumerable<string> InstalledFontFamilies()
-    {
-        var names = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
-        try
-        {
-            using var fonts = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
-            if (fonts is null) return names;
-            foreach (var value in fonts.GetValueNames())
-            {
-                // Entries look like "Segoe UI Bold (TrueType)"; keep the family part only.
-                var name = value;
-                var open = name.IndexOf(" (", StringComparison.Ordinal);
-                if (open > 0) name = name[..open];
-                foreach (var style in new[] { " Bold", " Italic", " Light", " Semibold", " Black" })
-                    if (name.EndsWith(style, StringComparison.Ordinal)) name = name[..^style.Length];
-                if (name.Length > 0) names.Add(name);
-            }
-        }
-        catch { }
-        return names;
     }
 
     private static void FillColourCombo(ComboBox combo, string hex)
@@ -213,10 +208,10 @@ public sealed partial class SettingsTextPage : UserControl
 
     private void SaveSubtitleFromControls()
     {
-        if (initializing || ViewModel is null) return;
+        if (initializing) return;
         var style = BuildSubtitleStyle();
         if (style is null) return;
-        Settings.SubtitleStyle = style;
+        settings.SubtitleStyle = style;
         RefreshSubtitlePreview(style);
     }
 
@@ -240,7 +235,7 @@ public sealed partial class SettingsTextPage : UserControl
             Padding: (int)SubtitlePaddingSlider.Value,
             CornerRadius: (int)SubtitleCornerRadiusSlider.Value,
             BlurRadius: (int)SubtitleBlurSlider.Value,
-            FontFamily: (SubtitleFontCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty);
+            FontFamily: FontPicker.ChosenFamily(SubtitleFontCombo) ?? string.Empty);
     }
 
     // Switches the preview backdrop between the accent colour and the sample picture. Preview only; it isn't saved.
@@ -264,91 +259,5 @@ public sealed partial class SettingsTextPage : UserControl
         SubtitlePreviewBox.Padding = new Thickness(style.Padding);
         SubtitlePreviewBox.CornerRadius = new CornerRadius(style.CornerRadius);
         SubtitlePreviewBox.Background = SubtitleStyling.BoxBackground(style);
-    }
-
-    internal async Task ResetLyricsFromDefaultsAsync()
-    {
-        await Lyrics.ResetAsync();
-        await LoadLyricsFontControlsAsync();
-    }
-
-    private async Task LoadLyricsAppearanceAsync()
-    {
-        await Lyrics.LoadAsync();
-        await LoadLyricsFontControlsAsync();
-    }
-
-    private async Task LoadLyricsFontControlsAsync()
-    {
-        if (!Lyrics.IsExtensionLoaded) return;
-        var info = await Lyrics.LoadFontsAsync(Lyrics.FontFamily);
-
-        syncingLyricsFonts = true;
-        try
-        {
-            LyricsFontCombo.Items.Clear();
-            var defaultItem = new ComboBoxItem { Content = "Default", Tag = "" };
-            LyricsFontCombo.Items.Add(defaultItem);
-            if (string.IsNullOrEmpty(Lyrics.FontFamily)) LyricsFontCombo.SelectedItem = defaultItem;
-
-            foreach (var family in info.Families)
-            {
-                var item = new ComboBoxItem { Content = family, Tag = family, FontFamily = new FontFamily(family) };
-                LyricsFontCombo.Items.Add(item);
-                if (string.Equals(Lyrics.FontFamily, family, StringComparison.OrdinalIgnoreCase))
-                    LyricsFontCombo.SelectedItem = item;
-            }
-
-            PopulateLyricsWeights(info.Weights, Lyrics.FontWeight);
-        }
-        finally
-        {
-            syncingLyricsFonts = false;
-        }
-    }
-
-    private void PopulateLyricsWeights(IReadOnlyList<string> weights, string desiredWeight)
-    {
-        LyricsFontWeightCombo.Items.Clear();
-        ComboBoxItem? match = null;
-        foreach (var weight in weights)
-        {
-            var item = new ComboBoxItem { Content = weight, Tag = weight };
-            LyricsFontWeightCombo.Items.Add(item);
-            if (string.Equals(weight, desiredWeight, StringComparison.OrdinalIgnoreCase))
-                match = item;
-        }
-        LyricsFontWeightCombo.SelectedItem = match ?? (LyricsFontWeightCombo.Items.Count > 0 ? LyricsFontWeightCombo.Items[0] : null);
-    }
-
-    private async void OnLyricsFontSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (syncingLyricsFonts || LyricsFontCombo.SelectedItem is not ComboBoxItem item) return;
-        var family = item.Tag?.ToString() ?? "";
-        Lyrics.FontFamily = family;
-
-        var info = await Lyrics.LoadFontsAsync(family);
-        syncingLyricsFonts = true;
-        try
-        {
-            PopulateLyricsWeights(info.Weights, Lyrics.FontWeight);
-            if (LyricsFontWeightCombo.SelectedItem is ComboBoxItem weightItem &&
-                weightItem.Tag?.ToString() is { Length: > 0 } selectedWeight &&
-                !string.Equals(selectedWeight, Lyrics.FontWeight, StringComparison.OrdinalIgnoreCase))
-            {
-                Lyrics.FontWeight = selectedWeight;
-            }
-        }
-        finally
-        {
-            syncingLyricsFonts = false;
-        }
-    }
-
-    private void OnLyricsFontWeightSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (syncingLyricsFonts || LyricsFontWeightCombo.SelectedItem is not ComboBoxItem item) return;
-        var weight = item.Tag?.ToString();
-        if (!string.IsNullOrEmpty(weight)) Lyrics.FontWeight = weight;
     }
 }

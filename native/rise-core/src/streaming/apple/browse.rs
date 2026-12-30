@@ -1,4 +1,4 @@
-//! The shelves of a public Apple Music page (New, Radio or Top Charts).
+//! The shelves of a public Apple Music page (New, Radio or Concerts).
 
 use std::collections::HashSet;
 
@@ -83,6 +83,7 @@ fn read_item(item: Node<'_>) -> Option<Item> {
         "radioStation" => ItemKind::Station,
         "musicVideo" => ItemKind::MusicVideo,
         "artist" => ItemKind::Artist,
+        "concert" => ItemKind::Concert,
         _ => return None,
     };
     let id = content.object("identifiers").filled("storeAdamID")?;
@@ -101,14 +102,24 @@ fn read_item(item: Node<'_>) -> Option<Item> {
     } else {
         (600, 600)
     };
+    let mut subtitle = first_filled([
+        item.text("artistName"),
+        &link_text(item, "subtitleLinks"),
+        item.text("subtitle"),
+    ]);
+    // A concert says when it is above where it is.
+    if kind == ItemKind::Concert {
+        let lines = [item.text("tertiaryText").trim(), &subtitle];
+        subtitle = lines
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
     Some(Item {
         id: id.to_owned(),
         title,
-        subtitle: first_filled([
-            item.text("artistName"),
-            &link_text(item, "subtitleLinks"),
-            item.text("subtitle"),
-        ]),
+        subtitle,
         artwork_url: filled(item.path(&["artwork", "dictionary"]).text("url"))
             // "cc" crops to the shape asked for, so a wide banner still fills a square card.
             .map(|template| super::page::fill_template(template, width, height, "cc", "jpg")),

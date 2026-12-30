@@ -89,6 +89,19 @@ public sealed partial class PlayerViewModel
         RaiseTransportLayoutChanged();
     }
 
+    private void TakeUpTransportSettings()
+    {
+        var store = PlayerSettingsStore.Instance;
+        transportBeforeMove = null;
+        TransportPreset = store.TransportPreset;
+        TransportLayout = LoadTransportLayout(TransportPreset);
+        TimeOnSeekBar = store.TimeOnSeekBar;
+        ShuffleRepeatInQueue = store.ShuffleRepeatInQueue;
+        OnPropertyChanged(nameof(SeekTimeVisibility));
+        OnPropertyChanged(nameof(ShuffleRepeatInQueue));
+        RaiseTransportLayoutChanged();
+    }
+
     public bool ShuffleRepeatInQueue { get; private set; } = PlayerSettingsStore.Instance.ShuffleRepeatInQueue;
 
     internal void SetShuffleRepeatInQueue(bool enabled)

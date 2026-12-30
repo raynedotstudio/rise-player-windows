@@ -9,7 +9,7 @@ using Rise.Library;
 namespace Rise.App.Player.ViewModels;
 
 /// <summary>
-/// Builds the card for an item a streaming service lists (an album, playlist, artist, song, station or music video),
+/// Builds the card for an item a streaming service lists (an album, playlist, artist, song, station, music video or concert),
 /// and says what that card's menu offers and how it plays. Every page that shows such cards builds them here, so a
 /// card looks and behaves the same wherever it appears.
 /// </summary>
@@ -77,6 +77,7 @@ internal static class StreamingCardFactory
         entry.Card.RuntimeVisibility = isVideo && item.Duration > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
         entry.Card.DetailsVisibility = Visibility.Visible;
         entry.Card.PlaceholderVisibility = Visibility.Visible;
+        if (item.Kind == StreamingItemKind.Concert) entry.Card.PlayButtonVisibility = Visibility.Collapsed;
 
         CardItems.AddOrUpdate(entry, item);
 
@@ -85,10 +86,16 @@ internal static class StreamingCardFactory
 
     /// <summary>
     /// Plays an item by its link on its service, or failing that its preview clip. The player works out where the
-    /// link plays from.
+    /// link plays from. A concert has nothing to play, so its page opens in the browser.
     /// </summary>
     internal static void Play(IContentHubHost host, StreamingHomeItem item)
     {
+        if (item.Kind == StreamingItemKind.Concert)
+        {
+            if (Uri.TryCreate(item.ExternalUrl, UriKind.Absolute, out var page))
+                host.Run(async () => await Windows.System.Launcher.LaunchUriAsync(page));
+            return;
+        }
         if (item.QueuePath is not null || IsSpotifyVideo(item))
         {
             host.Run(() => host.OpenRemoteTracksAsync(new[] { item.ToTrack() }, 0));
@@ -118,6 +125,7 @@ internal static class StreamingCardFactory
             StreamingItemKind.Station => new StreamingMenuTarget(entry, LibraryHubKind.Songs, PlayAndShare),
             StreamingItemKind.Playlist => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All & ~MediaActions.Details),
             StreamingItemKind.MusicVideo => new StreamingMenuTarget(entry, LibraryHubKind.Videos, IsSpotifyVideo(item) ? MediaActions.ShareLink : VideoActions),
+            StreamingItemKind.Concert => new StreamingMenuTarget(entry, LibraryHubKind.Videos, MediaActions.ShareLink),
             _ => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All)
         },
         _ => null

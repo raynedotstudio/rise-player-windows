@@ -1,0 +1,71 @@
+<UserControl x:Class="Rise.App.Player.SettingsLibraryLookGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xE8B9;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Covers" />
+            <controls:SettingsCard x:Uid="Settings_CoverCorners">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.CoverCorners">
+                    <ComboBoxItem x:Uid="Settings_CoverCorners_Square" Tag="Square" />
+                    <ComboBoxItem x:Uid="Settings_CoverCorners_Slight" Tag="Slight" />
+                    <ComboBoxItem x:Uid="Settings_CoverCorners_Round" Tag="Round" />
+                    <ComboBoxItem x:Uid="Settings_CoverCorners_Rounder" Tag="Rounder" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ArtistShape">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.ArtistShape">
+                    <ComboBoxItem x:Uid="Settings_ArtistShape_Round" Tag="Round" />
+                    <ComboBoxItem x:Uid="Settings_ArtistShape_Square" Tag="Square" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ServiceLogos">
+                <ToggleSwitch playerctl:Setting.Key="Look.ServiceLogos" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE8FD;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_SongLists" />
+            <controls:SettingsCard x:Uid="Settings_RowHeight">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.RowHeight">
+                    <ComboBoxItem x:Uid="Settings_RowHeight_Compact" Tag="Compact" />
+                    <ComboBoxItem x:Uid="Settings_RowHeight_Normal" Tag="Normal" />
+                    <ComboBoxItem x:Uid="Settings_RowHeight_Roomy" Tag="Roomy" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ShadeRows">
+                <ToggleSwitch playerctl:Setting.Key="Look.ShadeRows" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowCovers">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowCovers" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowArtist">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowArtist" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowAlbum">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowAlbum" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowGenre">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowGenre" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowYear">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowYear" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RowLength">
+                <ToggleSwitch playerctl:Setting.Key="Look.RowLength" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE8CB;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Browsing" />
+            <controls:SettingsCard x:Uid="Settings_DoubleClickPlays">
+                <ToggleSwitch playerctl:Setting.Key="Hub.DoubleClickPlays" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_RememberViews">
+                <ToggleSwitch playerctl:Setting.Key="Hub.RememberViews" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

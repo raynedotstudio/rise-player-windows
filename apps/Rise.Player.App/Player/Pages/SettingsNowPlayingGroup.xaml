@@ -1,0 +1,119 @@
+<UserControl x:Class="Rise.App.Player.SettingsNowPlayingGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xEC4F;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_SongAndCover" />
+            <controls:SettingsCard x:Uid="Settings_PlayingCover">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.PlayingCover">
+                    <ComboBoxItem x:Uid="Settings_PlayingCover_Small" Tag="Small" />
+                    <ComboBoxItem x:Uid="Settings_PlayingCover_Medium" Tag="Medium" />
+                    <ComboBoxItem x:Uid="Settings_PlayingCover_Large" Tag="Large" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlayingDetails">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.PlayingDetails">
+                    <ComboBoxItem x:Uid="Settings_PlayingDetails_Auto" Tag="Auto" />
+                    <ComboBoxItem x:Uid="Settings_PlayingDetails_Beside" Tag="Beside" />
+                    <ComboBoxItem x:Uid="Settings_PlayingDetails_Below" Tag="Below" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlayingArtist">
+                <ToggleSwitch playerctl:Setting.Key="Look.PlayingArtist" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlayingAlbum">
+                <ToggleSwitch playerctl:Setting.Key="Look.PlayingAlbum" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Glow">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.Glow">
+                    <ComboBoxItem x:Uid="Settings_Glow_Off" Tag="Off" />
+                    <ComboBoxItem x:Uid="Settings_Glow_Steady" Tag="Steady" />
+                    <ComboBoxItem x:Uid="Settings_Glow_Beat" Tag="Beat" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ShrinkWhenPaused">
+                <ToggleSwitch playerctl:Setting.Key="Look.ShrinkWhenPaused" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel x:Name="VisualiserSection" Tag="&#xEDA8;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Visualiser" />
+            <controls:SettingsCard x:Uid="Settings_SectionVisualiser">
+                <ToggleSwitch x:Name="VisualiserModeToggle" x:FieldModifier="internal" Toggled="OnVisualiserModeToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Visualisation">
+                <ComboBox x:Name="VisualisationCombo" x:FieldModifier="internal" MinWidth="180" DropDownOpened="OnVisualisationOpened" SelectionChanged="OnVisualisationSelectionChanged">
+                    <ComboBoxItem x:Uid="Settings_Visualisation_AlbumArt" Tag="AlbumArt" />
+                    <ComboBoxItem x:Uid="Settings_Visualisation_Bars" Tag="Bars" />
+                    <ComboBoxItem x:Uid="Settings_Visualisation_Waves" Tag="Ambience" />
+                    <ComboBoxItem x:Uid="Settings_Visualisation_Alchemy" Tag="Alchemy" />
+                    <ComboBoxItem x:Uid="Settings_Visualisation_Panoptic" Tag="Plenoptic" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VisualiserFadeIn">
+                <Slider Width="180" StepFrequency="100" playerctl:Setting.Key="Player.VisualiserFadeIn" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VisualiserFadeOut">
+                <Slider Width="180" StepFrequency="100" playerctl:Setting.Key="Player.VisualiserFadeOut" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VisualiserColours">
+                <ComboBox x:Name="VisualiserColourSourceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnVisualiserColourSourceChanged">
+                    <ComboBoxItem x:Uid="Settings_ColourSource_AlbumArt" Tag="AlbumArt" />
+                    <ComboBoxItem x:Uid="Settings_ColourSource_SystemAccent" Tag="SystemAccent" />
+                    <ComboBoxItem x:Uid="Settings_ColourSource_BuiltIn" Tag="BuiltIn" />
+                    <ComboBoxItem x:Uid="Settings_ColourSource_Custom" Tag="Custom" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="CustomColoursCard" x:FieldModifier="internal" x:Uid="Settings_CustomColours" Visibility="Collapsed">
+                <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <playerctl:WrapPanel x:Name="CustomColourSwatches" HorizontalSpacing="6" VerticalSpacing="6" />
+                    <Button x:Name="AddCustomColourButton" x:Uid="Settings_CustomColours_Add" Click="OnAddCustomColourClick" />
+                </playerctl:WrapPanel>
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE90B;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Controls" />
+            <controls:SettingsCard x:Uid="Settings_ShowControlsWhenPaused">
+                <ToggleSwitch x:Name="ShowControlsWhenPausedToggle" x:FieldModifier="internal" Toggled="OnShowControlsWhenPausedToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_DismissControlsAfter">
+                <ComboBox x:Name="DismissControlsCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnDismissControlsSelectionChanged">
+                    <ComboBoxItem Tag="0" x:Uid="Settings_DismissNever" />
+                    <ComboBoxItem Tag="-1" x:Uid="Settings_Dismiss0s" />
+                    <ComboBoxItem Tag="1" x:Uid="Settings_Dismiss1s" />
+                    <ComboBoxItem Tag="2" x:Uid="Settings_Dismiss2s" />
+                    <ComboBoxItem Tag="3" x:Uid="Settings_Dismiss3s" />
+                    <ComboBoxItem Tag="5" x:Uid="Settings_Dismiss5s" />
+                    <ComboBoxItem Tag="10" x:Uid="Settings_Dismiss10s" />
+                    <ComboBoxItem Tag="30" x:Uid="Settings_Dismiss30s" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SeekBar">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.SeekBar">
+                    <ComboBoxItem x:Uid="Settings_SeekBar_Thin" Tag="Thin" />
+                    <ComboBoxItem x:Uid="Settings_SeekBar_Normal" Tag="Normal" />
+                    <ComboBoxItem x:Uid="Settings_SeekBar_Thick" Tag="Thick" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_TimeRemaining">
+                <ToggleSwitch playerctl:Setting.Key="Player.TimeRemaining" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ActionSymbols">
+                <ToggleSwitch playerctl:Setting.Key="Look.ActionSymbols" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_MediaBarWidth">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Look.BarWidth">
+                    <ComboBoxItem x:Uid="Settings_BarWidth_Centred" Tag="Centred" />
+                    <ComboBoxItem x:Uid="Settings_BarWidth_Full" Tag="Full" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SidebarLightDismiss">
+                <ToggleSwitch playerctl:Setting.Key="Player.SidebarLightDismiss" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

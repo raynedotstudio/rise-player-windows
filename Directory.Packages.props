@@ -14,6 +14,9 @@
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.ColorPicker" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+    <PackageVersion Include="JPSoftworks.DesktopToolkit.Controls.KeyVisual" Version="0.1.0-preview.7" />
+    <PackageVersion Include="JPSoftworks.DesktopToolkit.Controls.SearchableFlyouts" Version="0.1.0-preview.7" />
+    <PackageVersion Include="JPSoftworks.DesktopToolkit.Styles" Version="0.1.0-preview.7" />
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <!-- Named only to leave them out of the app (see Rise.Player.App.csproj). -->
     <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.103" />

@@ -65,7 +65,8 @@ internal sealed partial class HubSearchPage : UserControl
             if (e.PropertyName == nameof(LibrarySearchViewModel.AvailableFilters)) UpdateFilterAvailability();
             if (e.PropertyName == nameof(LibrarySearchViewModel.Query)) UpdateSearchState();
         };
-        Loaded += (_, _) => SearchBox.Focus(FocusState.Programmatic);
+        Loaded += (_, _) => FocusSearch();
+        CharacterReceived += OnCharacterReceived;
         FilterTokens.ItemsSource = filterTokens;
         FilterTokens.SelectedItem = filterTokens[0];
         FilterTokens.SelectionChanged += OnFilterSelectionChanged;
@@ -83,11 +84,28 @@ internal sealed partial class HubSearchPage : UserControl
         viewModel.SearchNow();
     }
 
+    /// <summary>Puts the cursor in the search box, once whatever opened the page is done with the focus.</summary>
+    internal void FocusSearch() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    {
+        if (IsLoaded) SearchBox.Focus(FocusState.Programmatic);
+    });
+
+    // Typing anywhere on the page goes on with the search. Space and Enter are for whatever has the focus.
+    private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs args)
+    {
+        if (args.Handled || char.IsControl(args.Character) || char.IsWhiteSpace(args.Character)) return;
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox) return;
+        args.Handled = true;
+        SearchBox.Text += args.Character;
+        viewModel.Query = SearchBox.Text.Trim();
+        SearchBox.Focus(FocusState.Programmatic);
+        if (VisualTreeHelpers.FindDescendant<TextBox>(SearchBox) is { } box) box.SelectionStart = box.Text.Length;
+    }
+
     // Results update as the user types. The view model debounces the query.
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        viewModel.Query = sender.Text.Trim();
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) viewModel.Query = sender.Text.Trim();
     }
 
     private void OnSearchQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -101,6 +119,7 @@ internal sealed partial class HubSearchPage : UserControl
         if (FilterTokens.SelectedItem is not SearchFilterToken token) return;
         viewModel.Filter = token.Category;
         ResultsHost.ChangeView(null, 0, null, disableAnimation: true);
+        FocusSearch();
     }
 
     private void SelectFilter(SearchCategory filter)

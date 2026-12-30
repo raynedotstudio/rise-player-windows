@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:local="using:Rise.App.Player"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:vm="using:Rise.App.Player.ViewModels">
@@ -32,10 +33,8 @@
                 <RepositionThemeTransition />
             </TransitionCollection>
         </StackPanel.ChildrenTransitions>
-        <!-- Libraries -->
-        <StackPanel x:Name="LibrariesSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionLibraries" />
-
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionYourLibrary" />
             <controls:SettingsExpander
                 x:Name="LibraryLocationsExpander"
                 x:Uid="Settings_LibraryLocations"
@@ -53,72 +52,11 @@
                     </Button>
                 </controls:SettingsExpander.Content>
             </controls:SettingsExpander>
-            <controls:SettingsExpander x:Name="IndexingSettingsExpander" x:Uid="Settings_IndexingSettings">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE721;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Name="CacheAlbumArtCard" x:Uid="Settings_CacheAlbumArt">
-                        <ToggleSwitch x:Name="CacheAlbumArtToggle" x:FieldModifier="internal" Toggled="OnCacheAlbumArtToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ClearAlbumArtCache">
-                        <Button x:Name="ClearAlbumArtCacheButton" x:Uid="Settings_ClearAlbumArtCacheButton" Click="OnClearAlbumArtCacheClick" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Name="UnhideAllCard" x:Uid="Settings_HiddenItems" Visibility="Collapsed">
-                        <Button x:Name="UnhideAllButton" x:Uid="Settings_UnhideAllButton" Click="OnUnhideAllClick" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Name="CacheVideoThumbnailsCard" x:Uid="Settings_CacheVideoThumbnails">
-                        <ToggleSwitch x:Name="CacheVideoThumbnailsToggle" x:FieldModifier="internal" Toggled="OnCacheVideoThumbnailsToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ClearVideoThumbnailsCache">
-                        <Button x:Name="ClearVideoThumbnailsCacheButton" x:Uid="Settings_ClearVideoThumbnailsCacheButton" Click="OnClearVideoThumbnailsCacheClick" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-        </StackPanel>
-        <!-- Artist and album info -->
-        <StackPanel x:Name="InternetSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionInternet" />
-
-            <controls:SettingsExpander x:Name="InternetArtistArtExpander" x:Uid="Settings_InternetArtistArt">
-                <controls:SettingsExpander.HeaderIcon>
+            <controls:SettingsCard x:Uid="Settings_Group_OnlineInfo" playerctl:SettingsGroupCard.Opens="OnlineInfo">
+                <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE77B;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <ToggleSwitch x:Name="InternetArtistArtToggle" x:FieldModifier="internal" Toggled="OnInternetArtistArtToggled" />
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_CacheArtistArt">
-                        <ToggleSwitch x:Name="CacheArtistArtToggle" x:FieldModifier="internal" Toggled="OnCacheArtistArtToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_AnimatedArt">
-                        <ToggleSwitch x:Name="AnimatedArtToggle" x:FieldModifier="internal" Toggled="OnAnimatedArtToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_ClearArtistArtCache">
-                        <Button x:Name="ClearArtistArtCacheButton" x:Uid="Settings_ClearArtistArtCacheButton" Click="OnClearArtistArtCacheClick" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-
-            <controls:SettingsExpander x:Name="InternetInfoExpander" x:Uid="Settings_InternetInfo">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE946;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_ArtistInfo">
-                        <ToggleSwitch x:Name="ArtistInfoToggle" x:FieldModifier="internal" Toggled="OnArtistInfoToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_AlbumInfo">
-                        <ToggleSwitch x:Name="AlbumInfoToggle" x:FieldModifier="internal" Toggled="OnAlbumInfoToggled" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_SimilarArtists">
-                        <ToggleSwitch x:Name="SimilarArtistsToggle" x:FieldModifier="internal" Toggled="OnSimilarArtistsToggled" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
-        </StackPanel>
-        <!-- Devices -->
-        <StackPanel x:Name="DevicesSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionDevices" />
-
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
             <controls:SettingsExpander x:Name="CdRippingExpander" x:FieldModifier="internal" x:Uid="Settings_CdRipping">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xE958;" />
@@ -144,11 +82,6 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
-        </StackPanel>
-        <!-- AMM -->
-        <StackPanel x:Name="AmmSection" Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionAmm" />
-
             <controls:SettingsExpander
                 x:Name="AmmContextMenuExpander"
                 x:Uid="Settings_AmmMenu">
@@ -167,6 +100,11 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_Group_Storage" playerctl:SettingsGroupCard.Opens="Storage">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEDA2;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
         </StackPanel>
     </StackPanel>
 </UserControl>

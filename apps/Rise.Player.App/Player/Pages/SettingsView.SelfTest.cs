@@ -28,9 +28,10 @@ public sealed partial class SettingsView
         var origSound = ViewModel.SoundProfile;
         var origAmm = preferences.AmmContextMenu;
 
-        var p = PersonalisePage;
+        var p = AppearancePage;
+        var np = (SettingsNowPlayingGroup)PartOf(SettingsGroup.NowPlaying);
         var pb = PlaybackPage;
-        ShowPage(SettingsPage.Personalise);
+        ShowPage(SettingsPage.Appearance);
         try
         {
             ComboBoxTagHelper.SelectByTag(p.ThemeCombo, "Light");
@@ -44,18 +45,18 @@ public sealed partial class SettingsView
             await Task.Delay(50);
             Check("WindowBackground=Tabbed", preferences.HubMaterial == "Tabbed");
 
-            ComboBoxTagHelper.SelectByTag(p.VisualisationCombo, "Bars");
+            ComboBoxTagHelper.SelectByTag(np.VisualisationCombo, "Bars");
             await Task.Delay(650);
             Check("AudioVisualisation=Bars", ViewModel.Visualisation == AudioVisualisation.Bars);
 
-            p.VisualiserModeToggle.IsOn = !origVisMode;
+            np.VisualiserModeToggle.IsOn = !origVisMode;
             await Task.Delay(50);
             Check("VisualiserMode", ViewModel.VisualiserMode == !origVisMode);
 
-            ComboBoxTagHelper.SelectByTag(p.VisualiserColourSourceCombo, "Custom");
+            ComboBoxTagHelper.SelectByTag(np.VisualiserColourSourceCombo, "Custom");
             await Task.Delay(50);
-            Check("VisualiserColourSource=Custom", preferences.VisualiserColourSource == "Custom" && p.CustomColoursCard.Visibility == Visibility.Visible);
-            ComboBoxTagHelper.SelectByTag(p.VisualiserColourSourceCombo, origColourSource);
+            Check("VisualiserColourSource=Custom", preferences.VisualiserColourSource == "Custom" && np.CustomColoursCard.Visibility == Visibility.Visible);
+            ComboBoxTagHelper.SelectByTag(np.VisualiserColourSourceCombo, origColourSource);
             await Task.Delay(50);
             Check("VisualiserColourSource restored", preferences.VisualiserColourSource == origColourSource);
 
@@ -78,15 +79,14 @@ public sealed partial class SettingsView
                 lib.AmmShowConvertToggle.IsOn = origAmm.ShowConvert;
             }
 
-            OnResetSettingsClick(this, new RoutedEventArgs());
+            await ResetAsync(SettingsArea.Of(SettingsPage.Appearance));
             await Task.Delay(450);
             Check("ResetSettings",
                 preferences.Theme == ElementTheme.Default &&
-                ViewModel.Visualisation == AudioVisualisation.AlbumArt &&
+                ViewModel.Visualisation == AudioVisualisation.Ambience &&
                 !ViewModel.VisualiserMode &&
-                preferences.VisualiserColourSource == "BuiltIn" &&
-                preferences.HubMaterial == PlayerSettingsStore.DefaultHubMaterial &&
-                ViewModel.IsPitchPreserved);
+                preferences.VisualiserColourSource == "AlbumArt" &&
+                preferences.HubMaterial == PlayerSettingsStore.DefaultHubMaterial);
         }
         finally
         {

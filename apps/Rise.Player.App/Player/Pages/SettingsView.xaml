@@ -46,6 +46,7 @@
             <AutoSuggestBox
                 x:Name="SettingsSearchBox"
                 x:Uid="Settings_SearchBox"
+                Style="{StaticResource PillSearchBoxStyle}"
                 Grid.Column="1"
                 Width="260"
                 VerticalAlignment="Center"

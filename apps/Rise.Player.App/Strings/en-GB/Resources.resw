@@ -126,11 +126,8 @@
   <data name="Settings_Title.Text" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="Settings_SectionAppearance.Text" xml:space="preserve">
-    <value>App</value>
-  </data>
   <data name="Settings_Theme.Header" xml:space="preserve">
-    <value>Choose your mode</value>
+    <value>App theme</value>
   </data>
   <data name="Settings_Theme_Default.Content" xml:space="preserve">
     <value>Use system setting</value>
@@ -142,10 +139,10 @@
     <value>Dark</value>
   </data>
   <data name="Settings_AdaptiveTheme.Header" xml:space="preserve">
-    <value>Adaptive app theme</value>
+    <value>Match artwork on album and artist pages</value>
   </data>
   <data name="Settings_AdaptiveTheme.Description" xml:space="preserve">
-    <value>Match the app theme to the artwork colour on artist and album pages</value>
+    <value>Switches to light or dark to suit the cover</value>
   </data>
   <data name="Settings_WindowBackground.Header" xml:space="preserve">
     <value>Window background</value>
@@ -154,7 +151,7 @@
     <value>Accent colour</value>
   </data>
   <data name="Settings_AccentColour_Adaptive.Content" xml:space="preserve">
-    <value>Adaptive</value>
+    <value>Automatic</value>
   </data>
   <data name="Settings_AccentColour_AlbumArt.Content" xml:space="preserve">
     <value>Album art</value>
@@ -171,9 +168,6 @@
   <data name="Settings_AcrylicOpacity.Header" xml:space="preserve">
     <value>Opacity</value>
   </data>
-  <data name="Settings_WindowBackground.Description" xml:space="preserve">
-    <value>Backdrop used by the content hub, now playing and every other window</value>
-  </data>
   <data name="Settings_WindowBackground_Acrylic.Content" xml:space="preserve">
     <value>Acrylic</value>
   </data>
@@ -184,10 +178,7 @@
     <value>Tabbed</value>
   </data>
   <data name="Settings_NoticePosition.Header" xml:space="preserve">
-    <value>Notice position</value>
-  </data>
-  <data name="Settings_NoticePosition.Description" xml:space="preserve">
-    <value>Show notices at the top or bottom of the window</value>
+    <value>Position</value>
   </data>
   <data name="Settings_NoticePosition_Top.Content" xml:space="preserve">
     <value>Top</value>
@@ -196,10 +187,10 @@
     <value>Bottom</value>
   </data>
   <data name="Settings_NoticeTimeout.Header" xml:space="preserve">
-    <value>Notice auto-dismiss</value>
+    <value>Hide after</value>
   </data>
   <data name="Settings_NoticeTimeout.Description" xml:space="preserve">
-    <value>Seconds before a notice closes automatically. Set to 0 to keep notices open</value>
+    <value>In seconds. 0 keeps them open until you close them</value>
   </data>
   <data name="Lyrics_Font_Family.Text" xml:space="preserve">
     <value>Lyrics font</value>
@@ -213,17 +204,14 @@
   <data name="Lyrics_Font_Reset.Text" xml:space="preserve">
     <value>Reset</value>
   </data>
-  <data name="Settings_SectionPlayback.Text" xml:space="preserve">
-    <value>Playback</value>
-  </data>
   <data name="Settings_StreamQuality.Header" xml:space="preserve">
-    <value>Stream quality</value>
+    <value>Video quality</value>
   </data>
   <data name="Settings_StreamQuality.Description" xml:space="preserve">
-    <value>Maximum resolution for YouTube and other online streams</value>
+    <value>For YouTube and other online videos</value>
   </data>
   <data name="Settings_StreamQuality_Auto.Content" xml:space="preserve">
-    <value>Auto (best available)</value>
+    <value>Best available</value>
   </data>
   <data name="Settings_StreamQuality_1080.Content" xml:space="preserve">
     <value>Up to 1080p</value>
@@ -235,22 +223,19 @@
     <value>Audio only</value>
   </data>
   <data name="Settings_BrowserCookies.Header" xml:space="preserve">
-    <value>Use Edge sign-in</value>
+    <value>Use my Microsoft Edge sign-in</value>
   </data>
   <data name="Settings_BrowserCookies.Description" xml:space="preserve">
-    <value>Use cookies from Microsoft Edge so age-restricted or members-only streams work</value>
+    <value>Lets you play age-restricted and members-only videos</value>
   </data>
   <data name="Settings_AudioDevice.Header" xml:space="preserve">
     <value>Output device</value>
-  </data>
-  <data name="Settings_AudioDevice.Description" xml:space="preserve">
-    <value>Audio output device used for playback</value>
   </data>
   <data name="Settings_AudioDevice_Default.Text" xml:space="preserve">
     <value>System default</value>
   </data>
   <data name="Settings_AudioDevice_None.Text" xml:space="preserve">
-    <value>No audio output device detected</value>
+    <value>No output devices found</value>
   </data>
   <data name="Settings_Crossfade.Header" xml:space="preserve">
     <value>Crossfade</value>
@@ -259,7 +244,7 @@
     <value>Fade out at the end of a track while the next one fades in</value>
   </data>
   <data name="Settings_CrossfadeLength.Header" xml:space="preserve">
-    <value>Crossfade length</value>
+    <value>Length</value>
   </data>
   <data name="Settings_SubtitleTextColour.Header" xml:space="preserve">
     <value>Text colour</value>
@@ -283,13 +268,13 @@
     <value>Background opacity</value>
   </data>
   <data name="Settings_SubtitleBottomMargin.Header" xml:space="preserve">
-    <value>Bottom margin</value>
+    <value>Distance from the bottom</value>
   </data>
   <data name="Settings_SubtitlePadding.Header" xml:space="preserve">
-    <value>Box padding</value>
+    <value>Padding</value>
   </data>
   <data name="Settings_SubtitleCornerRadius.Header" xml:space="preserve">
-    <value>Box corner radius</value>
+    <value>Corner radius</value>
   </data>
   <data name="Settings_SubtitleBlur.Header" xml:space="preserve">
     <value>Shadow blur</value>
@@ -301,40 +286,31 @@
     <value>Text</value>
   </data>
   <data name="Settings_SubtitleBackgroundGroup.Header" xml:space="preserve">
-    <value>Background and box</value>
+    <value>Background</value>
   </data>
   <data name="Settings_SubtitlePosition.Header" xml:space="preserve">
     <value>Position</value>
   </data>
   <data name="Settings_EmbedExternalSubtitles.Header" xml:space="preserve">
-    <value>Embed external subtitles into videos</value>
+    <value>Save subtitles into the video file</value>
   </data>
   <data name="Settings_EmbedExternalSubtitles.Description" xml:space="preserve">
-    <value>Automatically add external subtitle files to the video when they are loaded</value>
-  </data>
-  <data name="Settings_TrackLanguages.Header" xml:space="preserve">
-    <value>Preferred tracks</value>
-  </data>
-  <data name="Settings_TrackLanguages.Description" xml:space="preserve">
-    <value>Choose the audio and subtitle track that loads automatically, using language codes in order of preference, separated by commas</value>
+    <value>Adds any subtitle file you load to the video itself</value>
   </data>
   <data name="Settings_PreferredAudioLanguages.Header" xml:space="preserve">
-    <value>Preferred audio languages</value>
+    <value>Audio language</value>
   </data>
   <data name="Settings_PreferredSubtitleLanguages.Header" xml:space="preserve">
-    <value>Preferred subtitle languages</value>
+    <value>Subtitle language</value>
   </data>
   <data name="Settings_SubtitleFont_Default.Text" xml:space="preserve">
     <value>Default font</value>
   </data>
   <data name="Settings_CrossfadeLength.Description" xml:space="preserve">
-    <value>Length of the fade in seconds</value>
+    <value>In seconds</value>
   </data>
   <data name="Settings_Visualisation.Header" xml:space="preserve">
-    <value>Audio visualisation</value>
-  </data>
-  <data name="Settings_Visualisation.Description" xml:space="preserve">
-    <value>Visual effect shown while playing audio</value>
+    <value>Style</value>
   </data>
   <data name="Settings_Visualisation_AlbumArt.Content" xml:space="preserve">
     <value>Album art</value>
@@ -355,37 +331,34 @@
     <value>Fade in</value>
   </data>
   <data name="Settings_VisualiserFadeIn.Description" xml:space="preserve">
-    <value>How long the visualiser takes to appear when music plays, in milliseconds. 0 shows it at once</value>
+    <value>In milliseconds</value>
   </data>
   <data name="Settings_VisualiserFadeOut.Header" xml:space="preserve">
     <value>Fade out</value>
   </data>
   <data name="Settings_VisualiserFadeOut.Description" xml:space="preserve">
-    <value>How long the visualiser takes to disappear when music stops, in milliseconds. 0 hides it at once</value>
+    <value>In milliseconds</value>
   </data>
   <data name="Settings_VisualiserColours.Header" xml:space="preserve">
-    <value>Visualiser colours</value>
-  </data>
-  <data name="Settings_VisualiserColours.Description" xml:space="preserve">
-    <value>Choose which colours the audio visualisers use</value>
+    <value>Colours</value>
   </data>
   <data name="Settings_ColourSource_AlbumArt.Content" xml:space="preserve">
     <value>Album art</value>
   </data>
   <data name="Settings_ColourSource_SystemAccent.Content" xml:space="preserve">
-    <value>System accent</value>
+    <value>Windows accent colour</value>
   </data>
   <data name="Settings_ColourSource_BuiltIn.Content" xml:space="preserve">
-    <value>Built-in colours</value>
+    <value>Original colours</value>
   </data>
   <data name="Settings_ColourSource_Custom.Content" xml:space="preserve">
     <value>Custom</value>
   </data>
   <data name="Settings_CustomColours.Header" xml:space="preserve">
-    <value>Custom colours</value>
+    <value>Your colours</value>
   </data>
   <data name="Settings_CustomColours.Description" xml:space="preserve">
-    <value>Between 1 and 8 colours</value>
+    <value>Up to 8</value>
   </data>
   <data name="Settings_CustomColours_Add.Content" xml:space="preserve">
     <value>Add</value>
@@ -397,16 +370,13 @@
     <value>Choose a custom colour</value>
   </data>
   <data name="Settings_SoundProfile.Header" xml:space="preserve">
-    <value>Sound profile</value>
-  </data>
-  <data name="Settings_SoundProfile.Description" xml:space="preserve">
-    <value>Built-in equaliser preset applied during playback</value>
+    <value>Equaliser preset</value>
   </data>
   <data name="Settings_SoundProfile_Off.Content" xml:space="preserve">
     <value>Off</value>
   </data>
   <data name="Settings_SoundProfile_Flat.Content" xml:space="preserve">
-    <value>Flat (Default)</value>
+    <value>Flat (default)</value>
   </data>
   <data name="Settings_SoundProfile_BassBoost.Content" xml:space="preserve">
     <value>Bass boost</value>
@@ -424,19 +394,16 @@
     <value>Cinema</value>
   </data>
   <data name="Settings_OpenEqualiser.Header" xml:space="preserve">
-    <value>Open Equaliser</value>
+    <value>Open equaliser</value>
   </data>
   <data name="Settings_AddPlugin.Header" xml:space="preserve">
-    <value>Add mpv plugin...</value>
+    <value>Add an mpv plugin</value>
   </data>
   <data name="Settings_AddPlugin.Description" xml:space="preserve">
-    <value>Import a .lua, .js, .so, .dll or .dylib plugin</value>
+    <value>.lua, .js, .so, .dll or .dylib</value>
   </data>
   <data name="Settings_OpenPluginsFolder.Header" xml:space="preserve">
     <value>Open plugins folder</value>
-  </data>
-  <data name="Settings_OpenPluginsFolder.Description" xml:space="preserve">
-    <value>Browse the mpv scripts folder in File Explorer</value>
   </data>
   <data name="Settings_PluginPath.Header" xml:space="preserve">
     <value>Path</value>
@@ -445,7 +412,7 @@
     <value>Rise Player extensions</value>
   </data>
   <data name="Settings_SectionMpvPlugins.Text" xml:space="preserve">
-    <value>mpv</value>
+    <value>mpv plugins</value>
   </data>
   <data name="Settings_Extensions.Header" xml:space="preserve">
     <value>Installed extensions</value>
@@ -454,10 +421,10 @@
     <value>Install .rmpx extensions to add lyrics, Rise Metadata Manager and more</value>
   </data>
   <data name="Settings_RemoveExtensionConfirm.Title" xml:space="preserve">
-    <value>Remove extension?</value>
+    <value>Remove this extension?</value>
   </data>
   <data name="Settings_RemoveExtensionConfirm.Content" xml:space="preserve">
-    <value>Are you sure you want to remove {0}?</value>
+    <value>{0} will be removed from Rise Player.</value>
   </data>
   <data name="Settings_RemoveExtensionConfirm.PrimaryButtonText" xml:space="preserve">
     <value>Remove</value>
@@ -466,10 +433,10 @@
     <value>Cancel</value>
   </data>
   <data name="Settings_InstallExtensionConfirm.Title" xml:space="preserve">
-    <value>Install extension?</value>
+    <value>Install this extension?</value>
   </data>
   <data name="Settings_InstallExtensionConfirm.Content" xml:space="preserve">
-    <value>Install {0} {1}? Extensions run inside the player with its permissions.</value>
+    <value>{0} {1} will be able to do anything Rise Player can. Only install extensions you trust.</value>
   </data>
   <data name="Settings_InstallExtensionConfirm.PrimaryButtonText" xml:space="preserve">
     <value>Install</value>
@@ -478,7 +445,7 @@
     <value>Cancel</value>
   </data>
   <data name="Settings_InvalidPackage.Text" xml:space="preserve">
-    <value>The package isn't a valid .rmpx extension.</value>
+    <value>This file isn't a Rise Player extension.</value>
   </data>
   <data name="Settings_InstallExtensionButton.Content" xml:space="preserve">
     <value>Install</value>
@@ -490,25 +457,22 @@
     <value>Extension ID</value>
   </data>
   <data name="Settings_ImportLocalExtensionButton.Content" xml:space="preserve">
-    <value>Import</value>
+    <value>Choose file</value>
   </data>
   <data name="Settings_ImportLocalExtensionCard.Header" xml:space="preserve">
-    <value>Install from a local .rmpx file</value>
-  </data>
-  <data name="Settings_SectionLyrics.Text" xml:space="preserve">
-    <value>Lyrics</value>
+    <value>Install from a file</value>
   </data>
   <data name="Settings_LyricsInternet.Header" xml:space="preserve">
-    <value>Get lyrics from the internet</value>
+    <value>Find lyrics online</value>
   </data>
   <data name="Settings_LyricsInternet.Description" xml:space="preserve">
-    <value>Look up lyrics for tracks that have none locally</value>
+    <value>For songs that don't have any</value>
   </data>
   <data name="Settings_LyricsInternetUntimed.Header" xml:space="preserve">
-    <value>Get lyrics for songs that already have lyrics, but aren't timed lyrics</value>
+    <value>Look for synced lyrics</value>
   </data>
   <data name="Settings_LyricsInternetUntimed.Description" xml:space="preserve">
-    <value>Replace untimed lyrics with timed lyrics from the internet when available</value>
+    <value>For songs whose lyrics don't follow the music</value>
   </data>
   <data name="Settings_LyricsUnison.Header" xml:space="preserve">
     <value>Unison</value>
@@ -519,47 +483,26 @@
   <data name="Settings_LyricsLrclib.Header" xml:space="preserve">
     <value>LRCLIB</value>
   </data>
-  <data name="Settings_LyricsProviders.Header" xml:space="preserve">
-    <value>Lyrics providers</value>
-  </data>
-  <data name="Settings_LyricsProviders.Description" xml:space="preserve">
-    <value>Choose which online sources are used for lyrics</value>
-  </data>
-  <data name="Settings_ManageLyricsProvidersButton.Content" xml:space="preserve">
-    <value>Manage lyrics providers</value>
-  </data>
-  <data name="Settings_LyricsProvidersDialog.Title" xml:space="preserve">
-    <value>Lyrics providers</value>
-  </data>
-  <data name="Settings_LyricsProvidersDialog.CloseButtonText" xml:space="preserve">
-    <value>Done</value>
-  </data>
   <data name="Settings_LyricsEmbed.Header" xml:space="preserve">
-    <value>Embed found lyrics into files</value>
+    <value>Save lyrics into song files</value>
   </data>
   <data name="Settings_LyricsEmbed.Description" xml:space="preserve">
-    <value>Save lyrics into the file's tags when the format supports it (MP3, FLAC, OGG, Opus, M4A, MP4). Files with existing lyrics are not changed</value>
-  </data>
-  <data name="Settings_LyricsAppearance.Header" xml:space="preserve">
-    <value>Lyrics</value>
-  </data>
-  <data name="Settings_LyricsAppearance.Description" xml:space="preserve">
-    <value>Customise font, alignment, highlighting, credits, and sync offset</value>
+    <value>MP3, FLAC, OGG, Opus, M4A and MP4. Existing lyrics are left alone</value>
   </data>
   <data name="Settings_LyricsFontFamily.Header" xml:space="preserve">
     <value>Font</value>
   </data>
   <data name="Settings_LyricsFontSize.Header" xml:space="preserve">
-    <value>Font size</value>
+    <value>Size</value>
   </data>
   <data name="Settings_LyricsFontWeight.Header" xml:space="preserve">
-    <value>Font weight</value>
+    <value>Weight</value>
   </data>
   <data name="Settings_LyricsLineSpacing.Header" xml:space="preserve">
     <value>Line spacing</value>
   </data>
   <data name="Settings_LyricsAlignment.Header" xml:space="preserve">
-    <value>Text alignment</value>
+    <value>Alignment</value>
   </data>
   <data name="Settings_LyricsAlignment_Left.Content" xml:space="preserve">
     <value>Left</value>
@@ -571,73 +514,52 @@
     <value>Right</value>
   </data>
   <data name="Settings_LyricsWordSync.Header" xml:space="preserve">
-    <value>Word-by-word highlight</value>
+    <value>Highlight word by word</value>
   </data>
   <data name="Settings_LyricsFadeInactive.Header" xml:space="preserve">
-    <value>Fade inactive lines</value>
+    <value>Fade other lines</value>
   </data>
   <data name="Settings_LyricsShowCredits.Header" xml:space="preserve">
-    <value>Show track credits</value>
+    <value>Show song credits</value>
   </data>
   <data name="Settings_LyricsSyncOffset.Header" xml:space="preserve">
-    <value>Timing offset (ms)</value>
-  </data>
-  <data name="Settings_SectionAmm.Text" xml:space="preserve">
-    <value>Rise Metadata Manager</value>
+    <value>Timing offset</value>
   </data>
   <data name="Settings_AmmMenu.Header" xml:space="preserve">
-    <value>Show RiseMM in Windows context menu</value>
+    <value>Right-click menu in File Explorer</value>
   </data>
   <data name="Settings_AmmMenu.Description" xml:space="preserve">
-    <value>Add Rise Metadata Manager actions to the File Explorer right-click menu for supported media</value>
+    <value>Adds Rise Metadata Manager to music and video files</value>
   </data>
   <data name="Settings_AmmProperties.Header" xml:space="preserve">
     <value>Properties</value>
   </data>
-  <data name="Settings_AmmProperties.Description" xml:space="preserve">
-    <value>Show Properties in the Windows context menu</value>
-  </data>
   <data name="Settings_AmmConvert.Header" xml:space="preserve">
     <value>Convert</value>
-  </data>
-  <data name="Settings_AmmConvert.Description" xml:space="preserve">
-    <value>Show Convert in the Windows context menu</value>
   </data>
   <data name="Settings_SectionAbout.Text" xml:space="preserve">
     <value>About</value>
   </data>
   <data name="Settings_DefaultPlayer.Header" xml:space="preserve">
-    <value>Set as default media player</value>
+    <value>Default player</value>
   </data>
   <data name="Settings_DefaultPlayer.Description" xml:space="preserve">
-    <value>Choose what opens audio and video files in Windows Default apps</value>
+    <value>Open music and videos with Rise Player</value>
   </data>
   <data name="Settings_OpenDefaultApps.Content" xml:space="preserve">
-    <value>Open Default apps</value>
+    <value>Open Windows settings</value>
   </data>
   <data name="Settings_Segment_Library.Content" xml:space="preserve">
     <value>Library</value>
   </data>
-  <data name="Settings_SectionNowPlaying.Text" xml:space="preserve">
-    <value>Now playing</value>
-  </data>
   <data name="Settings_Segment_Playback.Content" xml:space="preserve">
     <value>Playback</value>
-  </data>
-  <data name="Settings_Segment_Personalise.Content" xml:space="preserve">
-    <value>Personalise</value>
   </data>
   <data name="Settings_SectionVisualiser.Header" xml:space="preserve">
     <value>Visualiser</value>
   </data>
   <data name="Settings_AboutCommand.Label" xml:space="preserve">
     <value>About</value>
-  </data>
-  <data name="Settings_ResetConfirm.Title" xml:space="preserve">
-    <value>Reset settings?</value>
-  </data>
-  <data name="Settings_ResetConfirm.Content" xml:space="preserve">
-    <value>This puts the way the app looks and plays back to its defaults. This can't be undone.</value>
   </data>
   <data name="Settings_ResetConfirm.PrimaryButtonText" xml:space="preserve">
     <value>Reset</value>
@@ -888,20 +810,8 @@
   <data name="SidebarMenu_RemoveSection.Text" xml:space="preserve">
     <value>Remove whole section</value>
   </data>
-  <data name="Settings_SectionSidebar.Text" xml:space="preserve">
-    <value>Sidebar</value>
-  </data>
-  <data name="Settings_SidebarGeneral.Header" xml:space="preserve">
-    <value>General</value>
-  </data>
-  <data name="Settings_SidebarMusic.Header" xml:space="preserve">
-    <value>Music</value>
-  </data>
-  <data name="Settings_SidebarVideos.Header" xml:space="preserve">
-    <value>Videos</value>
-  </data>
   <data name="Settings_SidebarShowHeader.Header" xml:space="preserve">
-    <value>Show header</value>
+    <value>Show heading</value>
   </data>
   <data name="Settings_SidebarItem_Home.Header" xml:space="preserve">
     <value>Home</value>
@@ -937,16 +847,13 @@
     <value>Artists</value>
   </data>
   <data name="Settings_SidebarItem_AllVideos.Header" xml:space="preserve">
-    <value>Your library</value>
+    <value>Videos</value>
   </data>
   <data name="ContentHub_ComingSoon.Text" xml:space="preserve">
     <value>Library browsing is coming soon.</value>
   </data>
   <data name="ContentHub_Search.PlaceholderText" xml:space="preserve">
     <value>Search</value>
-  </data>
-  <data name="Settings_SectionLibraries.Text" xml:space="preserve">
-    <value>Libraries</value>
   </data>
   <data name="HubSongs_Empty.Title" xml:space="preserve">
     <value>We couldn't find any music.</value>
@@ -1060,13 +967,13 @@
     <value>Hidden items</value>
   </data>
   <data name="Settings_HiddenItems.Description" xml:space="preserve">
-    <value>Items hidden from the library. Unhide them to show them again</value>
+    <value>Songs, albums and videos you've hidden from the library</value>
   </data>
   <data name="Settings_UnhideAllButton.Content" xml:space="preserve">
-    <value>Unhide all</value>
+    <value>Show all</value>
   </data>
   <data name="Search_Box.PlaceholderText" xml:space="preserve">
-    <value>Search your library and streaming service</value>
+    <value>Search songs, albums, artists and videos</value>
   </data>
   <data name="Search_Filter_All.Content" xml:space="preserve">
     <value>All</value>
@@ -1337,116 +1244,92 @@ Song by {1}</value>
   <data name="Hub_Artist_NoBio.Text" xml:space="preserve">
     <value>No biography is available for this artist on Apple Music.</value>
   </data>
-  <data name="Settings_SectionInternet.Text" xml:space="preserve">
-    <value>Artist and album info</value>
-  </data>
-  <data name="Settings_IndexingSettings.Header" xml:space="preserve">
-    <value>Indexing settings</value>
-  </data>
-  <data name="Settings_IndexingSettings.Description" xml:space="preserve">
-    <value>Control the caches created while indexing the library</value>
-  </data>
-  <data name="Settings_InternetInfo.Header" xml:space="preserve">
-    <value>Show extra library information from the internet</value>
-  </data>
-  <data name="Settings_InternetInfo.Description" xml:space="preserve">
-    <value>Choose which extra details are fetched for artists in your library</value>
-  </data>
   <data name="Settings_ArtistInfo.Header" xml:space="preserve">
-    <value>Show artist info</value>
-  </data>
-  <data name="Settings_ArtistInfo.Description" xml:space="preserve">
-    <value>Fetch artist biographies from the online service</value>
+    <value>Artist biographies</value>
   </data>
   <data name="Settings_AlbumInfo.Header" xml:space="preserve">
-    <value>Show album info</value>
-  </data>
-  <data name="Settings_AlbumInfo.Description" xml:space="preserve">
-    <value>Fetch album notes from the online service</value>
+    <value>Album descriptions</value>
   </data>
   <data name="Settings_SimilarArtists.Header" xml:space="preserve">
-    <value>Show similar artists not in my library</value>
+    <value>Suggest artists I don't have</value>
   </data>
   <data name="Settings_SimilarArtists.Description" xml:space="preserve">
-    <value>Fetch names of related artists you don't have yet. When off, only artists in your library are shown</value>
+    <value>When off, similar artists only come from your library</value>
   </data>
   <data name="Settings_InternetArtistArt.Header" xml:space="preserve">
-    <value>Get artist art from the internet</value>
+    <value>Artist pictures</value>
   </data>
   <data name="Settings_InternetArtistArt.Description" xml:space="preserve">
-    <value>Download artist pictures from online sources when no local artwork is available. Artist names are sent to the online service</value>
+    <value>Found by name, for artists who don't have one</value>
   </data>
   <data name="Settings_CacheArtistArt.Header" xml:space="preserve">
-    <value>Cache artist art and logos</value>
+    <value>Keep artist pictures on this PC</value>
   </data>
   <data name="Settings_CacheArtistArt.Description" xml:space="preserve">
-    <value>Save downloaded artist art to disk so it isn't fetched again</value>
+    <value>Loads them faster and uses less data</value>
   </data>
   <data name="Settings_AnimatedArt.Header" xml:space="preserve">
-    <value>Animated album and artist art</value>
+    <value>Animated covers</value>
   </data>
   <data name="Settings_AnimatedArt.Description" xml:space="preserve">
-    <value>Play Apple Music animated covers and artist header videos when available</value>
+    <value>From Apple Music, for albums and artists that have them</value>
   </data>
   <data name="Settings_ClearArtistArtCache.Header" xml:space="preserve">
-    <value>Clear artist art cache</value>
+    <value>Delete saved artist pictures</value>
   </data>
   <data name="Settings_ClearArtistArtCacheButton.Content" xml:space="preserve">
-    <value>Clear</value>
+    <value>Delete</value>
   </data>
   <data name="Settings_CacheAlbumArt.Header" xml:space="preserve">
-    <value>Cache album art</value>
+    <value>Keep album covers on this PC</value>
   </data>
   <data name="Settings_CacheAlbumArt.Description" xml:space="preserve">
-    <value>Save album art extracted from files to disk so it isn't read again</value>
+    <value>Loads them faster</value>
   </data>
   <data name="Settings_ClearAlbumArtCache.Header" xml:space="preserve">
-    <value>Clear album art cache</value>
+    <value>Delete saved album covers</value>
   </data>
   <data name="Settings_ClearAlbumArtCacheButton.Content" xml:space="preserve">
-    <value>Clear</value>
+    <value>Delete</value>
   </data>
   <data name="Settings_CacheVideoThumbnails.Header" xml:space="preserve">
-    <value>Cache video thumbnails</value>
+    <value>Keep video thumbnails on this PC</value>
   </data>
   <data name="Settings_CacheVideoThumbnails.Description" xml:space="preserve">
-    <value>Save video thumbnails to disk so they aren't generated again</value>
+    <value>Loads them faster</value>
   </data>
   <data name="Settings_ClearVideoThumbnailsCache.Header" xml:space="preserve">
-    <value>Clear video thumbnail cache</value>
+    <value>Delete saved video thumbnails</value>
   </data>
   <data name="Settings_ClearVideoThumbnailsCacheButton.Content" xml:space="preserve">
-    <value>Clear</value>
+    <value>Delete</value>
   </data>
   <data name="Settings_SectionPrivacy.Text" xml:space="preserve">
     <value>Privacy</value>
   </data>
   <data name="Settings_ShowRecentMedia.Header" xml:space="preserve">
-    <value>Show recent media</value>
+    <value>Recently played</value>
   </data>
   <data name="Settings_ShowRecentMedia.Description" xml:space="preserve">
-    <value>See recently played media on the home page</value>
+    <value>Shown on the home page</value>
   </data>
   <data name="Settings_ClearRecentMedia.Header" xml:space="preserve">
-    <value>Clear recent media history</value>
+    <value>Clear recently played</value>
   </data>
   <data name="Settings_ClearRecentMediaButton.Content" xml:space="preserve">
     <value>Clear</value>
   </data>
   <data name="Settings_PlaybackPositionHistory.Header" xml:space="preserve">
-    <value>Playback position history</value>
+    <value>Remember where I stopped</value>
   </data>
   <data name="Settings_PlaybackPositionHistory.Description" xml:space="preserve">
-    <value>Store my playback position history on this device for continue where you left off</value>
+    <value>Offers to pick up from there next time. Only saved on this PC</value>
   </data>
   <data name="Settings_ClearPlaybackPositionHistory.Header" xml:space="preserve">
-    <value>Clear device playback position history</value>
+    <value>Clear saved positions</value>
   </data>
   <data name="Settings_AlwaysResume.Header" xml:space="preserve">
-    <value>Always resume previous session</value>
-  </data>
-  <data name="Settings_AlwaysResume.Description" xml:space="preserve">
-    <value>Automatically resume media playback from last stopped position when opening media</value>
+    <value>Resume without asking</value>
   </data>
   <data name="Settings_ClearPlaybackPositionHistoryButton.Content" xml:space="preserve">
     <value>Clear</value>
@@ -1586,9 +1469,6 @@ Song by {1}</value>
   </data>
   <data name="Queue_List.AutomationProperties.Name" xml:space="preserve">
     <value>Queue</value>
-  </data>
-  <data name="SettingsWindow.Title" xml:space="preserve">
-    <value>Settings</value>
   </data>
   <data name="SettingsWindow_Heading.Text" xml:space="preserve">
     <value>Settings</value>
@@ -2220,29 +2100,17 @@ Song by {1}</value>
   <data name="Settings_SearchBox.PlaceholderText" xml:space="preserve">
     <value>Search settings</value>
   </data>
-  <data name="Settings_OnScreenControls.Header" xml:space="preserve">
-    <value>On-screen controls</value>
-  </data>
-  <data name="Settings_OnScreenControls.Description" xml:space="preserve">
-    <value>Show and hide the now-playing bar, and customise its layout</value>
-  </data>
   <data name="Settings_ShowControlsWhenPaused.Header" xml:space="preserve">
-    <value>Show controls when paused</value>
-  </data>
-  <data name="Settings_ShowControlsWhenPaused.Description" xml:space="preserve">
-    <value>Keep the on-screen controls visible while playback is paused</value>
+    <value>Keep controls visible while paused</value>
   </data>
   <data name="Settings_DismissControlsAfter.Header" xml:space="preserve">
-    <value>Dismiss controls after</value>
-  </data>
-  <data name="Settings_DismissControlsAfter.Description" xml:space="preserve">
-    <value>How long the on-screen controls stay up after your last interaction. At 0 seconds they go as soon as the mouse leaves the window</value>
+    <value>Hide controls after</value>
   </data>
   <data name="Settings_DismissNever.Content" xml:space="preserve">
     <value>Never</value>
   </data>
   <data name="Settings_Dismiss0s.Content" xml:space="preserve">
-    <value>0 seconds</value>
+    <value>When the mouse leaves</value>
   </data>
   <data name="Settings_Dismiss1s.Content" xml:space="preserve">
     <value>1 second</value>
@@ -2263,16 +2131,13 @@ Song by {1}</value>
     <value>30 seconds</value>
   </data>
   <data name="Settings_CustomiseControls.Header" xml:space="preserve">
-    <value>Customise controls</value>
+    <value>Playback controls</value>
   </data>
   <data name="Settings_CustomiseControls.Description" xml:space="preserve">
-    <value>Arrange the buttons on the now-playing bar and choose what it shows</value>
-  </data>
-  <data name="Settings_CustomiseControlsButton.Content" xml:space="preserve">
-    <value>Customise controls</value>
+    <value>Choose which buttons to show, and where</value>
   </data>
   <data name="Settings_CustomiseControlsDialogHint.Text" xml:space="preserve">
-    <value>Drag controls to rearrange them. Any that do not fit go to the … menu.</value>
+    <value>Drag buttons to move them. Any that don't fit go in the … menu.</value>
   </data>
   <data name="Settings_ControlsLeft.Text" xml:space="preserve">
     <value>Left</value>
@@ -2287,37 +2152,31 @@ Song by {1}</value>
     <value>… menu</value>
   </data>
   <data name="Settings_TimeOnSeekBar.Header" xml:space="preserve">
-    <value>Time on the seek bar</value>
+    <value>Show times beside the seek bar</value>
   </data>
   <data name="Settings_TimeOnSeekBar.Description" xml:space="preserve">
-    <value>Shows elapsed or remaining time on the left of the seek bar and the total on the right</value>
+    <value>Time played on the left, total on the right</value>
   </data>
   <data name="Settings_ShuffleRepeatInQueue.Header" xml:space="preserve">
-    <value>Show shuffle and repeat in queue</value>
+    <value>Keep shuffle and repeat in the queue</value>
   </data>
   <data name="Settings_ShuffleRepeatInQueue.Description" xml:space="preserve">
-    <value>When off, shuffle and repeat move to the now-playing bar, where you can place them with the other controls</value>
+    <value>Turn off to put them on the bar</value>
   </data>
   <data name="Settings_VolumeBoost.Header" xml:space="preserve">
     <value>Volume boost</value>
   </data>
   <data name="Settings_VolumeBoost.Description" xml:space="preserve">
-    <value>Allow the maximum volume to go above 100%</value>
+    <value>Lets the volume go above 100%</value>
   </data>
   <data name="Settings_VolumeBoost_None.Text" xml:space="preserve">
-    <value>None</value>
+    <value>Off</value>
   </data>
   <data name="Settings_SeekBack.Header" xml:space="preserve">
-    <value>Rewind</value>
-  </data>
-  <data name="Settings_SeekBack.Description" xml:space="preserve">
-    <value>The amount of time skipped backward when you rewind</value>
+    <value>Skip back by</value>
   </data>
   <data name="Settings_SeekForward.Header" xml:space="preserve">
-    <value>Fast forward</value>
-  </data>
-  <data name="Settings_SeekForward.Description" xml:space="preserve">
-    <value>The amount of time skipped forward when you fast forward</value>
+    <value>Skip forward by</value>
   </data>
   <data name="Settings_SeekSeconds_5.Content" xml:space="preserve">
     <value>5 seconds</value>
@@ -2335,25 +2194,22 @@ Song by {1}</value>
     <value>30 seconds</value>
   </data>
   <data name="Settings_AutoResize.Header" xml:space="preserve">
-    <value>Auto resize</value>
-  </data>
-  <data name="Settings_AutoResize.Description" xml:space="preserve">
-    <value>Resize the app window to best match a video's native resolution or playback</value>
+    <value>Resize the window to fit the video</value>
   </data>
   <data name="Settings_AutoResize_Never.Content" xml:space="preserve">
     <value>Never</value>
   </data>
   <data name="Settings_AutoResize_Always.Content" xml:space="preserve">
-    <value>Always</value>
+    <value>For every video</value>
   </data>
   <data name="Settings_AutoResize_OnLaunch.Content" xml:space="preserve">
-    <value>On launch</value>
+    <value>For the first video</value>
   </data>
   <data name="Settings_WindowGlaze.Header" xml:space="preserve">
     <value>Window</value>
   </data>
   <data name="Settings_WindowGlaze.Description" xml:space="preserve">
-    <value>Follows the page that is open</value>
+    <value>Matches the page you have open</value>
   </data>
   <data name="Settings_LibraryLocations.Header" xml:space="preserve">
     <value>Library locations</value>
@@ -2395,10 +2251,10 @@ Song by {1}</value>
     <value>Off</value>
   </data>
   <data name="Settings_StartInContentHub.Header" xml:space="preserve">
-    <value>Start in content hub</value>
+    <value>Open the library at startup</value>
   </data>
   <data name="Settings_StartInContentHub.Description" xml:space="preserve">
-    <value>Open the content hub instead of the player when the app starts</value>
+    <value>When off, Rise Player opens to the player</value>
   </data>
   <data name="Menu_ChangeCover.Text" xml:space="preserve">
     <value>Change cover</value>
@@ -2451,22 +2307,22 @@ Song by {1}</value>
     <value>Duration</value>
   </data>
   <data name="Settings_StreamingYtDlpInfo.Title" xml:space="preserve">
-    <value>yt-dlp is needed for streaming</value>
+    <value>Online videos need yt-dlp</value>
   </data>
   <data name="Settings_StreamingYtDlpInfo.Message" xml:space="preserve">
-    <value>Install yt-dlp and make sure it is on your PATH so links and online streams can play</value>
+    <value>Install yt-dlp and add it to your PATH.</value>
   </data>
   <data name="Settings_GetYtDlpButton.Content" xml:space="preserve">
     <value>Get yt-dlp</value>
   </data>
   <data name="Settings_EnableStreaming.Header" xml:space="preserve">
-    <value>Enable streaming</value>
+    <value>Play from the internet</value>
   </data>
   <data name="Settings_EnableStreaming.Description" xml:space="preserve">
-    <value>Allow links to Apple Music, Spotify and YouTube Music, and online stream playback</value>
+    <value>Apple Music, Spotify, YouTube and other links</value>
   </data>
   <data name="Vm_Streaming_Disabled.Text" xml:space="preserve">
-    <value>Streaming is turned off. Turn it on in Settings, Playback, Streaming.</value>
+    <value>Streaming is turned off. Turn it on in Settings, Library.</value>
   </data>
   <data name="Cd_UnknownArtist.Text" xml:space="preserve">
     <value>Unknown Artist</value>
@@ -2480,14 +2336,11 @@ Song by {1}</value>
   <data name="Cd_ReadFailed.Text" xml:space="preserve">
     <value>Unable to read the audio CD: {0}</value>
   </data>
-  <data name="Settings_SectionDevices.Text" xml:space="preserve">
-    <value>Devices</value>
-  </data>
   <data name="Settings_CdRipping.Header" xml:space="preserve">
-    <value>CD ripping options</value>
+    <value>Copying CDs</value>
   </data>
   <data name="Settings_CdRipping.Description" xml:space="preserve">
-    <value>Choose what you want to happen when you rip an Audio CD</value>
+    <value>File format and quality</value>
   </data>
   <data name="Settings_CdRipFormat.Header" xml:space="preserve">
     <value>Format</value>
@@ -2508,7 +2361,7 @@ Song by {1}</value>
     <value>ALAC (lossless)</value>
   </data>
   <data name="Settings_CdRipBitrate.Header" xml:space="preserve">
-    <value>Bit rate</value>
+    <value>Quality</value>
   </data>
   <data name="Settings_CdRipBitrate_96.Content" xml:space="preserve">
     <value>96 kbps</value>
@@ -2579,28 +2432,28 @@ Song by {1}</value>
     <value>This song's audio is protected, so visualisers and sound effects aren't available</value>
   </data>
   <data name="Settings_SmartVolume.Header" xml:space="preserve">
-    <value>Smart volume</value>
+    <value>Even out volume</value>
   </data>
   <data name="Settings_SmartVolume.Description" xml:space="preserve">
-    <value>Play my music at a similar loudness, so I don't need to adjust the volume between songs. On Apple Music and Spotify, loud songs are turned down but quiet ones aren't turned up</value>
+    <value>Plays every song at about the same loudness. Apple Music and Spotify songs are only turned down, never up</value>
   </data>
   <data name="Settings_SmartQueue.Header" xml:space="preserve">
     <value>Smart queue</value>
   </data>
   <data name="Settings_SmartQueue.Description" xml:space="preserve">
-    <value>Automatically add similar songs to the end of my queue when I'm running out of songs</value>
+    <value>Adds similar songs when the queue runs out</value>
   </data>
   <data name="Vm_SmartQueue_Added.Text" xml:space="preserve">
     <value>Smart queue added {0} similar songs.</value>
   </data>
   <data name="Settings_StreamingLibrary_Reading" xml:space="preserve">
-    <value>Reading your {0} library… {1} songs so far</value>
+    <value>Loading your {0} library… {1} songs so far</value>
   </data>
   <data name="Settings_StreamingLibrary_Failed" xml:space="preserve">
-    <value>Couldn't read your library just now. Showing the copy saved last time.</value>
+    <value>Couldn't update your library. Showing the last saved copy.</value>
   </data>
   <data name="Settings_StreamingLibrary_Ready" xml:space="preserve">
-    <value>Signed in, {0} songs in your library</value>
+    <value>Signed in, {0} songs</value>
   </data>
   <data name="SourcePill_Online.Text" xml:space="preserve">
     <value>Online</value>
@@ -2737,8 +2590,8 @@ Song by {1}</value>
   <data name="Explore_Tab_Radio.Text" xml:space="preserve">
     <value>Radio</value>
   </data>
-  <data name="Explore_Tab_Charts.Text" xml:space="preserve">
-    <value>Charts</value>
+  <data name="Explore_Tab_Concerts.Text" xml:space="preserve">
+    <value>Concerts</value>
   </data>
   <data name="Explore_Featured.Text" xml:space="preserve">
     <value>Featured</value>
@@ -2768,7 +2621,7 @@ Song by {1}</value>
     <value>Your Apple Music session has expired. Sign in again to see picks made for you.</value>
   </data>
   <data name="Settings_SearchNothing.Text" xml:space="preserve">
-    <value>No settings match that</value>
+    <value>No settings found</value>
   </data>
   <data name="About_Version.Text" xml:space="preserve">
     <value>Version {0}</value>
@@ -2781,9 +2634,6 @@ Song by {1}</value>
   </data>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Copy version details</value>
-  </data>
-  <data name="About_Studio.Header" xml:space="preserve">
-    <value>rayne.studio</value>
   </data>
   <data name="About_Source.Header" xml:space="preserve">
     <value>Source code</value>
@@ -2987,13 +2837,13 @@ Song by {1}</value>
     <value>Sign in</value>
   </data>
   <data name="Settings_StreamingAccounts.Header" xml:space="preserve">
-    <value>Streaming accounts</value>
+    <value>Music services</value>
   </data>
   <data name="Settings_StreamingAccounts_SignedIn" xml:space="preserve">
     <value>Signed in to {0}</value>
   </data>
   <data name="Settings_StreamingAccounts_SignedOut" xml:space="preserve">
-    <value>Sign in to a music streaming service</value>
+    <value>Apple Music and Spotify</value>
   </data>
   <data name="Menu_ShowInITunesStore.Text" xml:space="preserve">
     <value>Show in iTunes Store</value>
@@ -3025,20 +2875,8 @@ Song by {1}</value>
   <data name="Settings_SectionStartup.Text" xml:space="preserve">
     <value>Startup</value>
   </data>
-  <data name="Settings_SectionNotifications.Text" xml:space="preserve">
-    <value>Notifications</value>
-  </data>
   <data name="Settings_SectionSound.Text" xml:space="preserve">
     <value>Sound</value>
-  </data>
-  <data name="Settings_SectionVideo.Text" xml:space="preserve">
-    <value>Video</value>
-  </data>
-  <data name="Settings_SectionSubtitles.Text" xml:space="preserve">
-    <value>Subtitles</value>
-  </data>
-  <data name="Settings_SectionOnlinePlayback.Text" xml:space="preserve">
-    <value>Playing from the internet</value>
   </data>
   <data name="Notice_ReadingLibrary.Text" xml:space="preserve">
     <value>Reading your {0} library… {1} of {2} songs</value>
@@ -3110,7 +2948,7 @@ Song by {1}</value>
     <value>Repeat</value>
   </data>
   <data name="Controls_Preview.Text" xml:space="preserve">
-    <value>Now-playing bar</value>
+    <value>Preview</value>
   </data>
   <data name="Controls_PresetDefault.Content" xml:space="preserve">
     <value>Default</value>
@@ -3143,7 +2981,7 @@ Song by {1}</value>
     <value>{0} moved</value>
   </data>
   <data name="Controls_Empty" xml:space="preserve">
-    <value>Nothing here yet. Drag a control onto this tab, or use its Move menu.</value>
+    <value>Nothing here yet. Drag a button onto this tab.</value>
   </data>
   <data name="Controls_WhenMusic" xml:space="preserve">
     <value>Only for music</value>
@@ -3201,9 +3039,6 @@ Song by {1}</value>
   </data>
   <data name="About_Licence.Header" xml:space="preserve">
     <value>Licence</value>
-  </data>
-  <data name="Settings_SectionMusicStreaming.Text" xml:space="preserve">
-    <value>Music streaming services</value>
   </data>
   <data name="Welcome_Start.Content" xml:space="preserve">
     <value>Get started</value>
@@ -3389,25 +3224,22 @@ Song by {1}</value>
     <value>Apple Music has no public page for this, so it can't be embedded</value>
   </data>
   <data name="Settings_HeldBack.Header" xml:space="preserve">
-    <value>Songs held back</value>
+    <value>Songs you asked to hear less</value>
   </data>
   <data name="Settings_HeldBack_Count" xml:space="preserve">
-    <value>{0} suggested less, {1} never suggested</value>
+    <value>{0} less often, {1} never</value>
   </data>
   <data name="Settings_HeldBack_Clear.Content" xml:space="preserve">
-    <value>Suggest all again</value>
+    <value>Clear</value>
   </data>
   <data name="Settings_Shortcuts.Header" xml:space="preserve">
     <value>Keyboard shortcuts</value>
   </data>
   <data name="Settings_Shortcuts.Description" xml:space="preserve">
-    <value>Choose the keys that control playback</value>
-  </data>
-  <data name="Settings_ShortcutsButton.Content" xml:space="preserve">
-    <value>Customise shortcuts</value>
+    <value>See and change them</value>
   </data>
   <data name="Shortcuts_Hint.Text" xml:space="preserve">
-    <value>Choose a key to change it, or Add to add another.</value>
+    <value>Select a key to change it.</value>
   </data>
   <data name="Shortcuts_Keyboard" xml:space="preserve">
     <value>Keyboard</value>
@@ -3455,10 +3287,10 @@ Song by {1}</value>
     <value>{0} removed from {1}</value>
   </data>
   <data name="Shortcuts_Reset" xml:space="preserve">
-    <value>Use the default keys</value>
+    <value>Reset to default</value>
   </data>
   <data name="Shortcuts_WasReset" xml:space="preserve">
-    <value>{0} has its default keys again</value>
+    <value>{0} reset to default</value>
   </data>
   <data name="Shortcuts_PressToAdd" xml:space="preserve">
     <value>Press a key for {0}</value>
@@ -3632,13 +3464,13 @@ Song by {1}</value>
     <value>3 seconds</value>
   </data>
   <data name="Settings_StartPage.Header" xml:space="preserve">
-    <value>Start page</value>
+    <value>First page</value>
   </data>
   <data name="Settings_StartPage_home.Content" xml:space="preserve">
     <value>Home</value>
   </data>
   <data name="Settings_StartPage_last.Content" xml:space="preserve">
-    <value>Last page used</value>
+    <value>Last one open</value>
   </data>
   <data name="Settings_StartPage_search.Content" xml:space="preserve">
     <value>Search</value>
@@ -3662,10 +3494,10 @@ Song by {1}</value>
     <value>Videos</value>
   </data>
   <data name="Settings_WindowOpenAs.Header" xml:space="preserve">
-    <value>Window size when opened</value>
+    <value>Window size</value>
   </data>
   <data name="Settings_WindowOpenAs_Last.Content" xml:space="preserve">
-    <value>Last size</value>
+    <value>Same as last time</value>
   </data>
   <data name="Settings_WindowOpenAs_Default.Content" xml:space="preserve">
     <value>Default size</value>
@@ -3673,41 +3505,38 @@ Song by {1}</value>
   <data name="Settings_WindowOpenAs_Maximised.Content" xml:space="preserve">
     <value>Maximised</value>
   </data>
-  <data name="Settings_SectionPerformance.Text" xml:space="preserve">
-    <value>Performance</value>
-  </data>
   <data name="Settings_Performance.Header" xml:space="preserve">
-    <value>Performance mode</value>
+    <value>Memory use</value>
   </data>
   <data name="Settings_Performance.Description" xml:space="preserve">
-    <value>Aggressive saves the most memory and processor time, and shows still covers instead of moving ones on album and artist pages. Maximum performance keeps almost everything ready. Rise picks one to suit this PC until you choose.</value>
+    <value>Low also turns off animated covers. High opens pages faster</value>
   </data>
   <data name="Settings_Performance_Aggressive.Content" xml:space="preserve">
-    <value>Aggressive</value>
+    <value>Low</value>
   </data>
   <data name="Settings_Performance_Balanced.Content" xml:space="preserve">
-    <value>Balanced</value>
+    <value>Medium</value>
   </data>
   <data name="Settings_Performance_Maximum.Content" xml:space="preserve">
-    <value>Maximum performance</value>
+    <value>High</value>
   </data>
   <data name="Settings_CheckForUpdates.Header" xml:space="preserve">
     <value>Check for updates</value>
   </data>
   <data name="Settings_CheckForUpdates.Description" xml:space="preserve">
-    <value>Checks each time the app starts</value>
+    <value>Each time Rise Player starts</value>
   </data>
   <data name="Settings_ReadingNotice.Header" xml:space="preserve">
-    <value>Library progress</value>
+    <value>Streaming library progress</value>
   </data>
   <data name="Settings_ReadingNotice.Description" xml:space="preserve">
-    <value>Show a notification while a streaming library is being read</value>
+    <value>While your Apple Music or Spotify library loads</value>
   </data>
   <data name="Settings_RecentCount.Header" xml:space="preserve">
-    <value>Number of items</value>
+    <value>How many to show</value>
   </data>
   <data name="Settings_WindowGlazeStrength.Header" xml:space="preserve">
-    <value>Window strength</value>
+    <value>Window colour strength</value>
   </data>
   <data name="Settings_AppFont.Header" xml:space="preserve">
     <value>Font</value>
@@ -3725,19 +3554,16 @@ Song by {1}</value>
     <value>Always on top</value>
   </data>
   <data name="Settings_SongInTitle.Header" xml:space="preserve">
-    <value>Show the playing song in the window title</value>
+    <value>Show the song in the window title</value>
   </data>
   <data name="Settings_SongInTitle.Description" xml:space="preserve">
-    <value>Seen on the taskbar and in Alt+Tab</value>
+    <value>Also shows on the taskbar</value>
   </data>
   <data name="Settings_Window.Header" xml:space="preserve">
     <value>Window</value>
   </data>
-  <data name="Settings_SectionLibraryLook.Text" xml:space="preserve">
-    <value>Library</value>
-  </data>
   <data name="Settings_CoverCorners.Header" xml:space="preserve">
-    <value>Corners</value>
+    <value>Cover corners</value>
   </data>
   <data name="Settings_CoverCorners_Square.Content" xml:space="preserve">
     <value>Square</value>
@@ -3762,9 +3588,6 @@ Song by {1}</value>
   </data>
   <data name="Settings_ServiceLogos.Header" xml:space="preserve">
     <value>Streaming service logos</value>
-  </data>
-  <data name="Settings_Covers.Header" xml:space="preserve">
-    <value>Covers</value>
   </data>
   <data name="Settings_RowHeight.Header" xml:space="preserve">
     <value>Row height</value>
@@ -3799,17 +3622,14 @@ Song by {1}</value>
   <data name="Settings_RowLength.Header" xml:space="preserve">
     <value>Length</value>
   </data>
-  <data name="Settings_SongRows.Header" xml:space="preserve">
-    <value>Song lists</value>
-  </data>
   <data name="Settings_DoubleClickPlays.Header" xml:space="preserve">
-    <value>Double-click to play songs</value>
+    <value>Double-click to play a song</value>
   </data>
   <data name="Settings_RememberViews.Header" xml:space="preserve">
-    <value>Remember how pages are shown</value>
+    <value>Remember how I sort each page</value>
   </data>
   <data name="Settings_RememberViews.Description" xml:space="preserve">
-    <value>Keeps the sorting, grouping, layout and card size of each page</value>
+    <value>Also grouping, layout and card size</value>
   </data>
   <data name="Settings_PlayingCover.Header" xml:space="preserve">
     <value>Cover size</value>
@@ -3824,7 +3644,7 @@ Song by {1}</value>
     <value>Large</value>
   </data>
   <data name="Settings_PlayingDetails.Header" xml:space="preserve">
-    <value>Song details</value>
+    <value>Title and artist</value>
   </data>
   <data name="Settings_PlayingDetails_Auto.Content" xml:space="preserve">
     <value>Automatic</value>
@@ -3842,7 +3662,7 @@ Song by {1}</value>
     <value>Show album</value>
   </data>
   <data name="Settings_Glow.Header" xml:space="preserve">
-    <value>Glow behind the cover</value>
+    <value>Glow around the cover</value>
   </data>
   <data name="Settings_Glow_Off.Content" xml:space="preserve">
     <value>Off</value>
@@ -3851,19 +3671,13 @@ Song by {1}</value>
     <value>Steady</value>
   </data>
   <data name="Settings_Glow_Beat.Content" xml:space="preserve">
-    <value>Follows the beat</value>
+    <value>Moves with the beat</value>
   </data>
   <data name="Settings_ShrinkWhenPaused.Header" xml:space="preserve">
     <value>Shrink the cover while paused</value>
   </data>
   <data name="Settings_PlayingTint.Header" xml:space="preserve">
     <value>Now playing</value>
-  </data>
-  <data name="Settings_PlayingSong.Header" xml:space="preserve">
-    <value>Song and cover</value>
-  </data>
-  <data name="Settings_BarWidth.Header" xml:space="preserve">
-    <value>Width</value>
   </data>
   <data name="Settings_BarWidth_Centred.Content" xml:space="preserve">
     <value>Centred</value>
@@ -3872,16 +3686,13 @@ Song by {1}</value>
     <value>Full width</value>
   </data>
   <data name="Settings_BarTint.Header" xml:space="preserve">
-    <value>Media bar</value>
-  </data>
-  <data name="Settings_MediaBar.Header" xml:space="preserve">
-    <value>Media bar</value>
+    <value>Playback bar</value>
   </data>
   <data name="Settings_SidebarLightDismiss.Header" xml:space="preserve">
-    <value>Close the queue and lyrics by clicking outside</value>
+    <value>Click outside to close queue and lyrics</value>
   </data>
   <data name="Settings_SidebarLightDismiss.Description" xml:space="preserve">
-    <value>They stay open while pinned</value>
+    <value>Doesn't apply while they're pinned</value>
   </data>
   <data name="Settings_SeekBar.Header" xml:space="preserve">
     <value>Seek bar</value>
@@ -3896,13 +3707,13 @@ Song by {1}</value>
     <value>Thick</value>
   </data>
   <data name="Settings_TimeRemaining.Header" xml:space="preserve">
-    <value>Show time remaining</value>
+    <value>Show time left</value>
   </data>
   <data name="Settings_ActionSymbols.Header" xml:space="preserve">
-    <value>Show play and skip symbols over videos</value>
+    <value>Flash play and skip icons over videos</value>
   </data>
   <data name="Settings_Pane.Header" xml:space="preserve">
-    <value>Navigation pane</value>
+    <value>Sidebar size</value>
   </data>
   <data name="Settings_Pane_Auto.Content" xml:space="preserve">
     <value>Automatic</value>
@@ -3911,28 +3722,25 @@ Song by {1}</value>
     <value>Icons only</value>
   </data>
   <data name="Settings_PlaylistsInPane.Header" xml:space="preserve">
-    <value>List playlists in the navigation pane</value>
+    <value>Show my playlists</value>
   </data>
   <data name="Settings_SeekHold.Header" xml:space="preserve">
-    <value>Skip while a button is held</value>
+    <value>Skip while holding a button</value>
   </data>
   <data name="Settings_PreviousRestarts.Header" xml:space="preserve">
-    <value>Previous restarts the song first</value>
+    <value>Previous restarts the song</value>
   </data>
   <data name="Settings_PreviousRestarts.Description" xml:space="preserve">
-    <value>Press it again within 3 seconds for the song before</value>
+    <value>Press twice for the song before</value>
   </data>
   <data name="Settings_SpeedKeep.Header" xml:space="preserve">
-    <value>Keep playback speed</value>
-  </data>
-  <data name="Settings_SpeedKeep.Description" xml:space="preserve">
-    <value>Uses the last speed after a restart</value>
+    <value>Remember playback speed</value>
   </data>
   <data name="Settings_QueueFolder.Header" xml:space="preserve">
-    <value>Queue the rest of the folder</value>
+    <value>Play the rest of the folder</value>
   </data>
   <data name="Settings_QueueFolder.Description" xml:space="preserve">
-    <value>When one file is opened</value>
+    <value>When you open a single file</value>
   </data>
   <data name="Settings_PauseMinimised.Header" xml:space="preserve">
     <value>Pause while minimised</value>
@@ -3947,67 +3755,61 @@ Song by {1}</value>
     <value>Always</value>
   </data>
   <data name="Settings_Wheel.Header" xml:space="preserve">
-    <value>Scroll wheel over the player</value>
+    <value>Scroll wheel</value>
   </data>
   <data name="Settings_Wheel_Nothing.Content" xml:space="preserve">
-    <value>Does nothing</value>
+    <value>Do nothing</value>
   </data>
   <data name="Settings_Wheel_Volume.Content" xml:space="preserve">
-    <value>Changes the volume</value>
+    <value>Change volume</value>
   </data>
   <data name="Settings_Wheel_Skip.Content" xml:space="preserve">
-    <value>Skips back or forward</value>
+    <value>Skip back or forward</value>
   </data>
   <data name="Settings_VideoClick.Header" xml:space="preserve">
     <value>Click a video</value>
   </data>
   <data name="Settings_VideoClick_PlayPause.Content" xml:space="preserve">
-    <value>Plays or pauses</value>
+    <value>Play or pause</value>
   </data>
   <data name="Settings_VideoClick_Nothing.Content" xml:space="preserve">
-    <value>Does nothing</value>
+    <value>Do nothing</value>
   </data>
   <data name="Settings_VideoDoubleClick.Header" xml:space="preserve">
     <value>Double-click a video</value>
   </data>
   <data name="Settings_VideoDoubleClick_Skip.Content" xml:space="preserve">
-    <value>Skips back or forward</value>
+    <value>Skip back or forward</value>
   </data>
   <data name="Settings_VideoDoubleClick_FullScreen.Content" xml:space="preserve">
     <value>Full screen</value>
   </data>
   <data name="Settings_VideoDoubleClick_Nothing.Content" xml:space="preserve">
-    <value>Does nothing</value>
-  </data>
-  <data name="Settings_Mouse.Header" xml:space="preserve">
-    <value>Mouse</value>
+    <value>Do nothing</value>
   </data>
   <data name="Settings_VolumeStep.Header" xml:space="preserve">
     <value>Volume step</value>
   </data>
   <data name="Settings_VolumeStep.Description" xml:space="preserve">
-    <value>For the keyboard and scroll wheel</value>
+    <value>When you use the keyboard or scroll wheel</value>
   </data>
   <data name="Settings_VideoFill.Header" xml:space="preserve">
-    <value>Fill the window with video</value>
-  </data>
-  <data name="Settings_VideoFill.Description" xml:space="preserve">
-    <value>Crops the edges when the shapes differ</value>
+    <value>Crop videos to fill the window</value>
   </data>
   <data name="Settings_DiscStart.Header" xml:space="preserve">
-    <value>Start DVDs and Blu-rays with</value>
+    <value>Start discs from</value>
   </data>
   <data name="Settings_DiscStart_Menu.Content" xml:space="preserve">
-    <value>Disc menu</value>
+    <value>The menu</value>
   </data>
   <data name="Settings_DiscStart_Film.Content" xml:space="preserve">
-    <value>Main film</value>
+    <value>The movie</value>
   </data>
   <data name="Settings_VideoHardware.Header" xml:space="preserve">
-    <value>Hardware video decoding</value>
+    <value>Hardware acceleration</value>
   </data>
   <data name="Settings_VideoHardware.Description" xml:space="preserve">
-    <value>Turn off if videos flicker or show the wrong colours</value>
+    <value>Turn off if videos flicker or look wrong</value>
   </data>
   <data name="Transport_Quality.AutomationProperties.Name" xml:space="preserve">
     <value>Quality</value>
@@ -4042,9 +3844,6 @@ Song by {1}</value>
   <data name="Explore_SignOutText.Text" xml:space="preserve"><value>Sign out</value></data>
   <data name="Explore_Account.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
   <data name="Explore_Account.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Account</value></data>
-  <data name="Settings_SectionPopOut.Text" xml:space="preserve">
-    <value>Pop-out player</value>
-  </data>
   <data name="Settings_PopOutSize.Header" xml:space="preserve">
     <value>Size</value>
   </data>
@@ -4058,13 +3857,13 @@ Song by {1}</value>
     <value>Large</value>
   </data>
   <data name="Settings_PopOutPlace.Header" xml:space="preserve">
-    <value>Opens at</value>
+    <value>Position</value>
   </data>
   <data name="Settings_PopOutPlace_Cover.Content" xml:space="preserve">
     <value>Over the album art</value>
   </data>
   <data name="Settings_PopOutPlace_Last.Content" xml:space="preserve">
-    <value>Last position</value>
+    <value>Where I left it</value>
   </data>
   <data name="Settings_PopOutPlace_TopLeft.Content" xml:space="preserve">
     <value>Top left</value>
@@ -4081,14 +3880,11 @@ Song by {1}</value>
   <data name="Settings_PopOutOnTop.Header" xml:space="preserve">
     <value>Always on top</value>
   </data>
-  <data name="Settings_PopOutControls.Header" xml:space="preserve">
-    <value>Controls</value>
-  </data>
   <data name="Settings_PopOutKeepControls.Header" xml:space="preserve">
-    <value>Always show controls</value>
+    <value>Keep controls visible</value>
   </data>
   <data name="Settings_PopOutShade.Header" xml:space="preserve">
-    <value>Shading behind controls</value>
+    <value>Darken behind controls</value>
   </data>
   <data name="Settings_PopOutShade_Light.Content" xml:space="preserve">
     <value>Light</value>
@@ -4226,10 +4022,10 @@ Song by {1}</value>
     <value>Sign out</value>
   </data>
   <data name="Settings_FirstService.Header" xml:space="preserve">
-    <value>Show first</value>
+    <value>Preferred service</value>
   </data>
   <data name="Settings_FirstService.Description" xml:space="preserve">
-    <value>Used for search, and for music that is on both services</value>
+    <value>Used for search, and for songs on both</value>
   </data>
   <data name="Explore_Tab_All" xml:space="preserve">
     <value>All</value>
@@ -4256,13 +4052,10 @@ Song by {1}</value>
     <value>Streaming service</value>
   </data>
   <data name="Settings_Tint.Header" xml:space="preserve">
-    <value>Colour tinting</value>
-  </data>
-  <data name="Settings_Tint.Description" xml:space="preserve">
-    <value>Colours taken from artwork</value>
+    <value>Use colours from artwork</value>
   </data>
   <data name="Settings_TintColour.Header" xml:space="preserve">
-    <value>Colour</value>
+    <value>Strength</value>
   </data>
   <data name="Settings_TintColour_Soft.Content" xml:space="preserve">
     <value>Subtle</value>
@@ -4283,7 +4076,7 @@ Song by {1}</value>
     <value>Playlist pages</value>
   </data>
   <data name="Settings_VideoTint.Header" xml:space="preserve">
-    <value>Media bar while a video plays</value>
+    <value>Playback bar during videos</value>
   </data>
   <data name="Settings_SidebarTint.Header" xml:space="preserve">
     <value>Queue and lyrics</value>
@@ -4292,12 +4085,280 @@ Song by {1}</value>
     <value>Queue and lyrics in the pop-out player</value>
   </data>
   <data name="Settings_HeaderArt.Header" xml:space="preserve">
-    <value>Artwork behind the top of pages</value>
+    <value>Blurred artwork at the top of pages</value>
   </data>
   <data name="MediaRow_Playing" xml:space="preserve">
     <value>Playing</value>
   </data>
   <data name="Menu_PlayFrom" xml:space="preserve">
     <value>Play from</value>
+  </data>
+  <data name="Settings_Subtitles.Header" xml:space="preserve">
+    <value>Subtitles</value>
+  </data>
+  <data name="Settings_Subtitles.Description" xml:space="preserve">
+    <value>Font, colour, background and position</value>
+  </data>
+  <data name="Subtitles_Hint.Text" xml:space="preserve">
+    <value>Changes apply as you make them.</value>
+  </data>
+  <data name="Subtitles_PreviewAccent" xml:space="preserve">
+    <value>Preview over the accent colour</value>
+  </data>
+  <data name="Subtitles_PreviewPicture" xml:space="preserve">
+    <value>Preview over a picture</value>
+  </data>
+  <data name="Subtitles_Preview.Text" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="Settings_Segment_Appearance.Content" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings_Segment_Extensions.Content" xml:space="preserve">
+    <value>Extensions</value>
+  </data>
+  <data name="Settings_SectionApp.Text" xml:space="preserve">
+    <value>App</value>
+  </data>
+  <data name="Settings_SectionTheme.Text" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Settings_SectionCustomise.Text" xml:space="preserve">
+    <value>Library</value>
+  </data>
+  <data name="Settings_SectionWhilePlaying.Text" xml:space="preserve">
+    <value>Player</value>
+  </data>
+  <data name="Settings_SectionQueue.Text" xml:space="preserve">
+    <value>Queue</value>
+  </data>
+  <data name="Settings_SectionControls.Text" xml:space="preserve">
+    <value>Controls</value>
+  </data>
+  <data name="Settings_SectionYourLibrary.Text" xml:space="preserve">
+    <value>Music and videos</value>
+  </data>
+  <data name="Settings_SectionStreaming.Text" xml:space="preserve">
+    <value>Online</value>
+  </data>
+  <data name="Settings_Group_Notifications.Header" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Settings_Group_Notifications.Description" xml:space="preserve">
+    <value>Position and timing</value>
+  </data>
+  <data name="Settings_Group_Colours.Header" xml:space="preserve">
+    <value>Artwork colours</value>
+  </data>
+  <data name="Settings_Group_Colours.Description" xml:space="preserve">
+    <value>Tint pages and controls to match the cover</value>
+  </data>
+  <data name="Settings_Group_LibraryLook.Header" xml:space="preserve">
+    <value>Covers and lists</value>
+  </data>
+  <data name="Settings_Group_LibraryLook.Description" xml:space="preserve">
+    <value>Corners, row height and columns</value>
+  </data>
+  <data name="Settings_Group_Sidebar.Header" xml:space="preserve">
+    <value>Sidebar</value>
+  </data>
+  <data name="Settings_Group_Sidebar.Description" xml:space="preserve">
+    <value>Choose which pages to show</value>
+  </data>
+  <data name="Settings_Group_NowPlaying.Header" xml:space="preserve">
+    <value>Now playing</value>
+  </data>
+  <data name="Settings_Group_NowPlaying.Description" xml:space="preserve">
+    <value>Cover, visualiser and controls</value>
+  </data>
+  <data name="Settings_Group_PopOut.Header" xml:space="preserve">
+    <value>Pop-out player</value>
+  </data>
+  <data name="Settings_Group_PopOut.Description" xml:space="preserve">
+    <value>Size, position and buttons</value>
+  </data>
+  <data name="Settings_Group_Lyrics.Header" xml:space="preserve">
+    <value>Lyrics</value>
+  </data>
+  <data name="Settings_Group_Lyrics.Description" xml:space="preserve">
+    <value>Sources, font and timing</value>
+  </data>
+  <data name="Settings_Group_Behaviour.Header" xml:space="preserve">
+    <value>Skipping and clicks</value>
+  </data>
+  <data name="Settings_Group_Behaviour.Description" xml:space="preserve">
+    <value>Skip lengths, mouse and pausing</value>
+  </data>
+  <data name="Settings_Group_Video.Header" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="Settings_Group_Video.Description" xml:space="preserve">
+    <value>Window, picture and languages</value>
+  </data>
+  <data name="Settings_Group_OnlineInfo.Header" xml:space="preserve">
+    <value>Artwork and info from the internet</value>
+  </data>
+  <data name="Settings_Group_OnlineInfo.Description" xml:space="preserve">
+    <value>Artist pictures, animated covers, biographies and album notes</value>
+  </data>
+  <data name="Settings_Group_Storage.Header" xml:space="preserve">
+    <value>Storage</value>
+  </data>
+  <data name="Settings_Group_Storage.Description" xml:space="preserve">
+    <value>Saved artwork and hidden items</value>
+  </data>
+  <data name="Settings_GroupTabs.AutomationProperties.Name" xml:space="preserve">
+    <value>Groups of settings</value>
+  </data>
+  <data name="Settings_Part_Colour.Text" xml:space="preserve">
+    <value>Colour</value>
+  </data>
+  <data name="Settings_Part_Where.Text" xml:space="preserve">
+    <value>Where it shows</value>
+  </data>
+  <data name="Settings_Part_Covers.Text" xml:space="preserve">
+    <value>Covers</value>
+  </data>
+  <data name="Settings_Part_SongLists.Text" xml:space="preserve">
+    <value>Song lists</value>
+  </data>
+  <data name="Settings_Part_Browsing.Text" xml:space="preserve">
+    <value>Browsing</value>
+  </data>
+  <data name="Settings_Part_Layout.Text" xml:space="preserve">
+    <value>Layout</value>
+  </data>
+  <data name="Settings_Part_General.Text" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Settings_Part_Music.Text" xml:space="preserve">
+    <value>Music</value>
+  </data>
+  <data name="Settings_Part_Videos.Text" xml:space="preserve">
+    <value>Videos</value>
+  </data>
+  <data name="Settings_SidebarShowGroup.Header" xml:space="preserve">
+    <value>Show this group</value>
+  </data>
+  <data name="Settings_Part_SongAndCover.Text" xml:space="preserve">
+    <value>Song and cover</value>
+  </data>
+  <data name="Settings_Part_Visualiser.Text" xml:space="preserve">
+    <value>Visualiser</value>
+  </data>
+  <data name="Settings_Part_Controls.Text" xml:space="preserve">
+    <value>Controls</value>
+  </data>
+  <data name="Settings_MediaBarWidth.Header" xml:space="preserve">
+    <value>Playback bar width</value>
+  </data>
+  <data name="Settings_Part_Window.Text" xml:space="preserve">
+    <value>Window</value>
+  </data>
+  <data name="Settings_Part_LyricsSource.Text" xml:space="preserve">
+    <value>Sources</value>
+  </data>
+  <data name="Settings_Part_LyricsText.Text" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Settings_Part_LyricsTiming.Text" xml:space="preserve">
+    <value>Timing</value>
+  </data>
+  <data name="Settings_LyricsUnison.Description" xml:space="preserve">
+    <value>Lyrics provider</value>
+  </data>
+  <data name="Settings_LyricsLrcmux.Description" xml:space="preserve">
+    <value>Lyrics provider</value>
+  </data>
+  <data name="Settings_LyricsLrclib.Description" xml:space="preserve">
+    <value>Lyrics provider</value>
+  </data>
+  <data name="Settings_Part_Skipping.Text" xml:space="preserve">
+    <value>Skipping</value>
+  </data>
+  <data name="Settings_Part_Mouse.Text" xml:space="preserve">
+    <value>Mouse and volume</value>
+  </data>
+  <data name="Settings_Part_Pausing.Text" xml:space="preserve">
+    <value>Speed and pausing</value>
+  </data>
+  <data name="Settings_Part_Picture.Text" xml:space="preserve">
+    <value>Picture</value>
+  </data>
+  <data name="Settings_Part_Languages.Text" xml:space="preserve">
+    <value>Languages and subtitles</value>
+  </data>
+  <data name="Settings_SectionReset.Text" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Settings_ResetAll.Header" xml:space="preserve">
+    <value>Reset all settings</value>
+  </data>
+  <data name="Settings_ResetAll.Description" xml:space="preserve">
+    <value>Your library, accounts and history are kept</value>
+  </data>
+  <data name="Settings_ResetAllButton.Content" xml:space="preserve">
+    <value>Reset all</value>
+  </data>
+  <data name="Settings_Reset_Tip" xml:space="preserve">
+    <value>Reset to defaults</value>
+  </data>
+  <data name="Settings_Reset_Page" xml:space="preserve">
+    <value>Reset {0} settings</value>
+  </data>
+  <data name="Settings_Reset_PageNote" xml:space="preserve">
+    <value>Includes everything the dialogs above open</value>
+  </data>
+  <data name="Settings_Reset_AskPage" xml:space="preserve">
+    <value>Reset {0} settings?</value>
+  </data>
+  <data name="Settings_Reset_AskGroup" xml:space="preserve">
+    <value>Reset {0}?</value>
+  </data>
+  <data name="Settings_Reset_AskAll" xml:space="preserve">
+    <value>Reset all settings?</value>
+  </data>
+  <data name="Settings_Reset_WarnGroup" xml:space="preserve">
+    <value>Every option here goes back to its default. You can't undo this.</value>
+  </data>
+  <data name="Settings_Reset_WarnPage" xml:space="preserve">
+    <value>This page and the dialogs it opens go back to their defaults. You can't undo this.
+
+Your library folders, accounts, history and extensions are kept.</value>
+  </data>
+  <data name="Settings_Reset_WarnAll" xml:space="preserve">
+    <value>All of your settings go back to their defaults, including shortcuts and controls. You can't undo this.
+
+Your library folders, playlists, accounts, history and extensions are kept.</value>
+  </data>
+  <data name="Settings_PreferredAudioLanguages.Description" xml:space="preserve">
+    <value>Language codes, most preferred first</value>
+  </data>
+  <data name="Settings_PreferredSubtitleLanguages.Description" xml:space="preserve">
+    <value>Language codes, most preferred first</value>
+  </data>
+  <data name="Settings_LyricsSyncOffset.Description" xml:space="preserve">
+    <value>In milliseconds</value>
+  </data>
+  <data name="About_SectionLinks.Text" xml:space="preserve">
+    <value>Links</value>
+  </data>
+  <data name="About_Studio.Header" xml:space="preserve">
+    <value>rayne.studio</value>
+  </data>
+  <data name="About_Studio.Description" xml:space="preserve">
+    <value>More from the makers of Rise Player</value>
+  </data>
+  <data name="About_Source.Description" xml:space="preserve">
+    <value>Browse the code on GitHub</value>
+  </data>
+  <data name="About_Feedback.Description" xml:space="preserve">
+    <value>Report a problem or suggest something</value>
+  </data>
+  <data name="About_Privacy.Description" xml:space="preserve">
+    <value>What Rise Player stores, and what it sends</value>
+  </data>
+  <data name="About_BuiltWith.Description" xml:space="preserve">
+    <value>The projects that make Rise Player possible</value>
   </data>
 </root>

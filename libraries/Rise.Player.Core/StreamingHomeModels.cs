@@ -18,7 +18,9 @@ public enum StreamingItemKind
     /// <summary>A radio station: plays songs chosen by the service, one after another, until stopped.</summary>
     Station,
     /// <summary>A music video: one item that is watched, never part of a song list.</summary>
-    MusicVideo
+    MusicVideo,
+    /// <summary>An upcoming concert: a page to open on the web, with nothing to play.</summary>
+    Concert
 }
 
 public enum StreamingSectionLayout

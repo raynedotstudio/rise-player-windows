@@ -1,0 +1,68 @@
+<UserControl x:Class="Rise.App.Player.SettingsPopOutGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xE737;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Window" />
+            <controls:SettingsCard x:Uid="Settings_PopOutSize">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Size">
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Small" Tag="Small" />
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Medium" Tag="Medium" />
+                    <ComboBoxItem x:Uid="Settings_PopOutSize_Large" Tag="Large" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutPlace">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Place">
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_Cover" Tag="Cover" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_Last" Tag="Last" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_TopLeft" Tag="TopLeft" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_TopRight" Tag="TopRight" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_BottomLeft" Tag="BottomLeft" />
+                    <ComboBoxItem x:Uid="Settings_PopOutPlace_BottomRight" Tag="BottomRight" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutOnTop">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.OnTop" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE90B;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Controls" />
+            <controls:SettingsCard x:Uid="Settings_PopOutKeepControls">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.KeepControls" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutShade">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="PopOut.Shade">
+                    <ComboBoxItem x:Uid="Settings_PopOutShade_Light" Tag="Light" />
+                    <ComboBoxItem x:Uid="Settings_PopOutShade_Normal" Tag="Normal" />
+                    <ComboBoxItem x:Uid="Settings_PopOutShade_Dark" Tag="Dark" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutTrackText">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.TrackText" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutSeekBar">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.SeekBar" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutSkipButtons">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.SkipButtons" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutShuffle">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.Shuffle" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutRepeat">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.Repeat" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutLyrics">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.Lyrics" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PopOutQueue">
+                <ToggleSwitch playerctl:Setting.Key="PopOut.Queue" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

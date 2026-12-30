@@ -28,9 +28,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
         HeldBackCard.Description = Strings.Format("Settings_HeldBack_Count", less, never);
     }
 
-    private void OnShortcutsClick(object sender, RoutedEventArgs e) =>
-        _ = ErrorDialog.Guard(XamlRoot, async () => await new ShortcutsDialog { XamlRoot = XamlRoot }.ShowInAppThemeAsync());
-
     private void OnClearHeldBackClick(object sender, RoutedEventArgs e) => ViewModel.Run(() =>
     {
         SuggestionStore.Clear();
@@ -43,11 +40,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
     {
         if (width <= 0) return;
         ResponsiveWidth.SetMinimum(AudioDeviceCombo, 180, width);
-        ResponsiveWidth.SetMinimum(SeekBackCombo, 180, width);
-        ResponsiveWidth.SetMinimum(SeekForwardCombo, 180, width);
-        ResponsiveWidth.SetMinimum(AutoResizeCombo, 180, width);
-        ResponsiveWidth.SetMinimum(PreferredAudioLanguagesBox, 180, width);
-        ResponsiveWidth.SetMinimum(PreferredSubtitleLanguagesBox, 180, width);
         ResponsiveWidth.SetMinimum(SoundProfileCombo, 180, width);
         var sliderWidth = Math.Clamp(width - 96, 96, 200);
         if (Math.Abs(VolumeBoostSlider.Width - sliderWidth) > 0.5) VolumeBoostSlider.Width = sliderWidth;
@@ -71,15 +63,9 @@ public sealed partial class SettingsPlaybackPage : UserControl
             CrossfadeExpander.MaxSeconds = Preferences.MaxCrossfadeSeconds;
             CrossfadeExpander.IsEnabled = Settings.CrossfadeEnabled;
             CrossfadeExpander.Seconds = Settings.CrossfadeSeconds;
-            ComboBoxTagHelper.SelectByTag(SeekBackCombo, ViewModel.SeekBackSeconds.ToString(), selectFirstWhenMissing: true);
-            ComboBoxTagHelper.SelectByTag(SeekForwardCombo, ViewModel.SeekForwardSeconds.ToString(), selectFirstWhenMissing: true);
             ComboBoxTagHelper.SelectByTag(SoundProfileCombo, ViewModel.SoundProfile.ToString(), selectFirstWhenMissing: true);
-            var (audioLangs, subLangs) = Preferences.PreferredTrackLanguages;
-            PreferredAudioLanguagesBox.Text = audioLangs;
-            PreferredSubtitleLanguagesBox.Text = subLangs;
             VolumeBoostSlider.Value = Preferences.VolumeBoostPercent;
             UpdateVolumeBoostLabel((int)VolumeBoostSlider.Value);
-            ComboBoxTagHelper.SelectByTag(AutoResizeCombo, Preferences.AutoResize, selectFirstWhenMissing: true);
             SyncAudioDeviceCombo();
         }
         finally
@@ -100,33 +86,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
     private void UpdateVolumeBoostLabel(int percent) =>
         VolumeBoostLabel.Text = percent == 0 ? Strings.Get("Settings_VolumeBoost_None.Text") : $"+{percent}%";
 
-    private void OnSeekBackSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (TryGetSelectedSeconds(SeekBackCombo, out var seconds))
-            ViewModel.SeekBackSeconds = seconds;
-    }
-
-    private void OnSeekForwardSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (TryGetSelectedSeconds(SeekForwardCombo, out var seconds))
-            ViewModel.SeekForwardSeconds = seconds;
-    }
-
-    private bool TryGetSelectedSeconds(ComboBox combo, out int seconds)
-    {
-        seconds = 0;
-        return !initializing
-            && combo.SelectedItem is ComboBoxItem item
-            && int.TryParse(item.Tag?.ToString(), out seconds);
-    }
-
-    private void OnAutoResizeSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (initializing || AutoResizeCombo.SelectedItem is not ComboBoxItem item) return;
-        var tag = item.Tag?.ToString();
-        if (!string.IsNullOrEmpty(tag)) Preferences.AutoResize = tag;
-    }
-
     internal void ApplyComponentStates(bool equaliserInstalled) =>
         EqualiserSection.Visibility = equaliserInstalled.ToVisibility();
 
@@ -142,12 +101,6 @@ public sealed partial class SettingsPlaybackPage : UserControl
     {
         if (initializing) return;
         Settings.CrossfadeSeconds = CrossfadeExpander.Seconds;
-    }
-
-    private void OnPreferredLanguagesChanged(object sender, TextChangedEventArgs e)
-    {
-        if (initializing) return;
-        Preferences.PreferredTrackLanguages = (PreferredAudioLanguagesBox.Text, PreferredSubtitleLanguagesBox.Text);
     }
 
     private void SyncAudioDeviceCombo()

@@ -7,7 +7,9 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Helpers;
+using Windows.Foundation;
 using Windows.UI.ViewManagement;
 
 namespace Rise.App.Player.Controls;
@@ -40,7 +42,7 @@ internal sealed class ScrollEdge
     private const string HolderName = "ScrollEdgeHolder";
     // A panel has other scrollers in it too, such as that of its tabs.
     private static readonly string[] KnownLists = ["ZoomedInList", "ItemList", "QueueList", "ControlList", "ActionList"];
-    private static readonly string[] KnownScrollers = ["SettingsScroll", "StepScroll", "MenuItemsScrollViewer"];
+    private static readonly string[] KnownScrollers = ["SettingsScroll", "StepScroll", "MenuItemsScrollViewer", "ResultsHost"];
     private const float Overlap = 1;
     // As far as it goes in a panel, whose tabs are see-through and right above the list.
     private const float PanelFade = 36;
@@ -73,6 +75,7 @@ internal sealed class ScrollEdge
     private SemanticZoom? zoom;
     private ContainerVisual? picture;
     private CompositionVisualSurface? surface;
+    private readonly System.Collections.Generic.List<CompositionSurfaceBrush> drawn = [];
     private bool isShown;
     private readonly DispatcherQueueTimer settled;
     private readonly DispatcherQueueTimer resting;
@@ -82,7 +85,7 @@ internal sealed class ScrollEdge
     {
         this.behindPages = behindPages;
         this.place = place;
-        behindPages.SizeChanged += (_, _) => Place();
+        behindPages.SizeChanged += (_, _) => PlaceNowAndSettled();
         settled = behindPages.DispatcherQueue.CreateTimer();
         settled.Interval = PageSlide;
         settled.IsRepeating = false;
@@ -112,6 +115,7 @@ internal sealed class ScrollEdge
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (scroller is null) FindScroller();
+        else PlaceNowAndSettled();
     }
 
     // The lists have their scrollers only once they have been laid out.
@@ -172,7 +176,7 @@ internal sealed class ScrollEdge
         _ => 0,
     };
 
-    private void OnScrollerSizeChanged(object sender, SizeChangedEventArgs e) => Place();
+    private void OnScrollerSizeChanged(object sender, SizeChangedEventArgs e) => PlaceNowAndSettled();
 
     private void OnZoomChanged(object sender, SemanticZoomViewChangedEventArgs e) => Update();
 
@@ -227,8 +231,8 @@ internal sealed class ScrollEdge
         if (scroller is null || page is null) return;
         content = scroller is ScrollView view ? (view.Content as Grid)?.Children[0] as FrameworkElement
             : VisualTreeHelpers.FindDescendant<ScrollContentPresenter>(scroller) is { } presenter &&
-                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(presenter) > 0
-            ? Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(presenter, 0) as FrameworkElement
+                VisualTreeHelper.GetChildrenCount(presenter) > 0
+            ? VisualTreeHelper.GetChild(presenter, 0) as FrameworkElement
             : null;
         // A page that fills the window has its own background, which would cover anything behind it.
         host = FillsWindow ? page.FindName("Root") as FrameworkElement : behindPages;
@@ -252,6 +256,7 @@ internal sealed class ScrollEdge
             brush.Stretch = CompositionStretch.None;
             brush.HorizontalAlignmentRatio = 0;
             brush.VerticalAlignmentRatio = 0;
+            drawn.Add(brush);
             var masked = compositor.CreateMaskBrush();
             masked.Source = Blurs[i] > 0 ? Blurred(compositor, brush, Blurs[i]) : brush;
             masked.Mask = Fade(compositor, shape, i);
@@ -309,11 +314,52 @@ internal sealed class ScrollEdge
         return value * value * (3 - 2 * value);
     }
 
+    // Whatever changed the size, such as the menu opening, may still be moving things into place.
+    private void PlaceNowAndSettled()
+    {
+        if (!isShown) return;
+        Place();
+        settled.Start();
+    }
+
+    // Where the scroller is on the host once the page has come to rest. A page slides in, and measured on its way it
+    // would be off by as much as it still has to go.
+    private Point AtRest(FrameworkElement scroller, FrameworkElement host)
+    {
+        if (page is null || FillsWindow) return scroller.TransformToVisual(host).TransformPoint(default);
+        var at = scroller.TransformToVisual(page).TransformPoint(default);
+        for (UIElement? element = page; element is not null; element = VisualTreeHelper.GetParent(element) as UIElement)
+        {
+            var parent = VisualTreeHelper.GetParent(element) as UIElement;
+            at = new Point(at.X + element.ActualOffset.X, at.Y + element.ActualOffset.Y);
+            if (parent is null || !IsAround(parent, host)) continue;
+            var hostAt = host.TransformToVisual(parent).TransformPoint(default);
+            return new Point(at.X - hostAt.X, at.Y - hostAt.Y);
+        }
+        return scroller.TransformToVisual(host).TransformPoint(default);
+    }
+
+    private static bool IsAround(DependencyObject outer, DependencyObject? inner)
+    {
+        for (; inner is not null; inner = VisualTreeHelper.GetParent(inner))
+            if (ReferenceEquals(inner, outer)) return true;
+        return false;
+    }
+
+    // The padding of a scroller moves its content, which the picture of that content knows nothing of.
+    private static Point PaddingOf(Control scroller)
+    {
+        FrameworkElement? presenter = scroller is ScrollView view ? view.ScrollPresenter
+            : VisualTreeHelpers.FindDescendant<ScrollContentPresenter>(scroller);
+        return presenter?.TransformToVisual(scroller).TransformPoint(default) ?? default;
+    }
+
     // Where the page ends, and how much there is above that.
     private void Place()
     {
         if (!isShown || picture is null || surface is null || scroller is null || host is null || !scroller.IsLoaded) return;
-        var at = scroller.TransformToVisual(host).TransformPoint(default);
+        var at = AtRest(scroller, host);
+        var padding = PaddingOf(scroller);
         var top = place == ScrollEdgePlace.Window ? (float)host.TransformToVisual(null).TransformPoint(default).Y : 0;
         var inset = FillsWindow ? BarHeight : 0;
         // A little lower than where a page ends, as the two may not meet on a whole pixel. The page is drawn over that.
@@ -336,7 +382,8 @@ internal sealed class ScrollEdge
             ? (view.ScrollPresenter.ExpressionAnimationSources, "scroll.Position.Y")
             : (ElementCompositionPreview.GetScrollViewerManipulationPropertySet((ScrollViewer)scroller), "-scroll.Translation.Y");
         var follow = surface.Compositor.CreateExpressionAnimation($"Vector2(0, above + ({scrolled}))");
-        follow.SetScalarParameter("above", edge - (float)at.Y - height);
+        foreach (var brush in drawn) brush.Offset = new Vector2((float)padding.X, 0);
+        follow.SetScalarParameter("above", edge - (float)(at.Y + padding.Y) - height);
         follow.SetReferenceParameter("scroll", scroll);
         surface.StartAnimation(nameof(surface.SourceOffset), follow);
 
@@ -369,6 +416,7 @@ internal sealed class ScrollEdge
         // is emptied and left to the garbage collector.
         picture?.Children.RemoveAll();
         surface?.Dispose();
+        drawn.Clear();
         (page, host, scroller, content, zoom, picture, surface, isShown) = (null, null, null, null, null, null, null, false);
     }
 }

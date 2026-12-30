@@ -32,7 +32,15 @@ public sealed class ShortcutKeyItem(ShortcutRow row, string? keys, string text, 
 
     public string Name { get; } = name;
 
-    public Style Style { get; } = (Style)Application.Current.Resources[keys is null ? "AccentButtonStyle" : "DefaultButtonStyle"];
+    /// <summary>The key and its modifiers, each drawn as a keycap. Empty while the button shows words.</summary>
+    public IReadOnlyList<string> Caps { get; init; } = [];
+
+    public bool IsWords => Caps.Count == 0;
+
+    // Keycaps have an outline of their own, so the button around them has none.
+    public Style Style => (Style)Application.Current.Resources[Keys is null ? "AccentButtonStyle" : IsWords ? "DefaultButtonStyle" : "SubtleButtonStyle"];
+
+    public Thickness Padding => IsWords ? new(8, 3, 8, 3) : new(4, 3, 4, 3);
 
     /// <summary>The icon goes while it says that it waits for a key.</summary>
     public bool HasIcon { get; init; }
@@ -81,7 +89,11 @@ public sealed partial class ShortcutRow : ObservableObject
         ShortcutKeyItem Item(string keys)
         {
             var text = ShortcutKeys.TextOf(keys);
-            return new(this, keys, keys == waitsFor ? waiting : text, Strings.Format("Shortcuts_Change", text));
+            var isWaiting = keys == waitsFor;
+            return new(this, keys, isWaiting ? waiting : text, Strings.Format("Shortcuts_Change", text))
+            {
+                Caps = isWaiting ? [] : ShortcutKeys.CapsOf(keys),
+            };
         }
         var adds = Strings.Get("Shortcuts_Add");
         var isAdding = waitsFor == "";

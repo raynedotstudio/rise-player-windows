@@ -38,7 +38,6 @@ public sealed partial class SettingsStreamingPage : UserControl
         try
         {
             StreamingEnabledToggle.IsOn = Preferences.StreamingEnabled;
-            UpdateStreamingPanelState();
             ComboBoxTagHelper.SelectByTag(StreamQualityCombo, Settings.StreamQuality, selectFirstWhenMissing: true);
         }
         finally
@@ -56,18 +55,9 @@ public sealed partial class SettingsStreamingPage : UserControl
 
     private void OnStreamingEnabledToggled(object sender, RoutedEventArgs e)
     {
-        UpdateStreamingPanelState();
         if (initializing) return;
         Preferences.StreamingEnabled = StreamingEnabledToggle.IsOn;
         StreamingLibraryStore.SettingsChanged();
-    }
-
-    private void UpdateStreamingPanelState()
-    {
-        var enabled = StreamingEnabledToggle.IsOn;
-        foreach (var child in StreamingOptionsPanel.Children)
-            if (child is Control control) control.IsEnabled = enabled;
-        StreamingOptionsPanel.Opacity = enabled ? 1 : 0.5;
     }
 
     private void OnGetYtDlpClick(object sender, RoutedEventArgs e) =>

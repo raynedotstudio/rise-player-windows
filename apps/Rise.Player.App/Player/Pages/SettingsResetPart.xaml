@@ -1,0 +1,21 @@
+<UserControl x:Class="Rise.App.Player.SettingsResetPart"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+
+    <StackPanel Spacing="2">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionReset" />
+        <controls:SettingsCard x:Name="PageCard">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE777;" />
+            </controls:SettingsCard.HeaderIcon>
+            <Button x:Name="PageButton" Click="OnPageClick" />
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Name="AllCard" x:Uid="Settings_ResetAll">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE7BA;" />
+            </controls:SettingsCard.HeaderIcon>
+            <Button x:Name="AllButton" x:Uid="Settings_ResetAllButton" Click="OnAllClick" />
+        </controls:SettingsCard>
+    </StackPanel>
+</UserControl>

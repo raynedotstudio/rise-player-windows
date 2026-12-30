@@ -1,6 +1,7 @@
 using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
@@ -69,6 +70,13 @@ internal sealed partial class SettingsViewModel : ObservableObject
     {
         this.player = player;
         this.settings = settings;
+        Load();
+    }
+
+    // Shows what is stored, without taking that for a change.
+    private void Load()
+    {
+        loading = true;
         CrossfadeEnabled = settings.CrossfadeEnabled;
         CrossfadeSeconds = settings.CrossfadeSeconds;
         SmartVolume = settings.SmartVolume;
@@ -81,6 +89,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         AudioDevice = settings.AudioDevice;
         StreamQuality = settings.StreamQuality;
         SmartQueue = settings.SmartQueue;
+        BrowserCookies = settings.BrowserCookies;
         loading = false;
     }
 
@@ -207,39 +216,22 @@ internal sealed partial class SettingsViewModel : ObservableObject
 
     public string Language => settings.Language;
 
-    // What the look and playback settings pages change, beyond what is put back one by one.
-    private static readonly string[] LookAndPlayback =
-    [
-        SettingKey.PlayerVolumeStep, SettingKey.PlayerSeekHoldSeconds, SettingKey.PlayerSpeedKeep,
-        SettingKey.PlayerPreviousRestarts, SettingKey.PlayerQueueFolder, SettingKey.PlayerPauseMinimised,
-        SettingKey.PlayerWheel, SettingKey.PlayerVideoClick, SettingKey.PlayerVideoDoubleClick, SettingKey.PlayerVideoFill, SettingKey.PlayerDiscStart,
-        SettingKey.PlayerVideoHardware, SettingKey.PlayerTimeRemaining, SettingKey.PlayerSidebarLightDismiss,
-        SettingKey.HubWindowGlazeEnabled, SettingKey.HubWindowGlazeOpacity, SettingKey.LookAnimations,
-        SettingKey.LookTint, SettingKey.LookTintColour, SettingKey.LookAlbumTint, SettingKey.LookArtistTint, SettingKey.LookPlaylistTint,
-        SettingKey.LookHeaderArt, SettingKey.LookVideoTint, SettingKey.LookSidebarTint, SettingKey.LookPopOutTint,
-        SettingKey.LookCoverCorners, SettingKey.LookArtistShape, SettingKey.LookRowHeight, SettingKey.LookShadeRows,
-        SettingKey.LookRowCovers, SettingKey.LookRowArtist, SettingKey.LookRowAlbum, SettingKey.LookRowGenre,
-        SettingKey.LookRowYear, SettingKey.LookRowLength, SettingKey.LookServiceLogos, SettingKey.LookBarTint,
-        SettingKey.LookBarWidth, SettingKey.LookPlayingCover, SettingKey.LookPlayingDetails, SettingKey.LookPlayingArtist,
-        SettingKey.LookPlayingAlbum, SettingKey.LookGlow, SettingKey.LookShrinkWhenPaused, SettingKey.LookPlayingTint,
-        SettingKey.LookSeekBar, SettingKey.LookActionSymbols, SettingKey.AppFont, SettingKey.WindowOnTop,
-        SettingKey.WindowOpenAs, SettingKey.WindowSongInTitle, SettingKey.HubStartPage, SettingKey.HubPane,
-        SettingKey.HubPlaylistsInPane, SettingKey.HubDoubleClickPlays, SettingKey.HubRememberViews,
-        SettingKey.PopOutSize, SettingKey.PopOutPlace, SettingKey.PopOutOnTop, SettingKey.PopOutKeepControls, SettingKey.PopOutShade,
-        SettingKey.PopOutTrackText, SettingKey.PopOutSeekBar, SettingKey.PopOutSkipButtons, SettingKey.PopOutShuffle,
-        SettingKey.PopOutRepeat, SettingKey.PopOutLyrics, SettingKey.PopOutQueue,
-        SettingKey.PlayerVisualiserFadeIn, SettingKey.PlayerVisualiserFadeOut, SettingKey.AppPerformance,
-    ];
-
-    /// <summary>Restores the appearance preferences to their defaults. The view applies the theme to its root.</summary>
-    public void ResetAppearance()
+    /// <summary>Puts settings back to their defaults, and the app to match. The lyrics extension resets its own.</summary>
+    internal async Task ResetAsync(SettingsArea area)
     {
-        var hadFont = PlayerSettingsStore.Instance.Choice(SettingKey.AppFont).Length > 0;
-        PlayerSettingsStore.Instance.Reset(LookAndPlayback);
+        var hadFont = area.Keys.Contains(SettingKey.AppFont) && PlayerSettingsStore.Instance.Choice(SettingKey.AppFont).Length > 0;
+        PlayerSettingsStore.Instance.Reset(area.Keys);
+        Load();
+        OnPropertyChanged(nameof(IsCustomColourSource));
+        OnPropertyChanged(nameof(CanAddCustomColour));
+        OnPropertyChanged(nameof(CanRemoveCustomColour));
+
+        if (area.Keys.Contains(SettingKey.AppTheme)) ThemeChanged?.Invoke(Theme);
+        if (area.Keys.Contains(SettingKey.PlayerShortcuts)) ShortcutStore.ResetAll();
+        if (area.Keys.Contains(SettingKey.PlayerStreamEnabled) || area.Keys.Contains(SettingKey.LibraryCacheAlbumArt)) StreamingLibraryStore.SettingsChanged();
+        if (area.Keys.Contains(SettingKey.AmmShowContextMenu) && ShellContextMenuRegistrar.IsAmmInstalled()) ExtensionLifecycle.RefreshShellMenuInBackground();
+        await player.TakeUpSettingsAsync(area);
         if (hadFont) player.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));
-        Theme = ElementTheme.Default;
-        settings.HubMaterial = PlayerSettingsStore.DefaultHubMaterial;
-        VisualiserColourSource = "BuiltIn";
     }
 
     /// <summary>Persists the chosen language and asks for a restart when it changes.</summary>

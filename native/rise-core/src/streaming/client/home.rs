@@ -26,7 +26,8 @@ pub enum Tab {
     ListenNow,
     New,
     Radio,
-    Charts,
+    /// Upcoming concerts in the big cities of the listener's country.
+    Concerts,
     /// Spotify's Home, whole or narrowed to one of its chips.
     Home,
 }
@@ -36,7 +37,9 @@ impl Tab {
     /// their own music, so it has no tab.
     pub fn of(signed_in: Option<Provider>) -> &'static [Self] {
         match signed_in {
-            Some(Provider::AppleMusic) => &[Self::ListenNow, Self::New, Self::Radio, Self::Charts],
+            Some(Provider::AppleMusic) => {
+                &[Self::ListenNow, Self::New, Self::Radio, Self::Concerts]
+            }
             Some(Provider::Spotify) => &[Self::Home],
             None => &[],
         }
@@ -151,7 +154,8 @@ impl Client {
         titles: &HomeTitles,
     ) -> Result<Feed, Failure> {
         let session = self.usable(provider);
-        if provider == Provider::AppleMusic && matches!(tab, Tab::New | Tab::Radio | Tab::Charts) {
+        if provider == Provider::AppleMusic && matches!(tab, Tab::New | Tab::Radio | Tab::Concerts)
+        {
             let page = self.apple_page(tab, session.as_ref(), country, titles);
             return Ok(page.await);
         }
@@ -292,7 +296,7 @@ impl Client {
         Ok(all)
     }
 
-    /// New, Radio and Top Charts are the same for everyone, so they are read from Apple's public
+    /// New, Radio and Concerts are the same for everyone, so they are read from Apple's public
     /// pages, which list the shelves as its own site shows them. The page is the account's
     /// country's, whose songs it can play.
     async fn apple_page(
@@ -333,7 +337,7 @@ impl Client {
         let page = match tab {
             Tab::New => "new",
             Tab::Radio => "radio",
-            _ => "new/top-charts",
+            _ => "concerts",
         };
         let url = format!("https://music.apple.com/{storefront}/{page}");
         let html = self.net.page(url, Priority::Page).await;

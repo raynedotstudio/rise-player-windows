@@ -1,0 +1,83 @@
+<UserControl x:Class="Rise.App.Player.SettingsSidebarGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xE8A0;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Layout" />
+            <controls:SettingsCard x:Uid="Settings_Pane">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Hub.Pane">
+                    <ComboBoxItem x:Uid="Settings_Pane_Auto" Tag="Auto" />
+                    <ComboBoxItem x:Uid="Settings_Pane_Icons" Tag="Icons" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PlaylistsInPane">
+                <ToggleSwitch playerctl:Setting.Key="Hub.PlaylistsInPane" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE80F;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_General" />
+            <controls:SettingsCard x:Uid="Settings_SidebarShowGroup">
+                <ToggleSwitch x:Name="SidebarGeneralToggle" Toggled="OnSidebarSectionToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarHomeCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Home">
+                <ToggleSwitch x:Name="SidebarHomeToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarPlaylistsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Playlists">
+                <ToggleSwitch x:Name="SidebarPlaylistsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarDevicesCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Devices">
+                <ToggleSwitch x:Name="SidebarDevicesToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarNetworkCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Network">
+                <ToggleSwitch x:Name="SidebarNetworkToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarAudioCdCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_AudioCd">
+                <ToggleSwitch x:Name="SidebarAudioCdToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarDvdCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Dvd">
+                <ToggleSwitch x:Name="SidebarDvdToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarSearchCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Search">
+                <ToggleSwitch x:Name="SidebarSearchToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE8D6;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Music" />
+            <controls:SettingsCard x:Uid="Settings_SidebarShowGroup">
+                <ToggleSwitch x:Name="SidebarMusicToggle" Toggled="OnSidebarSectionToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SidebarShowHeader">
+                <ToggleSwitch x:Name="SidebarMusicHeaderToggle" Toggled="OnSidebarHeaderToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarExploreCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Explore">
+                <ToggleSwitch x:Name="SidebarExploreToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarSongsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Songs">
+                <ToggleSwitch x:Name="SidebarSongsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarAlbumsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Albums">
+                <ToggleSwitch x:Name="SidebarAlbumsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarArtistsCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_Artists">
+                <ToggleSwitch x:Name="SidebarArtistsToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE8B2;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Videos" />
+            <controls:SettingsCard x:Uid="Settings_SidebarShowGroup">
+                <ToggleSwitch x:Name="SidebarVideosToggle" Toggled="OnSidebarSectionToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SidebarShowHeader">
+                <ToggleSwitch x:Name="SidebarVideosHeaderToggle" Toggled="OnSidebarHeaderToggled" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Name="SidebarAllVideosCard" x:FieldModifier="internal" x:Uid="Settings_SidebarItem_AllVideos">
+                <ToggleSwitch x:Name="SidebarAllVideosToggle" x:FieldModifier="internal" Toggled="OnSidebarItemToggled" />
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,87 @@
+<UserControl x:Class="Rise.App.Player.SettingsBehaviourGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:toolkit="using:JPSoftworks.DesktopToolkit.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel Tag="&#xE893;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Skipping" />
+            <controls:SettingsCard x:Uid="Settings_SeekBack">
+                <ComboBox x:Name="SeekBackCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSeekBackSelectionChanged">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_15" Tag="15" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_20" Tag="20" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SeekForward">
+                <ComboBox x:Name="SeekForwardCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSeekForwardSelectionChanged">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_15" Tag="15" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_20" Tag="20" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_30" Tag="30" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SeekHold">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.Seek.HoldSeconds">
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_1" Tag="1" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_3" Tag="3" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_5" Tag="5" />
+                    <ComboBoxItem x:Uid="Settings_SeekSeconds_10" Tag="10" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PreviousRestarts">
+                <ToggleSwitch playerctl:Setting.Key="Player.PreviousRestarts" />
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE962;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Mouse" />
+            <controls:SettingsCard x:Uid="Settings_VideoClick">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoClick">
+                    <ComboBoxItem x:Uid="Settings_VideoClick_PlayPause" Tag="PlayPause" />
+                    <ComboBoxItem x:Uid="Settings_VideoClick_Nothing" Tag="Nothing" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VideoDoubleClick">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoDoubleClick">
+                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Skip" Tag="Skip" />
+                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_FullScreen" Tag="FullScreen" />
+                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Nothing" Tag="Nothing" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Wheel">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.Wheel">
+                    <ComboBoxItem x:Uid="Settings_Wheel_Nothing" Tag="Nothing" />
+                    <ComboBoxItem x:Uid="Settings_Wheel_Volume" Tag="Volume" />
+                    <ComboBoxItem x:Uid="Settings_Wheel_Skip" Tag="Skip" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VolumeStep">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VolumeStep">
+                    <ComboBoxItem Content="1%" Tag="1" />
+                    <ComboBoxItem Content="2%" Tag="2" />
+                    <ComboBoxItem Content="5%" Tag="5" />
+                    <ComboBoxItem Content="10%" Tag="10" />
+                </ComboBox>
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Tag="&#xE769;" Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Pausing" />
+            <controls:SettingsCard x:Uid="Settings_SpeedKeep">
+                <ToggleSwitch playerctl:Setting.Key="Player.Speed.Keep" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_PauseMinimised">
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.PauseMinimised">
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Never" Tag="Never" />
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Video" Tag="Video" />
+                    <ComboBoxItem x:Uid="Settings_PauseMinimised_Always" Tag="Always" />
+                </ComboBox>
+            </controls:SettingsCard>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

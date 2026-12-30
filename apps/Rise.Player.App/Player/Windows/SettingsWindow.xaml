@@ -3,8 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:local="using:Rise.App.Player"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    x:Uid="SettingsWindow">
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
     <Grid x:Name="RootGrid" KeyDown="OnKeyDown">
         <Grid.RowDefinitions>
@@ -32,6 +31,6 @@
                 AutomationProperties.HeadingLevel="Level1" />
         </Grid>
 
-        <ContentPresenter x:Name="SettingsHost" Grid.Row="2" />
+        <ContentPresenter x:Name="SettingsHost" Grid.Row="2" Margin="36,0" />
     </Grid>
 </Window>
