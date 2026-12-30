@@ -17,7 +17,6 @@ public sealed class SphericalViewTests
         Assert.AreEqual(new SphericalView(170, 10, 30, SphereLayout.FullTopBottom), target);
         Assert.IsTrue(front.Dragged(100, 0, 1000).Yaw < 0);
         Assert.AreEqual(target, front.Glided(target, 10));
-        StringAssert.StartsWith(front.ToMpvShaderOptions(), "mpv360/fov=1.570796,mpv360/yaw=0.000000,");
     }
 
     [TestMethod]

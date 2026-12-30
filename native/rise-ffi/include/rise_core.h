@@ -265,7 +265,7 @@ typedef struct RiseLibrary RiseLibrary;
 // A player. Opaque to callers. Every call is thread-safe.
 typedef struct RisePlayer RisePlayer;
 
-// A play queue. Opaque to callers.
+// A play queue, and what conducts the playing of it. Opaque to callers.
 typedef struct RiseQueue RiseQueue;
 
 // An open settings file. Opaque to callers.
@@ -488,6 +488,19 @@ RiseStatus rise_client_start(const RiseClient *client,
                              uint64_t id,
                              const char *method,
                              const char *args);
+
+// Finds songs for Smart queue to add, as another question like those of `rise_client_start`. Its
+// answer is a JSON array of paths. `args` is a JSON object: `playing` (`{path, title, artist}`),
+// `queued` (an array of the same), `taste` (from the settings) and `isOnline` (whether to ask the
+// services). `library` may be null, and may be closed before the question is over.
+//
+// # Safety
+// `client` must be a live handle, `library` null or a live handle, and `args` a valid string
+// argument.
+RiseStatus rise_client_more_songs(const RiseClient *client,
+                                  uint64_t id,
+                                  const RiseHubCatalog *library,
+                                  const char *args);
 
 // Stops a question. Nothing more is told of it, unless that is being told right now.
 //
@@ -825,19 +838,7 @@ RiseStatus rise_queue_swap(const RiseQueue *queue, size_t a, size_t b);
 // `queue` must be a live handle; `order_json` valid.
 RiseStatus rise_queue_arrange(const RiseQueue *queue, const char *order_json, bool shuffling);
 
-// Starts a queue with the first song of an album or playlist of `total`, the rest of which are
-// looked up while it plays. `place` is its own place in the list. Writes the places of the others
-// as a JSON array, in the order to look them up.
-//
-// # Safety
-// `queue` must be a live handle; `path` a valid string argument; `out` writable.
-RiseStatus rise_queue_begin_gathering(const RiseQueue *queue,
-                                      const char *path,
-                                      size_t place,
-                                      size_t total,
-                                      RiseBuffer *out);
-
-// Adds the song at `place` in the list that `rise_queue_begin_gathering` started, or passes over it
+// Adds the song at `place` in the list that `beginGathering` started, or passes over it
 // when `path` is null, for one that could not be found. Writes a `RiseGathered`.
 //
 // # Safety
@@ -854,13 +855,6 @@ RiseStatus rise_queue_gather(const RiseQueue *queue,
 // # Safety
 // `queue` must be a live handle; `path` and `copy` valid string arguments.
 RiseStatus rise_queue_replace_song(const RiseQueue *queue, const char *path, const char *copy);
-
-// Writes whether nothing follows the current track, so that Smart queue may add songs. `repeat` is
-// as for `rise_repeat_mode_next`.
-//
-// # Safety
-// `queue` must be a live handle; `out` writable.
-RiseStatus rise_queue_runs_out(const RiseQueue *queue, uint8_t repeat, bool shuffling, bool *out);
 
 // Moves a track from `from` to `to`; the current track stays current.
 //
@@ -999,8 +993,9 @@ RiseStatus rise_queue_undo(const RiseQueue *queue,
                            bool *out_shuffling);
 
 // Writes, as JSON, what to get ready while the current track plays: `next`, which follows without
-// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `stops_after`
-// is whether the user has asked to stop after this track.
+// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `nextEngine`,
+// `isNextStream` and `waitsForAddress` tell how to get the next ready. `stops_after` is whether the
+// user has asked to stop after this track.
 //
 // # Safety
 // `queue` must be a live handle; `out` writable.
@@ -1040,8 +1035,7 @@ RiseStatus rise_queue_fill_from_folder(const RiseQueue *queue,
 RiseStatus rise_queue_drop_under(const RiseQueue *queue, const char *root, RiseQueueRemoval *out);
 
 // What else a queue does, by name, with its arguments as a JSON object and its answer as JSON:
-// `find` (`path`), `jumpTo` (`index`, `shuffling`), `forSpotify` (`next`, `shuffling`) and
-// `takeFromSpotify` (`theirs`, `shuffling`).
+// those of `rise_core::playback::conductor`, and the queue's own. They are in the table in `run`.
 //
 // # Safety
 // `queue` must be a live handle, `method` and `args` valid string arguments and `out` writable.
@@ -1059,7 +1053,7 @@ RiseStatus rise_queue_playback_order(const RiseQueue *queue, bool shuffling, Ris
 
 // Loads libmpv from `library_path`, starts a player and writes its handle to `out`.
 // `settings_json` has the members of `rise_mpv::Settings`, all optional: `options` (mpv options of
-// the shell's own), `loudnessLog`, `volume`, `volumeBoost`, `crossfadeSeconds` and `smartVolume`.
+// the shell's own), `loudnessLog`, `plugins`, `volume`, `volumeBoost`, `crossfadeSeconds` and `smartVolume`.
 // Fails with `NotFound` when libmpv cannot be loaded.
 //
 // End with `rise_player_shut_down`, then `rise_player_close`.

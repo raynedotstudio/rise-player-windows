@@ -17,22 +17,19 @@ internal sealed class SnapshotService
         this.clipboardImage = clipboardImage;
     }
 
-    // Writes a frame to the path in the given format. Returns false when mpv did not produce the file.
-    public bool CaptureToFile(string path, string format = "png")
+    // Writes a frame to the path, in the format its name asks for. Returns false when mpv did not produce the file.
+    public bool CaptureToFile(string path)
     {
-        var service = advancedService();
-        if (service == null) return false;
-        service.WriteProperty("screenshot-format", format);
-        service.WriteProperty("screenshot-png-compression", "0");
-        service.ExecuteCommand($"screenshot-to-file \"{MpvCommandEscape.Quote(path)}\" video");
-        return File.Exists(path);
+        var saved = false;
+        advancedService()?.Control("save the picture", player => saved = player.SavePicture(path));
+        return saved;
     }
 
     // Captures a PNG to a temporary file and copies it to the clipboard. Returns false when no frame was captured.
     public async Task<bool> CopyToClipboardAsync()
     {
         var temp = Path.Combine(Path.GetTempPath(), $"rise_snap_{Guid.NewGuid():N}.png");
-        if (!CaptureToFile(temp, "png")) return false;
+        if (!CaptureToFile(temp)) return false;
         await clipboardImage.SetImageFromFileAsync(temp);
         return true;
     }

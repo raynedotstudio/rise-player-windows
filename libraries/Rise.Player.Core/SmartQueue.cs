@@ -1,7 +1,7 @@
 namespace Rise.App.Player;
 
-/// <summary>What Smart queue knows about a song: enough to judge how alike two songs are.</summary>
-public sealed record SongTraits(string Path, string Title, string Artist, string Album = "", string Genre = "", uint Year = 0)
+/// <summary>A song by its name, to tell copies of it from different sources.</summary>
+public sealed record SongTraits(string Path, string Title, string Artist)
 {
     /// <summary>The same song from any source: its title and artist, ignoring case, spacing and punctuation.</summary>
     public string SongKey => Normalize(Title) + "|" + Normalize(Artist);

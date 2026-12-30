@@ -3,11 +3,12 @@
 //! The engine itself (libmpv) lives in the `rise-mpv` crate.
 
 pub mod chapters;
+pub mod conductor;
 pub mod edits;
 pub mod elsewhere;
 pub mod equaliser;
 pub mod filters;
-mod gathering;
+pub(crate) mod gathering;
 pub mod loudness;
 pub mod midi;
 pub mod opening;

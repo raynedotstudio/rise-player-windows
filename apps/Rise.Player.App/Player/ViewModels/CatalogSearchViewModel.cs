@@ -22,13 +22,9 @@ internal sealed record SearchNavigation(
 internal sealed partial class CatalogSearchViewModel(IContentHubHost host, SearchNavigation navigation) : ObservableObject, IDisposable
 {
     private readonly Dictionary<SearchCategory, IReadOnlyList<LibraryHubEntry>> results = [];
-    // The kinds whose further results have been asked for under the current query.
-    private readonly HashSet<SearchCategory> furtherAsked = [];
+    private readonly SearchPage page = StreamingShell.Client.OpenSearchPage();
     private StreamingSearchResults? firstResults;
-    private int requestsRunning;
     private CancellationTokenSource? searchCts;
-    private string searchedQuery = string.Empty;
-    private SearchCategory wantedFilter;
 
     /// <summary>True while the service has yet to answer the current query.</summary>
     [ObservableProperty]
@@ -48,78 +44,57 @@ internal sealed partial class CatalogSearchViewModel(IContentHubHost host, Searc
     public async Task SearchAsync(string query, SearchCategory filter)
     {
         var provider = PlayerSettingsStore.Instance.StreamingEnabled ? StreamingSessionStore.First : null;
-        if (provider is null) query = string.Empty;
-        wantedFilter = filter;
-        if (query == searchedQuery && provider == Provider)
+        var step = page.Look(query, provider, filter);
+        if (step.IsNew)
         {
-            await SearchFurtherAsync();
-            return;
+            Cancel();
+            searchCts = new CancellationTokenSource();
+            results.Clear();
+            firstResults = null;
+            Provider = provider;
         }
+        IsSearching = step.IsSearching;
+        if (searchCts is not { } cts) return;
+        while (step.Ask is { } question)
+        {
+            SearchCategory[]? kinds;
+            try
+            {
+                kinds = question.Category == SearchCategory.All
+                    ? Show(await StreamingCatalog.SearchAsync(question.Query, cts.Token), cts)
+                    : Append(question.Category, await StreamingCatalog.SearchFurtherAsync(question.Query, question.Category, firstResults!.Of(question.Category), cts.Token), cts);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (cts.IsCancellationRequested || page.Answered(question, kinds) is not { } next) return;
+            step = next;
+            IsSearching = step.IsSearching;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
+    public void Dispose()
+    {
         Cancel();
-        // The last query's results go at once: shown under a new query they would look like its answer.
-        results.Clear();
-        furtherAsked.Clear();
-        firstResults = null;
-        requestsRunning = 0;
-        searchedQuery = query;
-        Provider = provider;
-        IsSearching = query.Length > 0;
-        if (query.Length == 0) return;
-
-        var cts = searchCts = new CancellationTokenSource();
-        StreamingSearchResults? found;
-        try
-        {
-            found = await StreamingCatalog.SearchAsync(query, cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        if (cts.IsCancellationRequested) return;
-
-        // A search that failed is forgotten, so the same query can be tried again.
-        if (found is null) searchedQuery = string.Empty;
-        else Show(found);
-        IsSearching = false;
-        Changed?.Invoke(this, EventArgs.Empty);
-        await SearchFurtherAsync();
+        page.Dispose();
     }
 
-    // The first request gives a few of every kind. This reads on for the one that was chosen, once per query.
-    private async Task SearchFurtherAsync()
+    // Both give the kinds that were found: null when the service did not answer.
+    private SearchCategory[]? Show(StreamingSearchResults? found, CancellationTokenSource search)
     {
-        var category = wantedFilter;
-        // A kind with nothing on its first page has nothing on the next.
-        if (firstResults?.Of(category) is not { Count: > 0 } first || searchCts is not { } cts || !furtherAsked.Add(category)) return;
-
-        requestsRunning++;
-        IsSearching = true;
-        IReadOnlyList<StreamingHomeItem>? further;
-        try
-        {
-            further = await StreamingCatalog.SearchFurtherAsync(searchedQuery, category, first, cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        if (cts.IsCancellationRequested) return;
-
-        // Choosing the filter again after a failure tries again.
-        if (further is null) furtherAsked.Remove(category);
-        else results[category] = results[category].Concat(Cards(further, SizeOf(category))).ToArray();
-        IsSearching = --requestsRunning > 0;
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void Dispose() => Cancel();
-
-    private void Show(StreamingSearchResults found)
-    {
+        if (found is null || search.IsCancellationRequested) return null;
         firstResults = found;
         foreach (var category in Enum.GetValues<SearchCategory>()) results[category] = Cards(found.Of(category), SizeOf(category));
+        return [.. results.Keys.Where(category => results[category].Count > 0)];
+    }
+
+    private SearchCategory[]? Append(SearchCategory category, IReadOnlyList<StreamingHomeItem>? further, CancellationTokenSource search)
+    {
+        if (further is null || search.IsCancellationRequested) return null;
+        results[category] = [.. results[category], .. Cards(further, SizeOf(category))];
+        return [category];
     }
 
     private static LibraryCardSize SizeOf(SearchCategory category) =>

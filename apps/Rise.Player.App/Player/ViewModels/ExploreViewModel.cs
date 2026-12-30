@@ -154,9 +154,10 @@ public sealed partial class ExploreViewModel : ObservableObject
         // The sessions are read from disk.
         var signedIn = await Task.Run(() => StreamingSessionStore.SignedIn);
         Services = signedIn;
-        if (serviceKnown && (service is { } shown ? signedIn.Contains(shown) : signedIn.Count == 0)) return;
+        var wanted = StreamingCards.ServiceToShow(service, [.. signedIn]);
+        if (serviceKnown && wanted == service) return;
         serviceKnown = true;
-        UseService(signedIn is [var first, ..] ? first : null);
+        UseService(wanted);
     }
 
     private void UseService(StreamingProvider? provider)

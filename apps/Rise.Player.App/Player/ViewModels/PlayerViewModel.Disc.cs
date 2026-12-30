@@ -25,29 +25,17 @@ public sealed partial class PlayerViewModel
     /// <summary>What is open is the disc in the drive.</summary>
     public bool IsInsertedVideoDiscOpen => HasMedia && insertedVideoDisc is not null && Properties?.Path == insertedVideoDisc;
 
-    // Whether mpv draws the subtitles. It only does for pictures, since the app draws text itself.
-    private bool mpvDrawsSubtitles;
-
     // The menu, the film and each extra have their own length, chapters and tracks.
     private void RefreshDisc()
     {
         var now = Properties?.IsVideo == true ? (playback as MpvPlaybackService)?.Disc : null;
         if (Equals(Disc, now)) return;
         Disc = now;
-        chaptersLoaded = false;
+        queue.ShowOther();
         ChapterPositions = [];
         Chapters = [];
         CurrentChapter = null;
-        lastSlowRefresh = 0;
-    }
-
-    private void ChooseSubtitleRenderer(IAdvancedPlaybackService service)
-    {
-        // The buttons of a disc's menu light up through its subtitles.
-        var byMpv = IsDiscMenuOpen || SubtitleTracks.Any(track => track is { IsSelected: true, IsPicture: true });
-        if (byMpv == mpvDrawsSubtitles) return;
-        service.WriteProperty("sub-visibility", MpvValues.ToFlag(byMpv));
-        mpvDrawsSubtitles = byMpv;
+        queue.LookAgain();
     }
 
     public void PlayDiscTitle(int number) => WithDisc(player => player.PlayTitle(number));

@@ -26,10 +26,12 @@ mod recommend;
 mod saved_library;
 mod sessions;
 mod sign_in;
+mod smart_queue;
 mod soloist;
 mod soloist_key;
 #[cfg(test)]
 mod soloist_tests;
+mod song_details;
 mod spotify;
 #[cfg(test)]
 mod tests;
@@ -38,7 +40,7 @@ mod web_player;
 #[cfg(test)]
 mod web_player_tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -51,17 +53,20 @@ pub use details::TrackDetails;
 pub use direct::{DirectEvent, DirectOrder, DirectSong};
 pub use extensions::Offered;
 pub use fused::{FusedSongs, LibraryStatus};
-pub use home::{Feed, HomeTitles, Notice, Tab};
+pub use home::{is_fresh, service_to_show, ConcertsPage, Feed, HomeTitles, Notice, Tab};
 pub use library::{CoverAnswer, LikedSongs};
 pub use lyrics::LyricsQuestion;
 pub use net::{Priority, Request, Response, Shell};
 pub use pages::Picture;
-pub use playback::{DirectStream, OpenedStream, StreamFailure, StreamInfo, YtDlpInfo};
+pub use playback::{
+    DirectStream, Expanded, LeftOut, OpenedStream, Placed, StreamFailure, StreamInfo, YtDlpInfo,
+};
 pub use recommend::Seed;
 pub use sessions::Session;
 pub use sign_in::{SignInLook, SignInPage, SignInStage, SignInStep};
 pub use soloist::{SoloistOrder, SoloistProblem, SoloistStatus};
 pub use soloist_key::{KeyPage, KeyStage, KeyStep, TermsBlock, TermsPart};
+pub use song_details::{OpeningDetails, SongDetails};
 pub use updates::Release;
 pub use web_player::{NowPlaying, Order, PlayerEvent, PlayerOpened, PlayerProblem, PlayerSettings};
 
@@ -69,11 +74,13 @@ use super::apple::api::CatalogAlbumDetails;
 use super::apple::page::Page;
 use super::cache::ResolutionCache;
 use super::model::{ArtistCatalog, CatalogAlbum, Item, Origin, Provider, SearchResults, Track};
+use super::search_page::SearchPage;
 use super::youtube::Album;
 use super::yt_dlp::YtDlp;
 use crate::cd_metadata::LookupRelease;
 use crate::error::{CoreError, CoreResult};
 use crate::extensions::store::Listing;
+use crate::media::known_tags::KnownTags;
 use crate::tasks::{lock, Found, Lookups, Shared, Slots};
 
 /// Why a question was not answered.
@@ -192,6 +199,8 @@ pub struct Client {
     stream_infos: Cache<StreamInfo>,
     /// The songs whose YouTube links came from the saved matches, by link.
     remembered: Mutex<HashMap<String, Track>>,
+    /// The songs Smart queue has given, by title and artist, so that it never gives one twice.
+    suggested: Mutex<HashSet<String>>,
     /// The song behind each path a service's own player was given.
     service_tracks: Mutex<HashMap<String, Track>>,
     saved_matches: OnceLock<Option<Mutex<ResolutionCache>>>,
@@ -207,6 +216,9 @@ pub struct Client {
     /// What the songs from elsewhere are called, by path.
     track_details: Mutex<HashMap<String, TrackDetails>>,
     track_covers: Cache<Arc<Vec<u8>>>,
+    known_tags: KnownTags,
+    /// The number of the next page, and those that are open.
+    search_pages: Mutex<(u64, HashMap<u64, SearchPage>)>,
     apple_player: web_player::Player,
     spotify_player: web_player::Player,
     soloist: soloist::Soloist,
@@ -264,6 +276,7 @@ impl Client {
             opened_streams: Lookups::new(256),
             stream_infos: Lookups::new(4096),
             remembered: Mutex::default(),
+            suggested: Mutex::default(),
             service_tracks: Mutex::default(),
             saved_matches: OnceLock::new(),
             offered: Mutex::default(),
@@ -273,6 +286,8 @@ impl Client {
             fused: Mutex::default(),
             track_details: Mutex::default(),
             track_covers: Lookups::new(24),
+            known_tags: KnownTags::default(),
+            search_pages: Mutex::default(),
             apple_player: web_player::Player::new(Provider::AppleMusic),
             spotify_player: web_player::Player::new(Provider::Spotify),
             soloist: soloist::Soloist::default(),

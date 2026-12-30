@@ -12,11 +12,13 @@ use rise_core::media::spherical::Layout;
 use rise_core::media::{display_aspect, formats, source};
 use rise_core::playback::chapters::{chapters, Chapter};
 use rise_core::playback::loudness::REPLAY_GAIN_PREAMP;
+use rise_core::playback::plugins::plugins_in;
 use rise_core::streaming::versions::{
     self, mesh_layout, qualities, Check, Listed, OnlineVideo, Preview, Projection, Quality,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::controls::Controls;
 use crate::covers::Covers;
 use crate::disc::{is_disc, place_in_picture, Disc};
 use crate::meter::{lock, LoudnessMeter};
@@ -34,6 +36,10 @@ const FADE_STEP: Duration = Duration::from_millis(50);
 const FADE_OUT_CHECK: Duration = Duration::from_secs(1);
 /// How soon to look where a seek has ended up.
 const SEEK_CHECK: Duration = Duration::from_millis(100);
+/// How long mpv may take to get to a place before what it says itself is believed again.
+const SEEK_PATIENCE: Duration = Duration::from_secs(3);
+/// This close to the place it was sent to, mpv has got there.
+const SEEK_REACH_MS: i64 = 2_000;
 const GAIN_STEP: Duration = Duration::from_millis(40);
 const GAIN_STEPS: u32 = 20;
 const OPTIONS: &[(&str, &str)] = &[
@@ -117,6 +123,8 @@ pub struct Settings {
     pub options: BTreeMap<String, String>,
     /// Where measured loudness is kept. Songs are not measured without it.
     pub loudness_log: Option<PathBuf>,
+    /// The folder with the listener's own mpv scripts and plugins.
+    pub plugins: Option<PathBuf>,
     /// 0 to 100, or more with a boost.
     pub volume: i32,
     /// How far the volume may go above 100.
@@ -317,6 +325,15 @@ pub struct State {
     pub duration_ms: i64,
 }
 
+/// An item that was let go of, and how it was playing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    pub path: String,
+    pub position_ms: i64,
+    pub paused: bool,
+}
+
 /// Something that happened while playing. Each comes on the player's own thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "event")]
@@ -354,6 +371,7 @@ struct Shared {
     load_changed: Condvar,
     place: Arc<Place>,
     covers: Arc<Covers>,
+    controls: Mutex<Controls>,
     /// Goes up when something else is about to be opened, so that what was meant for the item before
     /// is let go of.
     opens: AtomicU64,
@@ -375,6 +393,9 @@ struct Session {
     // It ended or was stopped. mpv itself says so only a moment later.
     over: bool,
     duration_ms: i64,
+    /// Where the item was sent to and since when, until mpv is there. Until then mpv gives no place,
+    /// or the one from before.
+    sought: Option<(i64, Instant)>,
     load_ticket: u64,
     loading: Option<Loading>,
     // The open item came from a video site, or is a playlist with several qualities.
@@ -526,11 +547,18 @@ impl Player {
             load_changed: Condvar::new(),
             place: Arc::new(Place::new()),
             covers: Arc::default(),
+            controls: Mutex::default(),
             opens: AtomicU64::new(0),
         });
         shared.apply_volume(&lock(&shared.session))?;
         if !settings.options.contains_key(DECODER_THREADS) {
             shared.mpv.wait_before_decoding()?;
+        }
+        for plugin in settings.plugins.iter().flat_map(|own| plugins_in(own)) {
+            // The player is as good without one that does not work.
+            let _ = shared
+                .mpv
+                .command(&["load-script", &plugin.to_string_lossy()]);
         }
         let running = Arc::clone(&shared);
         let worker = std::thread::Builder::new()
@@ -545,6 +573,10 @@ impl Player {
 
     pub(crate) fn covers(&self) -> &Arc<Covers> {
         &self.shared.covers
+    }
+
+    pub(crate) fn controls(&self) -> &Mutex<Controls> {
+        &self.shared.controls
     }
 
     /// Everything in mpv that needs no rules: its properties, commands and render interface.
@@ -715,6 +747,28 @@ impl Player {
         // It empties the playlist too.
         session.incoming = None;
         self.shared.mpv.command(&["stop"])
+    }
+
+    /// Stops the open item when it is one of `paths`, so that its file can be written to. Opened
+    /// again as this says, it goes on where it was.
+    pub fn let_go(&self, paths: &[String]) -> Result<Option<Held>, MpvError> {
+        let session = lock(&self.shared.session);
+        let open = session.current.as_ref().filter(|_| session.open);
+        let Some(path) = open.map(|it| it.path.clone()) else {
+            return Ok(None);
+        };
+        drop(session);
+        let is_open = |it: &String| it.to_lowercase() == path.to_lowercase();
+        if !paths.iter().any(is_open) {
+            return Ok(None);
+        }
+        let state = self.state();
+        self.stop()?;
+        Ok(Some(Held {
+            path,
+            position_ms: state.position_ms,
+            paused: !state.playing,
+        }))
     }
 
     pub fn seek(&self, position_ms: i64) -> Result<(), MpvError> {
@@ -905,7 +959,11 @@ impl Player {
 
     /// Plays an online video in another quality from where it is. Without a track, in the best one
     /// within the limit.
-    pub fn choose_quality(&self, track: Option<i64>, limit: QualityLimit) -> Result<(), MpvError> {
+    pub(crate) fn show_quality(
+        &self,
+        track: Option<i64>,
+        limit: QualityLimit,
+    ) -> Result<(), MpvError> {
         let Some(versions) = lock(&self.shared.session).online.clone() else {
             return Ok(());
         };
@@ -1114,6 +1172,20 @@ impl Session {
     fn close_item(&mut self) {
         self.open = false;
         self.over = true;
+        self.sought = None;
+    }
+
+    /// Where the item is, going by where mpv says that it is.
+    fn place(&mut self, said_ms: i64) -> i64 {
+        let Some((sought_ms, since)) = self.sought else {
+            return said_ms;
+        };
+        let is_there = (said_ms - sought_ms).abs() <= SEEK_REACH_MS;
+        if is_there || since.elapsed() > SEEK_PATIENCE {
+            self.sought = None;
+            return said_ms;
+        }
+        sought_ms
     }
 }
 
@@ -1186,18 +1258,19 @@ impl Shared {
     }
 
     fn state(&self) -> State {
-        let session = lock(&self.session);
+        let mut session = lock(&self.session);
         if session.closed {
             return State::default();
         }
         let mpv = &self.mpv;
         // A menu has nowhere to seek to.
         let is_in_menu = session.is_disc() && mpv.is_set("disc-menu-active");
+        let duration_ms = session.duration_ms.max(self.milliseconds("duration"));
         State {
+            position_ms: session.place(self.milliseconds("time-pos")),
+            duration_ms,
             playing: !mpv.is_set("pause") && !self.is_over(&session),
             seekable: mpv.is_set("seekable") && !is_in_menu,
-            position_ms: self.milliseconds("time-pos"),
-            duration_ms: session.duration_ms.max(self.milliseconds("duration")),
         }
     }
 
@@ -1208,7 +1281,13 @@ impl Shared {
         }
         self.abandon_crossfade(&mut session)?;
         session.fade_out_check = Some(Instant::now() + SEEK_CHECK);
-        self.go_to(position_ms)
+        self.go_to(position_ms)?;
+        let end = match session.duration_ms {
+            known if known > 0 => known,
+            _ => i64::MAX,
+        };
+        session.sought = Some((position_ms.clamp(0, end), Instant::now()));
+        Ok(())
     }
 
     // ---- Opening ----
@@ -1302,6 +1381,7 @@ impl Shared {
         }
         if request.position_ms > 0 && features.seekable {
             self.go_to(request.position_ms)?;
+            session.sought = Some((request.position_ms, Instant::now()));
         }
         self.set_paused(request.paused)?;
         Ok(Loaded {
@@ -1829,6 +1909,7 @@ impl Shared {
         }
         session.open = true;
         session.over = false;
+        session.sought = None;
         // The menu, the film and the extras of a disc each have a length of their own.
         session.duration_ms = if session.is_disc() {
             0

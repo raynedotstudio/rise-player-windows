@@ -282,7 +282,7 @@ internal sealed class PlayerMenus : IDisposable
     // Shared by the Speed submenu and the Speed bar flyout, so both stay in step.
     private void AddSpeedItems(IList<MenuFlyoutItemBase> items)
     {
-        foreach (var speed in PlayerViewModel.SpeedSteps)
+        foreach (var speed in PlaybackPlan.Speeds)
         {
             var text = speed.ToString("0.##", CultureInfo.InvariantCulture);
             Radio(items, speed == 1 ? Strings.Get("Menu_Speed_Normal.Text") : $"{text}x", null, model.SelectSpeedCommand, text,

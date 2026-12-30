@@ -26,7 +26,6 @@ public sealed class AppleMusicLinkTests
 
         Assert.AreEqual(AppleMusicLinkKind.Song, link.Kind);
         Assert.AreEqual("1499378115", link.Id);
-        Assert.AreEqual("1499378115", link.LookupId);
     }
 
     [TestMethod]
@@ -44,7 +43,6 @@ public sealed class AppleMusicLinkTests
         Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/station/apple-music-1/ra.978194965", out var link));
 
         Assert.AreEqual(AppleMusicLinkKind.Station, link.Kind);
-        Assert.IsNull(link.LookupId);
     }
 
     [TestMethod]
@@ -58,16 +56,6 @@ public sealed class AppleMusicLinkTests
     public void TryParse_RejectsLinksWithoutAPlayableId(string url)
     {
         Assert.IsFalse(AppleMusicLink.TryParse(url, out _));
-    }
-
-    [TestMethod]
-    public void LookupId_IsNullForPlaylistsAndLibraryItems()
-    {
-        Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/us/playlist/x/pl.abc", out var playlist));
-        Assert.IsTrue(AppleMusicLink.TryParse("https://music.apple.com/library/albums/l.abc", out var libraryAlbum));
-
-        Assert.IsNull(playlist.LookupId);
-        Assert.IsNull(libraryAlbum.LookupId);
     }
 
     [TestMethod]
@@ -147,8 +135,6 @@ public sealed class AppleMusicLinkTests
         Assert.IsTrue(AppleMusicLink.TryParse(url, out var link));
 
         Assert.AreEqual(new AppleMusicLink(AppleMusicLinkKind.MusicVideo, expectedId, expectedStorefront), link);
-        // A video is not something the public song lookup knows.
-        Assert.IsNull(link.LookupId);
     }
 
     [TestMethod]

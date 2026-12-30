@@ -10,16 +10,12 @@ public sealed record RemoteTrackInfo(string Title, string Artist, string Album, 
 
     /// <summary>How long the track is; zero when its service did not say.</summary>
     public TimeSpan Duration { get; init; }
-
-    /// <summary>
-    /// These details with whatever they leave out taken from <paramref name="known"/>: a live broadcast, say, may name
-    /// no song or artist, and then shows as its station.
-    /// </summary>
-    public RemoteTrackInfo FilledFrom(RemoteTrackInfo known) => this with
-    {
-        Title = string.IsNullOrWhiteSpace(Title) ? known.Title : Title,
-        Artist = string.IsNullOrWhiteSpace(Artist) ? known.Artist : Artist,
-        Album = string.IsNullOrWhiteSpace(Album) ? known.Album : Album,
-        ArtworkUrl = string.IsNullOrWhiteSpace(ArtworkUrl) ? known.ArtworkUrl : ArtworkUrl,
-    };
 }
+
+/// <summary>What to show of an item before the player has it. <see cref="Duration"/> is zero when it is not known.</summary>
+/// <param name="Cover">What <see cref="StreamingClient.CoverOf"/> finds the picture inside its file by.</param>
+/// <param name="NeedsReading">There is more to show once its file has been read.</param>
+/// <param name="IsStream">Only told of an item that opens, as is <paramref name="IsVideo"/>.</param>
+public sealed record SongDetails(
+    string Title, string Artist, string Album, TimeSpan Duration, string? ArtworkUrl, string? Cover,
+    bool NeedsReading = false, bool IsStream = false, bool IsVideo = false);

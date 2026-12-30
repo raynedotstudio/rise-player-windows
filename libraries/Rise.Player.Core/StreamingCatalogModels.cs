@@ -42,13 +42,6 @@ public sealed record StreamingArtistCatalog(StreamingArtistRef Artist)
     public IReadOnlyList<StreamingHomeItem> AppearsOn { get; init; } = [];
     public IReadOnlyList<StreamingHomeItem> Playlists { get; init; } = [];
     public IReadOnlyList<StreamingHomeItem> MusicVideos { get; init; } = [];
-
-    /// <summary>Everything the artist has released, newest first. Records the artist only appears on are not among them.</summary>
-    public IReadOnlyList<StreamingHomeItem> Releases =>
-        Albums.Concat(Singles).Concat(LiveAlbums).Concat(Compilations)
-            .DistinctBy(release => release.Id, StringComparer.Ordinal)
-            .OrderByDescending(release => release.Year)
-            .ToArray();
 }
 
 /// <summary>

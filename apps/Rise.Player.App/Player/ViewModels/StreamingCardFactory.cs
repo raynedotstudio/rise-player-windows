@@ -15,10 +15,6 @@ namespace Rise.App.Player.ViewModels;
 /// </summary>
 internal static class StreamingCardFactory
 {
-    private const MediaActions PlayAndShare = MediaActions.Play | MediaActions.ShareInfo | MediaActions.ShareLink;
-    // A video is played, queued, kept in playlists and shared by its link; it has no album or artist page of its own to show.
-    private const MediaActions VideoActions = MediaActions.Play | MediaActions.Queue | MediaActions.AddToPlaylist | MediaActions.ShareLink;
-
     // The service item behind each card, which says what kind of thing the card is.
     private static readonly ConditionalWeakTable<LibraryHubEntry, StreamingHomeItem> CardItems = new();
 
@@ -90,44 +86,23 @@ internal static class StreamingCardFactory
     /// </summary>
     internal static void Play(IContentHubHost host, StreamingHomeItem item)
     {
-        if (item.QueuePath is not null || IsSpotifyVideo(item))
-        {
-            host.Run(() => host.OpenRemoteTracksAsync(new[] { item.ToTrack() }, 0));
-            return;
-        }
-        var target = !string.IsNullOrWhiteSpace(item.ExternalUrl)
-            ? item.ExternalUrl
-            : item.PreviewUrl;
-        if (string.IsNullOrWhiteSpace(target)) return;
-        host.Run(() => host.OpenAsync(new[] { target }, scanFolder: false));
+        var (isTrack, address) = StreamingCards.PlaysAs(item);
+        if (isTrack) host.Run(() => host.OpenRemoteTracksAsync(new[] { item.ToTrack() }, 0));
+        else if (address is not null) host.Run(() => host.OpenAsync(new[] { address }, scanFolder: false));
     }
 
     /// <summary>
     /// The menu for a card or song row (its DataContext): the entry it acts on, the library kind whose menu it takes,
-    /// and what its kind allows. Artists and stations can only be played and shared: neither is a list of songs to queue.
-    /// A playlist has no artist to show: its subtitle names whoever made it. A music video gets the video menu whether
-    /// it is shown as a card or, in a list of songs, as a row.
+    /// and what its kind allows.
     /// </summary>
     internal static StreamingMenuTarget? MenuTargetFor(object? dataContext) => dataContext switch
     {
-        StreamingTrackRowViewModel { Item.Kind: StreamingItemKind.MusicVideo } row => new StreamingMenuTarget(row.ToEntry(), LibraryHubKind.Videos, VideoActions),
-        StreamingTrackRowViewModel row => new StreamingMenuTarget(row.ToEntry(), LibraryHubKind.Songs, MediaActions.All),
-        LibraryHubEntry entry when CardItems.TryGetValue(entry, out var item) => item.Kind switch
-        {
-            StreamingItemKind.Track => new StreamingMenuTarget(entry, LibraryHubKind.Songs, MediaActions.All),
-            StreamingItemKind.Artist => new StreamingMenuTarget(entry, LibraryHubKind.Artists, PlayAndShare),
-            StreamingItemKind.Station => new StreamingMenuTarget(entry, LibraryHubKind.Songs, PlayAndShare),
-            StreamingItemKind.Playlist => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All & ~MediaActions.Details),
-            StreamingItemKind.MusicVideo => new StreamingMenuTarget(entry, LibraryHubKind.Videos, IsSpotifyVideo(item) ? MediaActions.ShareLink : VideoActions),
-            StreamingItemKind.Concert => new StreamingMenuTarget(entry, LibraryHubKind.Videos, MediaActions.ShareLink),
-            _ => new StreamingMenuTarget(entry, LibraryHubKind.Albums, MediaActions.All)
-        },
+        StreamingTrackRowViewModel row => TargetOf(row.ToEntry(), StreamingCards.MenuOf(row.Item, isRow: true)),
+        LibraryHubEntry entry when CardItems.TryGetValue(entry, out var item) => TargetOf(entry, StreamingCards.MenuOf(item)),
         _ => null
     };
 
-    // Spotify's link to a music video plays its song, so the link can be shared but the video has to be found by name.
-    private static bool IsSpotifyVideo(StreamingHomeItem item) =>
-        item is { Kind: StreamingItemKind.MusicVideo, Provider: StreamingProvider.Spotify };
+    private static StreamingMenuTarget TargetOf(LibraryHubEntry entry, StreamingMenu menu) => new(entry, menu.Kind, (MediaActions)menu.Actions);
 
     /// <summary>
     /// For a list's ContainerContentChanging: readies the container of a card as every hub card's is, and starts

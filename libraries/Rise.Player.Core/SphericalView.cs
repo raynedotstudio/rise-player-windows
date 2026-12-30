@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
@@ -48,6 +49,6 @@ public sealed record SphericalView(double Yaw, double Pitch, double Fov, SphereL
             With("view", this, Json.SphericalView).Add("target", target, Json.SphericalView).Add("seconds", seconds, Json.Double),
             Json.SphericalView)!;
 
-    // Options for the bundled mpv360 shader.
-    internal string ToMpvShaderOptions() => Ask("sphere.shaderOptions", With("view", this, Json.SphericalView), Json.String)!;
+    /// <summary>Has <paramref name="player"/> show its video as seen like this. Null shows the picture as it is.</summary>
+    public static void Show(RisePlayer player, SphericalView? view, string shader) => player.LookAround(view, Json.SphericalView, shader);
 }

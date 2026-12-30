@@ -2,10 +2,10 @@
 //! given to it as a WAV file ([`TrackStream`]).
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use rise_core::cd::{self, CdTextInfo, CdToc, SECTOR_BYTES};
-use rise_core::media::source;
+use rise_core::media::{formats, source};
 use rise_core::playback::wav::{self, Format, Source, HEADER_BYTES};
 use rise_core::{CoreError, CoreResult};
 use serde::Serialize;
@@ -117,6 +117,75 @@ pub fn drives() -> Vec<OpticalDrive> {
         name,
     };
     sys::drives().into_iter().map(with_disc).collect()
+}
+
+/// The discs that can be played.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inserted {
+    /// The drive with an audio CD in it.
+    pub audio_cd: Option<String>,
+    /// The address of the DVD or Blu-ray in a drive.
+    pub video: Option<String>,
+    /// There is a drive to put one in.
+    pub has_drive: bool,
+}
+
+/// Looks for discs in all drives, which can wait for one to spin up.
+pub fn inserted() -> Inserted {
+    playable(&drives())
+}
+
+fn playable(drives: &[OpticalDrive]) -> Inserted {
+    let mut audio = drives
+        .iter()
+        .filter(|it| it.disc == Some(DiscKind::AudioCd));
+    let is_video = |it: &&OpticalDrive| matches!(it.disc, Some(DiscKind::Dvd | DiscKind::BluRay));
+    Inserted {
+        audio_cd: audio.next().map(|drive| drive.name.clone()),
+        video: drives.iter().find(is_video).and_then(OpticalDrive::address),
+        has_drive: !drives.is_empty(),
+    }
+}
+
+impl OpticalDrive {
+    /// What its disc is played by.
+    fn address(&self) -> Option<String> {
+        let scheme = match self.disc? {
+            DiscKind::AudioCd => "cdda",
+            DiscKind::Dvd => "dvd",
+            DiscKind::BluRay => "bd",
+            DiscKind::Data => return None,
+        };
+        Some(source::disc_address(scheme, &self.name, None))
+    }
+}
+
+/// What to open for something the system started the app with: an address, a file, or a disc by its
+/// drive, its folder or one of its tracks. `None` for anything that cannot be played.
+pub fn opened_with(argument: &str) -> Option<String> {
+    let given = argument.trim().trim_matches('"');
+    let kinds = source::kinds_of(given);
+    if given.is_empty() || kinds & (source::is::STREAM | source::is::DISC) != 0 {
+        return (!given.is_empty()).then(|| given.to_owned());
+    }
+    let path = Path::new(given);
+    // Such as `E:` of `E:\Track01.cda`. Other systems do not show a disc as part of a path.
+    let drive = path.components().next().and_then(|root| match root {
+        Component::Prefix(drive) => source::drive_name(drive.as_os_str().to_str()?),
+        _ => None,
+    });
+    if formats::extension_of(given) == ".cda" {
+        return Some(source::disc_address("cdda", &drive?, None));
+    }
+    if path.is_dir() {
+        let inserted = drives()
+            .into_iter()
+            .find(|it| Some(&it.name) == drive.as_ref());
+        let address = inserted.and_then(|drive| drive.address());
+        return address.or_else(|| video_address(path));
+    }
+    formats::is_media_file(given).then(|| given.to_owned())
 }
 
 /// What is in a drive: `None` when it has no disc, or is no drive.
@@ -387,6 +456,40 @@ mod tests {
         assert_eq!(video_in(&folder), Some(DiscKind::BluRay));
         std::fs::remove_dir_all(&folder).expect("remove");
         assert_eq!(video_in(&folder), None);
+    }
+
+    #[test]
+    fn a_disc_is_found_in_its_drive() {
+        let drive = |name: &str, disc| OpticalDrive {
+            name: name.into(),
+            disc,
+        };
+        assert_eq!(playable(&[]), Inserted::default());
+        let drives = [
+            drive("D:", Some(DiscKind::Data)),
+            drive("E:", Some(DiscKind::BluRay)),
+            drive("F:", Some(DiscKind::AudioCd)),
+        ];
+        let found = playable(&drives);
+        assert_eq!(found.audio_cd.as_deref(), Some("F:"));
+        assert_eq!(found.video.as_deref(), Some("bd://?device=E:"));
+        assert!(found.has_drive);
+        assert!(playable(&drives[..1]).has_drive);
+    }
+
+    #[test]
+    fn what_the_app_was_started_with_is_opened() {
+        let stream = "https://a.example/song.mp3";
+        assert_eq!(opened_with(stream).as_deref(), Some(stream));
+        let song = opened_with("\"C:/Music/Song.mp3\"");
+        assert_eq!(song.as_deref(), Some("C:/Music/Song.mp3"));
+        assert_eq!(opened_with("C:/Music/Notes.txt"), None);
+        assert_eq!(opened_with(" "), None);
+        #[cfg(windows)]
+        assert_eq!(
+            opened_with(r"e:\Track01.cda").as_deref(),
+            Some("cdda://?device=E:")
+        );
     }
 
     #[test]

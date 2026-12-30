@@ -9,9 +9,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use rise_core::media::spherical::Layout;
+use rise_core::playback::sphere::View;
 use rise_mpv::{
-    Asked, Conversion, ConvertError, Direct, Kind, LoadError, LoadRequest, LoudnessMeter, NextSong,
-    Player, PlayerEvent, Settings,
+    Asked, Chosen, Conversion, ConvertError, Direct, Fit, Kind, LoadError, LoadRequest,
+    LoudnessMeter, NextSong, Player, PlayerEvent, QualityLimit, Settings, TrackUse, VideoLook,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -237,6 +239,116 @@ fn what_is_playing_can_be_read() {
     assert!(readings.subtitle.is_empty());
     assert_eq!(stage.player.video_aspect(), 0.0);
     assert!(stage.player.cover(&song).is_none());
+}
+
+#[test]
+fn a_file_is_let_go_of_to_be_written_to() {
+    let Some(stage) = Stage::new("letting-go", &Settings::default()) else {
+        return;
+    };
+    let player = &stage.player;
+    let path = stage.song("Held.wav", 30.0, 0.2);
+    let asked = Asked {
+        path: path.clone(),
+        paused: true,
+        position_ms: 5_000,
+        ..Asked::default()
+    };
+    player.open_item(asked).expect("opened");
+    // Right after it was sent somewhere, mpv itself does not say where that is.
+    let is_at = |ms: i64| (ms - 100..ms + 200).contains(&player.state().position_ms);
+    player.seek(20_000).expect("seek");
+    assert!(is_at(20_000), "{:?}", player.state());
+    player.seek(5_000).expect("seek back");
+    assert!(is_at(5_000), "{:?}", player.state());
+    assert_eq!(player.let_go(&["C:/other.wav".to_owned()]), Ok(None));
+
+    let held = player.let_go(&[path.to_uppercase()]).expect("let go");
+    let held = held.expect("it was open");
+    assert_eq!((held.path.as_str(), held.paused), (path.as_str(), true));
+    assert!((4_900..5_200).contains(&held.position_ms), "{held:?}");
+    // Nothing holds the file any more, and nothing is open.
+    std::fs::remove_file(&path).expect("free");
+    assert_eq!(player.let_go(&[path]), Ok(None));
+}
+
+#[test]
+fn the_listener_changes_how_an_item_plays() {
+    let Some(stage) = Stage::new("controls", &Settings::default()) else {
+        return;
+    };
+    let player = &stage.player;
+    let asked = Asked {
+        path: stage.song("Controls.wav", 30.0, 0.2),
+        paused: true,
+        ..Asked::default()
+    };
+    player.open_item(asked).expect("opened");
+    let text = |name: &str| player.mpv().text(name);
+    let number = |name: &str| player.mpv().number(name);
+
+    player.set_speed(1.25).expect("speed");
+    assert_eq!(number("speed"), Some(1.25));
+    let keeps = player.toggle_pitch().expect("pitch");
+    assert_eq!(player.readings(false).keeps_pitch, keeps);
+    assert_eq!(player.toggle_pitch(), Ok(!keeps));
+    player.set_repeats(true).expect("repeat");
+    assert_eq!(text("loop-file"), "inf");
+    player.set_muted(true).expect("mute");
+    assert!(player.is_muted());
+
+    assert_eq!(player.choose_track(TrackUse::Audio, Some(9)), Ok(false));
+    assert_eq!(player.choose_track(TrackUse::Subtitles, Some(1)), Ok(false));
+    assert_eq!(player.choose_track(TrackUse::Audio, Some(1)), Ok(true));
+    assert_eq!(player.choose_track(TrackUse::Audio, None), Ok(true));
+    assert_eq!(text("aid"), "no");
+    player.set_delay(TrackUse::Subtitles, -0.25).expect("delay");
+    assert_eq!(player.delay(TrackUse::Subtitles), -0.25);
+    assert_eq!(player.delay(TrackUse::Audio), 0.0);
+    player.clear_loop().expect("loop");
+    player.follow_subtitles().expect("subtitles");
+
+    player.set_hardware_decoding(true).expect("decoder");
+    assert_eq!(text("hwdec"), "auto-copy");
+    player.set_fit(Fit::Fill).expect("fit");
+    assert_eq!(
+        (number("panscan"), text("keepaspect")),
+        (Some(1.0), "yes".into())
+    );
+    let ahead = View::front(Layout::Full);
+    player
+        .look_around(Some(ahead), "mpv360.glsl")
+        .expect("look");
+    assert_eq!(text("keepaspect"), "no");
+    assert!(text("glsl-shaders").contains("mpv360"));
+    player.look_around(None, "mpv360.glsl").expect("look");
+    assert_eq!(
+        (text("keepaspect"), text("glsl-shaders")),
+        ("yes".into(), String::new())
+    );
+
+    assert!(player.is_quality_automatic());
+    let limit = QualityLimit::default();
+    let chosen = Chosen {
+        track: 1,
+        lines: 720,
+    };
+    player.choose_quality(Some(chosen), limit).expect("quality");
+    assert!(!player.is_quality_automatic());
+    player.choose_quality(None, limit).expect("quality");
+    assert!(player.is_quality_automatic());
+
+    // What is not told apart from before is left as it is.
+    let mut look = VideoLook::default();
+    player.mpv().set_property("deband", "yes").expect("deband");
+    player.set_video_look(&look).expect("look");
+    assert_eq!(text("deband"), "yes");
+    look.deband = true;
+    look.deinterlace = true;
+    player.set_video_look(&look).expect("look");
+    assert!(text("vf").contains("yadif"), "{}", text("vf"));
+    player.set_video_look(&VideoLook::default()).expect("look");
+    assert_eq!((text("deband").as_str(), text("vf").as_str()), ("no", ""));
 }
 
 #[test]

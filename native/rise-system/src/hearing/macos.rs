@@ -234,9 +234,8 @@ fn processes() -> Vec<Object> {
     let address = of(PROCESSES);
     let mut size = 0;
     // SAFETY: the pointers are to values that live through the call.
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(SYSTEM, &address, 0, std::ptr::null(), &mut size)
-    };
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(SYSTEM, &address, 0, std::ptr::null(), &mut size) };
     if status != 0 {
         return Vec::new();
     }
@@ -420,7 +419,9 @@ extern "C" fn take(
     let pace = &mut heir.pace;
     for frame in samples.chunks_exact(first.channels as usize) {
         let right = frame.get(1).unwrap_or(&frame[0]);
-        pace.add([frame[0], *right], |samples| memory.add(samples.into_iter()));
+        pace.add([frame[0], *right], |samples| {
+            memory.add(samples.into_iter())
+        });
     }
     0
 }

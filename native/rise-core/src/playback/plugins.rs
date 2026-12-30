@@ -5,7 +5,10 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use crate::media::formats::extension_of;
+use crate::{CoreError, CoreResult};
 
 /// Files that mpv can load, by what they start with.
 const WINDOWS: &[&[u8]] = &[b"MZ"];
@@ -55,9 +58,61 @@ pub fn plugins_in(folder: &Path) -> Vec<PathBuf> {
     plugins
 }
 
+/// What became of the files the listener picked.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Imported {
+    /// The copies, for mpv to load.
+    pub imported: Vec<PathBuf>,
+    /// The names of those that are no plugins.
+    pub rejected: Vec<String>,
+}
+
+/// Copies plugins to the folder that mpv loads them from, in place of any of the same name.
+pub fn import(files: &[PathBuf], folder: &Path) -> CoreResult<Imported> {
+    let mut done = Imported::default();
+    for file in files {
+        let Some(name) = file.file_name() else {
+            continue;
+        };
+        if !is_plugin(file) {
+            done.rejected.push(name.to_string_lossy().into_owned());
+            continue;
+        }
+        let copy = folder.join(name);
+        // One that is there already would be emptied by copying it onto itself.
+        let is_there =
+            matches!((file.canonicalize(), copy.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        if !is_there {
+            fs::copy(file, &copy).map_err(|error| CoreError::io(file, error))?;
+        }
+        done.imported.push(copy);
+    }
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picked_plugins_are_copied_and_the_rest_named() {
+        let root = std::env::temp_dir().join(format!("rise-import-{}", std::process::id()));
+        let folder = root.join("scripts");
+        fs::create_dir_all(&folder).expect("folder");
+        let files = ["a.lua", "b.txt"].map(|name| root.join(name));
+        for file in &files {
+            fs::write(file, b"print(1)").expect("write");
+        }
+        let copy = folder.join("a.lua");
+        fs::write(&copy, b"old").expect("write");
+        let done = import(&files, &folder).expect("import");
+        assert_eq!(done.imported, [copy.clone()]);
+        assert_eq!(done.rejected, ["b.txt"]);
+        // Picked from the folder itself.
+        import(&[copy.clone()], &folder).expect("import again");
+        assert_eq!(fs::read(&copy).expect("read"), b"print(1)");
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn only_what_mpv_can_load_is_a_plugin() {

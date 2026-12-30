@@ -87,9 +87,6 @@ public sealed record HubFilter
 /// <param name="Decades">The latest first.</param>
 public sealed record FilterChoices(string[] Genres, uint[] Decades, bool HasRatings);
 
-/// <summary>What Smart queue goes by to find songs like this one.</summary>
-public sealed record HubSong(string Title, string Artist, string Genre, uint Year);
-
 /// <summary>The matches in one section, as positions into that section's unsorted <see cref="RiseHubCatalog.Entries"/>.</summary>
 public sealed record HubSearchSection(LibraryHubKind Kind, int[] Entries);
 
@@ -100,6 +97,8 @@ public sealed record HubSearchSection(LibraryHubKind Kind, int[] Entries);
 public sealed class RiseHubCatalog : IDisposable
 {
     private readonly HubCatalogHandle _handle;
+
+    internal HubCatalogHandle Owned => _handle;
 
     private RiseHubCatalog(HubCatalogHandle handle) => _handle = handle;
 
@@ -165,18 +164,6 @@ public sealed class RiseHubCatalog : IDisposable
 
     /// <summary>Whether any song credits this artist.</summary>
     public bool HasArtist(string name) => Ask("hasArtist", new RiseArguments().Add("name", name), RiseJsonContext.Default.Boolean);
-
-    /// <summary>
-    /// Songs like <paramref name="song"/>, best first with some variety, or any songs when none is alike.
-    /// <paramref name="exclude"/> holds the paths and song keys of those to leave out.
-    /// </summary>
-    /// <param name="taste">From <see cref="RiseSettings.Taste"/>.</param>
-    /// <param name="onlyFavourites">Gives nothing else, and no favourite that is not alike.</param>
-    public HubEntry[] Similar(HubSong song, IEnumerable<string> exclude, JsonElement taste, bool onlyFavourites, int count, long seed) => Ask("similar",
-        new RiseArguments().Add("song", song, RiseJsonContext.Default.HubSong)
-            .Add("exclude", exclude.ToArray(), RiseJsonContext.Default.StringArray)
-            .Add("taste", taste, RiseJsonContext.Default.JsonElement).Add("onlyFavourites", onlyFavourites)
-            .Add("count", count).Add("seed", seed), RiseJsonContext.Default.HubEntryArray)!;
 
     /// <summary>What there is to filter a section by.</summary>
     public FilterChoices FilterChoices(LibraryHubKind kind) =>

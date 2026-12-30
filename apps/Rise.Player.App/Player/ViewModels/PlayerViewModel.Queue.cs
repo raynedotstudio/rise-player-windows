@@ -101,57 +101,25 @@ public sealed partial class PlayerViewModel
 
     private QueueItem CreateQueueItem(int index, string path, bool isCurrent, out bool needsTags)
     {
-        string title;
-        string artist;
-        string album;
-        byte[]? artwork = null;
-        Uri? cover = null;
-        var duration = TimeSpan.Zero;
-        needsTags = false;
-
-        if (streaming.Find(path) is { } remote)
+        SongDetails song;
+        byte[]? artwork;
+        if (AudioCdRegistry.TryGetTrack(path, out var cd))
         {
-            title = remote.Title;
-            artist = remote.Artist;
-            album = remote.Album;
-            duration = remote.Duration;
-            cover = AddressOf(remote.ArtworkUrl);
-        }
-        else if (AudioCdRegistry.TryGetTrack(path, out var cd))
-        {
-            title = cd.Title;
-            artist = cd.Artist;
-            album = cd.Album;
+            song = new SongDetails(cd.Title, cd.Artist, cd.Album, cd.Duration, null, null);
             artwork = cd.Artwork;
-            duration = cd.Duration;
-        }
-        else if (MediaSource.IsOnline(path) || MediaSource.IsDisc(path))
-        {
-            title = MediaSource.DisplayName(path);
-            artist = "";
-            album = "";
-        }
-        else if (MediaTagReader.TryGetCached(path, out var tags))
-        {
-            title = tags.Title;
-            artist = tags.Artist;
-            album = tags.Album;
-            artwork = tags.Artwork;
-            duration = tags.Duration;
         }
         else
         {
-            title = MediaSource.DisplayName(path);
-            artist = "";
-            album = "";
-            needsTags = true;
+            song = StreamingShell.Client.Song(path);
+            artwork = StreamingShell.Client.CoverOf(song);
         }
-
+        needsTags = song.NeedsReading;
+        var title = song.Title;
         if (isCurrent && PlayingTitleOf(path) is { } playing) title = playing;
-        return new QueueItem(index, path, title, artist, album, artwork, isCurrent)
+        return new QueueItem(index, path, title, song.Artist, song.Album, artwork, isCurrent)
         {
-            Duration = duration,
-            CoverAddress = cover,
+            Duration = song.Duration,
+            CoverAddress = AddressOf(song.ArtworkUrl),
             IsSuggested = suggestedPaths.Contains(path),
         };
     }
@@ -165,16 +133,17 @@ public sealed partial class PlayerViewModel
     // Reads missing tags in parallel off the UI thread, then fills the matching rows on the UI thread.
     private async Task LoadQueueTagsAsync(IReadOnlyList<(QueueItem Item, string Path)> pending, CancellationToken cancellationToken = default)
     {
-        List<(QueueItem Item, string Path, MediaTags Tags)> loaded;
+        List<(QueueItem Item, SongDetails Tags, byte[]? Cover)> loaded;
         try
         {
             loaded = await Task.Run(() =>
             {
-                var results = new List<(QueueItem, string, MediaTags)>(pending.Count);
+                var results = new List<(QueueItem, SongDetails, byte[]?)>(pending.Count);
                 foreach (var entry in pending)
                 {
                     if (cancellationToken.IsCancellationRequested) break;
-                    results.Add((entry.Item, entry.Path, MediaTagReader.Read(entry.Path)));
+                    var tags = StreamingShell.Client.ReadSong(entry.Path);
+                    results.Add((entry.Item, tags, StreamingShell.Client.CoverOf(tags)));
                 }
                 return results;
             }, cancellationToken);
@@ -186,11 +155,11 @@ public sealed partial class PlayerViewModel
         {
             if (disposed || cancellationToken.IsCancellationRequested) return;
             var listed = QueueItems.ToHashSet();
-            foreach (var (item, _, tags) in loaded)
+            foreach (var (item, tags, cover) in loaded)
             {
                 if (!listed.Contains(item)) continue;
                 var title = (item.IsCurrent ? PlayingTitleOf(item.Path) : null) ?? tags.Title;
-                item.UpdateMetadata(title, tags.Artist, tags.Album, tags.Artwork);
+                item.UpdateMetadata(title, tags.Artist, tags.Album, cover);
                 if (item.Duration == TimeSpan.Zero) item.Duration = tags.Duration;
             }
             RefreshQueueAfterTags();

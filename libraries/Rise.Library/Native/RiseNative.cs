@@ -121,6 +121,12 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_client_start(RiseClientHandle client, ulong id, string method, byte* args);
 
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_client_more_songs(RiseClientHandle client, ulong id, HubCatalogHandle library, byte* args);
+
+    [LibraryImport(Lib)]
+    internal static partial RiseStatus rise_client_more_songs(RiseClientHandle client, ulong id, nint library, byte* args);
+
     [LibraryImport(Lib)] internal static partial RiseStatus rise_client_cancel(RiseClientHandle client, ulong id);
 
     // Library index
@@ -200,18 +206,11 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_clear(QueueHandle queue);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial RiseStatus rise_queue_begin_gathering(QueueHandle queue, string path, nuint place, nuint total, out RiseBuffer placesJson);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_queue_gather(
         QueueHandle queue, nuint place, string? path, [MarshalAs(UnmanagedType.U1)] bool shuffling, out QueueGathered gathered);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial RiseStatus rise_queue_replace_song(QueueHandle queue, string path, string copy);
-
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_queue_runs_out(
-        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] out bool runsOut);
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_index(QueueHandle queue, nuint index);
     [LibraryImport(Lib)] internal static partial RiseStatus rise_queue_set_shuffle_position(QueueHandle queue, nuint position);
@@ -244,10 +243,6 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_queue_playback_order(QueueHandle queue, [MarshalAs(UnmanagedType.U1)] bool shuffling, out RiseBuffer orderJson);
-
-    [LibraryImport(Lib)]
-    internal static partial RiseStatus rise_queue_track_end_action(
-        QueueHandle queue, byte repeat, [MarshalAs(UnmanagedType.U1)] bool shuffling, [MarshalAs(UnmanagedType.U1)] bool stopsAfter, out TrackEndAction action);
 
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_queue_upcoming(

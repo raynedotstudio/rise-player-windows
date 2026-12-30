@@ -222,6 +222,8 @@ public interface IAdvancedPlaybackService
     void ExecuteCommand(string command);
     string ReadProperty(string name);
     void WriteProperty(string name, string value);
+    /// <summary>Changes how the item plays. <paramref name="what"/> is for the message when that fails, such as "change the speed".</summary>
+    void Control(string what, Action<RisePlayer> change);
     IReadOnlyList<AudioDeviceInfo> GetAudioDevices();
     IReadOnlyList<ChapterItem> GetChapters(double durationMs);
     PlaybackRequirement GetAvailableFeatures();
@@ -330,8 +332,7 @@ public interface IPlaybackCompletionSource
 /// <summary>An engine that plays one streaming service's own items (Apple Music songs, Spotify tracks) beside mpv.</summary>
 public interface IStreamingPlayback : IPlaybackService
 {
-    /// <summary>True for a queue path this engine plays.</summary>
-    bool Plays(string path);
+    PlaybackEngine Engine { get; }
 }
 
 /// <summary>

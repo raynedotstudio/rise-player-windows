@@ -22,9 +22,6 @@ namespace Rise.App.Player.ViewModels;
 internal sealed partial class LibrarySearchViewModel : ObservableObject, IDisposable
 {
     private const int DebounceMilliseconds = 250;
-    // How many of each category are listed while every category is shown. Its own filter lists them all.
-    private const int OverviewRows = 8;
-    private const int OverviewCards = 12;
 
     private static readonly SearchCategory[] CategoryOrder =
         [SearchCategory.Songs, SearchCategory.Albums, SearchCategory.Artists, SearchCategory.Videos, SearchCategory.Playlists];
@@ -190,40 +187,24 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         ShowResults();
     }
 
-    // Lists the library's matches, each category followed by the service's. A category only the service has comes after.
     private void ShowResults()
     {
         var current = CurrentCatalog();
         var library = LibrarySearch.Search(current, entries, Query, Filter, SortField, Descending);
-        var sections = new List<SearchSection>();
-        foreach (var (category, matches) in library)
-        {
-            AddSection(sections, category, null, matches);
-            AddOnlineSection(sections, category, matches);
-        }
-        foreach (var category in CategoryOrder)
-        {
-            if (Filter is not SearchCategory.All && Filter != category) continue;
-            if (!library.Any(section => section.Category == category)) AddOnlineSection(sections, category, []);
-        }
-        Sections = sections;
+        var owned = library.ToDictionary(section => section.Category, section => section.Entries);
+        var found = CategoryOrder.ToDictionary(category => category,
+            category => SearchResultMatcher.Except(online.ResultsFor(category), owned.GetValueOrDefault(category, []), category));
+        Sections = [.. SearchPage.Sections(Filter,
+                library.Select(section => new SearchMatches(section.Category, section.Entries.Count)),
+                found.Select(kind => new SearchMatches(kind.Key, kind.Value.Count)))
+            .Select(section => new SearchSection(section.Category, section.IsOnline ? online.Provider : null,
+                [.. (section.IsOnline ? found : owned)[section.Category].Take(section.Take)], section.HasMore))];
 
         var available = LibrarySearch.AvailableCategories(current, Query)
             .Concat(CategoryOrder.Where(category => online.ResultsFor(category).Count > 0))
             .ToHashSet();
         if (available.Count > 0) available.Add(SearchCategory.All);
         AvailableFilters = available;
-    }
-
-    private void AddOnlineSection(List<SearchSection> sections, SearchCategory category, IReadOnlyList<LibraryHubEntry> owned) =>
-        AddSection(sections, category, online.Provider, SearchResultMatcher.Except(online.ResultsFor(category), owned, category));
-
-    private void AddSection(List<SearchSection> sections, SearchCategory category, StreamingProvider? provider, IReadOnlyList<LibraryHubEntry> matches)
-    {
-        if (matches.Count == 0) return;
-        var limit = Filter != SearchCategory.All ? int.MaxValue : category == SearchCategory.Songs ? OverviewRows : OverviewCards;
-        var hasMore = matches.Count > limit;
-        sections.Add(new SearchSection(category, provider, hasMore ? matches.Take(limit).ToArray() : matches, hasMore));
     }
 
     // Runs the search at once, without waiting for the debounce. Used when the page opens with a query.

@@ -32,11 +32,6 @@ internal sealed partial class ArtistCatalogViewModel(
     Action<LibraryHubEntry> openAlbum,
     Action<StreamingHomeItem> openPlaylist) : ObservableObject
 {
-    // An artist can have thousands of songs, which would take minutes to queue one by one. This many follow the song
-    // picked, and a few before it stay within reach of Previous.
-    private const int MaxQueued = 200;
-    private const int QueuedBefore = 25;
-
     private StreamingArtistCatalog? catalog;
 
     [ObservableProperty]
@@ -201,8 +196,8 @@ internal sealed partial class ArtistCatalogViewModel(
             // Songs that are all in the library need nothing looked up, so they are queued together.
             if (tracks.All(track => track.LibraryPath is not null))
                 return host.SetQueuePathsAsync(tracks.Select(track => track.LibraryPath!).ToArray(), index);
-            var first = Math.Max(0, index - QueuedBefore);
-            return host.OpenRemoteTracksAsync(tracks.Skip(first).Take(MaxQueued).ToArray(), index - first);
+            var part = QueueEdits.Window(tracks.Count, index);
+            return host.OpenRemoteTracksAsync(tracks.Skip(part.First).Take(part.Count).ToArray(), part.Start);
         });
     }
 

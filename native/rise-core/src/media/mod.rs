@@ -4,6 +4,7 @@
 pub mod details;
 mod disc_image;
 pub mod formats;
+pub mod known_tags;
 pub mod source;
 pub mod spherical;
 pub mod tags;

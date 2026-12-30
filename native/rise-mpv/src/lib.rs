@@ -7,6 +7,7 @@
 //! smart volume and what is known about the open file. A shell adds the picture, by making a render
 //! context on [`Mpv::raw_handle`].
 
+mod controls;
 mod convert;
 mod covers;
 mod disc;
@@ -19,13 +20,14 @@ mod stream;
 pub mod values;
 mod video_loop;
 
+pub use controls::{Chosen, Fit, TrackUse, VideoLook};
 pub use convert::{Conversion, ConvertError};
 pub use disc::{Disc, Title};
 pub use meter::LoudnessMeter;
 pub use opening::{Asked, Found, Opened};
 pub use player::{
-    AudioDevice, Direct, Event as PlayerEvent, Features, Kind, LoadError, LoadRequest, Loaded,
-    Metadata, NextSong, Player, Readings, Settings, State, Track, TrackKind,
+    AudioDevice, Direct, Event as PlayerEvent, Features, Held, Kind, LoadError, LoadRequest,
+    Loaded, Metadata, NextSong, Player, QualityLimit, Readings, Settings, State, Track, TrackKind,
 };
 pub use stream::use_sound_font;
 pub use video_loop::{use_library, VideoLoop};

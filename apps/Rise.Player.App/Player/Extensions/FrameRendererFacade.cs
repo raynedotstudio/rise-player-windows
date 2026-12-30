@@ -29,10 +29,10 @@ internal static class FrameRendererFacade
             ["customColours"] = new JsonArray(customColours.Select(c => (JsonNode)c).ToArray()),
         });
 
-    internal static Task SetPaletteFromAlbumArtAsync(byte[]? albumArt) =>
+    internal static Task SetPaletteFromAlbumArtAsync(string? albumArt) =>
         ExtensionRegistry.InvokeFirst(VisualiserRequests.SetPaletteFromAlbumArt, JsonSerializer.SerializeToElement(new JsonObject
         {
-            ["albumArt"] = albumArt == null ? null : Convert.ToBase64String(albumArt),
+            ["albumArt"] = albumArt,
         }, AppJsonContext.Default.JsonObject));
 
     // Draws the preset with this id, or without one the preset that was chosen before. Returns false when there is none.

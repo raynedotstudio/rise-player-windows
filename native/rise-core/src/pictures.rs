@@ -17,6 +17,17 @@ const SMALL_ENOUGH: usize = 12 * 1024;
 const MOST_PIXELS: usize = 64_000_000;
 /// The kinds that can only be opened whole are left alone above this.
 const MOST_PIXELS_AT_ONCE: usize = 6_000_000;
+/// A sample is made of one picture at a time, so that may be larger.
+const MOST_PIXELS_TO_SAMPLE: usize = 25_000_000;
+
+/// What to make of a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    /// Just large enough to fill a square of this many pixels, and as good as the picture itself.
+    Copy(u32),
+    /// Squeezed into such a square, only to go by its colours.
+    Sample(u32),
+}
 
 /// The picture just large enough to fill a square of `pixels`, in its own shape. `None` when that
 /// would save little, or when it cannot be done without changing how the picture looks.
@@ -24,15 +35,7 @@ pub fn small_copy(picture: &[u8], pixels: u32) -> Option<Vec<u8>> {
     if picture.len() <= SMALL_ENOUGH || pixels == 0 {
         return None;
     }
-    let small = if picture.starts_with(b"\xFF\xD8") {
-        from_jpeg(picture, pixels)
-    } else if picture.starts_with(b"\x89PNG") {
-        from_png(picture, pixels)
-    } else if picture.starts_with(b"RIFF") {
-        from_webp(picture, pixels)
-    } else {
-        None
-    }?;
+    let small = shrink(picture, Wanted::Copy(pixels))?;
     let mut copy = Vec::new();
     let (width, height) = (
         u16::try_from(small.to.0).ok()?,
@@ -52,18 +55,55 @@ pub fn small_copy(picture: &[u8], pixels: u32) -> Option<Vec<u8>> {
     (copy.len() < picture.len() / 4 * 3).then_some(copy)
 }
 
-/// The size whose shorter side is `pixels`, unless the picture is smaller already.
-fn fitting(width: usize, height: usize, pixels: u32) -> Option<(usize, usize)> {
+/// The picture as a PNG of no more than `pixels` each way, whatever its shape, to find colours in.
+/// What is see-through in it counts as black. `None` when it cannot be read.
+pub fn sample(picture: &[u8], pixels: u32) -> Option<Vec<u8>> {
+    let small = shrink(picture, Wanted::Sample(pixels))?;
+    let (width, height) = (
+        u32::try_from(small.to.0).ok()?,
+        u32::try_from(small.to.1).ok()?,
+    );
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_color(ColorType::Rgb);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&small.made).ok()?;
+    writer.finish().ok()?;
+    Some(file)
+}
+
+fn shrink(picture: &[u8], wanted: Wanted) -> Option<Shrink> {
+    if picture.starts_with(b"\xFF\xD8") {
+        from_jpeg(picture, wanted)
+    } else if picture.starts_with(b"\x89PNG") {
+        from_png(picture, wanted)
+    } else if picture.starts_with(b"RIFF") {
+        from_webp(picture, wanted)
+    } else {
+        None
+    }
+}
+
+/// The size to make a picture. A copy's shorter side is what is wanted, unless the picture is
+/// smaller already.
+fn fitting(width: usize, height: usize, wanted: Wanted) -> Option<(usize, usize)> {
     let shorter = width.min(height);
     if shorter == 0 || width.checked_mul(height)? > MOST_PIXELS {
         return None;
     }
+    let pixels = match wanted {
+        Wanted::Copy(pixels) => pixels,
+        Wanted::Sample(0) => return None,
+        Wanted::Sample(pixels) => {
+            return Some((width.min(pixels as usize), height.min(pixels as usize)));
+        }
+    };
     let wanted = (pixels as usize).min(shorter);
     let scaled = |side: usize| ((side * wanted + shorter / 2) / shorter).max(1);
     Some((scaled(width), scaled(height)))
 }
 
-fn from_jpeg(picture: &[u8], pixels: u32) -> Option<Shrink> {
+fn from_jpeg(picture: &[u8], wanted: Wanted) -> Option<Shrink> {
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(picture), options);
     decoder.decode_headers().ok()?;
@@ -71,12 +111,13 @@ fn from_jpeg(picture: &[u8], pixels: u32) -> Option<Shrink> {
     if matches!(
         decoder.input_colorspace()?,
         ColorSpace::CMYK | ColorSpace::YCCK
-    ) || decoder.exif().is_some_and(|exif| is_turned(exif))
+    ) || (matches!(wanted, Wanted::Copy(_))
+        && decoder.exif().is_some_and(|exif| is_turned(exif)))
     {
         return None;
     }
     let (width, height) = decoder.dimensions()?;
-    let to = fitting(width, height, pixels)?;
+    let to = fitting(width, height, wanted)?;
     // Opened at a half, a quarter or an eighth of its size it takes far less time and memory.
     let shorter = width.min(height);
     let scale = [
@@ -84,9 +125,9 @@ fn from_jpeg(picture: &[u8], pixels: u32) -> Option<Shrink> {
         (4, JpegScale::Quarter),
         (2, JpegScale::Half),
     ];
-    let scale = scale
-        .into_iter()
-        .find(|(part, _)| shorter / part >= to.0.min(to.1));
+    let scale = scale.into_iter().find(|(part, _)| {
+        shorter / part >= to.0.min(to.1) && width.max(height) / part >= to.0.max(to.1)
+    });
     let (opened, from) = if let Some((_, scale)) = scale {
         let mut opened = vec![0; decoder.scaled_output_buffer_size(scale)?];
         decoder.decode_scaled_into(scale, &mut opened).ok()?;
@@ -124,7 +165,7 @@ fn is_turned(exif: &[u8]) -> bool {
     orientation().is_some_and(|orientation| orientation > 1)
 }
 
-fn from_png(picture: &[u8], pixels: u32) -> Option<Shrink> {
+fn from_png(picture: &[u8], wanted: Wanted) -> Option<Shrink> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(picture));
     decoder.set_transformations(Transformations::EXPAND | Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -135,7 +176,8 @@ fn from_png(picture: &[u8], pixels: u32) -> Option<Shrink> {
         usize::try_from(reader.info().width).ok()?,
         usize::try_from(reader.info().height).ok()?,
     );
-    let mut small = Shrink::new(from, fitting(from.0, from.1, pixels)?);
+    let mut small = Shrink::new(from, fitting(from.0, from.1, wanted)?);
+    let is_sample = matches!(wanted, Wanted::Sample(_));
     let (color, depth) = reader.output_color_type();
     if depth != BitDepth::Eight {
         return None;
@@ -148,9 +190,18 @@ fn from_png(picture: &[u8], pixels: u32) -> Option<Shrink> {
             ColorType::Rgba if row.chunks_exact(4).all(|p| p[3] == 255) => {
                 small.add(row.chunks_exact(4).map(|p| [p[0], p[1], p[2]]));
             }
+            ColorType::Rgba if is_sample => {
+                small.add(
+                    row.chunks_exact(4)
+                        .map(|p| on_black([p[0], p[1], p[2]], p[3])),
+                );
+            }
             ColorType::Grayscale => small.add(row.iter().map(|p| [*p; 3])),
             ColorType::GrayscaleAlpha if row.chunks_exact(2).all(|p| p[1] == 255) => {
                 small.add(row.chunks_exact(2).map(|p| [p[0]; 3]));
+            }
+            ColorType::GrayscaleAlpha if is_sample => {
+                small.add(row.chunks_exact(2).map(|p| on_black([p[0]; 3], p[1])));
             }
             _ => return None,
         }
@@ -158,21 +209,37 @@ fn from_png(picture: &[u8], pixels: u32) -> Option<Shrink> {
     small.is_whole().then_some(small)
 }
 
-fn from_webp(picture: &[u8], pixels: u32) -> Option<Shrink> {
+fn on_black(pixel: [u8; 3], alpha: u8) -> [u8; 3] {
+    pixel.map(|part| (u16::from(part) * u16::from(alpha) / 255) as u8)
+}
+
+fn from_webp(picture: &[u8], wanted: Wanted) -> Option<Shrink> {
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(picture)).ok()?;
     let (width, height) = decoder.dimensions();
     let from = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
-    if decoder.has_alpha()
-        || decoder.is_animated()
-        || from.0.checked_mul(from.1)? > MOST_PIXELS_AT_ONCE
-    {
+    let has_alpha = decoder.has_alpha();
+    let most = match wanted {
+        Wanted::Copy(_) if has_alpha || decoder.is_animated() => return None,
+        Wanted::Copy(_) => MOST_PIXELS_AT_ONCE,
+        Wanted::Sample(_) => MOST_PIXELS_TO_SAMPLE,
+    };
+    if from.0.checked_mul(from.1)? > most {
         return None;
     }
     let mut opened = vec![0; decoder.output_buffer_size()?];
     decoder.read_image(&mut opened).ok()?;
-    let mut small = Shrink::new(from, fitting(from.0, from.1, pixels)?);
-    for row in opened.chunks_exact(from.0 * 3) {
-        small.add(row.chunks_exact(3).map(|p| [p[0], p[1], p[2]]));
+    let mut small = Shrink::new(from, fitting(from.0, from.1, wanted)?);
+    if has_alpha {
+        for row in opened.chunks_exact(from.0 * 4) {
+            small.add(
+                row.chunks_exact(4)
+                    .map(|p| on_black([p[0], p[1], p[2]], p[3])),
+            );
+        }
+    } else {
+        for row in opened.chunks_exact(from.0 * 3) {
+            small.add(row.chunks_exact(3).map(|p| [p[0], p[1], p[2]]));
+        }
     }
     small.is_whole().then_some(small)
 }
@@ -337,6 +404,30 @@ mod tests {
             assert!(is_dark_then_light(&opened));
             assert!(copy.len() < picture.len());
         }
+    }
+
+    #[test]
+    fn a_sample_keeps_the_colours_of_any_cover() {
+        for (picture, size) in [
+            (jpeg(1600, 900), (16, 16)),
+            (jpeg(40, 10), (16, 10)),
+            (png(700, 700, Some(255)), (16, 16)),
+        ] {
+            let made = sample(&picture, 16).expect("a sample");
+            assert!(made.len() < 2000);
+            let mut reader = png::Decoder::new(std::io::Cursor::new(made))
+                .read_info()
+                .expect("png");
+            let mut pixels = vec![0; reader.output_buffer_size().expect("size")];
+            let info = reader.next_frame(&mut pixels).expect("pixels");
+            assert_eq!((info.width, info.height), size);
+            let across = (info.width as usize, info.height as usize);
+            assert!(is_dark_then_light(&(across, pixels)));
+        }
+        // A copy of it could not be see-through, but its colours can be told.
+        assert!(sample(&png(700, 700, Some(120)), 16).is_some());
+        assert!(sample(b"not a picture", 16).is_none());
+        assert!(sample(&jpeg(40, 40), 0).is_none());
     }
 
     #[test]

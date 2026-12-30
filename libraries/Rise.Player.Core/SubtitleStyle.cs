@@ -1,3 +1,4 @@
+using Rise.Library.Native;
 using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
@@ -21,6 +22,6 @@ public sealed record SubtitleStyle(
 {
     public static SubtitleStyle Default { get; } = new(55, "#FFFFFF", false, "#000000", 3, 2, true, "#000000", 75, 22);
 
-    /// <summary>The mpv properties to set for this look, as name and value.</summary>
-    public string[][] ToMpvProperties() => Ask("settings.subtitleProperties", With("style", this, Json.SubtitleStyle), Json.StringArrayArray)!;
+    /// <summary>Gives the subtitles that <paramref name="player"/> draws this look.</summary>
+    public void ApplyTo(RisePlayer player) => player.SetSubtitleStyle(this, Json.SubtitleStyle);
 }

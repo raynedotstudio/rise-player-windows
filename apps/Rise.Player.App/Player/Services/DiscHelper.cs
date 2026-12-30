@@ -1,54 +1,18 @@
 using Microsoft.Win32;
 using System;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
 
 namespace Rise.App.Player;
 
 internal static class DiscHelper
 {
-    private const string AudioCdScheme = "cdda://";
-
-    // Finds a drive with a DVD or Blu-ray in it when dvd is true, otherwise one with an audio CD.
-    internal static OpticalDrive? FindReadyDrive(bool dvd) => OpticalDrive.All().FirstOrDefault(drive =>
-        dvd ? drive.Disc is DiscKind.Dvd or DiscKind.BluRay : drive.Disc == DiscKind.AudioCd);
-
-    internal static string NormalizeDriveName(string? driveName) => DiscAddress.DriveName(driveName ?? "") ?? "";
-
-    internal static string BuildDiscUri(DiscKind kind, string driveName) => DiscAddress.Of(
-        kind switch { DiscKind.Dvd => "dvd", DiscKind.BluRay => "bd", _ => "cdda" }, driveName);
-
-    internal static string? TryResolveActivationTarget(string arg)
-    {
-        if (string.IsNullOrWhiteSpace(arg)) return null;
-        var trimmed = arg.Trim().Trim('"');
-        if (MediaSource.IsDisc(trimmed) || MediaSource.IsStream(trimmed)) return trimmed;
-
-        if (trimmed.EndsWith(".cda", StringComparison.OrdinalIgnoreCase))
-        {
-            var root = Path.GetPathRoot(trimmed);
-            if (!string.IsNullOrEmpty(root)) return BuildDiscUri(DiscKind.AudioCd, root);
-        }
-
-        if (Directory.Exists(trimmed))
-        {
-            var name = NormalizeDriveName(Path.GetPathRoot(trimmed));
-            var drive = OpticalDrive.All().FirstOrDefault(drive => drive.Name == name);
-            if (drive?.Disc is { } kind and not DiscKind.Data) return BuildDiscUri(kind, name);
-            return DiscAddress.InFolder(trimmed);
-        }
-
-        return MediaFormats.IsSupported(trimmed) ? trimmed : null;
-    }
-
     internal static void RegisterWindowsShellVerbs()
     {
         try
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
-            RegisterVerb("AudioCD", "PlayWithRise", "Play with Rise Player", $"\"{exe}\" \"{AudioCdScheme}?device=%1\"", exe);
+            RegisterVerb("AudioCD", "PlayWithRise", "Play with Rise Player", $"\"{exe}\" \"cdda://?device=%1\"", exe);
             RegisterVerb("DVD", "PlayWithRise", "Play with Rise Player", $"\"{exe}\" \"dvd://?device=%1\"", exe);
             RegisterVerb("BluRay", "PlayWithRise", "Play with Rise Player", $"\"{exe}\" \"bd://?device=%1\"", exe);
         }

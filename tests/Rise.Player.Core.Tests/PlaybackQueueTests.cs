@@ -114,7 +114,10 @@ public sealed class PlaybackQueueTests
     public void Gather_FillsTheQueueInTheListsOrder()
     {
         using var queue = new PlaybackQueue(new Random(1));
-        CollectionAssert.AreEqual(new[] { 2, 3, 0 }, queue.BeginGathering("b", 1, 4));
+        queue.BeginGathering("b", 1, 4);
+        Assert.AreEqual("b", queue.Current);
+        CollectionAssert.AreEqual(new[] { 2, 3, 0 }, queue.NextToGather());
+        Assert.AreEqual(0, queue.NextToGather().Length);
         Assert.AreEqual(QueueGathered.Appended, queue.Gather(2, "c", shuffling: false));
         Assert.AreEqual(QueueGathered.Nothing, queue.Gather(3, null, shuffling: false));
         queue.ReplaceSong("b", "b2");
@@ -126,14 +129,44 @@ public sealed class PlaybackQueueTests
     }
 
     [TestMethod]
-    public void RunsOut_OnlyAtTheEndWithoutRepeat()
+    public void Sent_GoesOnToASongOfTheQueueOrOpensIt()
+    {
+        using var queue = new PlaybackQueue();
+        queue.Replace(new[] { "spotify:track:1111111111111111111111", "spotify:track:2222222222222222222222" }, 0);
+        var second = new SentPath("spotify:track:2222222222222222222222", IsElsewhere: true);
+        Assert.AreEqual(new AfterSent(SentAction.Nothing), queue.Sent(second, isBusy: true, hasMedia: true, shuffling: false));
+        Assert.AreEqual(second, queue.SentWhileBusy());
+        Assert.IsNull(queue.SentWhileBusy());
+
+        Assert.AreEqual(new AfterSent(SentAction.OpenCurrent, Forward: true), queue.Sent(second, isBusy: false, hasMedia: true, shuffling: false));
+        Assert.AreEqual(1, queue.Index);
+        var after = queue.Sent(new("spotify:track:9999999999999999999999", IsElsewhere: true), isBusy: false, hasMedia: true, shuffling: false);
+        Assert.AreEqual(SentAction.OpenAlone, after.Do);
+        Assert.IsTrue(queue.IsFollowing);
+        Assert.IsTrue(queue.EndFollowing(after.Turn));
+        Assert.IsFalse(queue.IsFollowing);
+    }
+
+    [TestMethod]
+    public void Extending_IsOnlyAtTheEndAndForTheSameQueue()
     {
         using var queue = new PlaybackQueue(new Random(1));
-        Assert.IsFalse(queue.RunsOut(RepeatMode.Off, shuffling: false));
+        bool Begins(RepeatMode repeat = RepeatMode.Off) => queue.BeginExtending(repeat, shuffling: false, isVideo: false);
+        Assert.IsFalse(Begins());
         queue.Replace(new[] { "a", "b" }, 0);
-        Assert.IsFalse(queue.RunsOut(RepeatMode.Off, shuffling: false));
+        Assert.IsFalse(Begins());
         queue.Index = 1;
-        Assert.IsTrue(queue.RunsOut(RepeatMode.Off, shuffling: false));
-        Assert.IsFalse(queue.RunsOut(RepeatMode.All, shuffling: false));
+        Assert.IsFalse(Begins(RepeatMode.All));
+        var number = queue.BeginLoading();
+        Assert.IsFalse(Begins());
+        Assert.AreEqual(new LoadingEnd(IsNewest: true, EndsBusy: true), queue.EndLoading(number));
+        Assert.IsTrue(Begins());
+        Assert.IsFalse(Begins());
+        Assert.IsTrue(queue.EndExtending());
+        Assert.IsTrue(Begins());
+        queue.Append(new[] { "c" });
+        Assert.IsFalse(queue.EndExtending());
+        queue.BeginLoading();
+        queue.StopLoading();
     }
 }

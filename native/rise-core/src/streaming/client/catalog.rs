@@ -11,8 +11,10 @@ use super::apple::storefront_of;
 use super::{is_same_name, Answer, ArtistEntry, Client, Failure, Session};
 use crate::streaming::apple::catalog as apple_catalog;
 use crate::streaming::model::{ArtistCatalog, ArtistRef, Item, ItemPage, Provider, SearchResults};
+use crate::streaming::search_page::SearchPage;
 use crate::streaming::spotify::artist::{self, Release, ReleasePage, ReleaseType};
 use crate::streaming::spotify::search;
+use crate::tasks::lock;
 use crate::tasks::{at_once, both, Shared};
 use crate::text::{case_key, encode_component};
 
@@ -52,7 +54,7 @@ const VIEWS: [&str; 9] = [
 ];
 
 /// What a search is narrowed to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SearchCategory {
     All,
@@ -100,6 +102,14 @@ fn catalog_key(session: &Session) -> String {
     }
 }
 
+/// Each release once, though a service may list one in several sections.
+fn newest_first(mut releases: Vec<Item>) -> Vec<Item> {
+    let mut seen = HashSet::new();
+    releases.retain(|release| seen.insert(release.id.clone()));
+    releases.sort_by_key(|release| std::cmp::Reverse(release.year));
+    releases
+}
+
 impl Client {
     /// The session of the service whose catalogue to ask.
     fn catalog_session(&self) -> Option<Session> {
@@ -110,6 +120,28 @@ impl Client {
         self.net.log(format!(
             "The service's catalogue could not be read: {error}"
         ));
+    }
+
+    /// A page to search from. It is closed with [`Client::close_search_page`].
+    pub fn open_search_page(&self) -> u64 {
+        let mut pages = lock(&self.search_pages);
+        let id = pages.0;
+        pages.0 += 1;
+        pages.1.insert(id, SearchPage::default());
+        id
+    }
+
+    pub fn close_search_page(&self, page: u64) {
+        lock(&self.search_pages).1.remove(&page);
+    }
+
+    /// What `change` does with an open page.
+    pub fn with_search_page<T>(
+        &self,
+        page: u64,
+        change: impl FnOnce(&mut SearchPage) -> T,
+    ) -> Option<T> {
+        lock(&self.search_pages).1.get_mut(&page).map(change)
     }
 
     /// Searches the whole catalogue; `None` when there is none to search or the search failed.
@@ -518,9 +550,10 @@ impl Client {
         releases
     }
 
-    /// The songs of each release, in the order given. A release that cannot be read is left out;
-    /// `None` when none could be.
+    /// The songs of each of an artist's releases, newest first. A release that cannot be read is left
+    /// out; `None` when none could be.
     pub async fn songs_of(self: &Arc<Self>, releases: Vec<Item>) -> Option<Vec<AlbumSongs>> {
+        let releases = newest_first(releases);
         let session = self.catalog_session()?;
         let found = match session.provider {
             Provider::AppleMusic => self.apple_songs_of(&session, releases).await,
@@ -608,5 +641,26 @@ impl Sections {
             music_videos: fuller(self.videos, start.music_videos),
             ..start
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn releases_are_listed_once_newest_first() {
+        let release = |id: &str, year: u32| -> Item {
+            serde_json::from_value(json!({
+                "id": id, "title": id, "subtitle": "", "duration": 0, "trackCount": 0,
+                "year": year, "kind": "album", "provider": "spotify", "album": ""
+            }))
+            .expect("item")
+        };
+        let releases = [("a", 2001), ("b", 2020), ("a", 2001), ("c", 2001)];
+        let releases = newest_first(releases.map(|(id, year)| release(id, year)).into());
+        let ids: Vec<_> = releases.iter().map(|release| &*release.id).collect();
+        assert_eq!(ids, ["b", "a", "c"]);
     }
 }

@@ -51,6 +51,15 @@ public sealed class PlaybackPlanTests
     }
 
     [TestMethod]
+    public void NextSpeed_StepsThroughTheSpeeds()
+    {
+        Assert.AreEqual(7, PlaybackPlan.Speeds.Length);
+        Assert.AreEqual(1.25, PlaybackPlan.NextSpeed(1, faster: true));
+        Assert.AreEqual(0.75, PlaybackPlan.NextSpeed(1, faster: false));
+        Assert.IsNull(PlaybackPlan.NextSpeed(2, faster: true));
+    }
+
+    [TestMethod]
     public void ItemOf_TellsKindsApart()
     {
         Assert.AreEqual(new MediaItem(RiseMediaKind.File, Song, null, false), PlaybackPlan.ItemOf(Song));
@@ -60,13 +69,10 @@ public sealed class PlaybackPlanTests
     }
 
     [TestMethod]
-    public void Tries_StartsWithTheSongAskedFor() =>
-        CollectionAssert.AreEqual(new[] { 2, 0, 1 }, PlaybackPlan.Tries(2, 3));
-
-    [TestMethod]
     public void MpvOptions_FollowTheSettings()
     {
-        var options = PlaybackPlan.MpvOptions(new MpvChoices { Quality = "audio", CookiesFrom = "edge" });
+        var options = PlaybackPlan.MpvOptions(new MpvChoices { Quality = "audio", CookiesFrom = "edge", SpeedPercent = 125 });
+        Assert.AreEqual("1.25", options["speed"]);
         Assert.AreEqual("bestaudio/best", options["ytdl-format"]);
         Assert.AreEqual(720, PlaybackPlan.LineLimit("720", 3840, 2160));
         Assert.AreEqual(1080, PlaybackPlan.LineLimit("auto", 1920, 1080));
@@ -84,6 +90,40 @@ public sealed class PlaybackPlanTests
     }
 
     [TestMethod]
+    public void Queue_ConductsWhatIsOpened()
+    {
+        const string apple = "applemusic://song/123";
+        using var queue = new PlaybackQueue(new Random(1));
+        Assert.ThrowsExactly<InvalidOperationException>(() => queue.Open(true, true, true));
+        queue.Replace([apple, Song], 0);
+        Assert.AreEqual(OpenRefusal.StreamingIsOff, queue.Open(false, true, true).Refusal);
+        var start = queue.Open(true, true, true);
+        Assert.AreEqual(new OpenStart(2, apple, null, PlaybackEngine.AppleMusic, PlaybackEngine.Player, OpenLookUp.Cover), start);
+        Assert.AreEqual(2, queue.OpenNumber);
+        Assert.AreEqual(AfterFailure.FindCopy, queue.Failed(2, isUnavailable: true));
+        Assert.AreEqual(AfterFailure.Close, queue.Failed(2, isUnavailable: false));
+        Assert.AreEqual(AfterFailure.Nothing, queue.Failed(1, isUnavailable: false));
+        Assert.IsTrue(queue.PlayCopy(2, apple, @"C:\copy.mp3"));
+        Assert.AreEqual(@"C:\copy.mp3", queue.Current);
+
+        start = queue.Open(true, true, false);
+        Assert.AreEqual(PlaybackEngine.AppleMusic, start.Leaves);
+        Assert.IsNull(queue.Opened(2, RepeatMode.Off));
+        Assert.AreEqual(new MissedSettings(false, true), queue.Opened(3, RepeatMode.One));
+        queue.ResumeAt(5_000);
+        var now = new PlaybackNow(true, true, 0, 60_000, IsReady: true);
+        Assert.AreEqual(new PlaybackTick(5_000, true, true, true, true, true, true, true), queue.Tick(now));
+        Assert.AreEqual(new PlaybackTick(null, true, false, false, true, false, false, false), queue.Tick(now));
+        queue.LookAgain();
+        Assert.IsTrue(queue.Tick(now).IsSlow);
+
+        Assert.AreEqual(QueueMoved.ToOther, queue.Go(new(true, false, false)));
+        Assert.AreEqual(Song, queue.Current);
+        Assert.AreEqual(QueueMoved.Nowhere, queue.Go(new(true, false, false)));
+        Assert.AreEqual(QueueMoved.ToStart, queue.Go(new(false, false, false, CanSeek: true, RestartsFirst: true, PositionMs: 9_000)));
+    }
+
+    [TestMethod]
     public void Queue_FollowsThePlayer()
     {
         using var queue = new PlaybackQueue(new Random(1));
@@ -92,8 +132,9 @@ public sealed class PlaybackPlanTests
         Assert.AreEqual(1, queue.Index);
         Assert.AreEqual(new QueueUpcoming(@"C:\c.mp3", Song, null), queue.Upcoming(RepeatMode.Off, false, false));
         Assert.IsNull(queue.Upcoming(RepeatMode.Off, false, stopsAfter: true).Next);
-        Assert.AreEqual(TrackEndAction.Advance, queue.TrackEndAction(RepeatMode.Off, false, false));
-        Assert.AreEqual(TrackEndAction.Stop, queue.TrackEndAction(RepeatMode.Off, false, stopsAfter: true));
+        Assert.AreEqual(AfterEnd.Next, queue.Ended(PlaybackEngine.Player, RepeatMode.Off, false, false));
+        Assert.AreEqual(AfterEnd.Stop, queue.Ended(PlaybackEngine.Player, RepeatMode.Off, false, stopsAfter: true));
+        Assert.AreEqual(AfterEnd.Nothing, queue.Ended(PlaybackEngine.Spotify, RepeatMode.Off, false, false));
         Assert.AreEqual(QueueRemoval.Everything, queue.DropUnder(@"E:\"));
         Assert.IsFalse(queue.WentOnTo(Song, false, false));
         Assert.IsTrue(queue.WentOnTo(@"C:\c.mp3", false, false));

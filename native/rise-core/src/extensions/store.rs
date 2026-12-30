@@ -78,8 +78,33 @@ pub struct Host {
     pub root: PathBuf,
     /// The extension API it speaks.
     pub api: i64,
-    /// The kind of build it loads, such as `win-arm64`.
+    /// The kind of build it loads, such as `win-arm64`: that of this library, unless it is said.
+    #[serde(default = "this_build")]
     pub rid: String,
+}
+
+/// As .NET names it, which is how packages name their folders.
+fn this_build() -> String {
+    let system = match std::env::consts::OS {
+        "windows" => "win",
+        "macos" => "osx",
+        other => other,
+    };
+    let processor = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => other,
+    };
+    format!("{system}-{processor}")
+}
+
+/// An extension that was taken away, and what to show of it one last time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    pub outcome: Removal,
+    pub glyph: Option<String>,
+    pub icon: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -430,8 +455,19 @@ impl Store {
         }
     }
 
-    /// Removes an extension and what it saved.
-    pub fn uninstall(&mut self, id: &str) -> CoreResult<Removal> {
+    /// Removes an extension and what it saved. Its icon is kept where it can still be shown.
+    pub fn remove(&mut self, id: &str) -> CoreResult<Removed> {
+        let mut installed = self.installed().into_iter();
+        let listing = installed.find(|listing| same_ignoring_case(&listing.id, id));
+        let icon = listing.as_ref().and_then(|l| self.keep_icon(&l.id));
+        Ok(Removed {
+            outcome: self.uninstall(id)?,
+            glyph: listing.map(|listing| listing.glyph),
+            icon,
+        })
+    }
+
+    fn uninstall(&mut self, id: &str) -> CoreResult<Removal> {
         let folder = self.folder(id)?;
         if !folder.is_dir() {
             return Ok(Removal::NotFound);
@@ -539,6 +575,27 @@ mod tests {
         )
         .expect("rename");
         assert!(matches!(store.prepare("c"), Err(CoreError::Refused(_))));
+    }
+
+    #[test]
+    fn what_is_removed_can_still_be_named() {
+        let folder = Folder::new("store-remove");
+        let mut store = store(&folder);
+        let glyph = install(&mut store, "a", "1.0").expect("install").glyph;
+        let removed = store.remove("A").expect("remove");
+        assert_eq!(removed.outcome, Removal::Removed);
+        assert_eq!(removed.glyph, Some(glyph));
+        let again = store.remove("a").expect("nothing");
+        assert_eq!((again.outcome, again.glyph), (Removal::NotFound, None));
+    }
+
+    #[test]
+    fn a_host_loads_the_builds_for_its_own_system() {
+        let host = r#"{"root": "x", "api": 2}"#;
+        let host: Host = serde_json::from_str(host).expect("host");
+        let (system, processor) = host.rid.split_once('-').expect("two parts");
+        assert!(["win", "osx", "linux"].contains(&system));
+        assert!(["arm64", "x64", "x86"].contains(&processor));
     }
 
     #[test]

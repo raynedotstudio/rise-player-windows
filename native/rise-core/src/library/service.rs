@@ -1,6 +1,7 @@
 //! The library as an app keeps it: the index, and the folders it is made from, which are read
 //! again when something in them changes.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -208,8 +209,31 @@ fn not_watched(error: &notify::Error) -> CoreError {
     CoreError::io(folder, std::io::Error::other(error.to_string()))
 }
 
+/// The folders of `picked` that can join a library with the folders `known`: those that exist and
+/// are not in it yet, however they are written.
+pub fn new_folders(known: &[String], picked: Vec<String>) -> Vec<String> {
+    let mut seen: HashSet<String> = known.iter().map(|folder| case_key(folder)).collect();
+    let picked = picked.into_iter();
+    picked
+        .filter(|folder| Path::new(folder).is_dir() && seen.insert(case_key(folder)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_joins_the_library_once() {
+        let here = std::env::temp_dir().to_string_lossy().into_owned();
+        let picked = vec![
+            here.clone(),
+            String::new(),
+            here.to_uppercase(),
+            "Z:/no".into(),
+        ];
+        assert_eq!(super::new_folders(&[], picked.clone()), [here.clone()]);
+        assert!(super::new_folders(&[here.to_lowercase()], picked).is_empty());
+    }
+
     use super::*;
     use std::path::PathBuf;
     use std::sync::mpsc::Sender;

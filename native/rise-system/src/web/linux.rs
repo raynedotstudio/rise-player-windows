@@ -345,12 +345,7 @@ impl Open {
         }
         let program = installed().ok_or("Chrome, Edge or Chromium has to be installed.")?;
         self.started += 1;
-        let browser = Browser::start(
-            &program,
-            &self.folder,
-            self.started,
-            self.to_itself.clone(),
-        )?;
+        let browser = Browser::start(&program, &self.folder, self.started, self.to_itself.clone())?;
         self.browser = Some(browser);
         let known = self.ask("", "Browser.getVersion", json!({}));
         let known = known.and_then(|about| {
@@ -451,7 +446,10 @@ impl Open {
             }
             "Target.targetCrashed" => {
                 let target = about["targetId"].as_str().unwrap_or_default();
-                let ours = self.views.iter_mut().find(|(_, view)| view.target == target);
+                let ours = self
+                    .views
+                    .iter_mut()
+                    .find(|(_, view)| view.target == target);
                 if let Some((provider, view)) = ours {
                     view.is_lost = true;
                     let provider = *provider;
@@ -483,9 +481,10 @@ impl Open {
     /// A frame of another site waits until it is let go. It gets no pictures either.
     fn attached(&mut self, parent: &str, about: &Value) {
         let session = text(&about["sessionId"]);
-        let ours = self.views.values_mut().find(|view| {
-            view.session == parent || view.frames.iter().any(|frame| frame == parent)
-        });
+        let ours = self
+            .views
+            .values_mut()
+            .find(|view| view.session == parent || view.frames.iter().any(|frame| frame == parent));
         if let Some(view) = ours {
             view.frames.push(session.clone());
         }
@@ -744,7 +743,10 @@ mod tests {
         let frame = json!({ "frame": { "id": "page", "url": "https://a.example/" } });
         assert_eq!(view.heard("s", "Page.frameNavigated", &frame), None);
         let within = json!({ "frameId": "page", "url": "https://a.example/#b" });
-        assert_eq!(view.heard("s", "Page.navigatedWithinDocument", &within), None);
+        assert_eq!(
+            view.heard("s", "Page.navigatedWithinDocument", &within),
+            None
+        );
         // A frame in it says the same of itself.
         assert_eq!(view.heard("f", "Page.loadEventFired", &json!({})), None);
         let url = "https://a.example/#b".to_owned();
@@ -858,7 +860,8 @@ mod tests {
         let say = "chrome.webview.postMessage({ seen: window.seen, gc: typeof window.gc, \
                    hidden: typeof window.__riseTell, headless: navigator.userAgent.includes('Headless') })";
         assert_eq!(order(run(say)), Ok(()));
-        let message = json!({ "seen": 42, "gc": "function", "hidden": "undefined", "headless": false });
+        let message =
+            json!({ "seen": 42, "gc": "function", "hidden": "undefined", "headless": false });
         let source = url.trim_end_matches('/').to_owned();
         assert_eq!(next(), Happened::Said { source, message });
         assert!(order(run("throw new Error('no')")).is_err());

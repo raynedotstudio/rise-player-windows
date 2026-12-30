@@ -3,4 +3,5 @@
 pub(crate) mod archive;
 pub mod manifest;
 pub mod package;
+pub mod requests;
 pub mod store;

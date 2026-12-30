@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -35,7 +36,7 @@ internal abstract class ServicePlaybackService :
     public event EventHandler<string>? Failed;
     public event EventHandler? Completed;
 
-    public abstract bool Plays(string path);
+    public abstract PlaybackEngine Engine { get; }
 
     /// <summary>Has Windows get ready for the first song, without opening a player.</summary>
     public void Ready() => _ = Task.Run(Player.Ready);
@@ -142,7 +143,7 @@ internal sealed class AppleMusicPlaybackService : ServicePlaybackService, IConti
 
     public event EventHandler<NowPlayingChange>? NowPlayingChanged;
 
-    public override bool Plays(string path) => MediaSource.IsAppleMusic(path);
+    public override PlaybackEngine Engine => PlaybackEngine.AppleMusic;
 
     public void SetSpeed(double speed, bool keepsPitch) => Player.SetSpeed(speed, keepsPitch);
 
@@ -174,7 +175,7 @@ internal sealed class SpotifyPlaybackService : ServicePlaybackService, IContinuo
 
     public Task SkipAsync() => Do(Player.Skip);
 
-    public override bool Plays(string path) => MediaSource.IsSpotify(path);
+    public override PlaybackEngine Engine => PlaybackEngine.Spotify;
 
     protected override string SongDetail(string detail) => $": {detail}";
 

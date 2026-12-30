@@ -6,8 +6,8 @@ use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use rise_mpv::{Asked, LoadError, MpvError, NextSong, Player, Settings};
-use serde_json::Value;
+use rise_mpv::{Asked, LoadError, MpvError, NextSong, Player, Settings, VideoLook};
+use serde_json::{Map, Value};
 
 use crate::abi::{
     guard, handle_arg, json_arg, json_buffer, str_arg, write_out, FfiError, FfiResult, RiseBuffer,
@@ -78,7 +78,7 @@ impl From<LoadError> for FfiError {
 
 /// Loads libmpv from `library_path`, starts a player and writes its handle to `out`.
 /// `settings_json` has the members of `rise_mpv::Settings`, all optional: `options` (mpv options of
-/// the shell's own), `loudnessLog`, `volume`, `volumeBoost`, `crossfadeSeconds` and `smartVolume`.
+/// the shell's own), `loudnessLog`, `plugins`, `volume`, `volumeBoost`, `crossfadeSeconds` and `smartVolume`.
 /// Fails with `NotFound` when libmpv cannot be loaded.
 ///
 /// End with `rise_player_shut_down`, then `rise_player_close`.
@@ -256,17 +256,56 @@ fn run(player: &Player, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             player.stop()?;
             player.look();
         }
+        // So that a file can be written to. Null when it is another one that plays.
+        "letGo" => {
+            let held = player.let_go(&a.get::<Vec<String>>("paths")?)?;
+            player.look();
+            return json_buffer(&held);
+        }
         "seek" => player.seek_soon(a.get("positionMs")?),
         "volume" => return json_buffer(&player.volume()),
         "setVolume" => player.set_volume(a.get("percent")?)?,
         "setVolumeBoost" => player.set_volume_boost(a.get("percent")?)?,
         "setCrossfade" => player.set_crossfade(a.get("seconds")?),
         "setSmartVolume" => player.set_smart_volume(a.get("on")?)?,
+        // What the listener changes. `of` is `audio`, `subtitles` or `secondSubtitles`.
+        "setSpeed" => player.set_speed(a.get("speed")?)?,
+        "togglePitch" => return json_buffer(&player.toggle_pitch()?),
+        "setRepeats" => player.set_repeats(a.get("on")?)?,
+        "isMuted" => return json_buffer(&player.is_muted()),
+        "setMuted" => player.set_muted(a.get("on")?)?,
+        "chooseTrack" => {
+            return json_buffer(&player.choose_track(a.get("of")?, a.get("track")?)?);
+        }
+        "addTrack" => player.add_track(a.get("of")?, a.text("file")?)?,
+        "loadPlugin" => player.load_plugin(a.text("file")?)?,
+        "savePicture" => return json_buffer(&player.save_picture(a.text("file")?)?),
+        "delay" => return json_buffer(&player.delay(a.get("of")?)),
+        "setDelay" => player.set_delay(a.get("of")?, a.get("seconds")?)?,
+        "clearLoop" => player.clear_loop()?,
+        "setAudioDevice" => player.set_audio_device(a.text("name")?)?,
+        "setVideoLook" => {
+            let adjustments = a.get::<Map<String, Value>>("adjustments")?.into_iter();
+            let adjustments = adjustments.map(|(name, by)| (name, by.as_f64().unwrap_or(0.0)));
+            player.set_video_look(&VideoLook {
+                adjustments: adjustments.collect(),
+                deinterlace: a.get("deinterlace")?,
+                deband: a.get("deband")?,
+            })?;
+        }
+        "setSubtitleStyle" => player.set_subtitle_style(&a.get("style")?)?,
+        "followSubtitles" => player.follow_subtitles()?,
+        "loadedMs" => return json_buffer(&player.loaded_ms()),
         "features" => return json_buffer(&player.features()),
         "readings" => return json_buffer(&player.readings(a.get("isVideo")?)),
         "videoAspect" => return json_buffer(&player.video_aspect()),
         "online" => return json_buffer(&player.online()),
-        "chooseQuality" => player.choose_quality(a.get("track")?, a.get("limit")?)?,
+        "chooseQuality" => player.choose_quality(a.get("quality")?, a.get("limit")?)?,
+        "isQualityAutomatic" => return json_buffer(&player.is_quality_automatic()),
+        "setHardwareDecoding" => player.set_hardware_decoding(a.get("on")?)?,
+        "setFit" => player.set_fit(a.get("fit")?)?,
+        // `shader` is where the shell has the one for this.
+        "lookAround" => player.look_around(a.get("view")?, a.text("shader")?)?,
         "tracks" => return json_buffer(&player.tracks()),
         "chapters" => return json_buffer(&player.chapters(a.get("durationMs")?)),
         "disc" => return json_buffer(&player.disc()),

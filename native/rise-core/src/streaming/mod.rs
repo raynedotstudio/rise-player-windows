@@ -5,6 +5,7 @@
 pub mod albums;
 pub mod apple;
 pub mod cache;
+pub mod cards;
 pub mod catalog;
 pub mod client;
 pub mod covers;
@@ -17,6 +18,7 @@ pub mod model;
 pub(crate) mod node;
 pub mod quality;
 pub mod resolve;
+pub mod search_page;
 pub mod smooth;
 pub mod spotify;
 pub mod versions;

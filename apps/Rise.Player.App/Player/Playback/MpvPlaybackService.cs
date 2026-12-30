@@ -41,8 +41,6 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private IntPtr gpuFramebuffer;
     private IntPtr gpuNoTimingWait;
     private MpvNative.RenderParam[]? gpuRenderParameters;
-    private bool sphericalShaderActive;
-    private VideoFitMode fitMode;
     // The view has turned since the last frame was drawn.
     private volatile bool viewTurned;
     // Set by mpv when there is a frame to draw, so that nothing has to keep asking.
@@ -95,8 +93,13 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     // Read from mpv itself, so a mute set from the console or a key binding is seen too.
     public bool IsMuted
     {
-        get => MpvValues.IsEnabled(ReadProperty("mute"));
-        set => WriteProperty("mute", MpvValues.ToFlag(value));
+        get
+        {
+            var muted = false;
+            Control("read whether it is muted", engine => muted = engine.IsMuted);
+            return muted;
+        }
+        set => Control("mute", engine => engine.IsMuted = value);
     }
 
     public int CrossfadeSeconds
@@ -330,24 +333,18 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     {
         lock (gate)
         {
-            fitMode = mode;
             if (!rendersOnGpu || disposed || player == null) return;
-            player.Set("panscan", mode == VideoFitMode.Fill ? "1" : "0");
-            // The shader for 360° videos draws the view for the space there is, so it gets all of it.
-            player.Set("keepaspect", mode == VideoFitMode.Stretch || sphericalShaderActive ? "no" : "yes");
+            player.SetFit(mode switch { VideoFitMode.Fill => RiseVideoFit.Fill, VideoFitMode.Stretch => RiseVideoFit.Stretch, _ => RiseVideoFit.Fit });
         }
     }
 
     private static string SphericalShaderPath => Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", "mpv360.glsl");
 
-    private int? chosenLines;
-
-    // Someone who chose a quality for one video means the next ones too, until the app is closed.
+    // What the listener chose for a video goes before it.
     private RiseQualityLimit QualityLimit
     {
         get
         {
-            if (chosenLines is { } lines) return new(lines, false);
             var (width, height) = DisplayMetrics.DesktopSize();
             var quality = PlayerSettingsStore.Instance.StreamQuality;
             return new(PlaybackPlan.LineLimit(quality, width, height), quality == "auto");
@@ -355,7 +352,10 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     }
 
     /// <summary>Whether the quality is left to the app.</summary>
-    internal bool IsQualityAutomatic => chosenLines is null;
+    internal bool IsQualityAutomatic
+    {
+        get { lock (gate) return disposed || player?.IsQualityAutomatic != false; }
+    }
 
     /// <summary>What the open online video offers. Null for anything else.</summary>
     internal RiseOnline? Online
@@ -372,8 +372,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         lock (gate)
         {
             if (disposed || player is null) return;
-            chosenLines = quality?.Lines;
-            player.ChooseQuality(quality?.Track, QualityLimit);
+            player.ChooseQuality(quality, QualityLimit);
         }
     }
 
@@ -386,18 +385,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         lock (gate)
         {
             if (disposed || player == null) return;
-            var wanted = view is not null && rendersOnGpu;
-            if (wanted)
-            {
-                player.Command("change-list", "glsl-shader-opts", "add", view!.ToMpvShaderOptions());
-                // mpv itself draws only as often as the video has frames, which is too few to turn smoothly.
-                viewTurned = true;
-                frameReady.Set();
-            }
-            if (wanted == sphericalShaderActive) return;
-            player.Command("change-list", "glsl-shaders", wanted ? "append" : "remove", SphericalShaderPath);
-            sphericalShaderActive = wanted;
-            ApplyVideoFit(fitMode);
+            var wanted = rendersOnGpu ? view : null;
+            SphericalView.Show(player, wanted, SphericalShaderPath);
+            if (wanted is null) return;
+            // mpv itself draws only as often as the video has frames, which is too few to turn smoothly.
+            viewTurned = true;
+            frameReady.Set();
         }
     }
 
@@ -609,30 +602,17 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     private RisePlayer EnsurePlayer()
     {
         if (player != null) return player;
-        var created = new RisePlayer(MpvNative.RuntimePath, new RisePlayerSettings
+        player = new RisePlayer(MpvNative.RuntimePath, new RisePlayerSettings
         {
             Options = PlayerOptions(),
             LoudnessLog = Path.Combine(ApplicationData.Current.LocalFolder.Path, "loudness.txt"),
+            Plugins = MpvPluginStore.TryGetScriptsFolder(),
             Volume = volume,
             VolumeBoost = volumeBoostPercent,
             CrossfadeSeconds = crossfadeSeconds,
             SmartVolume = smartVolume,
         }, OnPlayerEvent);
-        try
-        {
-            foreach (var script in MpvPluginStore.ListPlugins())
-            {
-                try { created.Command("load-script", script); }
-                catch (RiseCoreException ex) { Debug.WriteLine($"Failed to load mpv plugin '{script}': {ex.Message}"); }
-            }
-        }
-        catch
-        {
-            created.Dispose();
-            throw;
-        }
-        player = created;
-        return created;
+        return player;
     }
 
     // Held under the gate, as is ReleaseRenderer.
@@ -654,7 +634,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     }
 
     private void ChooseDecoder(RisePlayer engine) =>
-        engine.Set("hwdec", rendersOnGpu && PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoHardware) ? "auto-copy" : "no");
+        engine.SetHardwareDecoding(rendersOnGpu && PlayerSettingsStore.Instance.IsOn(SettingKey.PlayerVideoHardware));
 
     private void OnSettingChanged(string key)
     {
@@ -675,7 +655,7 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         var settings = PlayerSettingsStore.Instance;
         var (screenWidth, screenHeight) = DisplayMetrics.DesktopSize();
         var ytDlp = StreamingShell.Client.YtDlp;
-        var options = PlaybackPlan.MpvOptions(new MpvChoices
+        return PlaybackPlan.MpvOptions(new MpvChoices
         {
             UserAgent = ytDlp.UserAgent,
             CacheFolder = ytDlp.CacheFolder,
@@ -684,11 +664,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
             ScreenWidth = screenWidth,
             ScreenHeight = screenHeight,
             AudioDevice = settings.AudioDevice,
+            SpeedPercent = settings.IsOn(SettingKey.PlayerSpeedKeep) ? settings.Number(SettingKey.PlayerSpeedPercent) : null,
         });
-        options["gpu-api"] = "d3d11";
-        if (settings.IsOn(SettingKey.PlayerSpeedKeep))
-            options["speed"] = (settings.Number(SettingKey.PlayerSpeedPercent) / 100.0).ToString("0.##", CultureInfo.InvariantCulture);
-        return options;
     }
 
     private void CreateRenderer(IntPtr handle)
@@ -790,6 +767,11 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         lock (gate) Advanced($"set mpv property '{name}'", engine => engine.Set(name, value));
     }
 
+    public void Control(string what, Action<RisePlayer> change)
+    {
+        lock (gate) Advanced(what, change);
+    }
+
     private void Advanced(string operation, Action<RisePlayer> action)
     {
         ThrowIfDisposed();
@@ -827,6 +809,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     internal RiseDisc? Disc
     {
         get { lock (gate) return disposed ? null : player?.Disc; }
+    }
+
+    /// <summary>How far an online video has come in. 0 when that is not known.</summary>
+    internal long LoadedMs
+    {
+        get { lock (gate) return disposed ? 0 : player?.LoadedMs ?? 0; }
     }
 
     /// <summary>Does something with the disc that is open.</summary>

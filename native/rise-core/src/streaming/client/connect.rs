@@ -21,6 +21,8 @@ use crate::streaming::model::Provider;
 use crate::streaming::spotify::{catalog, is_episode, playable_id, TRACK_PREFIX};
 use crate::tasks::lock;
 
+/// For a device that was silent when it was first heard of.
+const USUAL_VOLUME: i64 = 50;
 const DEALER: &str = "wss://dealer.spotify.com/";
 const CONNECT: &str = "https://spclient.wg.spotify.com/connect-state/v1";
 const CLUSTER: &str = "hm://connect-state/v1/cluster";
@@ -120,6 +122,8 @@ pub(super) struct Connect {
     /// Counts the switches to another device, as only the latest is still wanted.
     switches: u64,
     volume_set: Option<Instant>,
+    /// What the volume was before it was turned to nothing.
+    volume_before: Option<i64>,
 }
 
 impl Connect {
@@ -869,6 +873,22 @@ impl Client {
         });
     }
 
+    /// Turns the other device that plays to nothing, or back to what it was. Gives its volume now, or
+    /// `None` when it does not have one.
+    pub fn toggle_spotify_mute(self: &Arc<Self>) -> Option<i64> {
+        let volume = {
+            let state = lock(&self.soloist.0);
+            let connect = &state.connect;
+            let device = connect.devices.iter().find(|device| device.is_active);
+            match device.filter(|device| !device.is_here)?.volume? {
+                0 => connect.volume_before.unwrap_or(USUAL_VOLUME),
+                _ => 0,
+            }
+        };
+        self.set_spotify_volume(volume);
+        Some(volume)
+    }
+
     /// Changes the volume, from 0 to 100, of the other device that plays.
     pub fn set_spotify_volume(self: &Arc<Self>, volume: i64) {
         let volume = volume.clamp(0, 100);
@@ -878,8 +898,14 @@ impl Client {
             let Some(device) = connect.devices.iter_mut().find(|d| d.is_active) else {
                 return;
             };
-            if device.is_here || device.volume.map_or(true, |known| known == volume) {
+            let Some(known) = device.volume.filter(|_| !device.is_here) else {
                 return;
+            };
+            if known == volume {
+                return;
+            }
+            if volume == 0 {
+                connect.volume_before = Some(known);
             }
             device.volume = Some(volume);
             connect.volume = Some(volume);

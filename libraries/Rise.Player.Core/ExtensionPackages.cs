@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text.Json.Serialization.Metadata;
 using static Rise.App.Player.CoreCall;
 
@@ -29,7 +28,10 @@ public enum ExtensionRemoval
     PendingRestart,
 }
 
-internal sealed record ExtensionHostDto(string Root, long Api, string Rid);
+/// <summary>An extension that was taken away, and what to show of it one last time.</summary>
+public sealed record RemovedExtension(ExtensionRemoval Outcome, string? Glyph, string? Icon);
+
+internal sealed record ExtensionHostDto(string Root, long Api);
 
 internal sealed record ExtensionAnswer<T>(T? Value, string[] Log);
 
@@ -39,12 +41,7 @@ internal sealed record ExtensionAnswer<T>(T? Value, string[] Log);
 /// </summary>
 public sealed class ExtensionPackages(string root, long api, Action<string> log)
 {
-    private readonly ExtensionHostDto host = new(root, api, RuntimeInformation.ProcessArchitecture switch
-    {
-        Architecture.Arm64 => "win-arm64",
-        Architecture.X86 => "win-x86",
-        _ => "win-x64",
-    });
+    private readonly ExtensionHostDto host = new(root, api);
 
     /// <summary>The installed extensions, in the order of their folders. Damaged ones are left out.</summary>
     public IReadOnlyList<ExtensionListing> Installed() => Ask("installed", [], Json.ExtensionAnswerExtensionListingArray)!;
@@ -70,8 +67,8 @@ public sealed class ExtensionPackages(string root, long api, Action<string> log)
     /// <summary>Copies an extension for this process and checks the copy. Throws when it may not be loaded.</summary>
     public PreparedExtension Prepare(string id) => Ask("prepare", [("id", id)], Json.ExtensionAnswerPreparedExtension)!;
 
-    /// <summary>Removes an extension and what it saved.</summary>
-    public ExtensionRemoval Uninstall(string id) => Ask("uninstall", [("id", id)], Json.ExtensionAnswerExtensionRemoval);
+    /// <summary>Removes an extension and what it saved. Its icon is kept where it can still be shown.</summary>
+    public RemovedExtension Remove(string id) => Ask("remove", [("id", id)], Json.ExtensionAnswerRemovedExtension)!;
 
     /// <summary>
     /// The catalogue's packages that are newer than what is installed, and with <paramref name="withMissing"/> those that

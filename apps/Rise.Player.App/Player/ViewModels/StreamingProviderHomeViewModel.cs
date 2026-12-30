@@ -20,7 +20,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     private readonly Action<LibraryHubEntry> onOpenAlbum;
     private readonly Action<StreamingHomeItem> onOpenPlaylist;
     private CancellationTokenSource? loadCts;
-    private DateTime loadedAt;
+    private DateTime? loadedAt;
 
     internal StreamingProviderHomeViewModel(
         StreamingProvider provider,
@@ -67,15 +67,12 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         loadCts?.Cancel();
         loadCts?.Dispose();
         loadCts = null;
-        loadedAt = default;
+        loadedAt = null;
         IsLoading = false;
         StatusNotice = null;
         ErrorMessage = null;
         Sections.Clear();
     }
-
-    // Services change their shelves through the day; coming back sooner than this shows what is already here.
-    private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
 
     /// <param name="isOpen">Whether the listener is looking at the tab, and not only about to.</param>
     public async Task EnsureLoadedAsync(bool isOpen = false)
@@ -86,10 +83,10 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
             var place = await ConcertPlace.NearAsync(ask: true);
             IsPlaceUnknown = place is null;
             PlaceName = ConcertPlace.City?.Name ?? Strings.Get(place is null ? "Explore_ChooseCity" : "Explore_NearMe");
-            if (place != readFor) loadedAt = default;
+            if (place != readFor) loadedAt = null;
             if (place != readFor && IsLoading) await RefreshAsync();
         }
-        if (!IsLoading && DateTime.UtcNow - loadedAt >= FreshFor) await RefreshAsync();
+        if (!IsLoading && !StreamingCards.IsFresh(DateTime.UtcNow - loadedAt)) await RefreshAsync();
     }
 
     // The place whose concerts were asked for last.
@@ -129,7 +126,7 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
             if (cts.IsCancellationRequested) return;
 
             // A page that came back empty is tried again on the next visit.
-            loadedAt = builtSections.Count > 0 ? DateTime.UtcNow : default;
+            loadedAt = builtSections.Count > 0 ? DateTime.UtcNow : null;
             ApplyFeed(feed, builtSections);
         }
         catch (OperationCanceledException)
@@ -149,26 +146,14 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     // Concerts near the listener come first of all; without a place, those in the cities of their account's country.
     private async Task<StreamingHomeFeed> ReadAsync(CancellationToken ct)
     {
-        var country = Country;
         placeNotice = null;
-        if (tab == ExploreTab.Concerts)
-        {
-            readFor = await ConcertPlace.NearAsync(ask: false);
-            country = await ConcertPlace.CountryAsync();
-        }
-        if (readFor is { } place)
-        {
-            var shelves = await StreamingShell.Client.NearbyConcertsAsync(place, country, ct);
-            if (shelves.Count > 0)
-                return new StreamingHomeFeed(Provider, shelves.Select(shelf => new StreamingHomeSection(
-                    shelf.Title, null, StreamingSectionLayout.HorizontalCards, shelf.Concerts.Select(ConcertRow.CardOf).ToArray())).ToArray(), false);
-        }
-        var feed = await StreamingShell.Client.HomeAsync(Provider, tab, chip, country, Titles, ct);
-        if (tab != ExploreTab.Concerts || ConcertPlace.City is not { } city || feed.Sections.Count == 0) return feed;
-        // The country's page has a shelf for each big city. The chosen one's goes first.
-        bool IsOfCity(StreamingHomeSection section) => section.Title.Contains(city.Name, StringComparison.CurrentCultureIgnoreCase);
-        if (!feed.Sections.Any(IsOfCity)) placeNotice = Strings.Format("Explore_NoCityConcerts", city.Name);
-        return feed with { Sections = feed.Sections.OrderBy(section => IsOfCity(section) ? 0 : 1).ToArray() };
+        if (tab != ExploreTab.Concerts) return await StreamingShell.Client.HomeAsync(Provider, tab, chip, Country, Titles, ct);
+        readFor = await ConcertPlace.NearAsync(ask: false);
+        var city = ConcertPlace.City?.Name;
+        var page = await StreamingShell.Client.ConcertsPageAsync(readFor, city, await ConcertPlace.CountryAsync(), Titles, ct);
+        if (page.LacksCity) placeNotice = Strings.Format("Explore_NoCityConcerts", city!);
+        return page.Feed ?? new StreamingHomeFeed(Provider, page.Nearby.Select(shelf => new StreamingHomeSection(
+            shelf.Title, null, StreamingSectionLayout.HorizontalCards, shelf.Concerts.Select(ConcertRow.CardOf).ToArray())).ToArray(), false);
     }
 
     private static string Country => RegionInfo.CurrentRegion.TwoLetterISORegionName.ToLowerInvariant();

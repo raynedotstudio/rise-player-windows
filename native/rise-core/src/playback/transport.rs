@@ -39,6 +39,19 @@ pub fn seek_target(to_ms: f64, duration_ms: f64) -> i64 {
     to_ms.min(duration_ms).max(0.0) as i64
 }
 
+/// The speeds to choose from.
+pub const SPEEDS: [f64; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// The next of [`SPEEDS`] that is faster, or slower. `None` past the last.
+pub fn next_speed(speed: f64, faster: bool) -> Option<f64> {
+    let mut speeds = SPEEDS.into_iter();
+    if faster {
+        speeds.find(|it| *it > speed + 0.01)
+    } else {
+        speeds.rfind(|it| *it < speed - 0.01)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +72,14 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn speeds_go_step_by_step() {
+        assert_eq!(next_speed(1.0, true), Some(1.25));
+        assert_eq!(next_speed(1.1, false), Some(1.0));
+        assert_eq!(next_speed(2.0, true), None);
+        assert_eq!(next_speed(0.25, false), None);
     }
 
     #[test]

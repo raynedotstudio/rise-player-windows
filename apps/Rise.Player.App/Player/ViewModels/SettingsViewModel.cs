@@ -226,10 +226,14 @@ internal sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(CanAddCustomColour));
         OnPropertyChanged(nameof(CanRemoveCustomColour));
 
-        if (area.Keys.Contains(SettingKey.AppTheme)) ThemeChanged?.Invoke(Theme);
-        if (area.Keys.Contains(SettingKey.PlayerShortcuts)) ShortcutStore.ResetAll();
-        if (area.Keys.Contains(SettingKey.PlayerStreamEnabled) || area.Keys.Contains(SettingKey.LibraryCacheAlbumArt)) StreamingLibraryStore.SettingsChanged();
-        if (area.Keys.Contains(SettingKey.AmmShowContextMenu) && ShellContextMenuRegistrar.IsAmmInstalled()) ExtensionLifecycle.RefreshShellMenuInBackground();
+        // The player takes up the rest.
+        foreach (var part in SettingsRenewal.Of(area.Keys, area.HasSound))
+        {
+            if (part == RenewedPart.Theme) ThemeChanged?.Invoke(Theme);
+            else if (part == RenewedPart.Shortcuts) ShortcutStore.ResetAll();
+            else if (part == RenewedPart.StreamingLibrary) StreamingLibraryStore.SettingsChanged();
+            else if (part == RenewedPart.ShellMenu && ShellContextMenuRegistrar.IsAmmInstalled()) ExtensionLifecycle.RefreshShellMenuInBackground();
+        }
         await player.TakeUpSettingsAsync(area);
         if (hadFont) player.RequestRestart(Strings.Get("Settings_AppFont_Restart.Text"));
     }

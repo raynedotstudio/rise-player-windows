@@ -197,7 +197,7 @@ fn is_safe_name(name: &str) -> bool {
     !is_port && !DEVICES.contains(&stem.as_str())
 }
 
-fn hex(digest: impl AsRef<[u8]>) -> String {
+pub(crate) fn hex(digest: impl AsRef<[u8]>) -> String {
     use fmt::Write as _;
     digest.as_ref().iter().fold(String::new(), |mut hex, byte| {
         let _ = write!(hex, "{byte:02x}");

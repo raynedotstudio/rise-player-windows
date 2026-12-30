@@ -1,6 +1,9 @@
 //! The recycle bin, from which the listener can still take back what the app removes.
 
+use std::io::ErrorKind;
 use std::path::Path;
+
+use rise_core::{CoreError, CoreResult};
 
 /// Moves each file to the bin on its own. Gives those that have no bin or are refused by it; they
 /// stay where they are, so the listener can be asked before they are deleted for good.
@@ -15,6 +18,29 @@ pub fn take(files: &[String]) -> Vec<String> {
         }
     }
     refused
+}
+
+/// Deletes files for good, as far as the first that cannot be. One that is gone already is no
+/// problem; one that is marked as not to be changed is.
+pub fn delete(files: &[String]) -> CoreResult<()> {
+    for file in files {
+        let path = Path::new(file);
+        let is_locked = path
+            .metadata()
+            .is_ok_and(|about| about.permissions().readonly());
+        let deleted = if is_locked {
+            Err(ErrorKind::PermissionDenied.into())
+        } else {
+            std::fs::remove_file(path)
+        };
+        match deleted {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(CoreError::io(path, error));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -253,5 +279,27 @@ mod tests {
     fn a_file_that_is_not_there_is_left_out() {
         let files = [String::from("no such file"), String::new()];
         assert!(super::take(&files).is_empty());
+    }
+
+    #[test]
+    fn files_are_deleted_unless_they_are_locked() {
+        let folder = std::env::temp_dir().join(format!("rise-delete-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("a.mp3");
+        std::fs::write(&file, b"a").expect("write");
+        let files = [file.to_string_lossy().into_owned()];
+        let lock = |on| {
+            let mut may = file.metadata().expect("file").permissions();
+            may.set_readonly(on);
+            std::fs::set_permissions(&file, may).expect("permissions");
+        };
+        lock(true);
+        assert!(super::delete(&files).is_err());
+        assert!(file.is_file());
+        lock(false);
+        super::delete(&files).expect("deleted");
+        assert!(!file.exists());
+        super::delete(&files).expect("gone already");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

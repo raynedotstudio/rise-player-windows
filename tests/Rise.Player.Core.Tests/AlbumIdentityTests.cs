@@ -64,6 +64,8 @@ public sealed class AlbumIdentityTests
     [DataRow("Hits", "A", @"C:\a\1.flac", "Hits", "B", @"C:\b\1.flac", false)]
     [DataRow("", "A", @"C:\a\1.flac", "", "A", @"C:\a\2.flac", false)]
     [DataRow("Hits", "A", "applemusic:track:1", "Hits", "B", "applemusic:track:2", false)]
-    public void AreOnOneAlbum_ComparesTitleThenArtistOrFolder(string album, string artist, string path, string otherAlbum, string otherArtist, string otherPath, bool expected) =>
-        Assert.AreEqual(expected, AlbumIdentity.AreOnOneAlbum(album, artist, path, otherAlbum, otherArtist, otherPath));
+    public void RestOfAlbum_ComparesTitleThenArtistOrFolder(string album, string artist, string path, string otherAlbum, string otherArtist, string otherPath, bool expected) =>
+        CollectionAssert.AreEqual(
+            expected ? new[] { 1 } : [],
+            QueueEdits.RestOfAlbum([new AlbumSong(0, path, album, artist), new AlbumSong(1, otherPath, otherAlbum, otherArtist)], current: 0));
 }

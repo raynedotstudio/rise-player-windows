@@ -16,11 +16,11 @@ public sealed partial class PlayerViewModel
 {
     private void CancelCollectionResolution()
     {
+        queue.StopLoading();
         var previous = collectionResolutionCts;
         collectionResolutionCts = null;
-        if (previous is null) return;
-        try { previous.Cancel(); } catch (ObjectDisposedException) { }
-        previous.Dispose();
+        previous?.Cancel();
+        previous?.Dispose();
     }
 
     // Expands a music service link (Apple Music, Spotify) into playable tracks and plays them from the first.
@@ -35,8 +35,7 @@ public sealed partial class PlayerViewModel
     public Task OpenRemoteTracksAsync(IReadOnlyList<MusicTrack> tracks, int startIndex) =>
         tracks.Count == 0 ? Task.CompletedTask : PlayTracksAsync(startIndex, _ => Task.FromResult(tracks));
 
-    // Playback starts as soon as one track resolves: the one asked for, or else the first that plays. The remaining
-    // tracks are resolved in the background and join the queue as they become ready, so the next track is usable
+    // Playback starts as soon as one track is found. The others join the queue as they are, so the next track is usable
     // quickly and playback is never starved by parallel searches.
     private async Task PlayTracksAsync(int startIndex, Func<CancellationToken, Task<IReadOnlyList<MusicTrack>>> getTracks)
     {
@@ -47,76 +46,57 @@ public sealed partial class PlayerViewModel
             Error = Strings.Get("Vm_Streaming_Disabled.Text");
             return;
         }
-        var cts = new CancellationTokenSource();
-        collectionResolutionCts = cts;
-        var token = cts.Token;
-        var version = currentOpenVersion;
-        var opened = false;
+        collectionResolutionCts = new CancellationTokenSource();
+        var token = collectionResolutionCts.Token;
+        var number = queue.BeginLoading();
         var expanding = false;
         IsBusy = true;
         try
         {
             var tracks = await getTracks(token);
             if (disposed || token.IsCancellationRequested || tracks.Count == 0) return;
-
-            string? firstPath = null;
-            var firstIndex = 0;
-            foreach (var place in PlaybackPlan.Tries(startIndex, tracks.Count))
-            {
-                firstIndex = place;
-                firstPath = await ResolvePlayableSafeAsync(tracks[place], token);
-                if (disposed || token.IsCancellationRequested) return;
-                if (firstPath is not null) break;
-            }
-            if (firstPath is null)
+            var first = await StreamingShell.Client.FirstPlayableAsync(tracks, startIndex, token);
+            if (disposed || token.IsCancellationRequested) return;
+            if (first is null)
             {
                 Error = tracks is [{ IsVideo: true }] ? MusicVideoUnavailableMessage() : "No playable tracks were found.";
                 return;
             }
 
-            RegisterResolvedTrack(tracks[firstIndex], firstPath);
             folderScanVersion++;
-            var others = queue.BeginGathering(firstPath, firstIndex, tracks.Count);
+            queue.BeginGathering(first.Path, first.Place, tracks.Count);
             ApplyQueueReplacement();
-            opened = true;
             await OpenCurrentAsync();
             if (disposed || token.IsCancellationRequested || tracks.Count == 1) return;
             expanding = true;
-            _ = ExpandCollectionQueueAsync(tracks, others, cts);
+            _ = ExpandCollectionQueueAsync(tracks, number, token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Report(ex); }
         finally
         {
-            var current = ReferenceEquals(collectionResolutionCts, cts);
-            if (!expanding && current)
+            if (!disposed && !expanding)
             {
-                collectionResolutionCts = null;
-                cts.Dispose();
+                var end = queue.EndLoading(number);
+                if (end.EndsBusy) IsBusy = false;
+                if (end.IsNewest) ExtendQueueIfRunningOut();
             }
-            // Opening the song ends the busy state itself. Before that it is this request's to end, unless a newer
-            // request or song has taken it over.
-            if (!opened && collectionResolutionCts is null && version == currentOpenVersion) IsBusy = false;
-            if (!expanding && current) ExtendQueueIfRunningOut();
         }
     }
 
-    // Resolves the remaining tracks a few at a time, in the order the queue gives, so Next lights up first.
-    private async Task ExpandCollectionQueueAsync(IReadOnlyList<MusicTrack> tracks, int[] places, CancellationTokenSource cts)
+    // Finds the other tracks a few at a time, in the order the queue wants them, so Next lights up first.
+    private async Task ExpandCollectionQueueAsync(IReadOnlyList<MusicTrack> tracks, long number, CancellationToken token)
     {
-        const int BatchSize = 3;
-        var token = cts.Token;
         try
         {
-            foreach (var batch in places.Chunk(BatchSize))
+            while (queue.NextToGather() is { Length: > 0 } places)
             {
-                if (disposed || token.IsCancellationRequested || !PlayerSettingsStore.Instance.StreamingEnabled) return;
-                var paths = await Task.WhenAll(batch.Select(place => ResolvePlayableSafeAsync(tracks[place], token)));
+                if (!PlayerSettingsStore.Instance.StreamingEnabled) return;
+                var paths = await StreamingShell.Client.PlayablesAsync(places.Select(place => tracks[place]), token);
                 if (disposed || token.IsCancellationRequested) return;
 
-                foreach (var (place, path) in batch.Zip(paths))
+                foreach (var (place, path) in places.Zip(paths))
                 {
-                    if (path is not null) RegisterResolvedTrack(tracks[place], path);
                     var gathered = queue.Gather(place, path, IsShuffling);
                     if (gathered == QueueGathered.Over) return;
                     if (path is null || gathered == QueueGathered.Nothing) continue;
@@ -140,39 +120,8 @@ public sealed partial class PlayerViewModel
         catch (Exception ex) { Debug.WriteLine(ex); }
         finally
         {
-            if (ReferenceEquals(collectionResolutionCts, cts)) collectionResolutionCts = null;
-            cts.Dispose();
+            if (!disposed) queue.EndLoading(number);
         }
-    }
-
-    // One failed track never blocks the rest of an album or artist queue from being added.
-    private async Task<string?> ResolvePlayableSafeAsync(MusicTrack track, CancellationToken token)
-    {
-        try
-        {
-            return await streaming.ResolvePlayableUrlAsync(track, token);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(ex);
-            return string.IsNullOrWhiteSpace(track.PreviewUrl) ? null : track.PreviewUrl;
-        }
-    }
-
-    private void RegisterResolvedTrack(MusicTrack track, string path)
-    {
-        // The library already knows its own songs.
-        if (track.LibraryPath is not null) return;
-        streaming.Register(path, new RemoteTrackInfo(track.Title, track.Artist, track.Album, track.ArtworkUrl)
-        {
-            // A music video that could only be given as its service's short preview is marked, so playing it says so.
-            IsVideoPreview = track.IsVideo && path == track.PreviewUrl,
-            Duration = track.Duration,
-        });
     }
 
     // Why a music video has nothing to play: no yt-dlp to play it from YouTube with, or no upload of it found there.
@@ -214,16 +163,20 @@ public sealed partial class PlayerViewModel
         NotifyNavigation();
     }
 
+    // Something else may have been opened while this waited.
+    private bool IsNewest(long openVersion) => queue.OpenNumber == openVersion;
+
     private async Task OpenCurrentAsync()
     {
         IsBusy = true;
         Error = "";
         ShowProperties = false;
         var path = queue.Current;
-        var openVersion = ++currentOpenVersion;
-        string? fallbackPath = null;
-        var fallbackReason = "";
-        if (PlaybackPlan.Obstacle(path, PlayerSettingsStore.Instance.StreamingEnabled, streaming.IsYouTubeResolverAvailable) is { } obstacle)
+        var start = queue.Open(PlayerSettingsStore.Instance.StreamingEnabled, streaming.IsYouTubeResolverAvailable, streaming.Find(path) is not null);
+        var openVersion = start.Number;
+        string? copy = null;
+        var copyReason = "";
+        if (start.Refusal is { } obstacle)
         {
             HasMedia = false;
             Properties = null;
@@ -235,40 +188,27 @@ public sealed partial class PlayerViewModel
         }
         try
         {
-            var switching = UsePlaybackForAsync(path);
+            var switching = UsePlaybackAsync(start.Engine);
             ShowOpening(path);
             await switching;
             Task<byte[]?>? artworkTask = null;
-            if (MediaSource.IsStream(path))
+            if (start.LookUp == OpenLookUp.Cover)
             {
-                if (streaming.Find(path) is not null)
-                {
-                    artworkTask = GetArtworkSafeAsync(path);
-                    _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
-                }
-                // A station's player says which song is on; its link only names the station.
-                else if (!AppleMusicTrackUri.TryGetStationId(path, out _))
-                    StartStreamMetadataResolution(path, openVersion);
-            }
-            else if (streaming.Find(path) is not null || MediaSource.IsSpotify(path))
-            {
-                // Apple Music's and Spotify's songs: the cover comes long before the player has started them.
+                // It can come long before the player has started.
                 artworkTask = GetArtworkSafeAsync(path);
                 _ = ApplyDeferredArtworkAsync(path, openVersion, artworkTask);
             }
-            var eqTask = CanUseAdvanced ? Task.Run(EqualiserBridge.ReadState) : null;
+            else if (start.LookUp == OpenLookUp.Details) StartStreamMetadataResolution(path, openVersion);
             var openStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var props = await playback.OpenAsync(path);
             PerfLog.Measure($"open {(MediaSource.IsYouTubeMusic(path) ? "youtube music" : MediaSource.IsStream(path) ? "stream" : "local")}", openStarted);
-            if (disposed || openVersion != currentOpenVersion) return;
+            if (disposed || queue.Opened(openVersion, RepeatMode) is not { } missed) return;
             // Recently played has a station under its own name, whatever song is on.
             var playedAs = streaming.Find(path);
             // A station was queued under its own name; what is shown is the song it starts with.
             if (playback is IContinuousPlayback { NowPlaying: { } song } && song.Path == path)
             {
-                var info = new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl);
-                if (streaming.Find(path) is { } station) info = info.FilledFrom(station);
-                streaming.Register(path, info);
+                var info = StreamingShell.Client.NoteStationSong(path, new RemoteTrackInfo(song.Title, song.Artist, song.Album, song.ArtworkUrl));
                 artworkTask = GetArtworkSafeAsync(path);
                 foreach (var item in QueueItems.Where(item => item.Path == path))
                 {
@@ -310,56 +250,35 @@ public sealed partial class PlayerViewModel
             if (CanSetVolume) ApplyVolumeBoost();
             if (CanSetVolume) playback.Volume = volume;
             ApplySubtitleStyle();
-            if (CanUseAdvanced && eqTask is not null)
+            if (playback is IAdvancedPlaybackService advanced)
             {
-                // The equaliser state file is read in parallel with open; only the profile is applied here.
-                var advanced = (IAdvancedPlaybackService)playback;
-                var repeatOne = RepeatMode == RepeatMode.One;
-                if (hasOtherSpeed) WriteSpeed(advanced, PlaybackSpeed);
-                hasOtherSpeed = false;
-                var eqState = await eqTask;
-                lastEqualiserRevision = eqState.Revision;
-                if (Enum.TryParse<SoundProfile>(eqState.Profile, out var syncedProfile) && Enum.IsDefined(syncedProfile))
-                    SoundProfile = syncedProfile;
-                var filter = eqState.Filter;
-                await Task.Run(() =>
-                {
-                    advanced.WriteProperty("af", filter);
-                    advanced.WriteProperty("loop-file", repeatOne ? "inf" : "no");
-                });
+                if (missed.Speed) advanced.Control("change the speed", player => player.SetSpeed(PlaybackSpeed));
+                if (missed.Repeats is { } repeats) advanced.Control("repeat", player => player.SetRepeats(repeats));
             }
             BroadcastCurrentMediaToExtensions();
             ExtendQueueIfRunningOut();
         }
-        catch (OperationCanceledException) when (openVersion != currentOpenVersion || disposed)
+        catch (Exception ex)
         {
-            // Superseded by a newer track selection or shutdown.
-        }
-        catch (StreamingPlaybackUnavailableException ex) when (!disposed && openVersion == currentOpenVersion)
-        {
-            // The service cannot play full songs here at all; the same song is played from another source instead. It
-            // stays on screen while that is found.
-            fallbackReason = ex.Message;
-            fallbackPath = await ResolveFallbackSafeAsync(path);
-            if (fallbackPath is null && !disposed && openVersion == currentOpenVersion)
+            if (disposed) return;
+            var isUnavailable = ex is StreamingPlaybackUnavailableException;
+            var after = queue.Failed(openVersion, isUnavailable);
+            if (after == AfterFailure.FindCopy)
+            {
+                copyReason = ex.Message;
+                copy = await ResolveFallbackSafeAsync(path);
+                // There is none, so this is how it ends, unless something else was opened meanwhile.
+                if (copy is null && !disposed) after = queue.Failed(openVersion, isUnavailable: false);
+            }
+            if (after == AfterFailure.Close)
             {
                 HasMedia = false;
                 Properties = null;
                 Report(ex);
             }
+            else Debug.WriteLine(ex);
         }
-        catch (Exception ex) when (disposed || openVersion != currentOpenVersion)
-        {
-            // It failed after another track took its place, whose state it must not touch.
-            Debug.WriteLine(ex);
-        }
-        catch (Exception ex)
-        {
-            HasMedia = false;
-            Properties = null;
-            Report(ex);
-        }
-        if (disposed || openVersion != currentOpenVersion) return;
+        if (disposed || !IsNewest(openVersion)) return;
 
         IsBusy = false;
         VideoPoster = null;
@@ -367,14 +286,15 @@ public sealed partial class PlayerViewModel
         NotifyNavigation();
         UpdateNextPath();
         Refresh();
-        if (HasMedia && !IsPlaying)
+        if (copy is not null)
+        {
+            await PlayCopyAsync(openVersion, path, copy, copyReason);
+        }
+        else if (HasMedia && !IsPlaying)
         {
             await GuardAsync(playback.TogglePauseAsync);
             Refresh();
         }
-        if (fallbackPath is not null && !disposed && openVersion == currentOpenVersion &&
-            string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase))
-            await PlayFallbackAsync(path, fallbackPath, fallbackReason);
     }
 
     /// <summary>The picture of a video that is opening. Null once it has been opened.</summary>
@@ -387,44 +307,25 @@ public sealed partial class PlayerViewModel
         VideoPoster = null;
         // Opened again, such as on repeat.
         if (HasMedia && string.Equals(Properties?.Path, path, StringComparison.OrdinalIgnoreCase)) return;
-        if (DetailsBeforeOpening(path) is not { } opening) return;
+        if (StreamingShell.Client.OpeningDetails(path) is not { } details) return;
+        var opening = new MediaProperties(path, details.Title, details.Artist, details.Album, 0, "")
+        {
+            IsStream = details.IsStream,
+            IsVideo = details.IsVideo,
+            AlbumArt = details.ArtworkUrl is null ? StreamingShell.Client.CoverOf(details) : streaming.GetCachedArtwork(path),
+        };
         Properties = opening;
         HasMedia = true;
         Position = 0;
         lastFormattedPosSec = -1;
         CurrentTimeText = LeftTimeText = PlaybackTiming.FormatTime(0);
-        var length = streaming.Find(path)?.Duration ?? TimeSpan.Zero;
-        Duration = Math.Max(1, length.TotalMilliseconds);
-        TotalTimeText = PlaybackTiming.FormatTime((long)length.TotalMilliseconds);
+        Duration = Math.Max(1, details.Duration.TotalMilliseconds);
+        TotalTimeText = PlaybackTiming.FormatTime((long)details.Duration.TotalMilliseconds);
         RemainingTimeText = "-" + TotalTimeText;
-        if (opening.IsVideo) _ = ShowPosterAsync(path, currentOpenVersion);
+        if (opening.IsVideo) _ = ShowPosterAsync(path, queue.OpenNumber);
     }
 
-    // Null for what opens at once, or says itself what it is.
-    private MediaProperties? DetailsBeforeOpening(string path)
-    {
-        if (MediaSource.IsDisc(path)) return null;
-        var isOnline = MediaSource.IsOnline(path);
-        if (streaming.Find(path) is { } remote)
-        {
-            return new MediaProperties(path, remote.Title, remote.Artist, remote.Album, 0, "")
-            {
-                IsStream = isOnline,
-                IsVideo = LooksLikeVideo(path),
-                AlbumArt = streaming.GetCachedArtwork(path),
-            };
-        }
-        if (isOnline) return new MediaProperties(path, MediaSource.DisplayName(path), "", "", 0, "") { IsStream = true, IsVideo = LooksLikeVideo(path) };
-        if (PlaybackPlan.ItemOf(path).IsVideo) return new MediaProperties(path, MediaSource.DisplayName(path), "", "", 0, "") { IsVideo = true };
-        return MediaTagReader.TryGetCached(path, out var tags)
-            ? new MediaProperties(path, tags.Title, tags.Artist, tags.Album, 0, "") { AlbumArt = tags.Artwork }
-            : null;
-    }
-
-    // Only opening another kind of stream tells whether it has a picture.
-    private static bool LooksLikeVideo(string path) => MediaSource.IsYouTube(path) && !MediaSource.IsYouTubeMusic(path);
-
-    private async Task ShowPosterAsync(string path, int openVersion)
+    private async Task ShowPosterAsync(string path, long openVersion)
     {
         var poster = MediaSource.IsOnline(path)
             ? Uri.TryCreate(streaming.Find(path)?.ArtworkUrl, UriKind.Absolute, out var url) ? url : null
@@ -432,7 +333,7 @@ public sealed partial class PlayerViewModel
         if (poster is null) return;
         dispatcher.Enqueue(() =>
         {
-            if (!disposed && IsBusy && openVersion == currentOpenVersion) VideoPoster = poster;
+            if (!disposed && IsBusy && IsNewest(openVersion)) VideoPoster = poster;
         });
     }
 
@@ -450,27 +351,27 @@ public sealed partial class PlayerViewModel
     }
 
     // Puts the other source in the song's place in the queue, so it keeps its place and its details, then plays it.
-    private async Task PlayFallbackAsync(string path, string fallbackPath, string reason)
+    private async Task PlayCopyAsync(long openVersion, string path, string copy, string reason)
     {
+        if (!queue.PlayCopy(openVersion, path, copy)) return;
         AppLog.Append("streaming.log", $"Playing a song from another source: {reason}");
-        if (streaming.Find(path) is { } info) streaming.Register(fallbackPath, info);
-        queue.ReplaceSong(path, fallbackPath);
+        if (streaming.Find(path) is { } info) streaming.Register(copy, info);
         ApplyQueueReplacement();
         ShowStatusNotice($"{reason} Playing this song from another source.");
         await OpenCurrentAsync();
     }
 
-    private async Task ApplyDeferredArtworkAsync(string path, int openVersion, Task<byte[]?> artworkTask)
+    private async Task ApplyDeferredArtworkAsync(string path, long openVersion, Task<byte[]?> artworkTask)
     {
         var art = await artworkTask;
-        if (disposed || openVersion != currentOpenVersion || art is not { Length: > 0 }) return;
+        if (disposed || !IsNewest(openVersion) || art is not { Length: > 0 }) return;
         dispatcher.Enqueue(() => ApplyResolvedStreamArtwork(path, art, openVersion));
     }
 
     // Stream metadata and artwork load after playback has started, so an online link never waits on metadata.
-    private void StartStreamMetadataResolution(string path, int openVersion) => _ = LoadStreamMetadataAsync(path, openVersion);
+    private void StartStreamMetadataResolution(string path, long openVersion) => _ = LoadStreamMetadataAsync(path, openVersion);
 
-    private async Task LoadStreamMetadataAsync(string path, int openVersion)
+    private async Task LoadStreamMetadataAsync(string path, long openVersion)
     {
         try
         {
@@ -502,9 +403,9 @@ public sealed partial class PlayerViewModel
         RefreshRecentlyPlayed();
     }
 
-    private void ApplyResolvedStreamMetadata(string path, RemoteTrackInfo info, int openVersion)
+    private void ApplyResolvedStreamMetadata(string path, RemoteTrackInfo info, long openVersion)
     {
-        if (disposed || openVersion != currentOpenVersion || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
+        if (disposed || !IsNewest(openVersion) || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var item in QueueItems.Where(item => item.Path == path))
         {
             item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
@@ -516,49 +417,33 @@ public sealed partial class PlayerViewModel
         Properties = updated;
     }
 
-    private void ApplyResolvedStreamArtwork(string path, byte[] artwork, int openVersion)
+    private void ApplyResolvedStreamArtwork(string path, byte[] artwork, long openVersion)
     {
-        if (disposed || openVersion != currentOpenVersion || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
+        if (disposed || !IsNewest(openVersion) || !string.Equals(queue.Current, path, StringComparison.OrdinalIgnoreCase)) return;
         foreach (var item in QueueItems.Where(item => item.Path == path))
             item.UpdateMetadata(item.Title, item.Artist, item.Album, artwork);
         if (Properties is { } shown && shown.Path == path) Properties = shown with { AlbumArt = artwork };
         if (VideoPoster is null && IsBusy && Properties is { IsVideo: true }) _ = ShowPosterAsync(path, openVersion);
     }
 
-    // Another of Spotify's apps has put a song on: it is opened as though it had been picked here, and goes on as it is.
-    private void OnSongSentHere(object? sender, SentSong sent) => dispatcher.Enqueue(() =>
+    private void OnSongSentHere(object? sender, SentSong sent) => dispatcher.Enqueue(() => OpenSent(new(sent.Song.Path, sent.IsElsewhere)));
+
+    // Another of Spotify's apps has put a song on.
+    private void OpenSent(SentPath song)
     {
         if (disposed) return;
-        if (IsBusy)
+        var after = queue.Sent(song, IsBusy, HasMedia, IsShuffling);
+        if (after.Do == SentAction.OpenCurrent)
         {
-            // Someone who skips through songs on the phone is faster than songs open here.
-            sentWhileBusy = sent;
-            return;
+            LastNavigationDirection = after.Forward ? 1 : -1;
+            _ = OpenCurrentAsync();
         }
-        // What the listener plays here from elsewhere is not taken away by a phone that plays something.
-        if (sent.IsElsewhere && HasMedia && !IsOnSpotify) return;
-        _ = OpenSentAsync(sent.Song.Path);
-    });
-
-    // A song of the queue is gone on to in it. Only another one takes the queue's place.
-    private Task OpenSentAsync(string path)
-    {
-        if (queue.Find(path) is not { } place) return OpenWithSpotifyQueueAsync(path);
-        sentVersion++;
-        takesSpotifyQueue = false;
-        LastNavigationDirection = place < queue.Index ? -1 : 1;
-        queue.JumpTo(place, IsShuffling);
-        return OpenCurrentAsync();
+        else if (after.Do == SentAction.OpenAlone) _ = OpenWithSpotifyQueueAsync(song.Path, after.Turn);
     }
 
-    // The queue is about to be Spotify's, so nothing is added to it or sent meanwhile.
-    private bool takesSpotifyQueue;
-    private int sentVersion;
-
-    private async Task OpenWithSpotifyQueueAsync(string path)
+    private async Task OpenWithSpotifyQueueAsync(string path, long turn)
     {
-        var version = ++sentVersion;
-        takesSpotifyQueue = true;
+        var isNewest = false;
         try
         {
             await OpenAsync([path], scanFolder: false);
@@ -566,10 +451,9 @@ public sealed partial class PlayerViewModel
         }
         finally
         {
-            // Unless another song was sent after it.
-            if (version == sentVersion) takesSpotifyQueue = false;
+            if (!disposed) isNewest = queue.EndFollowing(turn);
         }
-        if (disposed || takesSpotifyQueue || queue.Count == 0) return;
+        if (!isNewest || queue.Count == 0) return;
         UpdateNextPath();
         ExtendQueueIfRunningOut();
     }
@@ -611,22 +495,18 @@ public sealed partial class PlayerViewModel
     // Spotify's own apps show the same queue, and another device goes on with it.
     private void GiveSpotifyQueue(string? next)
     {
-        if (!IsOnSpotify || takesSpotifyQueue) return;
+        if (!IsOnSpotify || queue.IsFollowing) return;
         StreamingShell.Client.SetSpotifyQueue(queue.ForSpotify(next, IsShuffling));
     }
 
     private void OnSpotifyQueueChanged(object? sender, EventArgs e) => dispatcher.Enqueue(() =>
     {
-        if (!disposed && !takesSpotifyQueue && !IsBusy && IsOnSpotify) Run(TakeSpotifyQueueAsync);
+        if (!disposed && !IsBusy && IsOnSpotify && !queue.IsFollowing) Run(TakeSpotifyQueueAsync);
     });
-
-    private SentSong? sentWhileBusy;
 
     partial void OnIsBusyChanged(bool value)
     {
-        if (value || sentWhileBusy is not { } sent) return;
-        sentWhileBusy = null;
-        OnSongSentHere(this, sent);
+        if (!value && !disposed && queue.SentWhileBusy() is { } song) dispatcher.Enqueue(() => OpenSent(song));
     }
 
     /// <summary>Whether the open song is Spotify's, which can play on any of the listener's devices.</summary>
@@ -651,14 +531,11 @@ public sealed partial class PlayerViewModel
 
     private bool IsSilent => OtherDevice is null ? IsMuted : otherDevice?.Volume == 0;
 
-    private int volumeBeforeMute = 50;
-
     // The other device has a volume of its own, which is not kept as the app's.
     private void SetOtherVolume(int value)
     {
         value = Math.Clamp(value, 0, 100);
         if (otherDevice is not { Volume: { } before } device || before == value) return;
-        if (value == 0) volumeBeforeMute = before;
         otherDevice = device with { Volume = value };
         StreamingShell.Client.SetSpotifyVolume(value);
         NotifyVolume();
@@ -716,7 +593,7 @@ public sealed partial class PlayerViewModel
         if (string.IsNullOrWhiteSpace(change.Title)) return;
         var info = new RemoteTrackInfo(change.Title, change.Artist, change.Album, change.ArtworkUrl);
         streaming.Register(change.Path, info);
-        var openVersion = currentOpenVersion;
+        var openVersion = queue.OpenNumber;
         ApplyResolvedStreamMetadata(change.Path, info, openVersion);
         _ = ApplyDeferredArtworkAsync(change.Path, openVersion, GetArtworkSafeAsync(change.Path));
         if (Properties is not null) BroadcastCurrentMediaToExtensions();

@@ -10,7 +10,7 @@ namespace Rise.App.Player;
 /// the UI can read <see cref="Files"/>, <see cref="Index"/> and friends freely. Not thread-safe:
 /// use it from the UI thread.
 /// </summary>
-public sealed class PlaybackQueue : IDisposable
+public sealed partial class PlaybackQueue : IDisposable
 {
     private readonly RiseQueue native;
     private QueueState state;
@@ -114,12 +114,6 @@ public sealed class PlaybackQueue : IDisposable
     public bool TakeFromSpotify(string[] theirs, bool shuffling) => Update(() => native.TakeFromSpotify(theirs, shuffling));
 
     /// <summary>
-    /// Starts a queue with the first song of an album or playlist of <paramref name="total"/>, which is at
-    /// <paramref name="place"/> in it. Gives the places of the others, in the order to look them up.
-    /// </summary>
-    public int[] BeginGathering(string path, int place, int total) => Update(() => native.BeginGathering(path, place, total));
-
-    /// <summary>
     /// Adds the song at this place in the list, or passes over it when <paramref name="path"/> is null, for one that could
     /// not be found. The current track stays current.
     /// </summary>
@@ -127,9 +121,6 @@ public sealed class PlaybackQueue : IDisposable
 
     /// <summary>Puts a copy of a song from another source wherever the song is, now and as more of its list is found.</summary>
     public void ReplaceSong(string path, string copy) => Update(() => native.ReplaceSong(path, copy));
-
-    /// <summary>Whether nothing follows the current track, so that Smart queue may add songs. A station never runs out.</summary>
-    public bool RunsOut(RepeatMode repeat, bool shuffling) => native.RunsOut((byte)repeat, shuffling);
 
     public void Clear() => Update(native.Clear);
 
@@ -156,10 +147,6 @@ public sealed class PlaybackQueue : IDisposable
 
     /// <summary>The index <see cref="StepNext"/> would move to, or -1 when playback would stop.</summary>
     public int NextIndex(bool repeatAll, bool shuffling) => native.NextIndex(repeatAll, shuffling);
-
-    /// <summary>What follows the current track when it finishes on its own.</summary>
-    public TrackEndAction TrackEndAction(RepeatMode repeat, bool shuffling, bool stopsAfter) =>
-        native.TrackEndAction((byte)repeat, shuffling, stopsAfter);
 
     /// <summary>What to get ready while the current track plays.</summary>
     /// <param name="stopsAfter">The user has asked to stop after this track.</param>

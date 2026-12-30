@@ -7,8 +7,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::net::{Request, Response};
-use super::{now_ms, Client, KnownSong, Problem, Resolution};
+use super::{now_ms, Client, KnownSong, Problem, Resolution, TrackDetails};
 use crate::files;
+use crate::media::source::{is, kinds_of};
+use crate::playback::gathering::AT_ONCE;
+use crate::playback::opening::is_collection_link;
+use crate::playback::upcoming::tries;
 use crate::streaming::apple::link::{self, Link, LinkKind};
 use crate::streaming::cache::TrackKey;
 use crate::streaming::links::{is_apple_music_url, try_parse_spotify_url, SpotifyLinkKind};
@@ -122,6 +126,29 @@ fn is_album(url: &str) -> bool {
     }
 }
 
+/// A song of a list that plays, and what plays it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Placed {
+    pub place: usize,
+    pub path: String,
+}
+
+/// Why something was left out: the service said so, or else there is nothing to play a video from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    pub link: String,
+    pub problem: Option<Problem>,
+}
+
+/// Items to add to the queue, with the links among them replaced by the songs behind them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Expanded {
+    pub paths: Vec<String>,
+    /// The last thing worth telling the listener.
+    pub left_out: Option<LeftOut>,
+}
+
 fn preview_of(track: &Track) -> Option<String> {
     track
         .preview_url
@@ -185,6 +212,84 @@ impl Client {
             }
         }
         self.playable_beyond_spotify(track).await
+    }
+
+    /// Notes what a song is called, for the path that plays it.
+    pub(super) fn note_track(&self, track: &Track, path: &str) {
+        // The library knows its own songs already.
+        if track.library_path.is_some() {
+            return;
+        }
+        let details = TrackDetails {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            artwork_url: track.artwork_url.clone(),
+            is_video_preview: track.is_video && preview_of(track).as_deref() == Some(path),
+            duration: track.duration,
+        };
+        self.set_track_details(path, details);
+    }
+
+    async fn playable_and_noted(self: &Arc<Self>, track: Track) -> Option<String> {
+        let path = self.playable(track.clone()).await?;
+        self.note_track(&track, &path);
+        Some(path)
+    }
+
+    /// The song of a list to start with: the one asked for, or else the first that plays.
+    pub async fn first_playable(
+        self: &Arc<Self>,
+        tracks: Vec<Track>,
+        asked: usize,
+    ) -> Option<Placed> {
+        for place in tries(asked, tracks.len()) {
+            if let Some(path) = self.playable_and_noted(tracks[place].clone()).await {
+                return Some(Placed { place, path });
+            }
+        }
+        None
+    }
+
+    /// What plays each of `tracks`; `None` for one that nothing does. They are looked up a few at a
+    /// time.
+    pub async fn playables(self: &Arc<Self>, tracks: Vec<Track>) -> Vec<Option<String>> {
+        let songs = tracks.into_iter();
+        at_once(AT_ONCE, songs.map(|track| self.playable_and_noted(track))).await
+    }
+
+    /// Replaces the links to albums, playlists and songs of a service among `paths` by what plays
+    /// the songs behind them.
+    pub async fn expand(self: &Arc<Self>, paths: Vec<String>) -> Expanded {
+        let mut all = Expanded::default();
+        for path in paths {
+            if !is_collection_link(&path) {
+                all.paths.push(path);
+                continue;
+            }
+            let found = self.collection(&path).await;
+            if found.problem.is_some() {
+                all.left_out = Some(LeftOut {
+                    link: path,
+                    problem: found.problem,
+                });
+                continue;
+            }
+            let videos: Vec<bool> = found.tracks.iter().map(|track| track.is_video).collect();
+            let songs = self.playables(found.tracks).await;
+            // A song that nothing plays is left out of its album, but a video was asked for by
+            // itself.
+            let is_missing =
+                |(song, is_video): (&Option<String>, &bool)| song.is_none() && *is_video;
+            if songs.iter().zip(&videos).any(is_missing) {
+                all.left_out = Some(LeftOut {
+                    link: path,
+                    problem: None,
+                });
+            }
+            all.paths.extend(songs.into_iter().flatten());
+        }
+        all
     }
 
     /// Another path for a song that its service's own player could not play. `known` is what the
@@ -460,6 +565,17 @@ impl Client {
     }
 
     // Any other stream.
+
+    /// Looks up what a stream will need, so that it starts at once when its turn comes. Anything else
+    /// needs nothing.
+    pub async fn prepare_stream(self: &Arc<Self>, url: &str) {
+        let kinds = kinds_of(url);
+        if kinds & is::YOUTUBE_MUSIC != 0 {
+            self.direct_stream(url, false).await;
+        } else if kinds & is::STREAM != 0 {
+            self.open_stream(url).await;
+        }
+    }
 
     /// Finds out what to open for a stream's address: a page's media, or a manifest in a form that
     /// plays.

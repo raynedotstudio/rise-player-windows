@@ -4,6 +4,7 @@ use std::path::Path;
 
 use rise_core::extensions::manifest::glyph;
 use rise_core::extensions::package::Package;
+use rise_core::extensions::requests;
 use rise_core::extensions::store::Store;
 use serde::Serialize;
 
@@ -27,6 +28,10 @@ fn answer<T: Serialize>(store: &mut Store, value: &T) -> FfiResult<RiseBuffer> {
 pub(crate) fn call(method: &str, a: &Args) -> FfiResult<RiseBuffer> {
     if method == "extensions.glyph" {
         return json_buffer(&glyph(a.text("hex")?));
+    }
+    // What the player does for a request or event of an extension's.
+    if method == "extensions.action" {
+        return json_buffer(&requests::action(a.text("name")?, &a.get("payload")?));
     }
     let mut store = Store::new(a.get("host")?)?;
     let s = &mut store;
@@ -65,9 +70,9 @@ pub(crate) fn call(method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             let prepared = s.prepare(a.text("id")?)?;
             answer(s, &prepared)
         }
-        "extensions.uninstall" => {
-            let removal = s.uninstall(a.text("id")?)?;
-            answer(s, &removal)
+        "extensions.remove" => {
+            let removed = s.remove(a.text("id")?)?;
+            answer(s, &removed)
         }
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
     }

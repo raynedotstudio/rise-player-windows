@@ -8,9 +8,6 @@ namespace Rise.App.Player;
 
 public sealed partial class PlayerViewModel
 {
-    /// <summary>The speeds the menu offers, which the slower and faster shortcuts step through.</summary>
-    internal static readonly double[] SpeedSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
-
     // How far one press looks to the side, in degrees. Holding the key keeps going.
     private const double LookStep = 10;
 
@@ -31,8 +28,8 @@ public sealed partial class PlayerViewModel
             case "nextChapter" when HasChapters: SeekToChapter(1); return true;
             case "shuffle" when CanShuffle: ToggleShuffleCommand.Execute(null); return true;
             case "repeat" when CanRepeat: ToggleRepeatCommand.Execute(null); return true;
-            case "slower" when CanChangeSpeed: StepSpeed(-1); return true;
-            case "faster" when CanChangeSpeed: StepSpeed(1); return true;
+            case "slower" when CanChangeSpeed: StepSpeed(faster: false); return true;
+            case "faster" when CanChangeSpeed: StepSpeed(faster: true); return true;
             case "volumeUp" when HasMedia: Volume = Math.Clamp(Volume + VolumeStep, 0, 100); return true;
             case "volumeDown" when HasMedia: Volume = Math.Clamp(Volume - VolumeStep, 0, 100); return true;
             case "mute" when HasMedia: ToggleMuteCommand.Execute(null); return true;
@@ -60,11 +57,8 @@ public sealed partial class PlayerViewModel
         }
     }
 
-    private void StepSpeed(int direction)
+    private void StepSpeed(bool faster)
     {
-        var next = direction > 0
-            ? SpeedSteps.FirstOrDefault(speed => speed > PlaybackSpeed + 0.01)
-            : SpeedSteps.LastOrDefault(speed => speed < PlaybackSpeed - 0.01);
-        if (next > 0) SelectSpeedCommand.Execute(next.ToString("0.##", CultureInfo.InvariantCulture));
+        if (PlaybackPlan.NextSpeed(PlaybackSpeed, faster) is { } next) SelectSpeedCommand.Execute(next.ToString("0.##", CultureInfo.InvariantCulture));
     }
 }

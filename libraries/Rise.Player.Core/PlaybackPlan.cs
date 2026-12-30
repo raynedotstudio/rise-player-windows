@@ -44,6 +44,8 @@ public sealed record MpvChoices
     public int ScreenWidth { get; init; }
     public int ScreenHeight { get; init; }
     public string AudioDevice { get; init; } = "";
+    /// <summary>How fast to play from the start, when the listener keeps that. 100 is the usual speed.</summary>
+    public double? SpeedPercent { get; init; }
 }
 
 /// <summary>Where playback is among the chapters, by their number in the list.</summary>
@@ -62,16 +64,15 @@ public static class PlaybackPlan
     public static Opening Open(string[] paths, bool isStreamingOn, bool wantsFolder) =>
         Ask("playback.open", With("paths", paths, Json.StringArray).Add("isStreamingOn", isStreamingOn).Add("wantsFolder", wantsFolder), Json.Opening)!;
 
+    /// <summary>What plays an item.</summary>
+    public static PlaybackEngine EngineOf(string path) => Ask("playback.engine", With("path", path), Json.PlaybackEngine);
+
     /// <summary>Why a song in the queue cannot start, or null when it can be tried.</summary>
     public static OpenRefusal? Obstacle(string path, bool isStreamingOn, bool hasYtDlp) =>
         Ask("playback.obstacle", With("path", path).Add("isStreamingOn", isStreamingOn).Add("hasYtDlp", hasYtDlp), Json.NullableOpenRefusal);
 
     /// <exception cref="RiseCoreException">It is an audio CD, but none of its tracks.</exception>
     public static MediaItem ItemOf(string path) => Ask("playback.item", With("path", path), Json.MediaItem)!;
-
-    /// <summary>The order to try the songs of a list in until one of them plays.</summary>
-    public static int[] Tries(int asked, int total) =>
-        Ask("playback.tries", new RiseArguments().Add("asked", Math.Max(0, asked)).Add("total", total), Json.Int32Array)!;
 
     public static Dictionary<string, string> MpvOptions(MpvChoices choices) =>
         Ask("playback.options", With("choices", choices, Json.MpvChoices), Json.DictionaryStringString)!;
@@ -97,6 +98,13 @@ public static class PlaybackPlan
     public static PreviousAction Previous(bool hasOneBefore, bool canSeek, bool restartsFirst, long position) =>
         Ask("playback.previous", new RiseArguments().Add("hasOneBefore", hasOneBefore).Add("canSeek", canSeek)
             .Add("restartsFirst", restartsFirst).Add("position", position), Json.PreviousAction);
+
+    /// <summary>The speeds to choose from.</summary>
+    public static double[] Speeds { get; } = Ask("playback.speeds", new RiseArguments(), Json.DoubleArray)!;
+
+    /// <summary>The next of <see cref="Speeds"/> that is faster, or slower. Null past the last.</summary>
+    public static double? NextSpeed(double speed, bool faster) =>
+        Ask("playback.nextSpeed", new RiseArguments().Add("speed", speed).Add("faster", faster), Json.NullableDouble);
 
     /// <summary>Where a seek ends up in an item this long.</summary>
     public static long SeekTarget(double to, double duration) =>

@@ -53,13 +53,14 @@ public sealed class QueueEditsTests
     public void RemoveDuplicates_KeepsTheCurrentCopyThenTheFirst()
     {
         var songs = new[] { "a", "b", "B", "a", "c" };
-        CollectionAssert.AreEqual(new[] { 0, 4, 1 }, QueueEdits.RemoveDuplicates(Order, 0, i => songs[i]));
+        CollectionAssert.AreEqual(new[] { 0, 4, 1 }, QueueEdits.RemoveDuplicates(Order, 0, i => new PlaylistSong(songs[i])));
     }
 
     [TestMethod]
     public void Reordering_TouchesOnlyWhatIsUpNext()
     {
-        CollectionAssert.AreEqual(new[] { 3, 0, 1, 2, 4 }, QueueEdits.SortUpNext(Order, 0, i => i));
+        CollectionAssert.AreEqual(new[] { 3, 0, 1, 2, 4 }, QueueEdits.SortUpNext(Order, 0, i => $"Song {i}"));
+        CollectionAssert.AreEqual(new[] { 3, 0, 4, 2, 1 }, QueueEdits.SortUpNext(Order, 0, i => TimeSpan.FromSeconds(9 - i)));
         CollectionAssert.AreEqual(new[] { 3, 0, 2, 1, 4 }, QueueEdits.ReverseUpNext(Order, 0));
         var mixed = QueueEdits.MixUpNext(Order, 0, new Random(1));
         CollectionAssert.AreEqual(new[] { 3, 0 }, mixed.Take(2).ToArray());

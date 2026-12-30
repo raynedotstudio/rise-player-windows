@@ -15,6 +15,9 @@ public sealed record RisePlayerSettings
     /// <summary>Where measured loudness is kept. Songs are not measured without it.</summary>
     public string? LoudnessLog { get; init; }
 
+    /// <summary>The folder with the listener's own mpv scripts and plugins.</summary>
+    public string? Plugins { get; init; }
+
     public int Volume { get; init; }
     public int VolumeBoost { get; init; }
     public int CrossfadeSeconds { get; init; }
@@ -92,6 +95,9 @@ public sealed record RiseMetadata(string Title, string MediaTitle, string Artist
 /// <param name="DirectProblem">Why <see cref="RiseLoadRequest.Direct"/> could not be played, and the path itself was opened.</param>
 public sealed record RiseLoaded(string Path, string Title, bool IsVideo, RiseFeatures Features, RiseMetadata Metadata, string? DirectProblem);
 
+/// <summary>An item that was let go of, and how it was playing.</summary>
+public sealed record RiseHeld(string Path, long PositionMs, bool Paused);
+
 /// <summary>What can change at any moment while something plays.</summary>
 /// <param name="Subtitle">The line that is said now. Empty when none is.</param>
 /// <param name="SecondSubtitle">The same in the second language.</param>
@@ -99,6 +105,12 @@ public sealed record RiseLoaded(string Path, string Title, bool IsVideo, RiseFea
 public sealed record RiseReadings(string Subtitle, string SecondSubtitle, bool Muted, double? Speed, bool KeepsPitch);
 
 public enum RiseTrackKind { Audio, Subtitle, Video }
+
+/// <summary>What a track is chosen as. The second subtitles are another language, shown with the first.</summary>
+public enum RiseTrackUse { Audio, Subtitles, SecondSubtitles }
+
+/// <summary>How the picture fills the space there is for it: whole, with some of it cut off, or in another shape.</summary>
+public enum RiseVideoFit { Fit, Fill, Stretch }
 
 public sealed record RiseTrack(
     RiseTrackKind Kind, int Id, string Title, string Language, string Codec,
@@ -228,11 +240,71 @@ public sealed unsafe class RisePlayer : IDisposable
     public void TogglePause() => Do("togglePause");
 
     public void Stop() => Do("stop");
+
+    /// <summary>
+    /// Stops the open item when it is one of <paramref name="paths"/>, so that its file can be written to. Opened again
+    /// as this says, it goes on where it was. Null when another one is open.
+    /// </summary>
+    public RiseHeld? LetGo(IReadOnlyList<string> paths) =>
+        Ask("letGo", RisePlayerJson.Default.RiseHeld, new RiseArguments().Add("paths", paths.ToArray(), RisePlayerJson.Default.StringArray));
+
     public void Seek(long positionMs) => Do("seek", new RiseArguments().Add("positionMs", positionMs));
     public void SetVolume(int percent) => Do("setVolume", new RiseArguments().Add("percent", percent));
     public void SetVolumeBoost(int percent) => Do("setVolumeBoost", new RiseArguments().Add("percent", percent));
     public void SetCrossfade(int seconds) => Do("setCrossfade", new RiseArguments().Add("seconds", seconds));
     public void SetSmartVolume(bool on) => Do("setSmartVolume", new RiseArguments().Add("on", on));
+
+    /// <summary>1 is the usual speed.</summary>
+    public void SetSpeed(double speed) => Do("setSpeed", new RiseArguments().Add("speed", speed));
+
+    /// <summary>Has voices keep their pitch at another speed, or not any more. Gives whether they do now.</summary>
+    public bool TogglePitch() => Ask("togglePitch", RisePlayerJson.Default.Boolean);
+
+    /// <summary>Whether the item starts again by itself at its end.</summary>
+    public void SetRepeats(bool on) => Do("setRepeats", new RiseArguments().Add("on", on));
+
+    /// <summary>Asked of mpv, so a mute from its console or a key binding is seen too.</summary>
+    public bool IsMuted
+    {
+        get => Ask("isMuted", RisePlayerJson.Default.Boolean);
+        set => Do("setMuted", new RiseArguments().Add("on", value));
+    }
+
+    /// <summary>Plays or shows this track, or none for null. False when the item does not have it any more.</summary>
+    public bool ChooseTrack(RiseTrackUse of, int? track) => Ask("chooseTrack", RisePlayerJson.Default.Boolean,
+        new RiseArguments().Add("of", of, RisePlayerJson.Default.RiseTrackUse).Add("track", track, RisePlayerJson.Default.NullableInt32));
+
+    /// <summary>How many seconds later than the picture it comes.</summary>
+    public double Delay(RiseTrackUse of) =>
+        Ask("delay", RisePlayerJson.Default.Double, new RiseArguments().Add("of", of, RisePlayerJson.Default.RiseTrackUse));
+
+    public void SetDelay(RiseTrackUse of, double seconds) =>
+        Do("setDelay", new RiseArguments().Add("of", of, RisePlayerJson.Default.RiseTrackUse).Add("seconds", seconds));
+
+    /// <summary>Stops repeating a part of the item.</summary>
+    public void ClearLoop() => Do("clearLoop");
+
+    /// <summary>Plays through the device with this name, or the usual one when it is empty.</summary>
+    public void SetAudioDevice(string name) => Do("setAudioDevice", new RiseArguments().Add("name", name));
+
+    /// <summary>Changes the picture, if this is not how it looks already.</summary>
+    /// <param name="adjustments">Brightness, contrast and so on, by mpv's names. 0 is unchanged.</param>
+    /// <param name="deband">Smooths the steps in dark or even areas.</param>
+    public void SetVideoLook(Dictionary<string, double> adjustments, bool deinterlace, bool deband) =>
+        Do("setVideoLook", new RiseArguments().Add("adjustments", adjustments, RisePlayerJson.Default.DictionaryStringDouble)
+            .Add("deinterlace", deinterlace).Add("deband", deband));
+
+    /// <param name="style">The settings' own record of it.</param>
+    public void SetSubtitleStyle<T>(T style, JsonTypeInfo<T> type) => Do("setSubtitleStyle", new RiseArguments().Add("style", style, type));
+
+    /// <summary>
+    /// Has mpv draw the subtitles that are pictures, and nothing else. To be called after another track was chosen, and
+    /// every now and then.
+    /// </summary>
+    public void FollowSubtitles() => Do("followSubtitles");
+
+    /// <summary>How far a stream has come in, from its start. 0 when that is not known.</summary>
+    public long LoadedMs => Ask("loadedMs", RisePlayerJson.Default.Int64);
 
     public RiseFeatures Features => Ask("features", RisePlayerJson.Default.RiseFeatures);
 
@@ -249,10 +321,24 @@ public sealed unsafe class RisePlayer : IDisposable
     /// <summary>What the open online video offers. Null for anything else.</summary>
     public RiseOnline? Online => Ask("online", RisePlayerJson.Default.RiseOnline);
 
-    /// <summary>Plays an online video in another quality from where it is. Without a track, in the best one within the limit.</summary>
-    public void ChooseQuality(int? track, RiseQualityLimit limit) =>
-        Do("chooseQuality", new RiseArguments().Add("track", track, RisePlayerJson.Default.NullableInt32)
+    /// <summary>
+    /// Plays the open online video in this quality from where it is, and the next ones in one with as many lines. Null
+    /// leaves that to the limit.
+    /// </summary>
+    public void ChooseQuality(RiseQuality? quality, RiseQualityLimit limit) =>
+        Do("chooseQuality", new RiseArguments().Add("quality", quality, RisePlayerJson.Default.RiseQuality!)
             .Add("limit", limit, RisePlayerJson.Default.RiseQualityLimit));
+
+    public bool IsQualityAutomatic => Ask("isQualityAutomatic", RisePlayerJson.Default.Boolean);
+
+    /// <summary>Decodes videos with the graphics card where it can.</summary>
+    public void SetHardwareDecoding(bool on) => Do("setHardwareDecoding", new RiseArguments().Add("on", on));
+
+    public void SetFit(RiseVideoFit fit) => Do("setFit", new RiseArguments().Add("fit", fit, RisePlayerJson.Default.RiseVideoFit));
+
+    /// <summary>Shows a 360° video as seen from its middle, with this shader. Null shows the picture as it is.</summary>
+    public void LookAround<T>(T? view, JsonTypeInfo<T> type, string shader) where T : class =>
+        Do("lookAround", new RiseArguments().Add("view", view, type!).Add("shader", shader));
 
     /// <summary>The chapters of the current item, which is this long.</summary>
     public RiseChapter[] Chapters(double durationMs) =>
@@ -290,6 +376,16 @@ public sealed unsafe class RisePlayer : IDisposable
     /// <summary>Runs an mpv command, one word for each of its arguments.</summary>
     public void Command(params string[] words) =>
         Do("command", new RiseArguments().Add("words", words, RisePlayerJson.Default.StringArray));
+
+    /// <summary>Adds the sound or subtitles in a file to what is open, and chooses them.</summary>
+    public void AddTrack(RiseTrackUse of, string file) =>
+        Do("addTrack", new RiseArguments().Add("of", of, RisePlayerJson.Default.RiseTrackUse).Add("file", file));
+
+    /// <summary>Starts one of the listener's own scripts or plugins.</summary>
+    public void LoadPlugin(string file) => Do("loadPlugin", new RiseArguments().Add("file", file));
+
+    /// <summary>Writes the picture that shows to a file, in the kind its name asks for. False when there was none.</summary>
+    public bool SavePicture(string file) => Ask("savePicture", RisePlayerJson.Default.Boolean, new RiseArguments().Add("file", file));
 
     /// <summary>Runs commands written as in mpv's <c>input.conf</c>.</summary>
     public void CommandLine(string line) => Do("commandLine", new RiseArguments().Add("line", line));
@@ -354,19 +450,26 @@ internal sealed record RiseNextSong(string Path, RiseDirectStream? Direct);
 internal sealed class CamelCaseEnum<T>() : JsonStringEnumConverter<T>(System.Text.Json.JsonNamingPolicy.CamelCase) where T : struct, Enum;
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    Converters = [typeof(CamelCaseEnum<RiseMediaKind>), typeof(CamelCaseEnum<RiseTrackKind>), typeof(CamelCaseEnum<RisePlayerEventKind>)])]
+    Converters = [typeof(CamelCaseEnum<RiseMediaKind>), typeof(CamelCaseEnum<RiseTrackKind>), typeof(CamelCaseEnum<RiseTrackUse>), typeof(CamelCaseEnum<RiseVideoFit>), typeof(CamelCaseEnum<RisePlayerEventKind>)])]
 [JsonSerializable(typeof(RisePlayerSettings))]
 [JsonSerializable(typeof(RiseLoadRequest))]
 [JsonSerializable(typeof(RiseNextSong))]
 [JsonSerializable(typeof(RiseLoaded))]
+[JsonSerializable(typeof(RiseHeld))]
 [JsonSerializable(typeof(RiseReadings))]
+[JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(double))]
+[JsonSerializable(typeof(long))]
+[JsonSerializable(typeof(Dictionary<string, double>))]
+[JsonSerializable(typeof(RiseTrackUse))]
 [JsonSerializable(typeof(RiseTrack[]))]
 [JsonSerializable(typeof(RiseAudioDevice[]))]
 [JsonSerializable(typeof(RiseChapter[]))]
 [JsonSerializable(typeof(RiseDisc))]
 [JsonSerializable(typeof(RiseOnline))]
 [JsonSerializable(typeof(RiseQualityLimit))]
+[JsonSerializable(typeof(RiseQuality))]
+[JsonSerializable(typeof(RiseVideoFit))]
 [JsonSerializable(typeof(int?))]
 [JsonSerializable(typeof(RisePlayerEvent))]
 [JsonSerializable(typeof(string))]

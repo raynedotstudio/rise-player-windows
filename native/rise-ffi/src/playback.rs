@@ -6,10 +6,12 @@
 
 use std::ffi::c_char;
 use std::sync::Mutex;
+use std::time::Instant;
 
+use rise_core::playback::conductor::Conductor;
 use rise_core::playback::queue::Removal;
 use rise_core::playback::upcoming::Course;
-use rise_core::playback::{session, Gathered, PlaybackQueue, RepeatMode, TrackEndAction};
+use rise_core::playback::{Gathered, PlaybackQueue, RepeatMode, TrackEndAction};
 
 use crate::abi::{
     guard, handle_arg, json_arg, json_buffer, lock, opt_str_arg, str_arg, write_out, FfiError,
@@ -61,9 +63,15 @@ impl From<TrackEndAction> for RiseTrackEnd {
     }
 }
 
-/// A play queue. Opaque to callers.
+/// A play queue, and what conducts the playing of it. Opaque to callers.
 #[derive(Debug)]
-pub struct RiseQueue(Mutex<PlaybackQueue>);
+pub struct RiseQueue(Mutex<Conducted>);
+
+#[derive(Debug)]
+struct Conducted {
+    queue: PlaybackQueue,
+    conductor: Conductor,
+}
 
 /// Runs `f` on the queue behind a handle.
 ///
@@ -75,7 +83,7 @@ unsafe fn with_queue<T>(
 ) -> FfiResult<T> {
     // SAFETY: forwarded caller contract.
     let queue = unsafe { handle_arg(queue, "queue") }?;
-    f(&mut lock(&queue.0))
+    f(&mut lock(&queue.0).queue)
 }
 
 /// Runs an infallible mutation on the queue behind a handle.
@@ -103,7 +111,10 @@ unsafe fn update_queue(
 #[no_mangle]
 pub unsafe extern "C" fn rise_queue_create(seed: u64, out: *mut *mut RiseQueue) -> RiseStatus {
     guard(|| {
-        let queue = Box::new(RiseQueue(Mutex::new(PlaybackQueue::new(seed))));
+        let queue = Box::new(RiseQueue(Mutex::new(Conducted {
+            queue: PlaybackQueue::new(seed),
+            conductor: Conductor::default(),
+        })));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(queue), "out") }
     })
@@ -278,31 +289,7 @@ impl From<Gathered> for RiseGathered {
     }
 }
 
-/// Starts a queue with the first song of an album or playlist of `total`, the rest of which are
-/// looked up while it plays. `place` is its own place in the list. Writes the places of the others
-/// as a JSON array, in the order to look them up.
-///
-/// # Safety
-/// `queue` must be a live handle; `path` a valid string argument; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_queue_begin_gathering(
-    queue: *const RiseQueue,
-    path: *const c_char,
-    place: usize,
-    total: usize,
-    out: *mut RiseBuffer,
-) -> RiseStatus {
-    guard(|| {
-        // SAFETY: caller contract.
-        let path = unsafe { str_arg(path, "path") }?;
-        // SAFETY: caller contract.
-        let places = unsafe { with_queue(queue, |q| Ok(q.begin_gathering(path, place, total))) }?;
-        // SAFETY: caller contract.
-        unsafe { write_out(out, json_buffer(&places)?, "out") }
-    })
-}
-
-/// Adds the song at `place` in the list that `rise_queue_begin_gathering` started, or passes over it
+/// Adds the song at `place` in the list that `beginGathering` started, or passes over it
 /// when `path` is null, for one that could not be found. Writes a `RiseGathered`.
 ///
 /// # Safety
@@ -341,28 +328,6 @@ pub unsafe extern "C" fn rise_queue_replace_song(
         let (path, copy) = unsafe { (str_arg(path, "path")?, str_arg(copy, "copy")?) };
         // SAFETY: caller contract.
         unsafe { update_queue(queue, |q| q.replace_song(path, copy)) }
-    })
-}
-
-/// Writes whether nothing follows the current track, so that Smart queue may add songs. `repeat` is
-/// as for `rise_repeat_mode_next`.
-///
-/// # Safety
-/// `queue` must be a live handle; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn rise_queue_runs_out(
-    queue: *const RiseQueue,
-    repeat: u8,
-    shuffling: bool,
-    out: *mut bool,
-) -> RiseStatus {
-    guard(|| {
-        let repeat = repeat_arg(repeat)?;
-        // SAFETY: caller contract.
-        let runs_out =
-            unsafe { with_queue(queue, |q| Ok(session::runs_out(q, repeat, shuffling))) }?;
-        // SAFETY: caller contract.
-        unsafe { write_out(out, runs_out, "out") }
     })
 }
 
@@ -686,8 +651,9 @@ pub unsafe extern "C" fn rise_queue_undo(
 }
 
 /// Writes, as JSON, what to get ready while the current track plays: `next`, which follows without
-/// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `stops_after`
-/// is whether the user has asked to stop after this track.
+/// a gap, `previous`, and `later`, a stream after the next. Each is a path or null. `nextEngine`,
+/// `isNextStream` and `waitsForAddress` tell how to get the next ready. `stops_after` is whether the
+/// user has asked to stop after this track.
 ///
 /// # Safety
 /// `queue` must be a live handle; `out` writable.
@@ -784,8 +750,7 @@ pub unsafe extern "C" fn rise_queue_drop_under(
 }
 
 /// What else a queue does, by name, with its arguments as a JSON object and its answer as JSON:
-/// `find` (`path`), `jumpTo` (`index`, `shuffling`), `forSpotify` (`next`, `shuffling`) and
-/// `takeFromSpotify` (`theirs`, `shuffling`).
+/// those of `rise_core::playback::conductor`, and the queue's own. They are in the table in `run`.
 ///
 /// # Safety
 /// `queue` must be a live handle, `method` and `args` valid string arguments and `out` writable.
@@ -800,14 +765,76 @@ pub unsafe extern "C" fn rise_queue_call(
         // SAFETY: caller contract.
         let (method, args) = unsafe { (str_arg(method, "method")?, Args(json_arg(args, "args")?)) };
         // SAFETY: caller contract.
-        let answer = unsafe { with_queue(queue, |q| run(q, method, &args)) }?;
+        let queue = unsafe { handle_arg(queue, "queue") }?;
+        let answer = run(&mut lock(&queue.0), method, &args)?;
         // SAFETY: caller contract.
         unsafe { write_out(out, answer, "out") }
     })
 }
 
-fn run(queue: &mut PlaybackQueue, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
+fn course(a: &Args) -> FfiResult<Course> {
+    Ok(Course {
+        repeat: repeat_arg(a.get("repeat")?)?,
+        is_shuffling: a.get("shuffling")?,
+        stops_after: a.get("stopsAfter")?,
+    })
+}
+
+fn run(held: &mut Conducted, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
+    let Conducted { queue, conductor } = held;
     match method {
+        "open" => json_buffer(&conductor.open(
+            queue,
+            a.get("isStreamingOn")?,
+            a.get("hasYtDlp")?,
+            a.get("isKnown")?,
+        )),
+        "newest" => json_buffer(&conductor.newest()),
+        "opened" => json_buffer(&conductor.opened(a.get("number")?, a.get("repeats")?)),
+        "failed" => json_buffer(&conductor.failed(a.get("number")?, a.get("why")?)),
+        "playCopy" => json_buffer(&conductor.play_copy(
+            queue,
+            a.get("number")?,
+            a.text("path")?,
+            a.text("copy")?,
+        )),
+        "ended" => json_buffer(&conductor.ended(queue, a.get("engine")?, course(a)?)),
+        "go" => json_buffer(&queue.go(a.get("move")?)),
+        "resumeAt" => json_buffer(&conductor.resume_at(a.get("positionMs")?)),
+        "toldRepeat" => json_buffer(&conductor.told_repeat(a.get("repeats")?)),
+        "choseOtherSpeed" => json_buffer(&conductor.chose_other_speed()),
+        "equaliserSet" => json_buffer(&conductor.equaliser_set(a.get("revision")?)),
+        "equaliserChanged" => json_buffer(&conductor.equaliser_changed(a.get("revision")?)),
+        "showOther" => json_buffer(&conductor.show_other()),
+        "lookAgain" => json_buffer(&conductor.look_again()),
+        "tick" => json_buffer(&conductor.tick(a.get("now")?, Instant::now())),
+        // The songs of an album or playlist are looked up while its first one plays.
+        "beginLoading" => json_buffer(&conductor.begin_loading()),
+        "stopLoading" => json_buffer(&conductor.stop_loading()),
+        "endLoading" => json_buffer(&conductor.end_loading(a.get("number")?)),
+        "beginGathering" => {
+            json_buffer(&queue.begin_gathering(a.text("path")?, a.get("place")?, a.get("total")?))
+        }
+        "nextToGather" => json_buffer(&queue.next_to_gather()),
+        // Smart queue.
+        "beginExtending" => json_buffer(&conductor.begin_extending(
+            queue,
+            repeat_arg(a.get("repeat")?)?,
+            a.get("shuffling")?,
+            a.get("isVideo")?,
+        )),
+        "endExtending" => json_buffer(&conductor.end_extending(queue)),
+        // Songs that another of Spotify's apps put on.
+        "sent" => json_buffer(&conductor.sent(
+            queue,
+            a.get("song")?,
+            a.get("isBusy")?,
+            a.get("hasMedia")?,
+            a.get("shuffling")?,
+        )?),
+        "sentWhileBusy" => json_buffer(&conductor.sent_while_busy()),
+        "endFollowing" => json_buffer(&conductor.end_following(a.get("turn")?)),
+        "isFollowing" => json_buffer(&conductor.is_following()),
         "find" => json_buffer(&queue.find(a.text("path")?)),
         "jumpTo" => json_buffer(&queue.jump_to(a.get("index")?, a.get("shuffling")?)?),
         "forSpotify" => {
@@ -867,7 +894,7 @@ mod tests {
                 RiseStatus::Ok
             );
             let upcoming = std::slice::from_raw_parts(out.data, out.len).to_vec();
-            let expected = br#"{"next":"C:/c.mp3","previous":"C:/a.mp3","later":null}"#;
+            let expected = br#"{"next":"C:/c.mp3","previous":"C:/a.mp3","later":null,"nextEngine":"player","isNextStream":false,"waitsForAddress":false}"#;
             assert_eq!(upcoming, expected);
             crate::abi::rise_buffer_free(out);
             rise_queue_track_end_action(queue, 0, false, true, &mut end);

@@ -11,6 +11,7 @@ use super::net::Request;
 use super::{Client, KnownSong};
 use crate::streaming::apple::link;
 use crate::tasks::lock;
+use crate::text::is_blank;
 
 const LARGEST_COVER: usize = 8 * 1024 * 1024;
 
@@ -43,6 +44,27 @@ impl Client {
     /// Notes what the song at `path` is called.
     pub fn set_track_details(&self, path: &str, details: TrackDetails) {
         lock(&self.track_details).insert(path.to_owned(), details);
+    }
+
+    /// Notes the song that the station at `path` has moved on to, and gives what to show. A live
+    /// broadcast may name no song or artist, and then shows as its station.
+    pub fn note_station_song(&self, path: &str, song: TrackDetails) -> TrackDetails {
+        let mut shown = song;
+        if let Some(station) = self.track_details(path) {
+            for (own, known) in [
+                (&mut shown.title, station.title),
+                (&mut shown.artist, station.artist),
+                (&mut shown.album, station.album),
+            ] {
+                if is_blank(own) {
+                    *own = known;
+                }
+            }
+            let picture = shown.artwork_url.filter(|url| !is_blank(url));
+            shown.artwork_url = picture.or(station.artwork_url);
+        }
+        self.set_track_details(path, shown.clone());
+        shown
     }
 
     /// What the song at `path` is called: what was noted, or else what the listener's library on

@@ -4,6 +4,7 @@
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use regex::Regex;
 use serde::Serialize;
+use std::cmp::Ordering;
 use std::sync::LazyLock;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
@@ -44,6 +45,18 @@ fn single(mut mapped: impl Iterator<Item = char>, original: char) -> char {
 /// The form of `text` in which names that differ only in case are equal.
 pub(crate) fn case_key(text: &str) -> String {
     text.chars().map(|c| single(c.to_uppercase(), c)).collect()
+}
+
+/// Puts names in the order they are looked for: accents and case only decide between names that are
+/// otherwise the same.
+pub(crate) fn compare_names(a: &str, b: &str) -> Ordering {
+    let plain = |text: &str| -> String {
+        let letters = text.nfd().filter(|c| !is_combining_mark(*c));
+        letters.map(|c| single(c.to_uppercase(), c)).collect()
+    };
+    plain(a)
+        .cmp(&plain(b))
+        .then_with(|| case_key(a).cmp(&case_key(b)))
 }
 
 /// Whether two texts are the same apart from case.

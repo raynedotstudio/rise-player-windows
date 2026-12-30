@@ -21,23 +21,14 @@ public sealed record CdContents(string DiscId, CdText Text, IReadOnlyList<CdTrac
     public static CdContents Read(string drive) => Ask("cd.read", With("device", drive), Json.CdContents)!;
 }
 
-/// <summary>What a disc holds.</summary>
-public enum DiscKind
+/// <summary>The discs that can be played.</summary>
+/// <param name="AudioCd">The drive with an audio CD in it.</param>
+/// <param name="Video">The address of the DVD or Blu-ray in a drive.</param>
+/// <param name="HasDrive">There is a drive to put one in.</param>
+public sealed record InsertedDiscs(string? AudioCd, string? Video, bool HasDrive)
 {
-    /// <summary>It has sound, and maybe data too.</summary>
-    AudioCd,
-    Dvd,
-    BluRay,
-    /// <summary>Files, or something the player does not know.</summary>
-    Data,
-}
-
-/// <summary>A drive for discs.</summary>
-/// <param name="Disc">Null while there is no disc in it, or while it is still spinning up.</param>
-public sealed record OpticalDrive(string Name, DiscKind? Disc)
-{
-    /// <summary>The drives of this computer. Asking can wait for a disc to spin up.</summary>
-    public static IReadOnlyList<OpticalDrive> All() => Ask("cd.drives", new RiseArguments(), Json.OpticalDriveArray)!;
+    /// <summary>Looks in all drives, which can wait for a disc to spin up.</summary>
+    public static InsertedDiscs Find() => Ask("cd.inserted", new RiseArguments(), Json.InsertedDiscs)!;
 }
 
 public sealed record CdLookupTrack(string Title, string Artist);

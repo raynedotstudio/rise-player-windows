@@ -252,14 +252,14 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         {
             foreach (var file in files.Files.OfType<StorageFile>())
             {
-                var resolved = DiscHelper.TryResolveActivationTarget(file.Path);
+                var resolved = DiscAddress.OpenedWith(file.Path);
                 if (resolved != null) targets.Add(resolved);
             }
         }
         else if (activation.Kind == ExtendedActivationKind.Launch && activation.Data is ILaunchActivatedEventArgs launch &&
                  !string.IsNullOrWhiteSpace(launch.Arguments))
         {
-            var resolved = DiscHelper.TryResolveActivationTarget(launch.Arguments);
+            var resolved = DiscAddress.OpenedWith(launch.Arguments);
             if (resolved != null) targets.Add(resolved);
         }
 
@@ -267,7 +267,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         {
             foreach (var arg in cmdArgs)
             {
-                var resolved = DiscHelper.TryResolveActivationTarget(arg);
+                var resolved = DiscAddress.OpenedWith(arg);
                 if (resolved != null) targets.Add(resolved);
             }
         }

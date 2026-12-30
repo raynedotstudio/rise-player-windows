@@ -801,7 +801,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             polling = true;
             try
             {
-                var found = await System.Threading.Tasks.Task.Run(() => DiscHelper.FindReadyDrive(dvd)?.Name);
+                var found = await System.Threading.Tasks.Task.Run(() => InsertedDiscs.Find() is var discs && dvd ? discs.Video : discs.AudioCd);
                 if (!string.IsNullOrEmpty(found))
                 {
                     detectedDrive = found;
@@ -823,7 +823,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         if (!string.IsNullOrEmpty(detectedDrive))
         {
-            if (dvd) await ViewModel.PlayDiscDriveAsync(true, detectedDrive);
+            if (dvd) await ViewModel.OpenAsync([detectedDrive]);
             else await ViewModel.ShowAudioCdAsync(detectedDrive);
         }
     }

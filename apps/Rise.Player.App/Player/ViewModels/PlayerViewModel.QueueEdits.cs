@@ -90,24 +90,26 @@ public sealed partial class PlayerViewModel
         UpNextCount = QueueItems.Count - at - 1;
         OnPropertyChanged(nameof(PlayedCount));
         OnPropertyChanged(nameof(UpNextCount));
-        AlbumCount = AlbumQueueItems().Count();
+        AlbumCount = AlbumQueueItems().Length;
         RefreshShownQueueItems();
         RefreshQueueSummary();
         if (!CanUndoQueue) QueueUndoText = "";
     }
 
     // In the order they were added, which for an album is its own, even while the queue is shuffled.
-    private IEnumerable<QueueItem> AlbumQueueItems() => CurrentQueueItem is not { } playing
-        ? Array.Empty<QueueItem>()
-        : QueueItems
-            .Where(item => !item.IsCurrent && AlbumIdentity.AreOnOneAlbum(playing.Album, playing.Artist, playing.Path, item.Album, item.Artist, item.Path))
-            .OrderBy(item => item.Index);
+    private QueueItem[] AlbumQueueItems()
+    {
+        if (CurrentQueueItem is not { } playing || string.IsNullOrWhiteSpace(playing.Album)) return [];
+        var byPosition = QueueItems.ToDictionary(item => item.Index);
+        var songs = QueueItems.Select(item => new AlbumSong(item.Index, item.Path, item.Album, item.Artist));
+        return Array.ConvertAll(QueueEdits.RestOfAlbum(songs, playing.Index), position => byPosition[position]);
+    }
 
     // Songs join the album list, and the matches of a search, once their tags are read.
     private void RefreshQueueAfterTags()
     {
         RefreshQueueSummary();
-        AlbumCount = AlbumQueueItems().Count();
+        AlbumCount = AlbumQueueItems().Length;
         if (QueueTab == QueueTab.Album || QueueFilter.Length > 0) RefreshShownQueueItems();
     }
 
@@ -193,10 +195,9 @@ public sealed partial class PlayerViewModel
     [RelayCommand]
     private void RemoveQueueDuplicates()
     {
-        // The same song can be queued from two places, so it is known by its title and artist where it has them.
-        var keys = QueueItems.ToDictionary(item => item.Index, item => string.IsNullOrWhiteSpace(item.Artist) ? item.Path : $"{item.Title}\n{item.Artist}");
+        var songs = QueueItems.ToDictionary(item => item.Index, item => new PlaylistSong(item.Path, item.Title, item.Artist));
         var before = queue.Count;
-        ArrangeQueue(QueueEdits.RemoveDuplicates(QueueOrder(), queue.Index, i => keys.GetValueOrDefault(i, queue.Files[i])),
+        ArrangeQueue(QueueEdits.RemoveDuplicates(QueueOrder(), queue.Index, i => songs.GetValueOrDefault(i) ?? new PlaylistSong(queue.Files[i])),
             () => RemovedText(before - queue.Count));
         if (queue.Count == before) ShowStatusNotice(Strings.Get("Queue_NoDuplicates"));
     }
@@ -205,13 +206,12 @@ public sealed partial class PlayerViewModel
     {
         var rows = QueueItems.ToDictionary(item => item.Index);
         var order = QueueOrder();
-        var names = StringComparer.CurrentCultureIgnoreCase;
         ArrangeQueue(by switch
         {
-            QueueSort.Artist => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Artist, names),
-            QueueSort.Album => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Album, names),
+            QueueSort.Artist => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Artist),
+            QueueSort.Album => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Album),
             QueueSort.Length => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Duration),
-            _ => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Title, names),
+            _ => QueueEdits.SortUpNext(order, queue.Index, i => rows[i].Title),
         }, Strings.Get("Queue_Done_Sorted"));
     }
 

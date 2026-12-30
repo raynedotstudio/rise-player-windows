@@ -515,6 +515,9 @@ fn the_phone_does_what_the_app_asks() {
     // What was said before that does not move the slider back.
     stage.tell_of(&cluster(PHONE, ONE, 88_000, false));
     assert_eq!(volume(&stage), Some(40));
+    assert_eq!(stage.client.toggle_spotify_mute(), Some(0));
+    assert_eq!(stage.client.toggle_spotify_mute(), Some(40));
+    stage.phone_told();
     // That of this computer stays its own.
     let here = PlayerSettings {
         volume: Some(70),

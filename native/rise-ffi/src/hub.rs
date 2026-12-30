@@ -6,7 +6,7 @@
 //! object per entry across keystrokes.
 
 use std::ffi::c_char;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rise_core::library::hub::{self, read_sidecar_lyrics};
 use rise_core::library::{HubCatalog, HubKind, HubScope, SearchRequest, SortField};
@@ -22,7 +22,7 @@ use crate::library::RiseLibrary;
 
 /// A snapshot of the library's sections. Opaque to callers.
 #[derive(Debug)]
-pub struct RiseHubCatalog(Mutex<HubCatalog>);
+pub struct RiseHubCatalog(pub(crate) Arc<Mutex<HubCatalog>>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn rise_hub_catalog_open(
             .map(|fused| (fused.provider, fused.songs.as_slice()))
             .collect();
         let catalog = HubCatalog::fused(items, &streamed, &hidden);
-        let catalog = Box::new(RiseHubCatalog(Mutex::new(catalog)));
+        let catalog = Box::new(RiseHubCatalog(Arc::new(Mutex::new(catalog))));
         // SAFETY: caller contract.
         unsafe { write_out(out, Box::into_raw(catalog), "out") }
     })
@@ -215,14 +215,6 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
             &a.get::<Vec<_>>("credits")?,
         )),
         "hasArtist" => json_buffer(&catalog.has_artist(a.text("name")?)),
-        "similar" => json_buffer(&catalog.similar(
-            &a.get("song")?,
-            &a.get::<Vec<_>>("exclude")?,
-            &a.get("taste")?,
-            a.get("onlyFavourites")?,
-            a.get("count")?,
-            a.get("seed")?,
-        )),
         // What there is to filter a section by: `genres`, `decades` and `hasRatings`.
         "filterChoices" => json_buffer(&catalog.filter_choices(a.get("kind")?)),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),

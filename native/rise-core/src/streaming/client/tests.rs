@@ -439,6 +439,18 @@ fn a_refused_sign_in_leaves_itunes_and_is_said_when_that_has_nothing() {
 }
 
 #[test]
+fn links_among_other_items_become_songs() {
+    let stage = Stage::new();
+    let playlist = "https://music.apple.com/library/playlist/p.abc";
+    let paths = vec!["C:/own.mp3".to_owned(), playlist.into(), "C:/b.mp3".into()];
+    let all = run!(stage, |client| client.expand(paths));
+    assert_eq!(all.paths, ["C:/own.mp3", "C:/b.mp3"]);
+    let left_out = all.left_out.expect("a reason");
+    assert_eq!(left_out.link, playlist);
+    assert_eq!(left_out.problem, Some(Problem::SignIn));
+}
+
+#[test]
 fn signed_out_links_say_what_to_do() {
     let stage = Stage::new();
     let problem = |url: &'static str| {

@@ -20,6 +20,8 @@ pub struct Choices {
     pub screen_width: i32,
     pub screen_height: i32,
     pub audio_device: String,
+    /// How fast to play from the start, when the listener keeps that. 100 is the usual speed.
+    pub speed_percent: Option<f64>,
 }
 
 pub fn options(choices: &Choices) -> BTreeMap<&'static str, String> {
@@ -38,6 +40,14 @@ pub fn options(choices: &Choices) -> BTreeMap<&'static str, String> {
         if !value.is_empty() {
             options.insert(name, value);
         }
+    }
+    if let Some(percent) = choices.speed_percent {
+        // Only as many decimals as there are.
+        let speed = (percent.round() / 100.0).to_string();
+        options.insert("speed", speed);
+    }
+    if cfg!(windows) {
+        options.insert("gpu-api", "d3d11".to_owned());
     }
     options
 }
@@ -76,6 +86,7 @@ mod tests {
             cookies_from: Some("edge".into()),
             quality: "audio".into(),
             audio_device: "wasapi/a".into(),
+            speed_percent: Some(125.0),
             ..Choices::default()
         });
         assert_eq!(
@@ -84,5 +95,7 @@ mod tests {
         );
         assert_eq!(chosen["ytdl-format"], "bestaudio/best");
         assert_eq!(chosen["audio-device"], "wasapi/a");
+        assert_eq!(chosen["speed"], "1.25");
+        assert!(!plain.contains_key("speed"));
     }
 }

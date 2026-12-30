@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
+use super::conductor::Engine;
 use super::queue::Removal;
 use super::session::{preload_index, track_end_action};
 use super::{PlaybackQueue, RepeatMode, TrackEndAction};
@@ -29,6 +30,11 @@ pub struct Upcoming {
     pub previous: Option<String>,
     /// The stream after the next, whose address takes a while to look up.
     pub later: Option<String>,
+    pub next_engine: Engine,
+    /// The next is a link, of which it may not be known what it is called.
+    pub is_next_stream: bool,
+    /// The next can only follow without a gap once its address has been looked up.
+    pub waits_for_address: bool,
 }
 
 impl PlaybackQueue {
@@ -42,8 +48,13 @@ impl PlaybackQueue {
         let later = next
             .filter(|_| !course.is_shuffling)
             .and_then(|i| at(i + 1));
+        let next = next.and_then(at);
+        let kinds = next.as_deref().map_or(0, kinds_of);
         Upcoming {
-            next: next.and_then(at),
+            next_engine: next.as_deref().map(Engine::of).unwrap_or_default(),
+            is_next_stream: kinds & is::STREAM != 0,
+            waits_for_address: kinds & is::YOUTUBE_MUSIC != 0,
+            next,
             previous: self.previous_index(course.is_shuffling).and_then(at),
             later: later.filter(|path| kinds_of(path) & is::STREAM != 0),
         }
@@ -170,6 +181,14 @@ mod tests {
         assert_eq!(list.upcoming(stops).next, None);
         assert_eq!(list.at_end(stops), TrackEndAction::Stop);
         assert_eq!(list.at_end(ON), TrackEndAction::Advance);
+        assert_eq!(upcoming.next_engine, Engine::Player);
+        assert!(!upcoming.is_next_stream && !upcoming.waits_for_address);
+        let song = "https://music.youtube.com/watch?v=a";
+        let online = queue(&["a", song], 0).upcoming(ON);
+        assert!(online.is_next_stream && online.waits_for_address);
+        let service = queue(&["a", "applemusic://song/1"], 0).upcoming(ON);
+        assert_eq!(service.next_engine, Engine::AppleMusic);
+        assert!(!service.is_next_stream);
         // A file needs no looking up.
         assert_eq!(queue(&["a", "b", "c"], 0).upcoming(ON).later, None);
         assert_eq!(queue(&["a"], 0).upcoming(ON), Upcoming::default());

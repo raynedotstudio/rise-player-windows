@@ -30,13 +30,15 @@ public sealed class AudioCdTests
     }
 
     [TestMethod]
-    public void Drives_AreReadFromTheCore()
+    public void Discs_AreFoundByTheCore()
     {
-        const string answer = """[{"name":"D:","disc":"audioCd"},{"name":"E:","disc":null}]""";
-        var drives = System.Text.Json.JsonSerializer.Deserialize(answer, CoreJson.Default.OpticalDriveArray)!;
-
-        CollectionAssert.AreEqual(new[] { new OpticalDrive("D:", DiscKind.AudioCd), new OpticalDrive("E:", null) }, drives);
-        foreach (var drive in OpticalDrive.All()) Assert.AreEqual(drive.Name, DiscAddress.DriveName(drive.Name));
+        const string answer = """{"audioCd":"D:","video":"dvd://?device=E:","hasDrive":true}""";
+        var discs = System.Text.Json.JsonSerializer.Deserialize(answer, CoreJson.Default.InsertedDiscs)!;
+        Assert.AreEqual(new InsertedDiscs("D:", "dvd://?device=E:", HasDrive: true), discs);
+        var here = InsertedDiscs.Find();
+        Assert.IsTrue(here.HasDrive || here is { AudioCd: null, Video: null });
+        Assert.AreEqual(@"C:\Music\Song.mp3", DiscAddress.OpenedWith("\"C:\\Music\\Song.mp3\""));
+        Assert.IsNull(DiscAddress.OpenedWith(@"C:\Music\Notes.txt"));
     }
 
     [TestMethod]

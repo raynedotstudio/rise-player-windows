@@ -22,7 +22,7 @@ use crate::streaming::model::{
 };
 use crate::streaming::spotify::home::{self as spotify, Chip};
 use crate::tasks::{at_once, both};
-use crate::text::{encode_component, filled};
+use crate::text::{case_key, encode_component, filled};
 
 use CardSize::{Large, Medium, Small};
 use SectionLayout::{Grid, HorizontalCards, TrackList};
@@ -70,6 +70,42 @@ pub enum Notice {
     NothingPersonal,
     LibraryEmpty,
     Unavailable,
+}
+
+/// Services change their shelves through the day; coming back sooner than this shows what is there.
+const FRESH_FOR_MS: i64 = 30 * 60 * 1000;
+
+/// Whether a page that was read this long ago can still be shown. `None` is one that was not read,
+/// or had nothing on it.
+pub fn is_fresh(age_ms: Option<i64>) -> bool {
+    age_ms.is_some_and(|age| age < FRESH_FOR_MS)
+}
+
+/// The service to show among those signed in to, the one wanted first in front: the one that shows,
+/// for as long as the listener is signed in to it.
+pub fn service_to_show(shown: Option<Provider>, signed_in: &[Provider]) -> Option<Provider> {
+    let shown = shown.filter(|shown| signed_in.contains(shown));
+    shown.or_else(|| signed_in.first().copied())
+}
+
+/// The Concerts tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConcertsPage {
+    /// Those near the listener.
+    pub nearby: Vec<ConcertShelf>,
+    /// The country's big cities, when none are known nearby.
+    pub feed: Option<Feed>,
+    /// There is no shelf for the city the listener chose.
+    pub lacks_city: bool,
+}
+
+/// Puts the shelves of a city first. False when there are none.
+fn put_city_first(sections: &mut [Section], city: &str) -> bool {
+    let city = case_key(city);
+    let is_of_city = |section: &Section| case_key(&section.title).contains(&city);
+    sections.sort_by_key(|section| !is_of_city(section));
+    sections.first().is_some_and(is_of_city)
 }
 
 /// Names for shelves that Apple does not name.
@@ -184,6 +220,35 @@ impl Client {
             }
             feed => feed,
         }
+    }
+
+    /// Concerts near a place, which is given as a geohash, or else those in the big cities of
+    /// `country`, those in the `city` the listener chose first.
+    pub async fn concerts_page(
+        self: &Arc<Self>,
+        place: Option<&str>,
+        city: Option<&str>,
+        country: &str,
+        titles: &HomeTitles,
+    ) -> Result<ConcertsPage, Failure> {
+        let mut page = ConcertsPage {
+            nearby: Vec::new(),
+            feed: None,
+            lacks_city: false,
+        };
+        if let Some(place) = place {
+            page.nearby = self.nearby_concerts(place, country).await;
+            if !page.nearby.is_empty() {
+                return Ok(page);
+            }
+        }
+        let tab = (Provider::AppleMusic, Tab::Concerts);
+        let mut feed = self.home(tab.0, tab.1, "", country, titles).await?;
+        if let Some(city) = city.and_then(filled).filter(|_| !feed.sections.is_empty()) {
+            page.lacks_city = !put_city_first(&mut feed.sections, city);
+        }
+        page.feed = Some(feed);
+        Ok(page)
     }
 
     /// What Apple Music's public page of a concert says.
@@ -749,4 +814,37 @@ fn add_lists<const N: usize>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chosen_city_comes_first() {
+        let shelf = |title: &str| section(title, "", HorizontalCards, Vec::new(), Medium);
+        let mut shelves = ["London", "Leeds", "Concerts in LONDON", "York"].map(shelf);
+        assert!(put_city_first(&mut shelves, "london"));
+        let titles: Vec<_> = shelves.iter().map(|shelf| &*shelf.title).collect();
+        assert_eq!(titles, ["London", "Concerts in LONDON", "Leeds", "York"]);
+        assert!(!put_city_first(&mut shelves, "Bath"));
+        assert_eq!(shelves[0].title, "London");
+    }
+
+    #[test]
+    fn a_page_is_read_again_after_half_an_hour() {
+        assert!(!is_fresh(None));
+        assert!(is_fresh(Some(29 * 60 * 1000)));
+        assert!(!is_fresh(Some(30 * 60 * 1000)));
+    }
+
+    #[test]
+    fn a_service_shows_for_as_long_as_it_is_signed_in_to() {
+        use Provider::{AppleMusic, Spotify};
+        let both = [Spotify, AppleMusic];
+        assert_eq!(service_to_show(Some(AppleMusic), &both), Some(AppleMusic));
+        assert_eq!(service_to_show(Some(AppleMusic), &[Spotify]), Some(Spotify));
+        assert_eq!(service_to_show(None, &both), Some(Spotify));
+        assert_eq!(service_to_show(Some(Spotify), &[]), None);
+    }
 }

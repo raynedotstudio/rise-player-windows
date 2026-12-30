@@ -26,6 +26,13 @@ internal static class MpvPluginStore
         return dir;
     }
 
+    // The player works without its plugins.
+    internal static string? TryGetScriptsFolder()
+    {
+        try { return GetScriptsFolder(); }
+        catch (Exception) { return null; }
+    }
+
     internal static IReadOnlyList<string> ListPlugins()
     {
         try
@@ -38,28 +45,10 @@ internal static class MpvPluginStore
         }
     }
 
-    internal sealed record ImportResult(IReadOnlyList<string> Imported, IReadOnlyList<string> Rejected);
-
-    internal static async Task<ImportResult> PickAndImportAsync(IFilePicker picker)
+    internal static async Task<ImportedPlugins> PickAndImportAsync(IFilePicker picker)
     {
         var files = await picker.PickMultipleFilesAsync(new[] { ".lua", ".js", ".so", ".dll", ".dylib" });
-        if (files.Count == 0) return new ImportResult(Array.Empty<string>(), Array.Empty<string>());
-
-        var dir = GetScriptsFolder();
-        var imported = new List<string>();
-        var rejected = new List<string>();
-        foreach (var file in files)
-        {
-            if (!CoreFiles.IsPlugin(file))
-            {
-                rejected.Add(Path.GetFileName(file));
-                continue;
-            }
-            var dest = Path.Combine(dir, Path.GetFileName(file));
-            File.Copy(file, dest, overwrite: true);
-            imported.Add(dest);
-        }
-        return new ImportResult(imported, rejected);
+        return files.Count == 0 ? new ImportedPlugins([], []) : CoreFiles.ImportPlugins(files, GetScriptsFolder());
     }
 
     // Removes a plugin from the scripts folder. The running mpv keeps it loaded until the next start.

@@ -124,7 +124,7 @@ public sealed partial class CollectionDetailsPage
             .Where(i => rows[i] is { Modified.Ticks: 0, Source: LibraryItemSource.Local } row && !MediaSource.IsStream(row.Paths[0]) && !MediaSource.IsDisc(row.Paths[0]))
             .ToArray();
         if (others.Length == 0) return rows;
-        var read = await Task.Run(() => Array.ConvertAll(others, i => MediaTagReader.Read(paths[i])));
+        var read = await Task.Run(() => Array.ConvertAll(others, i => StreamingShell.Client.ReadSong(paths[i])));
         for (var i = 0; i < others.Length; i++)
         {
             var row = rows[others[i]];

@@ -76,9 +76,13 @@ internal sealed class StreamingService : IStreamingService
         if (!IsCollectionLink(url)) return MusicCollection.Failure("This link is not a supported music service link.");
         var found = await StreamingShell.Client.CollectionAsync(url, cancellationToken).ConfigureAwait(false);
         return found.Problem is { } problem
-            ? MusicCollection.Failure(AppleMusicLinkParser.IsAppleMusicUrl(url) ? AppleMusicText(problem) : SpotifyText(problem))
+            ? MusicCollection.Failure(Describe(problem, url))
             : MusicCollection.Success(found.Tracks);
     }
+
+    /// <summary>What to tell the user about a link that gave nothing to play.</summary>
+    internal static string Describe(StreamingProblem problem, string url) =>
+        AppleMusicLinkParser.IsAppleMusicUrl(url) ? AppleMusicText(problem) : SpotifyText(problem);
 
     private static string AppleMusicText(StreamingProblem problem) => problem switch
     {
@@ -107,7 +111,7 @@ internal sealed class StreamingService : IStreamingService
         StreamingShell.Client.PlaylistDetailsAsync(url, cancellationToken);
 
     public Task<RemoteTrackInfo?> GetMetadataAsync(string url, CancellationToken cancellationToken = default) =>
-        MediaSource.IsYouTube(url) ? StreamingShell.Client.StreamInfoAsync(url, cancellationToken) : Task.FromResult<RemoteTrackInfo?>(null);
+        StreamingShell.Client.StreamInfoAsync(url, cancellationToken);
 
     public Task<byte[]?> GetArtworkAsync(string path, CancellationToken cancellationToken = default) =>
         StreamingShell.Client.TrackArtworkAsync(path, cancellationToken);
@@ -133,12 +137,7 @@ internal sealed class StreamingService : IStreamingService
 
     public async Task PreparePlaybackAsync(string url)
     {
-        if (!MediaSource.IsStream(url)) return;
-        try
-        {
-            if (MediaSource.IsYouTubeMusic(url)) await StreamingShell.Client.DirectStreamAsync(url, isUrgent: false).ConfigureAwait(false);
-            else await StreamingShell.Client.OpenStreamAsync(url).ConfigureAwait(false);
-        }
+        try { await StreamingShell.Client.PrepareStreamAsync(url).ConfigureAwait(false); }
         catch (Exception ex) { AppLog.Append("streaming.log", $"Preparing {url} failed: {ex.Message}"); }
     }
 

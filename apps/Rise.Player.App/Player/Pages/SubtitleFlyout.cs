@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 using static Rise.App.Player.TrackFlyoutControls;
 using Rise.App.Player.Helpers;
 
@@ -92,7 +93,7 @@ internal sealed class SubtitleFlyout
             subtitlePage.Children.Add(SubMenuRow(Strings.Get("Menu_Secondary_Subtitles.Text"),
                 () => ShowSecondarySubtitlesPage(tracks)));
         subtitlePage.Children.Add(SubMenuRow(Strings.Get("Menu_Subtitle_Options.Text"),
-            () => ShowTimingPage(Strings.Get("Menu_Subtitle_Options.Text"), "sub-delay")));
+            () => ShowTimingPage(Strings.Get("Menu_Subtitle_Options.Text"), RiseTrackUse.Subtitles)));
         subtitlePage.Children.Add(SubMenuRow(Strings.Get("Menu_Load_Subtitle.Text"), () =>
         {
             model.LoadExternalSubtitleCommand.Execute(null);
@@ -121,7 +122,7 @@ internal sealed class SubtitleFlyout
             }));
 
         audioList.Children.Add(SubMenuRow(Strings.Get("Menu_Audio_Track_Options.Text"),
-            () => ShowTimingPage(Strings.Get("Menu_Audio_Track_Options.Text"), "audio-delay")));
+            () => ShowTimingPage(Strings.Get("Menu_Audio_Track_Options.Text"), RiseTrackUse.Audio)));
         audioList.Children.Add(SubMenuRow(Strings.Get("Menu_Load_Audio.Text"), () =>
         {
             model.LoadExternalAudioCommand.Execute(null);
@@ -147,10 +148,10 @@ internal sealed class SubtitleFlyout
     }
 
     // Timing offset page for subtitles or audio; the slider is in seconds and writes straight to mpv.
-    private void ShowTimingPage(string title, string property)
+    private void ShowTimingPage(string title, RiseTrackUse track)
     {
         var page = new Page();
-        var offset = model.ReadTrackDelay(property);
+        var offset = model.ReadTrackDelay(track);
         var readout = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center };
         void UpdateReadout(double seconds) => readout.Text = Strings.Format("Menu_Timing_Ms.Text", Math.Round(seconds * 1000).ToString("0", CultureInfo.InvariantCulture));
 
@@ -164,7 +165,7 @@ internal sealed class SubtitleFlyout
         {
             var rounded = Math.Round(args.NewValue, 3);
             UpdateReadout(rounded);
-            if (Math.Abs(rounded - offset) > 0.0005) model.WriteTrackDelay(property, rounded);
+            if (Math.Abs(rounded - offset) > 0.0005) model.WriteTrackDelay(track, rounded);
         };
         UpdateReadout(offset);
 

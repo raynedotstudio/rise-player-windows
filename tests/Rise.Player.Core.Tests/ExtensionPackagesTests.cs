@@ -46,8 +46,8 @@ public sealed class ExtensionPackagesTests
         Assert.AreEqual(ExtensionRuntime.Dotnet, prepared.Runtime);
         Assert.IsTrue(File.Exists(Path.Combine(prepared.Folder, prepared.Entry)));
 
-        Assert.AreEqual(ExtensionRemoval.Removed, packages.Uninstall(installed.Id));
-        Assert.AreEqual(ExtensionRemoval.NotFound, packages.Uninstall(installed.Id));
+        Assert.AreEqual(ExtensionRemoval.Removed, packages.Remove(installed.Id).Outcome);
+        Assert.AreEqual(ExtensionRemoval.NotFound, packages.Remove(installed.Id).Outcome);
         Assert.AreEqual(0, packages.Installed().Count);
         Assert.AreEqual(0, log.Count);
     }

@@ -63,8 +63,7 @@ public sealed partial class PlayerViewModel
             isDue = true;
         }
         if (online is null) return;
-        LoadedFraction = Duration > 1 && MpvValues.ParsePositive(ReadOptionalProperty(online, "demuxer-cache-time")) is var loaded and > 0
-            ? Math.Clamp(loaded * 1000 / Duration, 0, 1) : 0;
+        LoadedFraction = Duration > 1 ? Math.Clamp(online.LoadedMs / Duration, 0, 1) : 0;
         if (!isDue && !isLayoutOpen) return;
         var offer = online.Online;
         IsQualityAutomatic = online.IsQualityAutomatic;

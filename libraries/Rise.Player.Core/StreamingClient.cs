@@ -27,6 +27,15 @@ public sealed record StreamingResolution(MusicTrack[] Tracks, StreamingProblem? 
 /// <summary>The sound behind a YouTube link, and the browser name its address was signed for.</summary>
 public sealed record DirectStream(string Url, string? UserAgent);
 
+/// <summary>A song of a list that plays, and what plays it.</summary>
+public sealed record PlacedSong(int Place, string Path);
+
+/// <summary>Why a link gave less than it holds: what its service said, or null when there is nothing to play a video from.</summary>
+public sealed record LeftOut(string Link, StreamingProblem? Problem);
+
+/// <param name="LeftOut">The last thing worth telling the listener.</param>
+public sealed record ExpandedLinks(string[] Paths, LeftOut? LeftOut);
+
 /// <summary>Why a stream cannot be opened.</summary>
 public enum StreamFailureKind
 {
@@ -225,15 +234,17 @@ public sealed class StreamingClient : IDisposable
         AskAsync("deezerPage", Named(title, artist).Add("kind", kind, Json.DeezerItemKind), Json.String, cancellationToken);
 
     /// <summary>
-    /// Up to <paramref name="count"/> songs to play after <paramref name="seed"/>. <paramref name="exclude"/> holds the
-    /// paths and <see cref="SongTraits.SongKey"/>s of songs not to give; <paramref name="taste"/> is from
-    /// <see cref="RiseSettings.Taste"/>. Spotify is asked only while its songs can play here.
+    /// A few songs for Smart queue to play after <paramref name="playing"/>, by path: what a signed-in service recommends,
+    /// or else songs alike from the library. None is given twice, nor one that is queued already from any source.
     /// </summary>
-    public async Task<IReadOnlyList<MusicTrack>> RecommendAsync(
-        SongTraits seed, IEnumerable<string> exclude, JsonElement taste, int count, CancellationToken cancellationToken = default) =>
-        await AskAsync("recommend", With("seed", new SeedDto(seed.Path, seed.Title, seed.Artist), Json.SeedDto)
-            .Add("exclude", exclude.ToArray(), Json.StringArray).Add("taste", taste, Json.JsonElement).Add("count", count),
-            Json.MusicTrackArray, cancellationToken).ConfigureAwait(false) ?? [];
+    /// <param name="library">Null when it cannot be read.</param>
+    /// <param name="playing">With the title and artist the player shows, for a song nothing else knows.</param>
+    /// <param name="taste">From <see cref="RiseSettings.Taste"/>.</param>
+    /// <param name="isOnline">Whether to ask the services.</param>
+    public Task<string[]> MoreSongsAsync(
+        RiseHubCatalog? library, NamedSong playing, IEnumerable<NamedSong> queued, JsonElement taste, bool isOnline, CancellationToken cancellationToken = default) =>
+        client.MoreSongsAsync(library, With("playing", playing, Json.NamedSong).Add("queued", queued.ToArray(), Json.NamedSongArray)
+            .Add("taste", taste, Json.JsonElement).Add("isOnline", isOnline), cancellationToken);
 
     /// <summary>What MusicBrainz knows of the audio CD with this disc id.</summary>
     public Task<CdLookupRelease?> DiscReleaseAsync(string discId, int trackCount, CancellationToken cancellationToken = default) =>
@@ -275,6 +286,24 @@ public sealed class StreamingClient : IDisposable
     public Task<string?> PlayableAsync(MusicTrack track, CancellationToken cancellationToken = default) =>
         AskAsync("playable", With("track", track, Json.MusicTrack), Json.String, cancellationToken);
 
+    /// <summary>
+    /// The song of a list to start with: the one <paramref name="asked"/> for, or else the first that plays. Null when
+    /// none does. What it is called is noted, here and below.
+    /// </summary>
+    public Task<PlacedSong?> FirstPlayableAsync(IReadOnlyList<MusicTrack> tracks, int asked, CancellationToken cancellationToken = default) =>
+        AskAsync("firstPlayable", With("tracks", tracks.ToArray(), Json.MusicTrackArray).Add("asked", Math.Max(0, asked)), Json.PlacedSong, cancellationToken);
+
+    /// <summary>The path that plays each of <paramref name="tracks"/>; null for one that nothing does. They are looked up a few at a time.</summary>
+    public async Task<string?[]> PlayablesAsync(IEnumerable<MusicTrack> tracks, CancellationToken cancellationToken = default) =>
+        (await AskAsync("playables", With("tracks", tracks.ToArray(), Json.MusicTrackArray), Json.StringArray, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>
+    /// Replaces the links to albums, playlists and songs of a service among <paramref name="paths"/> by what plays the
+    /// songs behind them.
+    /// </summary>
+    public async Task<ExpandedLinks> ExpandAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default) =>
+        (await AskAsync("expand", With("paths", paths.ToArray(), Json.StringArray), Json.ExpandedLinks, cancellationToken).ConfigureAwait(false))!;
+
     /// <summary>Another path for a song that its service's own player could not play.</summary>
     public Task<string?> FallbackAsync(string path, CancellationToken cancellationToken = default) =>
         AskAsync("fallback", With("path", path), Json.String, cancellationToken);
@@ -295,7 +324,10 @@ public sealed class StreamingClient : IDisposable
     public async Task<OpenedStream> OpenStreamAsync(string url, CancellationToken cancellationToken = default) =>
         (await AskAsync("openStream", With("url", url), Json.OpenedStream, cancellationToken).ConfigureAwait(false))!;
 
-    /// <summary>What a YouTube link is called.</summary>
+    /// <summary>Looks up what a stream will need, so that it starts at once when its turn comes. Anything else needs nothing.</summary>
+    public Task PrepareStreamAsync(string url) => AskAsync("prepareStream", With("url", url), Json.JsonElement, CancellationToken.None);
+
+    /// <summary>What a YouTube link is called; null for any other link.</summary>
     public Task<RemoteTrackInfo?> StreamInfoAsync(string url, CancellationToken cancellationToken = default) =>
         AskAsync("streamInfo", With("url", url), Json.RemoteTrackInfo, cancellationToken);
 
@@ -304,6 +336,13 @@ public sealed class StreamingClient : IDisposable
     /// <summary>Notes what the song at <paramref name="path"/> is called.</summary>
     public void SetTrackDetails(string path, RemoteTrackInfo details) =>
         Do("setTrackDetails", At(path).Add("details", details, Json.RemoteTrackInfo));
+
+    /// <summary>
+    /// Notes the song that the station at <paramref name="path"/> has moved on to, and gives what to show. A live broadcast
+    /// may name no song or artist, and then shows as its station.
+    /// </summary>
+    public RemoteTrackInfo NoteStationSong(string path, RemoteTrackInfo song) =>
+        client.Call("noteStationSong", At(path).Add("song", song, Json.RemoteTrackInfo), Json.RemoteTrackInfo)!;
 
     /// <summary>What the song at <paramref name="path"/> is called: what was noted, or else what the fused library says.</summary>
     public RemoteTrackInfo? TrackDetails(string path) => client.Call("trackDetails", At(path), Json.RemoteTrackInfo);
@@ -320,6 +359,22 @@ public sealed class StreamingClient : IDisposable
         // Where it is can have been looked up only now.
         return ArtworkOf(path) is { } url ? Share(url, found) : null;
     }
+
+    /// <summary>What is known of an item without waiting for anything.</summary>
+    public SongDetails Song(string path) => client.Call("song", At(path), Json.SongDetails)!;
+
+    /// <summary>What a song's file says, which can take a while to read. It is remembered.</summary>
+    public SongDetails ReadSong(string path) => client.Call("readSong", At(path), Json.SongDetails)!;
+
+    /// <summary>Has the next <see cref="ReadSong"/> come from the file, which was edited.</summary>
+    public void ForgetSong(string path) => Do("forgetSong", At(path));
+
+    /// <summary>What to show while an item opens. Null for what opens at once, or says itself what it is.</summary>
+    public SongDetails? OpeningDetails(string path) => client.Call("openingDetails", At(path), Json.SongDetails);
+
+    /// <summary>The picture inside a song's file. The songs of an album share it.</summary>
+    public byte[]? CoverOf(SongDetails song) => song.Cover is not { } key ? null
+        : Shared(key) ?? Share(key, client.CallForBytes("songCover", With("cover", key)));
 
     private string? ArtworkOf(string path) => TrackDetails(path)?.ArtworkUrl is { Length: > 0 } url ? url : null;
 
@@ -381,6 +436,13 @@ public sealed class StreamingClient : IDisposable
     public Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken = default) =>
         AskAsync("search", With("term", term), Json.StreamingSearchResults, cancellationToken);
 
+    /// <summary>A page to search from.</summary>
+    public SearchPage OpenSearchPage() => new(this, client.Call("searchPage.open", null, Json.Int64));
+
+    internal void CloseSearchPage(long page) => Do("searchPage.close", new RiseArguments().Add("page", page));
+
+    internal SearchStep? AskSearchPage(string what, RiseArguments arguments) => client.Call("searchPage." + what, arguments, Json.SearchStep);
+
     /// <summary>The next results of one kind after the <paramref name="first"/> that <see cref="SearchAsync"/> gave.</summary>
     public async Task<IReadOnlyList<StreamingHomeItem>?> SearchFurtherAsync(
         string term, SearchCategory category, IEnumerable<StreamingHomeItem> first, CancellationToken cancellationToken = default) =>
@@ -415,9 +477,9 @@ public sealed class StreamingClient : IDisposable
     public async Task<IReadOnlyList<CatalogAlbum>?> ArtistAlbumsAsync(string artist, string? albumUrl, CancellationToken cancellationToken = default) =>
         await AskAsync("artistAlbums", With("artist", artist).Add("albumUrl", albumUrl), Json.CatalogAlbumArray, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>The songs of an artist's releases, release by release.</summary>
+    /// <summary>The songs of an artist's releases, newest release first. Records the artist only appears on are left out.</summary>
     public async Task<IReadOnlyList<StreamingAlbumSongs>?> SongsOfAsync(StreamingArtistCatalog artist, CancellationToken cancellationToken = default) =>
-        await AskAsync("songsOf", With("releases", artist.Releases.ToArray(), Json.StreamingHomeItemArray), Json.StreamingAlbumSongsArray, cancellationToken).ConfigureAwait(false);
+        await AskAsync("songsOf", With("releases", [.. artist.Albums, .. artist.Singles, .. artist.LiveAlbums, .. artist.Compilations], Json.StreamingHomeItemArray), Json.StreamingAlbumSongsArray, cancellationToken).ConfigureAwait(false);
 
     // The listener's own pages, library and account.
 
@@ -443,12 +505,17 @@ public sealed class StreamingClient : IDisposable
     public async Task<string> ConcertCountryAsync(string fallback, CancellationToken cancellationToken = default) =>
         await AskAsync("concertCountry", With("country", fallback), Json.String, cancellationToken).ConfigureAwait(false) ?? fallback;
 
-    /// <summary>Apple Music's concerts near a place, shelf by shelf; empty when signed out of it or they could not be read.</summary>
-    /// <param name="place">A geohash.</param>
-    public async Task<IReadOnlyList<ConcertShelf>> NearbyConcertsAsync(string place, string country, CancellationToken cancellationToken = default) =>
-        await AskAsync("nearbyConcerts", With("place", place).Add("country", country), Json.ConcertShelfArray, cancellationToken).ConfigureAwait(false) ?? [];
+    /// <summary>
+    /// Apple Music's concerts near a place, or else those in the big cities of a country, those in <paramref name="city"/>
+    /// first. Throws as the class says.
+    /// </summary>
+    /// <param name="place">A geohash; null when it is not known.</param>
+    public async Task<ConcertsPage> ConcertsPageAsync(
+        string? place, string? city, string country, StreamingHomeTitles titles, CancellationToken cancellationToken = default) =>
+        (await AskAsync("concertsPage", With("place", place).Add("city", city).Add("country", country).Add("titles", titles, Json.StreamingHomeTitles),
+            Json.ConcertsPage, cancellationToken).ConfigureAwait(false))!;
 
-    /// <summary>Those of an artist's concerts that are near a place, as <see cref="NearbyConcertsAsync"/>.</summary>
+    /// <summary>Those of an artist's concerts that are near a place, which is a geohash; empty when signed out or they could not be read.</summary>
     public async Task<IReadOnlyList<LocalConcert>> ArtistNearbyConcertsAsync(string name, string? id, string place, string country, CancellationToken cancellationToken = default) =>
         await AskAsync("artistNearbyConcerts", With("name", name).Add("id", id).Add("place", place).Add("country", country), Json.LocalConcertArray, cancellationToken).ConfigureAwait(false) ?? [];
 
@@ -524,6 +591,9 @@ public sealed class StreamingClient : IDisposable
 
     /// <summary>Changes the volume, from 0 to 100, of the other device that plays.</summary>
     public void SetSpotifyVolume(int volume) => client.Call("spotify.setVolume", new RiseArguments().Add("volume", volume), Json.String);
+
+    /// <summary>Turns that device to nothing, or back to what it was. Gives its volume now, or null when it has none.</summary>
+    public int? ToggleSpotifyMute() => client.Call("spotify.toggleMute", null, Json.NullableInt32);
 
     /// <summary>The page to get the key from, in the browser that the listener signed in to Spotify with.</summary>
     public SoloistKeyPage SoloistKeyPage => client.Call("soloist.keyPage", null, Json.SoloistKeyPage)!;

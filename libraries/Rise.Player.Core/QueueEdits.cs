@@ -3,12 +3,29 @@ using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
 
+/// <summary>A row of the queue, as far as its album goes.</summary>
+public sealed record AlbumSong(int Position, string Path, string Album, string Artist);
+
+/// <summary>So many songs from <paramref name="First"/> on, starting with the one at <paramref name="Start"/> among them.</summary>
+public sealed record QueueWindow(int First, int Count, int Start);
+
 /// <summary>
 /// The queue's editing commands, as new playback orders for <see cref="PlaybackQueue.Arrange"/>. An order is positions in
 /// the queue's list, first to play first. The current track always stays, and tracks already played stay before it.
 /// </summary>
 public static class QueueEdits
 {
+    /// <summary>
+    /// The positions of the other songs of the album that plays, in the order they were added: for an album that is its
+    /// own, even while the queue is shuffled.
+    /// </summary>
+    public static int[] RestOfAlbum(IEnumerable<AlbumSong> songs, int current) =>
+        Ask("queue.restOfAlbum", With("songs", songs.ToArray(), Json.AlbumSongArray).Add("current", current), Json.Int32Array)!;
+
+    /// <summary>The part of a long list to queue when one of its songs is picked: all of it would take minutes.</summary>
+    public static QueueWindow Window(int songs, int picked) =>
+        Ask("queue.window", With("songs", songs, Json.Int32).Add("picked", picked), Json.QueueWindow)!;
+
     /// <summary>Puts <paramref name="picked"/> straight after the current track, in the order they already play in.</summary>
     public static int[] PlayNext(IReadOnlyList<int> order, int current, IEnumerable<int> picked) =>
         Edit("queue.playNext", On(order, current, picked));
@@ -38,17 +55,16 @@ public static class QueueEdits
     public static int[] ClearPlayed(IReadOnlyList<int> order, int current) => Edit("queue.clearPlayed", On(order, current));
 
     /// <summary>Keeps one of each song. The current one is kept over its copies, and otherwise the first to play is.</summary>
-    public static int[] RemoveDuplicates(IReadOnlyList<int> order, int current, Func<int, string> songKey) =>
-        Edit("queue.removeDuplicates", On(order, current).Add("keys", order.Select(songKey).ToArray(), Json.StringArray));
+    public static int[] RemoveDuplicates(IReadOnlyList<int> order, int current, Func<int, PlaylistSong> song) =>
+        Edit("queue.removeDuplicates", On(order, current).Add("songs", order.Select(song).ToArray(), Json.PlaylistSongArray));
 
-    // Sorted here because names sort by the user's language, which the system knows.
-    /// <summary>Sorts what is still to play. Songs that compare equal keep their order.</summary>
-    public static int[] SortUpNext<TKey>(IReadOnlyList<int> order, int current, Func<int, TKey> key, IComparer<TKey>? comparer = null)
-    {
-        var all = order.ToArray();
-        var start = Array.IndexOf(all, current) + 1;
-        return [.. all.Take(start), .. all.Skip(start).OrderBy(key, comparer)];
-    }
+    /// <summary>Sorts what is still to play by a name, such as the title. Songs that compare equal keep their order.</summary>
+    public static int[] SortUpNext(IReadOnlyList<int> order, int current, Func<int, string> name) =>
+        Edit("queue.sortByName", On(order, current).Add("names", order.Select(name).ToArray(), Json.StringArray));
+
+    /// <summary>Sorts what is still to play by length, the shortest first.</summary>
+    public static int[] SortUpNext(IReadOnlyList<int> order, int current, Func<int, TimeSpan> length) =>
+        Edit("queue.sortByLength", On(order, current).Add("lengths", order.Select(i => (long)length(i).TotalMilliseconds).ToArray(), Json.Int64Array));
 
     public static int[] ReverseUpNext(IReadOnlyList<int> order, int current) => Edit("queue.reverseUpNext", On(order, current));
 

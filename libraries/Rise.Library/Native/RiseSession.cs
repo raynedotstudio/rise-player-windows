@@ -1,16 +1,5 @@
 namespace Rise.Library.Native;
 
-/// <summary>What the player does when the current track finishes on its own.</summary>
-public enum TrackEndAction
-{
-    /// <summary>Open the current track again from the start.</summary>
-    ReplayCurrent = 0,
-    /// <summary>Step to the next track and open it.</summary>
-    Advance = 1,
-    /// <summary>Leave the finished track loaded and stop.</summary>
-    Stop = 2,
-}
-
 /// <summary>How a freshly opened file returns to where it was left.</summary>
 public enum ResumeStartKind
 {

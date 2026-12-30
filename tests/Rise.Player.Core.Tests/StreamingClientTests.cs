@@ -215,27 +215,67 @@ public sealed class StreamingClientTests
         Assert.IsNull(catalog.LeadArtist((string[])["missing"], "Nobody"));
         Assert.IsTrue(catalog.HasArtist("sky artist"));
         Assert.IsFalse(catalog.HasArtist("Nobody"));
-        var song = new HubSong("Cloud Song", "Sky Artist", "Pop", 2024);
         using var settings = Rise.Library.Native.RiseSettings.Open(Path.Combine(folder, "taste.json"), out _);
         var rain = new NamedSong("applemusic://song/i.2", "Rain Song", "Sky Artist");
-        HubEntry[] Similar(bool onlyFavourites = false, params string[] exclude) =>
-            catalog.Similar(song, exclude, settings.Taste([rain]), onlyFavourites, 5, 1);
-        Assert.AreEqual("Rain Song", Similar(exclude: "applemusic://song/i.1").Single().Title);
-        Assert.AreEqual("Rain Song", Similar(onlyFavourites: true).Single().Title);
-        Assert.AreEqual(0, Similar(false, "applemusic://song/i.1", "applemusic://song/i.2").Length);
+        var cloud = new NamedSong("applemusic://song/i.1", "Cloud Song", "Sky Artist");
+        Task<string[]> More(RiseHubCatalog? library, params NamedSong[] queued) =>
+            client.MoreSongsAsync(library, cloud, queued, settings.Taste([rain]), isOnline: false);
+        Assert.AreEqual(0, (await More(null, cloud)).Length);
+        Assert.AreEqual(0, (await More(catalog, cloud, rain)).Length);
 
         Assert.AreEqual(Suggest.Normally, settings.SaidOf([rain]));
         settings.SetSuggest([rain], Suggest.Never);
         Assert.AreEqual(Suggest.Never, settings.SaidOf([rain]));
         Assert.AreEqual(new HeldBack(0, 1), settings.HeldBack());
-        Assert.AreEqual(0, Similar(exclude: "applemusic://song/i.1").Length);
+        Assert.AreEqual(0, (await More(catalog, cloud)).Length);
         settings.ClearSuggestions();
         Assert.AreEqual(new HeldBack(0, 0), settings.HeldBack());
+        CollectionAssert.AreEqual(new[] { rain.Path }, await More(catalog, cloud));
+        // It is not given a second time.
+        Assert.AreEqual(0, (await More(catalog, cloud)).Length);
 
         var choices = catalog.FilterChoices(LibraryHubKind.Songs);
         var filter = new HubFilter { Among = [rain.Path], Decade = choices.Decades.FirstOrDefault() is var decade and not 0 ? decade : null };
         Assert.AreEqual("Rain Song", catalog.Entries(LibraryHubKind.Songs, scope: new HubScope(Filter: filter)).Single().Title);
         Assert.AreEqual(0, catalog.Entries(LibraryHubKind.Songs, scope: new HubScope(Filter: new HubFilter { Genre = "None such" })).Length);
+    }
+
+    [TestMethod]
+    public void SearchPage_AsksOncePerSearch()
+    {
+        using var client = NewClient();
+        using var page = client.OpenSearchPage();
+        var first = page.Look("band", StreamingProvider.AppleMusic, SearchCategory.Songs);
+        Assert.IsTrue(first is { IsNew: true, IsSearching: true, Ask.Category: SearchCategory.All });
+        Assert.IsNull(page.Look("band", StreamingProvider.AppleMusic, SearchCategory.Songs).Ask);
+        var further = page.Answered(first.Ask!, [SearchCategory.Songs]);
+        Assert.AreEqual(SearchCategory.Songs, further?.Ask?.Category);
+        Assert.IsFalse(page.Answered(further!.Ask!, null)!.IsSearching);
+        Assert.IsTrue(page.Look("band", null, SearchCategory.All) is { IsNew: true, Ask: null });
+
+        var sections = SearchPage.Sections(SearchCategory.All, [new(SearchCategory.Songs, 9)], [new(SearchCategory.Albums, 1)]);
+        CollectionAssert.AreEqual(new SearchSectionPlan[] { new(SearchCategory.Songs, false, 8, true), new(SearchCategory.Albums, true, 1, false) }, sections);
+        CollectionAssert.AreEqual(Array.Empty<string>(), CoreFiles.NewLibraryFolders([], ["", @"Z:\nowhere"]));
+    }
+
+    [TestMethod]
+    public void Song_NamesAnItemBeforeItPlays()
+    {
+        using var client = NewClient();
+        var song = client.Song(@"C:\nowhere\Lost song.mp3");
+        Assert.AreEqual("Lost song.mp3", song.Title);
+        Assert.IsTrue(song.NeedsReading);
+        Assert.IsNull(client.CoverOf(song));
+        Assert.IsNull(client.OpeningDetails(@"C:\nowhere\Lost song.mp3"));
+        Assert.AreEqual("Lost song.mp3", client.ReadSong(@"C:\nowhere\Lost song.mp3").Title);
+        client.ForgetSong(@"C:\nowhere\Lost song.mp3");
+
+        client.SetTrackDetails("https://y/1", new RemoteTrackInfo("Song", "Band", "Album", "https://a.example/1.jpg") { Duration = TimeSpan.FromSeconds(200) });
+        var opening = client.OpeningDetails("https://y/1")!;
+        Assert.AreEqual(("Song", TimeSpan.FromSeconds(200), true), (opening.Title, opening.Duration, opening.IsStream));
+        Assert.AreEqual("https://a.example/1.jpg", client.Song("https://y/1").ArtworkUrl);
+        Assert.AreEqual("Band", client.NoteStationSong("https://y/1", new RemoteTrackInfo("Next", "", "", null)).Artist);
+        Assert.AreEqual("Next", client.TrackDetails("https://y/1")?.Title);
     }
 
     [TestMethod]
@@ -279,7 +319,7 @@ public sealed class StreamingClientTests
         shell.Answer = (_, _) => Json(404, "");
         using var client = NewClient();
         var failure = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            client.InstallExtensionAsync(new ExtensionHostDto(folder, 1, "win-arm64"), "https://e.example/a.rmpx"));
+            client.InstallExtensionAsync(new ExtensionHostDto(folder, 1), "https://e.example/a.rmpx"));
         Assert.AreEqual("The extension could not be downloaded.", failure.Message);
     }
 
@@ -384,6 +424,13 @@ public sealed class StreamingClientTests
         Assert.AreEqual(@"C:\own.flac", await client.PlayableAsync(track with { LibraryPath = @"C:\own.flac" }));
         client.SignIn(Apple);
         Assert.AreEqual("applemusic://song/1440", await client.PlayableAsync(track));
+        var first = await client.FirstPlayableAsync([track, track with { AppleMusicId = "7" }], asked: 1);
+        Assert.AreEqual(new PlacedSong(1, "applemusic://song/7"), first);
+        Assert.AreEqual("Song", client.TrackDetails("applemusic://song/7")?.Title);
+        CollectionAssert.AreEqual(new[] { "applemusic://song/1440", null }, await client.PlayablesAsync([track, new MusicTrack("", "", "", null, null, TimeSpan.Zero)]));
+        var links = await client.ExpandAsync([@"C:\own.flac", "https://open.spotify.com/user/nobody"]);
+        CollectionAssert.Contains(links.Paths, @"C:\own.flac");
+        Assert.IsNull(client.ToggleSpotifyMute());
         Assert.IsNull(client.ReadyStream("https://music.youtube.com/watch?v=AAAAAAAAAAA"));
         Assert.IsTrue(client.YtDlp.UserAgent.Length > 0);
         Assert.IsNull(await client.StreamInfoAsync("https://example.com/"));

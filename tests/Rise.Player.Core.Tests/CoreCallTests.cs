@@ -93,18 +93,6 @@ public sealed class CoreCallTests
     }
 
     [TestMethod]
-    public void SubtitleStyle_BecomesMpvProperties()
-    {
-        var properties = SubtitleStyle.Default.ToMpvProperties().ToDictionary(pair => pair[0], pair => pair[1]);
-        Assert.AreEqual("55", properties["sub-font-size"]);
-        Assert.AreEqual("#FFFFFFFF", properties["sub-color"]);
-        Assert.AreEqual("opaque-box", properties["sub-border-style"]);
-        Assert.AreEqual("0", properties["sub-border-size"]);
-        Assert.AreEqual("#BF000000", properties["sub-back-color"]);
-        Assert.AreEqual(8, properties.Count);
-    }
-
-    [TestMethod]
     public void Equaliser_IsSharedThroughItsFile()
     {
         var file = Path.Combine(Path.GetTempPath(), $"rise-equaliser-{Guid.NewGuid():N}.json");

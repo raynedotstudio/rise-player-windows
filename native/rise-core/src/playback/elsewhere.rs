@@ -2,6 +2,9 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
+use super::conductor::Conductor;
 use super::PlaybackQueue;
 use crate::media::source::{is, kinds_of};
 use crate::text::same_ignoring_case;
@@ -11,6 +14,90 @@ pub const LONGEST_QUEUE: usize = 50;
 
 fn is_spotify(path: &str) -> bool {
     kinds_of(path) & is::SPOTIFY != 0
+}
+
+/// A song that was put on from another of the service's apps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sent {
+    pub path: String,
+    /// It plays on another device, and is only shown and controlled here.
+    pub is_elsewhere: bool,
+}
+
+/// What to do for a song that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "do")]
+pub enum AfterSent {
+    /// Nothing, or not yet: [`Conductor::sent_while_busy`] gives it later.
+    Nothing,
+    /// Open the current item: the queue has the song, and has gone on to it. `forward` is whether
+    /// it comes later than the one before it.
+    OpenCurrent { forward: bool },
+    /// Open it as a new queue, take the service's queue over, and then say so with
+    /// [`Conductor::end_following`].
+    OpenAlone { turn: u64 },
+}
+
+/// The queue is about to be what the service has, so nothing is added to it or sent meanwhile.
+#[derive(Debug, Default)]
+pub(super) struct Following {
+    turn: u64,
+    is_on: bool,
+    waiting: Option<Sent>,
+}
+
+impl Conductor {
+    /// Another of the service's apps has put a song on: it is opened as though it had been picked
+    /// here. `is_busy` is whether something is opening, and `has_media` whether something is open.
+    pub fn sent(
+        &mut self,
+        queue: &mut PlaybackQueue,
+        song: Sent,
+        is_busy: bool,
+        has_media: bool,
+        shuffling: bool,
+    ) -> crate::CoreResult<AfterSent> {
+        let following = &mut self.following;
+        if is_busy {
+            // Someone who skips through songs on the phone is faster than songs open here.
+            following.waiting = Some(song);
+            return Ok(AfterSent::Nothing);
+        }
+        // What the listener plays here from elsewhere is not taken away by a phone that plays
+        // something.
+        if song.is_elsewhere && has_media && !queue.current().is_some_and(is_spotify) {
+            return Ok(AfterSent::Nothing);
+        }
+        following.turn += 1;
+        let Some(place) = queue.find(&song.path) else {
+            following.is_on = true;
+            return Ok(AfterSent::OpenAlone {
+                turn: following.turn,
+            });
+        };
+        following.is_on = false;
+        let forward = place >= queue.index();
+        queue.jump_to(place, shuffling)?;
+        Ok(AfterSent::OpenCurrent { forward })
+    }
+
+    /// The last song that was sent while something was opening.
+    pub fn sent_while_busy(&mut self) -> Option<Sent> {
+        self.following.waiting.take()
+    }
+
+    /// The service's queue was taken over, or could not be. Whether no other song was sent since.
+    pub fn end_following(&mut self, turn: u64) -> bool {
+        let is_newest = self.following.turn == turn;
+        self.following.is_on &= !is_newest;
+        is_newest
+    }
+
+    /// Whether the queue is about to be the service's.
+    pub fn is_following(&self) -> bool {
+        self.following.is_on
+    }
 }
 
 impl PlaybackQueue {

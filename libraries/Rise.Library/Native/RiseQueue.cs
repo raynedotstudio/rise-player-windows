@@ -21,6 +21,9 @@ internal sealed class QueueHandle : SafeHandle
 /// <summary>The observable state of a queue.</summary>
 public sealed record QueueState(ulong Revision, IReadOnlyList<string> Files, int Index, IReadOnlyList<int> ShuffleOrder, int ShufflePosition, bool CanUndo);
 
+/// <summary>What plays an item: the app's own player, or a service's, each for its own songs only.</summary>
+public enum PlaybackEngine { Player, AppleMusic, Spotify }
+
 /// <summary>What removing tracks from a queue did.</summary>
 public enum QueueRemoval
 {
@@ -123,16 +126,6 @@ public sealed class RiseQueue : IDisposable
         return undone ? nowShuffling : null;
     }
 
-    /// <summary>
-    /// Starts a queue with the first song of a list of <paramref name="total"/>, the rest of which are looked up while it
-    /// plays. Gives the places of the others, in the order to look them up.
-    /// </summary>
-    public int[] BeginGathering(string path, int place, int total)
-    {
-        Check(RiseNative.rise_queue_begin_gathering(_handle, path, Index(place), Index(total), out var json));
-        return TakeJson(json, RiseJsonContext.Default.Int32Array);
-    }
-
     /// <summary>Adds the song at this place in the list, or passes over it when <paramref name="path"/> is null.</summary>
     public QueueGathered Gather(int place, string? path, bool shuffling)
     {
@@ -142,13 +135,6 @@ public sealed class RiseQueue : IDisposable
 
     /// <summary>Puts a copy of a song from another source wherever the song is, now and as more of its list is found.</summary>
     public void ReplaceSong(string path, string copy) => Check(RiseNative.rise_queue_replace_song(_handle, path, copy));
-
-    /// <summary>Whether nothing follows the current track, so that Smart queue may add songs.</summary>
-    public bool RunsOut(byte repeat, bool shuffling)
-    {
-        Check(RiseNative.rise_queue_runs_out(_handle, repeat, shuffling, out var runsOut));
-        return runsOut;
-    }
 
     public void Clear() => Check(RiseNative.rise_queue_clear(_handle));
 
@@ -190,13 +176,6 @@ public sealed class RiseQueue : IDisposable
     {
         Check(RiseNative.rise_queue_next_index(_handle, repeatAll, shuffling, out var has, out var index));
         return has ? checked((int)index) : -1;
-    }
-
-    /// <summary>What follows a track that finished on its own. <paramref name="repeat"/> is 0 = off, 1 = all, 2 = one.</summary>
-    public TrackEndAction TrackEndAction(byte repeat, bool shuffling, bool stopsAfter)
-    {
-        Check(RiseNative.rise_queue_track_end_action(_handle, repeat, shuffling, stopsAfter, out var action));
-        return action;
     }
 
     /// <summary>What to get ready while the current track plays.</summary>
@@ -246,7 +225,8 @@ public sealed class RiseQueue : IDisposable
         Ask("takeFromSpotify", new RiseArguments().Add("theirs", theirs, RiseJsonContext.Default.StringArray).Add("shuffling", shuffling),
             RiseJsonContext.Default.Boolean);
 
-    private unsafe T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> type)
+    /// <summary>Anything else the queue and its conductor do, by name.</summary>
+    public unsafe T? Ask<T>(string method, RiseArguments arguments, JsonTypeInfo<T> type)
     {
         fixed (byte* args = arguments.Finish())
         {

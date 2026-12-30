@@ -48,14 +48,18 @@ internal sealed record QueueSnapshotDto(ulong Revision, string[]? Files, int Ind
 /// <summary>What to get ready while a track plays, so that a skip starts at once.</summary>
 /// <param name="Next">What follows by itself, without a gap.</param>
 /// <param name="Later">The stream after the next, whose address takes a while to look up.</param>
-public sealed record QueueUpcoming(string? Next, string? Previous, string? Later);
+/// <param name="NextEngine">What plays the next.</param>
+/// <param name="IsNextStream">The next is a link, of which it may not be known what it is called.</param>
+/// <param name="WaitsForAddress">The next can only follow without a gap once its address has been looked up.</param>
+public sealed record QueueUpcoming(string? Next, string? Previous, string? Later,
+    PlaybackEngine NextEngine = PlaybackEngine.Player, bool IsNextStream = false, bool WaitsForAddress = false);
 
 internal sealed record StreamingLinkDto(string Service, string? LookupId, string? Kind, string? Id);
 
 internal sealed class SuggestConverter() : JsonStringEnumConverter<Suggest>(JsonNamingPolicy.CamelCase);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    Converters = [typeof(SuggestConverter)],
+    Converters = [typeof(SuggestConverter), typeof(CamelCaseEnum<PlaybackEngine>)],
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FormatTablesDto))]
 [JsonSerializable(typeof(MediaTagsDto))]
@@ -77,7 +81,6 @@ internal sealed class SuggestConverter() : JsonStringEnumConverter<Suggest>(Json
 [JsonSerializable(typeof(RecentItem[]))]
 [JsonSerializable(typeof(HubEntry))]
 [JsonSerializable(typeof(HubEntry[]))]
-[JsonSerializable(typeof(HubSong))]
 [JsonSerializable(typeof(HubEntriesRequestDto))]
 [JsonSerializable(typeof(HubSearchRequestDto))]
 [JsonSerializable(typeof(HubSearchSectionDto[]))]

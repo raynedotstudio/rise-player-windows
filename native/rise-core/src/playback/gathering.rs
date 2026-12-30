@@ -1,11 +1,14 @@
 //! Playing an album or playlist from a link. Its songs have to be looked up one at a time, so the
 //! first starts at once and the others join the queue as they are found, each in its place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use super::PlaybackQueue;
 use crate::text::{case_key, same_ignoring_case};
+
+/// How many songs are looked up at a time, so that the ones that play next are not kept waiting.
+pub const AT_ONCE: usize = 3;
 
 /// The list being filled.
 #[derive(Debug, Clone, Default)]
@@ -14,6 +17,8 @@ pub(super) struct Gathering {
     found: BTreeMap<usize, Arc<str>>,
     /// The queue as the last of them left it.
     left: Vec<Arc<str>>,
+    /// The places not looked up yet, in the order to do so.
+    waiting: VecDeque<usize>,
 }
 
 /// What a song that was found did to the queue.
@@ -31,18 +36,27 @@ pub enum Gathered {
 }
 
 impl PlaybackQueue {
-    /// Starts a queue with the first song of a list of `total`, which is at `place` in it. Gives
-    /// the places of the others in the order to look them up: what follows it first, so that there
-    /// soon is a next song.
-    pub fn begin_gathering(&mut self, path: &str, place: usize, total: usize) -> Vec<usize> {
+    /// Starts a queue with the first song of a list of `total`, which is at `place` in it. The
+    /// others are looked up as [`PlaybackQueue::next_to_gather`] says.
+    pub fn begin_gathering(&mut self, path: &str, place: usize, total: usize) {
         let path: Arc<str> = path.into();
         self.replaced.clear();
         self.set_files(vec![path.clone()], 0);
         self.gathering = Some(Gathering {
             found: BTreeMap::from([(place, path.clone())]),
             left: vec![path],
+            waiting: (place + 1..total).chain(0..place.min(total)).collect(),
         });
-        (place + 1..total).chain(0..place.min(total)).collect()
+    }
+
+    /// The places of the songs to look up now, none when that is done. What follows the first song
+    /// comes first, so that there soon is a next one.
+    pub fn next_to_gather(&mut self) -> Vec<usize> {
+        let Some(gathering) = &mut self.gathering else {
+            return Vec::new();
+        };
+        let waiting = &mut gathering.waiting;
+        waiting.drain(..waiting.len().min(AT_ONCE)).collect()
     }
 
     /// Adds the song at `place` in the list, or passes over it when it was not found. The current
@@ -118,7 +132,10 @@ mod tests {
     #[test]
     fn songs_join_in_their_places() {
         let mut queue = PlaybackQueue::new(1);
-        assert_eq!(queue.begin_gathering("c", 2, 5), [3, 4, 0, 1]);
+        queue.begin_gathering("c", 2, 5);
+        assert_eq!(queue.next_to_gather(), [3, 4, 0]);
+        assert_eq!(queue.next_to_gather(), [1]);
+        assert!(queue.next_to_gather().is_empty());
         assert_eq!(queue.gather(3, Some("d"), false), Gathered::Appended);
         assert_eq!(queue.gather(4, None, false), Gathered::Nothing);
         assert!(queue.step_next(false, false));
@@ -137,6 +154,7 @@ mod tests {
         assert_eq!(queue.gather(1, Some("b"), false), Gathered::Over);
         assert_eq!(queue.gather(2, Some("c"), false), Gathered::Over);
         assert_eq!(files(&queue), ["a", "mine"]);
+        assert!(queue.next_to_gather().is_empty());
     }
 
     #[test]

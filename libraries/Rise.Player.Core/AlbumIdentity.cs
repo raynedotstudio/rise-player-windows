@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using static Rise.App.Player.CoreCall;
 
 namespace Rise.App.Player;
@@ -19,14 +18,6 @@ public static class AlbumIdentity
         !string.IsNullOrWhiteSpace(title) &&
         string.Equals(albumTitle.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase) &&
         (string.IsNullOrWhiteSpace(albumArtist) || string.IsNullOrWhiteSpace(artist) || ShareAnArtist(albumArtist, artist));
-
-    /// <summary>
-    /// True when two songs are on the same album. Files in one folder may credit different artists, as a compilation's do.
-    /// </summary>
-    public static bool AreOnOneAlbum(string album, string artist, string path, string otherAlbum, string otherArtist, string otherPath) =>
-        IsAlbum(album, artist, otherAlbum, otherArtist) ||
-        (!string.IsNullOrWhiteSpace(album) && string.Equals(album.Trim(), otherAlbum.Trim(), StringComparison.OrdinalIgnoreCase) &&
-         Path.IsPathFullyQualified(path) && string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(otherPath), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// True when two artist credits have an artist in common. A song can credit several ("A, B", "A feat. B") where its

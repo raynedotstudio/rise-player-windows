@@ -22,11 +22,6 @@ public sealed record AppleMusicLink(AppleMusicLinkKind Kind, string Id, string S
 {
     public const string DefaultStorefront = "us";
 
-    /// <summary>The id the public iTunes Lookup API understands, or null when the link needs the Apple Music API.</summary>
-    public string? LookupId => Kind is AppleMusicLinkKind.Song or AppleMusicLinkKind.Album or AppleMusicLinkKind.Artist && IsNumeric(Id)
-        ? Id
-        : null;
-
     /// <summary>
     /// Reads a music.apple.com link such as <c>/us/album/name/123?i=456</c>, <c>/gb/playlist/name/pl.abc</c>,
     /// <c>/library/playlist/p.abc</c>, <c>/us/station/name/ra.123</c> or <c>/us/music-video/name/123</c>. A song inside

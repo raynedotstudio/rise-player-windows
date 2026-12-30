@@ -56,7 +56,13 @@ impl Player {
     pub fn open_item(&self, asked: Asked) -> Result<Opened, LoadError> {
         let item = item_of(&asked.path).map_err(|error| LoadError::Failed(error.to_string()))?;
         let name = display_name(&asked.path);
-        let request = request(&item, asked);
+        let request = request(
+            &item,
+            Asked {
+                quality: self.limited(asked.quality),
+                ..asked
+            },
+        );
         // Read while mpv opens the file, and kept for whoever asks for the cover next.
         let cover = self.covers().begin(&request.path);
         let mut opened = told(&item, request.path.clone(), &name, self.load(&request)?);

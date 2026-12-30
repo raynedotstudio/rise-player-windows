@@ -58,7 +58,6 @@ internal sealed record StyledText(string Text, bool IsBold, bool IsItalic, bool 
 internal sealed record FoundDto(string Title, string Artist, string Album);
 internal sealed record StreamAddressDto(string? Address, string? Problem);
 internal sealed record ArtistStartDto(string Key, StreamingArtistCatalog Start, bool HasMore);
-internal sealed record SeedDto(string Path, string Title, string Artist);
 internal sealed record TransportLayoutDto(string[] Left, string[] Center, string[] Right, string[] Overflow, string Text);
 
 // Every record that crosses. This is apart from the contexts that write files, whose names must never change.
@@ -72,8 +71,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ApplePicture>),
         typeof(NamedConverter<AppleMusicLinkKind>),
         typeof(NamedConverter<DeezerItemKind>),
-        typeof(NamedConverter<DiscKind>),
         typeof(NamedConverter<ExploreTab>),
+        typeof(NamedConverter<ExtensionActionKind>),
         typeof(NamedConverter<ExtensionRemoval>),
         typeof(NamedConverter<ExtensionRuntime>),
         typeof(NamedConverter<SearchCategory>),
@@ -84,7 +83,15 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<SoloistStatus>),
         typeof(NamedConverter<SphereLayout>),
         typeof(NamedConverter<OpenRefusal>),
+        typeof(NamedConverter<AfterEnd>),
+        typeof(NamedConverter<AfterFailure>),
+        typeof(NamedConverter<SentAction>),
+        typeof(NamedConverter<OpenLookUp>),
+        typeof(NamedConverter<PlaybackEngine>),
         typeof(NamedConverter<PreviousAction>),
+        typeof(NamedConverter<QueueMoved>),
+        typeof(NamedConverter<Rise.Library.LibraryHubKind>),
+        typeof(NamedConverter<RenewedPart>),
         typeof(NamedConverter<RequestPriority>),
         typeof(NamedConverter<RiseMediaKind>),
         typeof(NamedConverter<StreamFailureKind>),
@@ -131,10 +138,33 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ChapterItem[]))]
 [JsonSerializable(typeof(ChapterPlace))]
 [JsonSerializable(typeof(PreviousAction))]
+[JsonSerializable(typeof(AfterEnd))]
+[JsonSerializable(typeof(AfterFailure))]
+[JsonSerializable(typeof(AfterSent))]
+[JsonSerializable(typeof(SentPath))]
+[JsonSerializable(typeof(MissedSettings))]
+[JsonSerializable(typeof(LoadingEnd))]
+[JsonSerializable(typeof(NamedSong))]
+[JsonSerializable(typeof(NamedSong[]))]
+[JsonSerializable(typeof(PlacedSong))]
+[JsonSerializable(typeof(ExpandedLinks))]
+[JsonSerializable(typeof(OpenStart))]
+[JsonSerializable(typeof(PlaybackEngine))]
+[JsonSerializable(typeof(PlaybackNow))]
+[JsonSerializable(typeof(PlaybackTick))]
+[JsonSerializable(typeof(QueueMove))]
+[JsonSerializable(typeof(QueueMoved))]
 [JsonSerializable(typeof(ConcertDetails))]
 [JsonSerializable(typeof(UpcomingConcert[]))]
 [JsonSerializable(typeof(LocalConcert[]))]
-[JsonSerializable(typeof(ConcertShelf[]))]
+[JsonSerializable(typeof(ConcertsPage))]
+[JsonSerializable(typeof(ImportedPlugins))]
+[JsonSerializable(typeof(RenewedPart[]))]
+[JsonSerializable(typeof(StreamingMenu))]
+[JsonSerializable(typeof(StreamingItemKind))]
+[JsonSerializable(typeof(StreamingHomeItem))]
+[JsonSerializable(typeof(QueueWindow))]
+[JsonSerializable(typeof(AlbumSong[]))]
 [JsonSerializable(typeof(DeezerItemKind))]
 [JsonSerializable(typeof(DirectStream))]
 [JsonSerializable(typeof(DiscAddress))]
@@ -142,7 +172,8 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ExploreTab[]))]
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionListing>))]
 [JsonSerializable(typeof(ExtensionAnswer<ExtensionListing[]>))]
-[JsonSerializable(typeof(ExtensionAnswer<ExtensionRemoval>))]
+[JsonSerializable(typeof(ExtensionAction))]
+[JsonSerializable(typeof(ExtensionAnswer<RemovedExtension>))]
 [JsonSerializable(typeof(ExtensionAnswer<PreparedExtension>))]
 [JsonSerializable(typeof(ExtensionAnswer<string>))]
 [JsonSerializable(typeof(ExtensionHostDto))]
@@ -159,7 +190,6 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(OpenRefusal?))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedAlbum>))]
 [JsonSerializable(typeof(IReadOnlyList<OwnedSong>))]
-[JsonSerializable(typeof(OpticalDrive[]))]
 [JsonSerializable(typeof(PageColours))]
 [JsonSerializable(typeof(PixelArea))]
 [JsonSerializable(typeof(PlacementDto))]
@@ -167,18 +197,25 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ReleaseDto[]))]
 [JsonSerializable(typeof(RemoteTrackInfo))]
 [JsonSerializable(typeof(RequestPriority))]
+[JsonSerializable(typeof(SongDetails))]
 [JsonSerializable(typeof(TintTone))]
 [JsonSerializable(typeof(SavedPlaylist))]
 [JsonSerializable(typeof(SavedPlaylist[]))]
 [JsonSerializable(typeof(NewPlaylist))]
 [JsonSerializable(typeof(PlaylistSong[]))]
+[JsonSerializable(typeof(long[]))]
 [JsonSerializable(typeof(LikedSongs))]
 [JsonSerializable(typeof(StreamingProvider[]))]
 [JsonSerializable(typeof(StreamingLibraryStatus[]))]
 [JsonSerializable(typeof(CreatedPlaylist))]
 [JsonSerializable(typeof(PlaylistSummary[]))]
 [JsonSerializable(typeof(SearchCategory))]
-[JsonSerializable(typeof(SeedDto))]
+[JsonSerializable(typeof(SearchCategory[]))]
+[JsonSerializable(typeof(SearchQuestion))]
+[JsonSerializable(typeof(SearchStep))]
+[JsonSerializable(typeof(SearchMatches[]))]
+[JsonSerializable(typeof(SearchSectionPlan[]))]
+[JsonSerializable(typeof(InsertedDiscs))]
 [JsonSerializable(typeof(IReadOnlyList<SettingsSearchEntry>))]
 [JsonSerializable(typeof(SongGroupDto[]))]
 [JsonSerializable(typeof(PlayerEventDto))]

@@ -15,8 +15,7 @@ internal static class AudioCdService
 
     internal static async Task<AudioCdDisc> LoadAsync(string driveName, bool enrichOnline = true, CancellationToken cancellationToken = default)
     {
-        var device = DiscHelper.NormalizeDriveName(driveName);
-        if (device.Length == 0) throw new InvalidOperationException("Invalid optical drive name.");
+        var device = DiscAddress.DriveName(driveName) ?? throw new InvalidOperationException("Invalid optical drive name.");
 
         var local = await Task.Run(() => CdContents.Read(device), cancellationToken);
         if (local.Tracks.Count == 0) throw new InvalidOperationException(Strings.Get("Cd_NoAudioTracks.Text"));

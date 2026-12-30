@@ -12,17 +12,23 @@ use std::path::Path;
 
 use rise_core::colour::{self, Colour};
 use rise_core::imaging::BgraImage;
+use rise_core::library::service::new_folders;
 use rise_core::lyrics::{self, Sheet};
 use rise_core::media::{details, formats, source, spherical};
+use rise_core::playback::conductor::Engine;
 use rise_core::playback::{
-    chapters, edits, equaliser, filters, opening, options, plugins, sphere, transport, upcoming,
+    chapters, edits, equaliser, opening, options, plugins, sphere, transport,
 };
-use rise_core::settings::{search, sidebar, spec, subtitles};
+use rise_core::settings::{changed, search, sidebar, spec};
 use rise_core::streaming::apple::{itunes, link};
-use rise_core::streaming::client::Tab;
-use rise_core::streaming::{albums, covers, deezer, discography, item_ref, quality};
+use rise_core::streaming::client::{is_fresh, service_to_show, Tab};
+use rise_core::streaming::{
+    albums, cards, covers, deezer, discography, item_ref, quality, search_page,
+};
 use rise_core::transport::TransportLayout;
-use rise_core::{cd_metadata, cd_rip, devices, files, text, visualiser, CoreError, CoreResult};
+use rise_core::{
+    cd_metadata, cd_rip, devices, files, pictures, text, visualiser, CoreError, CoreResult,
+};
 use rise_system::devices as connected;
 use rise_system::devices::apple::{self, documents};
 use rise_system::devices::files as portable;
@@ -181,6 +187,18 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
 
         // Any service.
         "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?)),
+        "streaming.serviceToShow" => json_buffer(&service_to_show(
+            a.get("shown")?,
+            &a.get::<Vec<_>>("signedIn")?,
+        )),
+        // How long ago a page was read, in `ageMs`; null when it was not.
+        "streaming.isFresh" => json_buffer(&is_fresh(a.get("ageMs")?)),
+        "streaming.plays" => json_buffer(&cards::plays(&a.get("item")?)),
+        "streaming.menu" => json_buffer(&if a.get("isRow")? {
+            cards::row_menu(a.get("kind")?)
+        } else {
+            cards::menu(a.get("kind")?, a.get("provider")?)
+        }),
         "streaming.coverOfSize" => json_buffer(&covers::of_size(a.text("url")?, a.get("pixels")?)),
         "streaming.parseItemRef" => json_buffer(&item_ref::parse(a.text("pathOrUrl")?)),
         "deezer.searchPage" => json_buffer(&deezer::search_page(a.text("query")?)),
@@ -215,6 +233,15 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             &a.get::<Vec<_>>("albums")?,
         )),
 
+        "search.sections" => json_buffer(&search_page::sections(
+            a.get("filter")?,
+            &a.get::<Vec<_>>("library")?,
+            &a.get::<Vec<_>>("online")?,
+        )),
+        "library.newFolders" => {
+            json_buffer(&new_folders(&a.get::<Vec<_>>("known")?, a.get("picked")?))
+        }
+
         // The queue: each takes the playing `order` and the `current` position.
         "queue.playNext" => json_buffer(&edits::play_next(&order(a)?, current(a)?, &picked(a)?)),
         "queue.playLast" => json_buffer(&edits::play_last(&order(a)?, current(a)?, &picked(a)?)),
@@ -236,7 +263,23 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "queue.removeDuplicates" => json_buffer(&edits::remove_duplicates(
             &order(a)?,
             current(a)?,
-            &a.get::<Vec<_>>("keys")?,
+            &a.get::<Vec<_>>("songs")?,
+        )),
+        // `names` or `lengths` has the one at each place in `order`.
+        "queue.restOfAlbum" => json_buffer(&edits::rest_of_album(
+            &a.get::<Vec<_>>("songs")?,
+            current(a)?,
+        )),
+        "queue.window" => json_buffer(&edits::window(a.get("songs")?, a.get("picked")?)),
+        "queue.sortByName" => json_buffer(&edits::sort_by_name(
+            &order(a)?,
+            current(a)?,
+            &a.get::<Vec<_>>("names")?,
+        )),
+        "queue.sortByLength" => json_buffer(&edits::sort_by_length(
+            &order(a)?,
+            current(a)?,
+            &a.get::<Vec<_>>("lengths")?,
         )),
         "queue.reverseUpNext" => json_buffer(&edits::reverse_up_next(&order(a)?, current(a)?)),
         "queue.mixUpNext" => {
@@ -267,7 +310,6 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("width")?,
         )),
         "sphere.widen" => json_buffer(&a.get::<sphere::View>("view")?.widened(a.get("degrees")?)),
-        "sphere.shaderOptions" => json_buffer(&a.get::<sphere::View>("view")?.shader_options()),
 
         // What opening something does, and why a song cannot start.
         "playback.open" => json_buffer(&opening::plan(
@@ -275,13 +317,13 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("isStreamingOn")?,
             a.get("wantsFolder")?,
         )),
+        "playback.engine" => json_buffer(&Engine::of(a.text("path")?)),
         "playback.obstacle" => json_buffer(&opening::obstacle(
             a.text("path")?,
             a.get("isStreamingOn")?,
             a.get("hasYtDlp")?,
         )),
         "playback.item" => json_buffer(&opening::item_of(a.text("path")?)?),
-        "playback.tries" => json_buffer(&upcoming::tries(a.get("asked")?, a.get("total")?)),
         "playback.options" => json_buffer(&options::options(&a.get("choices")?)),
         "playback.lineLimit" => json_buffer(&quality::line_limit(
             a.text("quality")?,
@@ -309,33 +351,34 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("restartsFirst")?,
             a.get("position")?,
         )),
+        "playback.speeds" => json_buffer(&transport::SPEEDS),
+        "playback.nextSpeed" => {
+            json_buffer(&transport::next_speed(a.get("speed")?, a.get("faster")?))
+        }
         "playback.seekTarget" => {
             json_buffer(&transport::seek_target(a.get("to")?, a.get("duration")?))
-        }
-        "playback.videoFilters" => {
-            let adjustments: Vec<(String, f64)> = a
-                .get::<Map<String, Value>>("adjustments")?
-                .into_iter()
-                .map(|(name, value)| (name, value.as_f64().unwrap_or(0.0)))
-                .collect();
-            json_buffer(&filters::video_filters(&adjustments, a.get("deinterlace")?))
         }
 
         // The computer's own folders for music and videos: those it has.
         "system.mediaFolders" => json_buffer(&rise_system::folders::media()),
         // Moves files to the recycle bin, and gives those that could not go there.
         "system.moveToBin" => json_buffer(&rise_system::bin::take(&a.get::<Vec<_>>("paths")?)),
+        "system.delete" => {
+            rise_system::bin::delete(&a.get::<Vec<_>>("paths")?)?;
+            json_buffer(&())
+        }
         // Settings and the rest.
+        // What to do again after the settings under `keys` went back to their defaults.
+        "settings.renewed" => json_buffer(&changed::renewed(
+            &a.get::<Vec<_>>("keys")?,
+            a.get("hasSound")?,
+        )),
         "settings.search" => json_buffer(&search::find(
             a.text("query")?,
             &a.get::<Vec<_>>("entries")?,
             a.get("limit")?,
         )),
         "settings.languagesFor" => json_buffer(&spec::default_languages(a.text("region")?)),
-        "settings.subtitleProperties" => {
-            let style: subtitles::Style = a.get("style")?;
-            json_buffer(&style.mpv_properties())
-        }
         // What a setting can be: `default`, `min`, `max`, `step` and `choices`.
         "settings.rule" => json_buffer(&spec::rule_for(a.text("key")?)),
         "settings.fit" => json_buffer(&spec::fitted(a.text("key")?, &a.get("value")?)),
@@ -362,10 +405,11 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         }
         // The audio CD in a drive, as `{discId, text, tracks}`.
         "cd.read" => json_buffer(&rise_system::cd::read(a.text("device")?)?),
-        "cd.drives" => json_buffer(&rise_system::cd::drives()),
         // The address that plays the video disc in a folder. `null` when there is none.
         "cd.inFolder" => json_buffer(&rise_system::cd::video_address(Path::new(a.text("path")?))),
-        "cd.discIn" => json_buffer(&rise_system::cd::disc_in(a.text("drive")?)),
+        // The discs that can be played, and what the app was started with. Both can wait for a drive.
+        "cd.inserted" => json_buffer(&rise_system::cd::inserted()),
+        "cd.openedWith" => json_buffer(&rise_system::cd::opened_with(a.text("argument")?)),
         // Where libmpv is, for what is not given it: looping videos, except on Windows.
         "mpv.useLibrary" => {
             rise_mpv::use_library(Path::new(a.text("path")?));
@@ -450,6 +494,11 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             let pixels: Vec<u8> = a.get("pixels")?;
             let picture = BgraImage::new(&pixels, a.get("width")?, a.get("height")?);
             json_buffer(&picture.map(|p| visualiser::palette::of_picture(&p)))
+        }
+
+        // A small PNG of a cover, for an extension to find colours in. The cover is the body.
+        "visualiser.coverSample" => {
+            json_buffer(&pictures::sample(body, 16).map(|small| text::encode_base64(&small)))
         }
 
         // Portable devices. A `path` is where an iPod's drive is.
@@ -553,7 +602,10 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             a.get("most")?,
         )),
         "files.plugins" => json_buffer(&plugins::plugins_in(Path::new(a.text("folder")?))),
-        "files.isPlugin" => json_buffer(&plugins::is_plugin(Path::new(a.text("path")?))),
+        "files.importPlugins" => json_buffer(&plugins::import(
+            &a.get::<Vec<_>>("files")?,
+            Path::new(a.text("folder")?),
+        )?),
 
         _ if method.starts_with("desktop.") => desktop::call(method, args, body),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),

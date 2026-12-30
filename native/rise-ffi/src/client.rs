@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use rise_core::extensions::store::Store;
 use rise_core::lyrics::services::Service;
-use rise_core::playback::taste::Taste;
 use rise_core::streaming::apple::link::{is_library_id, queue_path};
 use rise_core::streaming::client::{
     ChannelOrder, Client, DirectOrder, Failure, HomeTitles, LyricsQuestion, Order, PlayerEvent,
@@ -32,6 +31,7 @@ use crate::abi::{
     FfiResult, RiseBuffer, RiseStatus,
 };
 use crate::call::Args;
+use crate::hub::RiseHubCatalog;
 use crate::system;
 use crate::system::{Browser, Direct, DirectTell, Happened, Soloist, SoloistHappened};
 
@@ -630,7 +630,31 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "libraryCover" => return json_buffer(&client.library_cover(a.text("path")?)),
         // What songs without a file are called, by path.
         "setTrackDetails" => client.set_track_details(a.text("path")?, a.get("details")?),
+        // A page that searches the catalogue as the listener types.
+        "searchPage.open" => return json_buffer(&client.open_search_page()),
+        "searchPage.close" => client.close_search_page(a.get("page")?),
+        "searchPage.look" => {
+            let (query, provider, filter) =
+                (a.text("query")?, a.get("provider")?, a.get("filter")?);
+            return json_buffer(
+                &client.with_search_page(a.get("page")?, |page| page.look(query, provider, filter)),
+            );
+        }
+        "searchPage.answered" => {
+            let (question, kinds) = (a.get("question")?, a.get("kinds")?);
+            return json_buffer(
+                &client.with_search_page(a.get("page")?, |page| page.answered(&question, kinds)),
+            );
+        }
+        "noteStationSong" => {
+            return json_buffer(&client.note_station_song(a.text("path")?, a.get("song")?));
+        }
         "trackDetails" => return json_buffer(&client.track_details(a.text("path")?)),
+        // What to show of an item, without waiting. `readSong` reads its file, so not on the thread that draws.
+        "song" => return json_buffer(&client.song(a.text("path")?)),
+        "readSong" => return json_buffer(&client.read_song(a.text("path")?)),
+        "forgetSong" => client.forget_song(a.text("path")?),
+        "openingDetails" => return json_buffer(&client.opening_details(a.text("path")?)),
         // The services' own players, each in a web view of the shell's. What they play is told by
         // `rise_client_player_state`.
         "player.attach" => client.attach_player(a.get("provider")?, a.get("isAttached")?),
@@ -660,6 +684,8 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "spotify.devices" => return json_buffer(&client.spotify_devices()),
         // Of the other device that plays, from 0 to 100.
         "spotify.setVolume" => client.set_spotify_volume(a.get("volume")?),
+        // Its volume afterwards, or null.
+        "spotify.toggleMute" => return json_buffer(&client.toggle_spotify_mute()),
         // What the app has after the song that plays, for Spotify's other apps to show too.
         "spotify.setQueue" => client.set_spotify_queue(a.get("songs")?),
         "soloist.status" => return json_buffer(&client.soloist_status()),
@@ -671,6 +697,12 @@ fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "readyArtwork" => {
             let picture = client.ready_artwork(a.text("path")?);
             let picture = picture.map_or_else(Vec::new, Arc::unwrap_or_clone);
+            return Ok(RiseBuffer::from_vec(picture));
+        }
+        // As above, by the `cover` of a song.
+        "songCover" => {
+            let picture = client.song_cover(a.text("cover")?);
+            let picture = picture.map_or_else(Vec::new, |it| it.to_vec());
             return Ok(RiseBuffer::from_vec(picture));
         }
         _ => return Err(FfiError::invalid(format!("unknown method `{method}`"))),
@@ -703,6 +735,40 @@ pub unsafe extern "C" fn rise_client_start(
         };
         let question = Question { client, id };
         question.start(method, &args)
+    })
+}
+
+/// Finds songs for Smart queue to add, as another question like those of `rise_client_start`. Its
+/// answer is a JSON array of paths. `args` is a JSON object: `playing` (`{path, title, artist}`),
+/// `queued` (an array of the same), `taste` (from the settings) and `isOnline` (whether to ask the
+/// services). `library` may be null, and may be closed before the question is over.
+///
+/// # Safety
+/// `client` must be a live handle, `library` null or a live handle, and `args` a valid string
+/// argument.
+#[no_mangle]
+pub unsafe extern "C" fn rise_client_more_songs(
+    client: *const RiseClient,
+    id: u64,
+    library: *const RiseHubCatalog,
+    args: *const c_char,
+) -> RiseStatus {
+    guard(|| {
+        // SAFETY: caller contract.
+        let (client, library, a) = unsafe {
+            (
+                handle_arg(client, "client")?,
+                library.as_ref().map(|library| Arc::clone(&library.0)),
+                Args(json_arg(args, "args")?),
+            )
+        };
+        let c = Arc::clone(&client.client);
+        let (playing, queued) = (a.get("playing")?, a.get("queued")?);
+        let (taste, is_online) = (a.get("taste")?, a.get("isOnline")?);
+        Question { client, id }.run(async move {
+            c.more_songs(library, playing, queued, taste, is_online)
+                .await
+        })
     })
 }
 
@@ -852,12 +918,6 @@ impl Question<'_> {
                 let kind = a.get("kind")?;
                 self.run(async move { c.deezer_page(kind, &title, &artist).await })
             }
-            "recommend" => {
-                let (seed, exclude) = (a.get("seed")?, a.get("exclude")?);
-                let (taste, count) = (a.get::<Taste>("taste")?, a.get("count")?);
-                self.run(async move { c.recommend(&seed, &exclude, &taste, count).await })
-            }
-
             "discRelease" => {
                 let (id, count) = (text("discId")?, a.get("trackCount")?);
                 self.run(async move { c.disc_release(&id, count).await })
@@ -914,6 +974,22 @@ impl Question<'_> {
                 let track = a.get("track")?;
                 self.run(async move { c.playable(track).await })
             }
+            // The place and path of the song to start `tracks` with, which is the one `asked` for
+            // when that plays.
+            "firstPlayable" => {
+                let (tracks, asked) = (a.get("tracks")?, a.get("asked")?);
+                self.run(async move { c.first_playable(tracks, asked).await })
+            }
+            // The path of each of `tracks`, or null.
+            "playables" => {
+                let tracks = a.get("tracks")?;
+                self.run(async move { c.playables(tracks).await })
+            }
+            // `paths` with the songs behind the links among them, and what was left out.
+            "expand" => {
+                let paths = a.get("paths")?;
+                self.run(async move { c.expand(paths).await })
+            }
             "fallback" => {
                 let path = text("path")?;
                 self.run(async move { c.fallback(&path, c.known_song(&path)).await })
@@ -925,6 +1001,11 @@ impl Question<'_> {
             "openStream" => {
                 let url = text("url")?;
                 self.run(async move { c.open_stream(&url).await })
+            }
+            // Looks up what a stream will need, so that it starts at once when its turn comes.
+            "prepareStream" => {
+                let url = text("url")?;
+                self.run(async move { c.prepare_stream(&url).await })
             }
             "streamInfo" => {
                 let url = text("url")?;
@@ -1072,9 +1153,16 @@ impl Question<'_> {
                 let country = text("country")?;
                 self.run(async move { c.concert_country(&country).await })
             }
-            "nearbyConcerts" => {
-                let (place, country) = (text("place")?, text("country")?);
-                self.run(async move { c.nearby_concerts(&place, &country).await })
+            "concertsPage" => {
+                let (place, city) = (
+                    a.get::<Option<String>>("place")?,
+                    a.get::<Option<String>>("city")?,
+                );
+                let (country, titles) = (text("country")?, a.get::<HomeTitles>("titles")?);
+                self.try_run(async move {
+                    c.concerts_page(place.as_deref(), city.as_deref(), &country, &titles)
+                        .await
+                })
             }
             "artistNearbyConcerts" => {
                 let (name, id) = (text("name")?, a.get("id")?);

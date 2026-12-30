@@ -41,6 +41,70 @@ fn song() -> Track {
     }
 }
 
+#[test]
+fn a_broadcast_without_a_name_shows_as_its_station() {
+    let (stage, _) = with_yt_dlp(hits);
+    let named = |title: &str, artist: &str, url: &str| TrackDetails {
+        title: title.into(),
+        artist: artist.into(),
+        artwork_url: Some(url.into()),
+        ..TrackDetails::default()
+    };
+    let (station, path) = (
+        named("Radio", "Host", "https://p/radio"),
+        "applemusic://station/1",
+    );
+    stage.client.set_track_details(path, station.clone());
+    let nameless = named(" ", "", "");
+    assert_eq!(stage.client.note_station_song(path, nameless), station);
+    let song = named("Song", "Band", "https://p/song");
+    assert_eq!(stage.client.note_station_song(path, song.clone()), song);
+    assert_eq!(stage.client.track_details(path), Some(song));
+}
+
+#[test]
+fn an_item_is_named_before_it_is_played() {
+    let (stage, _) = with_yt_dlp(hits);
+    let client = &stage.client;
+    let linked = client.song(SONG_LINK);
+    assert!(!linked.title.is_empty() && !linked.needs_reading);
+    let noted = TrackDetails {
+        title: "Song".into(),
+        artwork_url: Some("https://p/cover".into()),
+        ..TrackDetails::default()
+    };
+    client.set_track_details(SONG_LINK, noted);
+    let opening = client.opening_details(SONG_LINK).expect("details");
+    assert_eq!(opening.song, client.song(SONG_LINK));
+    assert_eq!(opening.song.title, "Song");
+    assert!(opening.is_stream && !opening.is_video);
+    let video = client.opening_details("https://www.youtube.com/watch?v=AAAAAAAAAAA");
+    assert!(video.is_some_and(|it| it.is_video));
+    assert!(client.opening_details("cdda://1").is_none());
+    assert!(!client.song("cdda://1").needs_reading);
+
+    let film = client.opening_details("C:/Films/Film.mkv").expect("film");
+    assert_eq!(
+        (film.song.title.as_str(), film.is_video),
+        ("Film.mkv", true)
+    );
+
+    // A file is only shown while it opens when it was read before.
+    let file = std::env::temp_dir().join(format!("rise named {}.mp3", std::process::id()));
+    fs::write(&file, b"no tags").expect("file");
+    let path = file.to_string_lossy().into_owned();
+    assert!(client.song(&path).needs_reading);
+    assert_eq!(client.opening_details(&path), None);
+    let read = client.read_song(&path);
+    assert!(read.title.starts_with("rise named"));
+    assert_eq!(client.song(&path), read);
+    let opening = client.opening_details(&path).expect("read before");
+    assert!(!opening.is_video && !opening.is_stream);
+    client.forget_song(&path);
+    assert!(client.song(&path).needs_reading);
+    let _ = fs::remove_file(&file);
+}
+
 const HIT: &str = r#"{"id":"AAAAAAAAAAA","title":"Song","duration":200,"channel":"Band"}"#;
 const SONG_LINK: &str = "https://music.youtube.com/watch?v=AAAAAAAAAAA";
 
@@ -88,6 +152,41 @@ fn a_song_plays_from_the_best_place_there_is() {
     track.library_path = Some("C:/own.flac".into());
     let path = run!(stage, |client| client.playable(track));
     assert_eq!(path.as_deref(), Some("C:/own.flac"));
+}
+
+#[test]
+fn a_list_starts_with_the_first_song_that_plays() {
+    let stage = Stage::new();
+    let clip = Track {
+        is_video: true,
+        ..song()
+    };
+    let own = Track {
+        library_path: Some("C:/own.flac".into()),
+        ..song()
+    };
+    let nothing = Track::default();
+    let list = vec![clip.clone(), nothing.clone(), own.clone()];
+    let first = run!(stage, |client| client.first_playable(list, 1)).expect("a song");
+    assert_eq!(
+        (first.place, first.path.as_str()),
+        (0, "https://p/clip.m4a")
+    );
+    let noted = stage.client.track_details(&first.path).expect("details");
+    assert!(noted.is_video_preview);
+    assert_eq!((noted.title.as_str(), noted.duration), ("Song", 200_000));
+
+    let list = vec![nothing.clone(), own, clip];
+    let paths = run!(stage, |client| client.playables(list));
+    let expected = [None, Some("C:/own.flac"), Some("https://p/clip.m4a")];
+    assert_eq!(
+        paths.iter().map(Option::as_deref).collect::<Vec<_>>(),
+        expected
+    );
+    // The library knows its own songs.
+    assert_eq!(stage.client.track_details("C:/own.flac"), None);
+    let none = run!(stage, |client| client.first_playable(vec![nothing], 0));
+    assert_eq!(none, None);
 }
 
 #[test]

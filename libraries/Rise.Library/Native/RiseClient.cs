@@ -144,13 +144,29 @@ public sealed class RiseClient : IDisposable
     /// <exception cref="UnauthorizedAccessException">The service no longer accepts the sign-in.</exception>
     /// <exception cref="InvalidOperationException">The service answered with something that cannot be read.</exception>
     public Task<T?> AskAsync<T>(string method, RiseArguments? arguments, JsonTypeInfo<T> type, CancellationToken cancellationToken = default) =>
-        AskAsync(method, arguments, json => JsonSerializer.Deserialize(json, type), cancellationToken);
+        AskAsync(id => Start(id, method, arguments), json => JsonSerializer.Deserialize(json, type), cancellationToken);
 
     /// <summary>As <see cref="AskAsync{T}(string, RiseArguments?, JsonTypeInfo{T}, CancellationToken)"/>, for a method that answers with the bytes of something.</summary>
     public async Task<byte[]> AskForBytesAsync(string method, RiseArguments? arguments, CancellationToken cancellationToken = default) =>
-        (await AskAsync(method, arguments, bytes => bytes.ToArray(), cancellationToken).ConfigureAwait(false))!;
+        (await AskAsync(id => Start(id, method, arguments), bytes => bytes.ToArray(), cancellationToken).ConfigureAwait(false))!;
 
-    private async Task<T?> AskAsync<T>(string method, RiseArguments? arguments, ReadAnswer<T> read, CancellationToken cancellationToken)
+    /// <summary>
+    /// Finds songs for Smart queue to add, by path, with the arguments that <c>rise_client_more_songs</c> has.
+    /// </summary>
+    /// <param name="library">Where to look when no service has any; null when it cannot be read.</param>
+    public async Task<string[]> MoreSongsAsync(RiseHubCatalog? library, RiseArguments arguments, CancellationToken cancellationToken = default) =>
+        await AskAsync(id => StartMoreSongs(id, library, arguments), json => JsonSerializer.Deserialize(json, RiseJsonContext.Default.StringArray), cancellationToken)
+            .ConfigureAwait(false) ?? [];
+
+    private unsafe void StartMoreSongs(ulong id, RiseHubCatalog? library, RiseArguments arguments)
+    {
+        fixed (byte* args = arguments.Finish())
+            Check(library is null
+                ? RiseNative.rise_client_more_songs(client, id, 0, args)
+                : RiseNative.rise_client_more_songs(client, id, library.Owned, args));
+    }
+
+    private async Task<T?> AskAsync<T>(Action<ulong> start, ReadAnswer<T> read, CancellationToken cancellationToken)
     {
         var id = Interlocked.Increment(ref lastQuestion);
         var question = new Question<T>(read);
@@ -158,7 +174,7 @@ public sealed class RiseClient : IDisposable
         try
         {
             // Off the calling thread: starting can read a file, and does everything up to the first request.
-            await Task.Run(() => Start(id, method, arguments), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => start(id), cancellationToken).ConfigureAwait(false);
             using var cancelling = cancellationToken.UnsafeRegister(_ => Cancel(id, cancellationToken), null);
             return await question.Answer.ConfigureAwait(false);
         }
