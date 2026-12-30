@@ -1,7 +1,7 @@
 {
   "id": "risems-ex-device-support",
   "name": "Device Support",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "apiVersion": 3,
   "entry": "risems_ex_device_support.dll",
   "glyph": "E88E"

@@ -20,6 +20,7 @@ internal static class MemoryTrimmer
     private static readonly Timer Timer = new(_ => Trim());
     private static readonly Timer AwayTimer = new(_ => TrimWhenAway());
     private static int isWanted;
+    private static int isWantedAgain;
     private static int owesFullTrim;
     private static long wantedAt;
     private static int pass;
@@ -27,8 +28,12 @@ internal static class MemoryTrimmer
     /// <summary>Collects once the listener has paused. Safe to call often, from any thread.</summary>
     internal static void TrimSoon()
     {
-        if (!PerformancePlan.Current.TrimsMemory) return;
-        if (Interlocked.Exchange(ref isWanted, 1) != 0) return;
+        if (Interlocked.Exchange(ref isWanted, 1) != 0)
+        {
+            // What is let go of from now on may come too late for the passes already made.
+            Volatile.Write(ref isWantedAgain, 1);
+            return;
+        }
         Volatile.Write(ref wantedAt, Environment.TickCount64);
         Volatile.Write(ref pass, 0);
         Timer.Change(QuietTime, Timeout.InfiniteTimeSpan);
@@ -46,6 +51,7 @@ internal static class MemoryTrimmer
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         // In the background. The heap is a few megabytes, so it takes a few milliseconds, and .NET itself would not think it
         // worth it: it does not know how much the small objects hold on to.
+        if (Volatile.Read(ref pass) == 0) Volatile.Write(ref isWantedAgain, 0);
         if (Interlocked.Increment(ref pass) < Passes)
         {
             GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
@@ -66,6 +72,7 @@ internal static class MemoryTrimmer
             TrimFully();
         }
         PerfLog.Measure("memory trim", started);
+        if (Interlocked.Exchange(ref isWantedAgain, 0) != 0) TrimSoon();
     }
 
     /// <summary>Call when another app comes to the front. Does what was put off so as not to be felt.</summary>
@@ -85,7 +92,7 @@ internal static class MemoryTrimmer
         // Large pictures leave gaps between them that .NET otherwise keeps.
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         GiveBackHeaps();
-        GiveBackPages();
+        if (PerformancePlan.Current.OffersPages) GiveBackPages();
     }
 
     // The mouse and keyboard may be busy in another app, which this one does not slow down.
@@ -103,7 +110,8 @@ internal static class MemoryTrimmer
     }
 
     // Most of what the app has read and written so far is not needed again: what starting up used, and pages now closed.
-    // Windows only takes it back when it runs short, so it is offered. What is still in use comes straight back.
+    // Windows only takes it back when it runs short, so it is offered. What is still in use comes straight back, which takes
+    // a moment.
     private static void GiveBackPages() => SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
 
     [DllImport("kernel32.dll", ExactSpelling = true)]

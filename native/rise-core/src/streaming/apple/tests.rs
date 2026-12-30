@@ -613,6 +613,98 @@ fn a_concert_says_when_and_where_it_is() {
     assert_eq!(concert.subtitle, "Fri 21 May\nCeltic Park");
 }
 
+#[test]
+fn a_concert_page_is_read_whole() {
+    let html = r#"<html><script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+  {"itemKind":"concertDetailHeaderLockup","items":[{"titleLink":{"title":"Oasis","segue":{"destination":{"contentDescriptor":{"kind":"artist","identifiers":{"storeAdamID":"512633"}}}}},
+    "artwork":{"dictionary":{"url":"https://a.example/{w}x{h}{c}.{f}"}}}]},
+  {"itemKind":"concertDetailButtonSection","items":[{
+    "leadingButton":{"link":{"segue":{"$kind":"openExternalURLAction","url":"https://tickets.example/1"}}},
+    "trailingButton":{"link":{"segue":{"$kind":"playAction","items":[{"contentDescriptor":{"url":"https://music.apple.com/gb/station/oasis/ra.a-512633"}}]}}}}]},
+  {"itemKind":"concertDetailList","items":[{"attributedFooterText":"Powered by Someone","items":[
+    {"title":"21 May 2027","subtitle":"19:00","segue":{"$kind":"addToCalendarAction","startDate":"2027-05-21T18:00:00Z","endDate":"2027-05-21T22:00:00Z","eventName":"Oasis @ Celtic Park","address":"18 Kerrydale Street"}},
+    {"title":"Celtic Park","subtitle":"Glasgow","segue":{"$kind":"openExternalURLAction","url":"https://maps.example/1"}}]}]},
+  {"itemKind":"calendarEventLockup","items":[{"title":"Glasgow","subtitle":"Celtic Park, Sun","artwork":{"date":"2027-05-23T18:00:00Z","timeZone":"Europe/London"},"contentDescriptor":{"kind":"concert","identifiers":{"storeAdamID":"ce.2"},"url":"https://music.apple.com/gb/concerts/ce.2"}}]}
+]}}]}</script></html>"#;
+    let concert = super::concert::parse_concert(html.as_bytes()).expect("a concert");
+    assert_eq!(concert.artist, "Oasis");
+    assert_eq!(concert.artist_id.as_deref(), Some("512633"));
+    assert_eq!(
+        concert.artwork_url.as_deref(),
+        Some("https://a.example/600x600cc.jpg")
+    );
+    assert_eq!(concert.tickets[0].url, "https://tickets.example/1");
+    assert!(concert.station_url.is_some());
+    assert_eq!((&*concert.date, &*concert.time), ("21 May 2027", "19:00"));
+    assert_eq!(
+        (&*concert.venue, &*concert.city),
+        ("Celtic Park", "Glasgow")
+    );
+    assert_eq!(concert.map_url.as_deref(), Some("https://maps.example/1"));
+    assert_eq!(concert.credit, "Powered by Someone");
+    assert_eq!(concert.upcoming[0].id, "ce.2");
+    assert_eq!(
+        concert.upcoming[0].time_zone.as_deref(),
+        Some("Europe/London")
+    );
+    assert_eq!(
+        super::concert::parse_artist_concerts(html.as_bytes()),
+        concert.upcoming
+    );
+    assert_eq!(super::concert::parse_concert(b"<html></html>"), None);
+}
+
+#[test]
+fn every_shop_that_sells_tickets_is_read() {
+    let html = r#"<html><script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+  {"itemKind":"concertDetailHeaderLockup","items":[{"titleLink":{"title":"Oasis"}}]},
+  {"itemKind":"concertDetailButtonSection","items":[{"leadingButton":{"link":{"segue":{"$kind":"concertsGetTicketAction","ticketLinks":[
+    {"title":"One","segue":{"$kind":"openExternalURLAction","url":"https://one.example/1"}},
+    {"title":"Two","segue":{"$kind":"openExternalURLAction","url":"https://two.example/1"}}]}}}}]}
+]}}]}</script></html>"#;
+    let concert = super::concert::parse_concert(html.as_bytes()).expect("a concert");
+    let shops: Vec<_> = concert
+        .tickets
+        .iter()
+        .map(|shop| (&*shop.name, &*shop.url))
+        .collect();
+    assert_eq!(
+        shops,
+        [
+            ("One", "https://one.example/1"),
+            ("Two", "https://two.example/1")
+        ]
+    );
+}
+
+#[test]
+fn concerts_near_a_place_are_read_in_apples_order() {
+    let resources = r#""resources":{
+  "concerts":{"ce.1":{"id":"ce.1","type":"concerts","attributes":{"url":"https://music.apple.com/gb/concerts/ce.1","startISODateTime":"2027-05-21T18:00:00Z","timezone":"Europe/London"},
+    "relationships":{"artists":{"data":[{"id":"5","type":"artists"}]},"venues":{"data":[{"id":"v","type":"venues"}]}}}},
+  "artists":{"5":{"id":"5","type":"artists","attributes":{"name":"Oasis"},"views":{"nearby-upcoming-concerts":{"data":[{"id":"ce.1","type":"concerts"}]}}}},
+  "venues":{"v":{"id":"v","type":"venues","attributes":{"name":"Celtic Park","structuredAddress":{"city":"Glasgow"}}}}}"#;
+    let shelf =
+        |title| format!(r#"{{"title":"{title}","data":[{{"id":"ce.1","type":"concerts"}}]}}"#);
+    let hub = format!(
+        r#"{{"results":{{"containers":{{"a":{},"b":{}}},"meta":{{"containers":{{"order":["b","a"]}}}}}},{resources}}}"#,
+        shelf("Later"),
+        shelf("Popular")
+    );
+    let shelves = super::concert::parse_nearby_shelves(hub.as_bytes());
+    let titles: Vec<_> = shelves.iter().map(|shelf| &*shelf.title).collect();
+    assert_eq!(titles, ["Popular", "Later"]);
+    let concert = &shelves[0].concerts[0];
+    assert_eq!(
+        (&*concert.artist, &*concert.city, &*concert.venue),
+        ("Oasis", "Glasgow", "Celtic Park")
+    );
+
+    let artist = format!(r#"{{"data":[{{"id":"5","type":"artists"}}],{resources}}}"#);
+    let near = super::concert::parse_artist_nearby(artist.as_bytes());
+    assert_eq!(near, shelves[0].concerts);
+}
+
 // An artist's or album's page.
 
 fn page(json: &str) -> page::Page {

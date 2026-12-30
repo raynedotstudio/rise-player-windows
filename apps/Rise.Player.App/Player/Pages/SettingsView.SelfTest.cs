@@ -29,8 +29,8 @@ public sealed partial class SettingsView
         var origAmm = preferences.AmmContextMenu;
 
         var p = AppearancePage;
-        var np = (SettingsNowPlayingGroup)PartOf(SettingsGroup.NowPlaying);
-        var pb = PlaybackPage;
+        var np = (SettingsVisualiserGroup)PartOf(SettingsGroup.Visualiser);
+        var pb = SoundPage;
         ShowPage(SettingsPage.Appearance);
         try
         {
@@ -45,7 +45,7 @@ public sealed partial class SettingsView
             await Task.Delay(50);
             Check("WindowBackground=Tabbed", preferences.HubMaterial == "Tabbed");
 
-            ComboBoxTagHelper.SelectByTag(np.VisualisationCombo, "Bars");
+            await np.Picker.ChooseAsync("Bars");
             await Task.Delay(650);
             Check("AudioVisualisation=Bars", ViewModel.Visualisation == AudioVisualisation.Bars);
 
@@ -80,6 +80,7 @@ public sealed partial class SettingsView
             }
 
             await ResetAsync(SettingsArea.Of(SettingsPage.Appearance));
+            await ResetAsync(SettingsArea.Of(SettingsPage.Player));
             await Task.Delay(450);
             Check("ResetSettings",
                 preferences.Theme == ElementTheme.Default &&

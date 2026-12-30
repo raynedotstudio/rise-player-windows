@@ -1,5 +1,6 @@
 //! A preset at work: runs its scripts for each picture, and says what is to be drawn.
 
+use crate::adjust::Adjust;
 use crate::blur::Range;
 use crate::mesh::{self, Aspect, Motion, Point, Ripples};
 use crate::preset::{Number, Numbers, Preset};
@@ -282,6 +283,8 @@ pub(crate) struct Scene {
     aspect: Aspect,
     points: Vec<Point>,
     line: Vec<Vertex>,
+    /// What the listener changes about it.
+    pub(crate) adjust: Adjust,
     /// The numbers of the preset for this picture.
     pub(crate) numbers: Numbers,
     q: [f64; Common::GIVEN],
@@ -301,6 +304,7 @@ impl Scene {
         shared.seed(random.next());
         Self {
             base: preset.numbers.clone(),
+            adjust: Adjust::default(),
             numbers: preset.numbers.clone(),
             shared,
             frame: FrameScript::new(&preset),
@@ -446,7 +450,9 @@ impl Scene {
                     .vertex
                     .motion(point, self.aspect, &base, &mut self.shared);
             }
-            self.sources.push(now.source(point, self.aspect, &ripples));
+            let moved = self.adjust.motion(now);
+            self.sources
+                .push(moved.source(point, self.aspect, &ripples));
         }
     }
 

@@ -293,8 +293,10 @@ struct State {
     view: Option<Arc<Shared<Start>>>,
     /// Whether the page is signed in, once it has said so.
     ready: Arc<Shared<Readiness>>,
-    /// The sign-in the light page was last started with; `None` while the web app is open.
+    /// The sign-in Apple's light page was last started with; `None` while the web app is open.
     light: Option<Session>,
+    /// Whether Spotify's page was last its light one, not the web app.
+    is_spotify_light: bool,
     /// A sign-in Apple's light page did not work with. The web app is used until there is another.
     rejected: Option<Session>,
     /// Until when Spotify's web app is used, as its light page did not work.
@@ -354,6 +356,7 @@ impl Player {
             view: None,
             ready: Shared::empty(),
             light: None,
+            is_spotify_light: false,
             rejected: None,
             web_app_until: None,
             is_light_in_doubt: false,
@@ -396,7 +399,7 @@ impl State {
 
     /// Spotify's light page did not work; its web app takes over for a while.
     fn leave_light_page(&mut self) {
-        if self.light.take().is_some() {
+        if std::mem::take(&mut self.is_spotify_light) {
             self.web_app_until = Some(Instant::now() + WEB_APP_FOR);
         }
     }
@@ -820,24 +823,21 @@ impl Client {
     }
 
     fn start_url(&self, provider: Provider) -> String {
-        // Spotify's light page renews a sign-in that has run out, as it has an hour after the last
-        // use. The web app takes twice the memory, and is slower to start.
-        let saved = match provider {
-            Provider::AppleMusic => self.session(provider),
-            Provider::Spotify => self.sessions.load_any(provider, self.shell()),
-        };
-        let mut state = lock(&self.player(provider).0);
         if provider == Provider::Spotify {
+            // The light page has the sign-in from the browser, and renews one that has run out. It
+            // says so when there is none. The web app takes twice the memory, and is slower to start.
+            let mut state = lock(&self.player(provider).0);
             let web_app = state.web_app_until.is_some_and(|end| Instant::now() < end);
-            state.light = saved.filter(|_| !web_app);
-            let light = state.light.is_some();
-            return if light {
-                SPOTIFY_LIGHT_PAGE
-            } else {
+            state.is_spotify_light = !web_app;
+            return if web_app {
                 SPOTIFY_PAGE
+            } else {
+                SPOTIFY_LIGHT_PAGE
             }
             .into();
         }
+        let saved = self.session(provider);
+        let mut state = lock(&self.player(provider).0);
         state.light = saved
             .clone()
             .filter(|saved| works_on_light_page(saved) && state.rejected.as_ref() != Some(saved));
@@ -1218,7 +1218,7 @@ impl Client {
             let is_lost = lock(&self.player(provider).0).view.is_none();
             let is_light_page_at_fault = provider == Provider::Spotify && !loaded.is_final && {
                 let mut state = lock(&self.player(provider).0);
-                let is_at_fault = state.light.is_some() && state.last_load == number && !is_lost;
+                let is_at_fault = state.is_spotify_light && state.last_load == number && !is_lost;
                 if is_at_fault {
                     if std::mem::replace(&mut state.is_light_in_doubt, true) {
                         state.leave_light_page();
@@ -1954,7 +1954,7 @@ impl Client {
         }
         // Spotify's private endpoints need the client token of its web app too; without one, this
         // waits for the next renewal. The light page's token is good without.
-        let is_light = lock(&self.player(Provider::Spotify).0).light.is_some();
+        let is_light = lock(&self.player(Provider::Spotify).0).is_spotify_light;
         let client_token = Some(message.client_token).filter(|t| !t.trim().is_empty());
         let client_token = if is_light {
             None

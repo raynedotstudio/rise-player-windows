@@ -120,6 +120,8 @@ pub enum Priority {
 /// Some public pages are served whole only to a desktop browser.
 pub(super) const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const PAGE_PATIENCE_MS: u64 = 8_000;
+/// How long to leave a service that is busy alone before it is asked again, each time.
+const BUSY_PAUSES_MS: [u64; 3] = [400, 1_200, 3_000];
 
 impl Request {
     pub fn get(url: impl Into<String>) -> Self {
@@ -287,7 +289,16 @@ impl Net {
         request: Request,
     ) -> Result<Option<Vec<u8>>, Failure> {
         let request = request.header("Authorization", format!("Bearer {}", session.access_token));
-        let response = self.send(&request).await;
+        let mut response = self.send(&request).await;
+        // Asked too much at once, a service says so rather than that there is nothing. That passes.
+        let can_repeat = request.method.is_none() && request.content_type.is_none();
+        for pause in BUSY_PAUSES_MS {
+            if !can_repeat || !matches!(response.status, 429 | 503) {
+                break;
+            }
+            self.pause(pause).await;
+            response = self.send(&request).await;
+        }
         match response.status {
             _ if response.is_ok() => Ok(Some(response.body)),
             401 | 403 => Err(Failure::SignedOut(format!(

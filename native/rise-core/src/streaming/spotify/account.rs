@@ -27,6 +27,15 @@ pub fn plan_of(product: &str) -> Plan {
     }
 }
 
+/// The country in either answer that [`parse_plan`] reads, as `gb`.
+pub fn parse_country(json: &[u8]) -> Option<String> {
+    read_or_default(json, |root| {
+        let country = root.text("country");
+        let is_code = country.len() == 2 && country.bytes().all(|b| b.is_ascii_alphabetic());
+        is_code.then(|| country.to_ascii_lowercase())
+    })
+}
+
 /// The plan in `/v1/me`, or in the product state Spotify's own clients load.
 pub fn parse_plan(json: &[u8], is_product_state: bool) -> Plan {
     let names: &[&str] = if is_product_state {

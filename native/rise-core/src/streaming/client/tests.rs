@@ -893,6 +893,31 @@ fn a_library_song_finds_its_catalog_song_by_what_is_known_of_it() {
 }
 
 #[test]
+fn a_service_that_is_busy_is_asked_again() {
+    let song = |id: &str| json!({ "data": [{ "id": id, "type": "library-songs", "attributes": { "name": "Song", "playParams": { "id": id, "catalogId": "7" } } }] });
+    let stage = Stage::apple();
+    let turned_away = AtomicUsize::new(0);
+    stage
+        .reply("me/library/songs/i.1", 200, song("i.1"))
+        .reply_with(move |request| {
+            let is_early = turned_away.load(Ordering::SeqCst) < 2;
+            (is_early && request.url.contains("i.1")).then(|| {
+                turned_away.fetch_add(1, Ordering::SeqCst);
+                (429, String::new())
+            })
+        });
+    let id = run!(stage, |client| client.catalog_song_id("i.1", None));
+    assert_eq!(id, Ok(Some("7".into())));
+    assert_eq!(stage.asked("me/library/songs/i.1"), 3);
+
+    // It is left alone in the end, and nothing is made of its silence.
+    stage.reply("me/library/songs/i.2", 429, "");
+    let id = run!(stage, |client| client.catalog_song_id("i.2", None));
+    assert_eq!(id, Ok(None));
+    assert_eq!(stage.asked("me/library/songs/i.2"), 4);
+}
+
+#[test]
 fn an_albums_videos_play_without_another_request() {
     let stage = Stage::apple();
     stage.reply(

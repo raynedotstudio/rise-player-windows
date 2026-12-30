@@ -304,6 +304,8 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
 
         // The computer's own folders for music and videos: those it has.
         "system.mediaFolders" => json_buffer(&rise_system::folders::media()),
+        // Moves files to the recycle bin, and gives those that could not go there.
+        "system.moveToBin" => json_buffer(&rise_system::bin::take(&a.get::<Vec<_>>("paths")?)),
         // Settings and the rest.
         "settings.search" => json_buffer(&search::find(
             a.text("query")?,

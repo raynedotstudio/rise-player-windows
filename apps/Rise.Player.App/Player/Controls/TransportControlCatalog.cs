@@ -134,6 +134,7 @@ internal static class TransportControlCatalog
             Enabled: model => model.HasMedia, Checked: model => model.ShowQueue, PinWhileChecked: true),
         new(TransportControl.Settings, TransportButtonKind.Toggle, Glyph: "\uE713",
             LabelKey: "Transport_Settings.AutomationProperties.Name", PinWhileChecked: true),
+        new(TransportControl.Customise, TransportButtonKind.Button, Glyph: Icons.Customise, LabelKey: "Controls_Name_Customise"),
         new(TransportControl.Shuffle, TransportButtonKind.Toggle, TransportContentKind.SlashedGlyph, "\uE8B1",
             LabelKey: "Transport_Shuffle.AutomationProperties.Name",
             Command: model => model.ToggleShuffleCommand, Enabled: model => model.CanShuffle,

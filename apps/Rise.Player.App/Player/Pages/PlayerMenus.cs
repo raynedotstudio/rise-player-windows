@@ -34,6 +34,7 @@ internal sealed class PlayerMenus : IDisposable
     internal MenuFlyout Tracks { get; } = new();
     internal MenuFlyout Speed { get; } = new();
     internal MenuFlyout Quality { get; } = new();
+    internal MenuFlyout Customise { get; } = new();
     // It can be taller than a compact overlay, so it may reach over the edges of the window.
     internal Flyout Subtitles { get; } = new() { ShouldConstrainToRootBounds = false };
 
@@ -41,6 +42,7 @@ internal sealed class PlayerMenus : IDisposable
     private readonly Action showVideoPanel;
     private readonly Action showSettingsPanel;
     private readonly Action<TransportControl> showBarFlyout;
+    private readonly Action<SettingsGroup, XamlRoot?> showSettingsGroup;
     private Func<bool>? hubOpen;
     private Action<LibraryHubEntry>? navigateAlbum;
     private Action<LibraryHubEntry>? navigateArtist;
@@ -58,16 +60,18 @@ internal sealed class PlayerMenus : IDisposable
     internal QueueNavigation QueueNavigation => hubOpen?.Invoke() == true ? new(navigateAlbum, navigateArtist) : new(null, null);
 
     internal PlayerMenus(PlayerViewModel model, IntPtr owner, Action showVideoPanel, Action showSettingsPanel,
-        Action<TransportControl> showBarFlyout)
+        Action<TransportControl> showBarFlyout, Action<SettingsGroup, XamlRoot?> showSettingsGroup)
     {
         this.model = model;
         this.owner = owner;
         this.showVideoPanel = showVideoPanel;
         this.showSettingsPanel = showSettingsPanel;
         this.showBarFlyout = showBarFlyout;
-        flyouts.AddRange(new FlyoutBase[] { Options, Context, Aspect, Tracks, Subtitles, Speed, Quality });
+        this.showSettingsGroup = showSettingsGroup;
+        flyouts.AddRange(new FlyoutBase[] { Options, Context, Aspect, Tracks, Subtitles, Speed, Quality, Customise });
         AddSpeedItems(Speed.Items);
         AddQualityItems(Quality.Items);
+        AddCustomiseItems(Customise.Items);
         subtitleFlyout = new SubtitleFlyout(model, Subtitles);
         updates.Add(subtitleFlyout.Refresh);
         AddTracks(Tracks.Items);
@@ -78,7 +82,7 @@ internal sealed class PlayerMenus : IDisposable
         Options.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
         Context.Opening += (_, _) => { _ = model.RefreshDiscAvailabilityAsync(); _ = model.RefreshEqualiserStatusAsync(); };
         // Closed menus are not kept up to date: each song would mean hundreds of items to go through many times over.
-        foreach (var flyout in flyouts) flyout.Opening += (_, _) => { model.RefreshVisualiserPresets(); Refresh(); };
+        foreach (var flyout in flyouts) flyout.Opening += (_, _) => Refresh();
     }
 
     internal void SetVisibleControls(TransportControl controls)
@@ -160,6 +164,11 @@ internal sealed class PlayerMenus : IDisposable
         updates.Add(() => compactOverlay.KeyboardAcceleratorTextOverride = ShortcutStore.TextOf("compactOverlay"));
         AddBarOverflow(items, Strings.Get("Menu_Settings.Text"), "\uE713", null,
             () => true, TransportControl.Settings, showSettingsPanel, context);
+        // What it opens is larger than a compact overlay.
+        var customise = Submenu(items, Strings.Get("Controls_Name_Customise"), Icons.Customise, () => true,
+            () => !model.IsCompactOverlay && !OnBar(TransportControl.Customise, context));
+        overflowGroup.Add(customise);
+        AddCustomiseItems(customise.Items);
         AddBarOverflow(items, Strings.Get("Menu_Subtitles.Text"), "\uED1E", null,
             () => model.CanShowTracks, TransportControl.Tracks, () => showBarFlyout(TransportControl.Tracks), context);
         AddToggle(items, Strings.Get("Menu_Lyrics.Text"), "\uF12E", model.ToggleSidebarCommand, () => model.ShowLyrics,
@@ -221,6 +230,21 @@ internal sealed class PlayerMenus : IDisposable
                 titles.Items.Add(item);
             }
         });
+    }
+
+    // Shared by the Customise submenu and the flyout of its button on the bar. Each opens a dialog.
+    private void AddCustomiseItems(IList<MenuFlyoutItemBase> items)
+    {
+        void Opens(string text, string glyph, SettingsGroup group)
+        {
+            var item = new MenuFlyoutItem { Text = text, Icon = Icon(glyph) };
+            // In the window it was asked for in.
+            item.Click += (_, _) => showSettingsGroup(group, item.XamlRoot);
+            items.Add(item);
+        }
+        Opens(Strings.Get("Settings_Group_Visualiser.Header"), "\uEDA8", SettingsGroup.Visualiser);
+        Opens(Strings.Get("Settings_Group_NowPlaying.Header"), "\uEC4F", SettingsGroup.NowPlaying);
+        Opens(Strings.Get("Menu_CustomiseControls.Text"), "\uE962", SettingsGroup.Controls);
     }
 
     // Shared by the Quality submenu and the flyout of its button on the bar.
@@ -401,48 +425,6 @@ internal sealed class PlayerMenus : IDisposable
         Add(moreSub.Items, Strings.Get("Menu_Open_With.Text"), Icons.OpenWith, new RelayCommand(OpenCurrentWith),
             enabled: () => model.CanOpenFileLocation);
         moreSub.Items.Add(new MenuFlyoutSeparator());
-
-        // Visuals >
-        var visuals = Submenu(moreSub.Items, Strings.Get("Menu_Visuals.Text"), "\uEDA8", () => model.CanVisualise,
-            () => (model.CanVisualise && model.Properties?.IsVideo != true) || model.AreEffectsUnavailable,
-            allowDisabled: true);
-        AddToggle(visuals.Items, Strings.Get("Menu_Visualiser_Mode.Text"), null, model.ToggleVisualiserModeCommand,
-            () => model.VisualiserMode, () => model.CanVisualise, () => true);
-        visuals.Items.Add(new MenuFlyoutSeparator());
-        foreach (var (label, effect) in new[]
-        {
-            (Strings.Get("Menu_No_Visualiser.Text"), AudioVisualisation.AlbumArt),
-            (Strings.Get("Menu_Bars.Text"), AudioVisualisation.Bars),
-            (Strings.Get("Menu_Waves.Text"), AudioVisualisation.Ambience),
-            (Strings.Get("Menu_Alchemy.Text"), AudioVisualisation.Alchemy),
-            (Strings.Get("Menu_Panoptic.Text"), AudioVisualisation.Plenoptic)
-        })
-            Radio(visuals.Items, label, null, model.ChangeVisualisationCommand, effect.ToString(),
-                () => model.Visualisation == effect);
-
-        // The listener's presets, which come and go.
-        var firstPreset = visuals.Items.Count;
-        VisualiserPreset[] shown = [];
-        updates.Add(() =>
-        {
-            if (!ReferenceEquals(shown, model.VisualiserPresets))
-            {
-                foreach (var _ in shown) visuals.Items.RemoveAt(firstPreset);
-                shown = model.VisualiserPresets;
-                for (var i = 0; i < shown.Length; i++)
-                    visuals.Items.Insert(firstPreset + i, new RadioMenuFlyoutItem
-                    {
-                        Text = shown[i].Name,
-                        Command = model.ChooseVisualiserPresetCommand,
-                        CommandParameter = shown[i].Id,
-                        GroupName = visuals.Items.GetHashCode().ToString(CultureInfo.InvariantCulture)
-                    });
-            }
-            for (var i = 0; i < shown.Length; i++)
-                ((RadioMenuFlyoutItem)visuals.Items[firstPreset + i]).IsChecked = shown[i].Id == model.CurrentVisualiserPreset;
-        });
-        visuals.Items.Add(new MenuFlyoutSeparator());
-        visuals.Items.Add(new MenuFlyoutItem { Text = Strings.Get("Menu_Add_Visualiser.Text"), Command = model.AddVisualiserCommand });
 
         // Sound profile >
         var soundProfile = Submenu(moreSub.Items, Strings.Get("Menu_Sound_Profile.Text"), "\uE9E9", () => model.CanUseAdvanced,

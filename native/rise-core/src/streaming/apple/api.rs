@@ -102,6 +102,13 @@ pub fn parse_station(json: &[u8]) -> Option<Track> {
     })
 }
 
+/// The address of a radio station.
+pub fn parse_station_url(json: &[u8]) -> Option<String> {
+    read_or_default(json, |root| {
+        owned(root.first("data").object("attributes").text("url"))
+    })
+}
+
 /// One page of an artist's albums.
 pub fn parse_albums(json: &[u8]) -> AlbumPage {
     read_or_default(json, |root| AlbumPage {

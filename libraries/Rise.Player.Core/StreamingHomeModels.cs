@@ -19,7 +19,7 @@ public enum StreamingItemKind
     Station,
     /// <summary>A music video: one item that is watched, never part of a song list.</summary>
     MusicVideo,
-    /// <summary>An upcoming concert: a page to open on the web, with nothing to play.</summary>
+    /// <summary>An upcoming concert: it has a page of its own, with nothing to play.</summary>
     Concert
 }
 
@@ -90,6 +90,47 @@ public sealed record StreamingHomeSection(
     StreamingSectionLayout Layout,
     IReadOnlyList<StreamingHomeItem> Items,
     StreamingCardSize CardSize = StreamingCardSize.Medium);
+
+/// <summary>What Apple Music says about a concert.</summary>
+/// <param name="Date">The day at the venue, as Apple writes it.</param>
+/// <param name="StartsAt">In UTC, as Apple writes it: <c>2027-05-21T18:00:00Z</c>. The end is written the same way.</param>
+/// <param name="Name">Of the event, for a calendar.</param>
+/// <param name="Tickets">Who sells tickets, in Apple's order.</param>
+/// <param name="Credit">Whom the dates come from, to be named on the page.</param>
+/// <param name="Upcoming">Other concerts of the artist.</param>
+public sealed record ConcertDetails(
+    string Artist,
+    string? ArtistId,
+    string? ArtworkUrl,
+    string Date,
+    string Time,
+    string? StartsAt,
+    string? EndsAt,
+    string Name,
+    string Venue,
+    string City,
+    string Address,
+    string? MapUrl,
+    IReadOnlyList<TicketShop> Tickets,
+    string? StationUrl,
+    string Credit,
+    IReadOnlyList<UpcomingConcert> Upcoming);
+
+/// <param name="Name">Empty when Apple names no shop.</param>
+public sealed record TicketShop(string Name, string Url);
+
+/// <summary>A concert near a place.</summary>
+/// <param name="Artist">Empty in a list of one artist's.</param>
+/// <param name="StartsAt">As <see cref="ConcertDetails.StartsAt"/>.</param>
+/// <param name="TimeZone">The venue's, as <c>Europe/London</c>.</param>
+public sealed record LocalConcert(string Id, string Url, string Artist, string? ArtworkUrl, string City, string Venue, string? StartsAt, string? TimeZone);
+
+public sealed record ConcertShelf(string Title, IReadOnlyList<LocalConcert> Concerts);
+
+/// <param name="Details">The venue, day and time.</param>
+/// <param name="StartsAt">As <see cref="ConcertDetails.StartsAt"/>.</param>
+/// <param name="TimeZone">The venue's, as <c>Europe/London</c>.</param>
+public sealed record UpcomingConcert(string Id, string Url, string City, string Details, string? StartsAt, string? TimeZone);
 
 /// <summary>Who is signed in to a service.</summary>
 /// <param name="Handle">The name others find them by.</param>

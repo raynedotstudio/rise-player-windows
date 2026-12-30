@@ -24,6 +24,12 @@ internal static class CoreServices
     /// <summary>Changes how the visualiser draws. See <c>Changes</c> in <c>native/rise-visual</c>.</summary>
     internal const string VisualiserChange = "core.visualiser.change";
 
+    /// <summary>
+    /// To take: the beat of what the speakers play, as one to turn listening on and off with, and one that gives how
+    /// strong the beat is, 0 to 1, so many milliseconds after it was last asked.
+    /// </summary>
+    internal const string Beat = "player.beat";
+
     // The parts meant for extensions. The rest is the player's own and may change with any version.
     private static readonly string[] Areas = ["lyrics.", "devices.", "tags.", "tracks.", "visualiser."];
 
@@ -47,6 +53,12 @@ internal static class CoreServices
         {
             if (request is { } changes) VisualiserLook.Change(changes);
             return Task.FromResult<JsonElement?>(null);
+        };
+
+        ExtensionHost.Providers[Beat] = () =>
+        {
+            var beat = new RiseBeat();
+            return ValueTuple.Create<Action<bool>, Func<double, double>>(beat.Listen, beat.Next);
         };
     }
 

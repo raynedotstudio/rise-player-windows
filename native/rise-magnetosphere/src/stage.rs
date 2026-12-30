@@ -22,6 +22,9 @@ use crate::sound::{Sound, SAMPLES};
 
 /// The most pixels there is room for. `rise-visual` makes the memory, and has to agree.
 const MOST_PIXELS: usize = 1 << 20;
+/// Says that the picture is there, from its bottom row up. `1` was for one from the top down, which
+/// `rise-visual` still knows.
+const DRAWN: u8 = 2;
 /// Longer pauses than this are left out of the engine's time.
 const LONGEST_STEP: f64 = 0.1;
 
@@ -77,11 +80,13 @@ pub fn perform() -> Result<(), String> {
         .duration_since(UNIX_EPOCH)
         .map_or(1, |now| now.subsec_nanos());
     let image = Image::load(&file)?;
+    // It has what it needs of it.
+    drop(file);
     // SAFETY: as above.
     let mut engine = unsafe { Engine::new(image, request.width, request.height, seed)? };
     engine.play(request.song);
 
-    let (mut sound, mut pixels) = (Sound::default(), Vec::new());
+    let mut sound = Sound::default();
     let (mut seconds, mut drawn, mut song) = (0.0, Instant::now(), request.song);
     loop {
         let (width, height) = (request.width, request.height);
@@ -105,17 +110,10 @@ pub fn perform() -> Result<(), String> {
         sound.hear(&request.samples);
         canvas.begin();
         engine.draw(seconds, &sound);
-        canvas.read(&mut pixels);
-        for (n, row) in pixels.chunks_exact(width as usize).rev().enumerate() {
-            // SAFETY: there is room for `MOST_PIXELS`, and nobody reads them before the answer.
-            unsafe {
-                memory
-                    .add(n * width as usize)
-                    .copy_from_nonoverlapping(row.as_ptr(), row.len());
-            }
-        }
+        // SAFETY: there is room for `MOST_PIXELS`, and nobody reads them before the answer.
+        unsafe { canvas.read(memory) };
         if answers
-            .write_all(&[1])
+            .write_all(&[DRAWN])
             .and_then(|()| answers.flush())
             .is_err()
         {

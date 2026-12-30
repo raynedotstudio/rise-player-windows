@@ -37,7 +37,7 @@ public sealed class SettingsGroupTab
 public sealed partial class SettingsGroupDialog : ContentDialog
 {
     private const double MaxLayoutWidth = 640;
-    private const double MaxLayoutHeight = 620;
+    private const double MaxLayoutHeight = 644;
 
     private readonly SettingsGroupTab[] tabs = [];
     private readonly FrameworkElement? target;
@@ -68,6 +68,7 @@ public sealed partial class SettingsGroupDialog : ContentDialog
         }
         Tabs.Visibility = (tabs.Length > 0).ToVisibility();
         Host.Child = part;
+        MainSwitch.Content = (part as SettingsVisualiserGroup)?.VisualiserModeToggle;
 
         Opened += OnOpened;
         Closed += OnClosed;
@@ -99,18 +100,20 @@ public sealed partial class SettingsGroupDialog : ContentDialog
     {
         XamlRoot.Changed -= OnWindowChanged;
         Host.Child = null;
+        MainSwitch.Content = null;
         // The search reads the group's headings and passes over what is hidden.
         foreach (var tab in tabs) tab.Heading.Visibility = tab.Section.Visibility = Visibility.Visible;
     }
 
     private void OnWindowChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitToWindow();
 
-    // One size for every tab, so the dialog does not jump as they are changed. Without tabs it is as tall as it needs to be.
+    // One size for every tab, so the dialog does not jump as they are changed, nor while visualisers are looked through.
+    // Others are as tall as they need to be.
     private void FitToWindow()
     {
         Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 272, MaxLayoutWidth);
-        Layout.MaxHeight = Math.Clamp(XamlRoot.Size.Height - 96, 320, MaxLayoutHeight);
-        if (tabs.Length > 0) Layout.Height = Layout.MaxHeight;
+        Layout.MaxHeight = Math.Clamp(XamlRoot.Size.Height - 72, 320, MaxLayoutHeight);
+        if (tabs.Length > 0 || Host.Child is SettingsVisualiserGroup) Layout.Height = Layout.MaxHeight;
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Hide();

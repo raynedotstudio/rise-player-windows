@@ -37,7 +37,7 @@ internal sealed record PerformancePlan
         ClosesPages = false,
         RestsLists = false,
         CoverPixelsKept = 24_000_000,
-        TrimsMemory = false,
+        OffersPages = false,
     };
 
     static PerformancePlan()
@@ -73,8 +73,11 @@ internal sealed record PerformancePlan
     /// <summary>How many pixels of covers that left the screen are kept, at 4 bytes each.</summary>
     internal long CoverPixelsKept { get; init; } = 4_000_000;
 
-    /// <summary>Whether memory that is no longer used is looked for and given back.</summary>
-    internal bool TrimsMemory { get; init; } = true;
+    /// <summary>
+    /// Whether Windows is offered what the app has not used lately when another app comes to the front. Memory that nothing
+    /// uses any more is always given back.
+    /// </summary>
+    internal bool OffersPages { get; init; } = true;
 
     /// <summary>Whether all of it is given back while the app is in front too, where that can be felt.</summary>
     internal bool TrimsFullyInFront { get; init; }

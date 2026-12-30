@@ -49,7 +49,10 @@ internal static class FrameRendererFacade
             menu.TryGetProperty("chosen", out var chosen) ? chosen.GetString() : null);
     }
 
-    // Runs on the caller's thread and blocks for the result.
-    private static JsonElement? Call(string request, JsonObject payload) =>
-        ExtensionRegistry.InvokeFirst(request, JsonSerializer.SerializeToElement(payload, AppJsonContext.Default.JsonObject)).GetAwaiter().GetResult();
+    // Blocks for the result. The page's thread waits here, so none of the work may have to come back to that thread.
+    private static JsonElement? Call(string request, JsonObject payload)
+    {
+        var asked = JsonSerializer.SerializeToElement(payload, AppJsonContext.Default.JsonObject);
+        return Task.Run(() => ExtensionRegistry.InvokeFirst(request, asked)).GetAwaiter().GetResult();
+    }
 }

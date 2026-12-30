@@ -14,6 +14,7 @@ using Rise.App.Player.Services;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -68,7 +69,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.SubscribeExtensionViews();
         ViewModel.ExtensionsReloaded += ViewModel.SubscribeExtensionViews;
         ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
-        menus = new PlayerMenus(viewModel, owner, ToggleVideoPanel, ToggleSettingsPanelFromMenu, ShowBarFlyoutFromMenu);
+        menus = new PlayerMenus(viewModel, owner, ToggleVideoPanel, ToggleSettingsPanelFromMenu, ShowBarFlyoutFromMenu, ShowSettingsGroup);
         sidebar = new MediaSidebar(viewModel, menus, _ => OnAppThemeChanged(ElementTheme.Default), SidebarColumn, MoveContentAside)
         {
             PlaybackControls = ControlsSurface,
@@ -90,6 +91,10 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         ViewModel.PlaybackEnded += OnPlaybackEnded;
         UpdatePanelBackgrounds();
         LoadVisualiser();
+        showsVisualiser = ViewModel.IsVisualising;
+        ShowPanelMaterial();
+        sidebar.Moved += FollowPanels;
+        VideoArea.SizeChanged += (_, _) => FollowPanels();
         Loaded += (_, _) =>
         {
             RefreshTheme();
@@ -150,11 +155,37 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     public void AttachRenderer(MpvPlaybackService playback) => VideoView.Attach(playback);
 
-    // It is only there once a visualiser has been chosen.
+    // It is only there once the visualiser has been on.
     private void LoadVisualiser()
     {
-        if (ViewModel.IsVisualisationActive && Visualiser is null) FindName(nameof(Visualiser));
+        if (!ViewModel.IsVisualising) return;
+        if (!ViewModel.ShowsMedia && Visualiser is null) FindName(nameof(Visualiser));
+        if (ViewModel.ShowsMedia && MediaVisualiser is null) FindName(nameof(MediaVisualiser));
     }
+
+    // Acrylic sees pictures and videos, but not what the visualiser draws. Over that, the panels leave the blur to it.
+    private void ShowPanelMaterial()
+    {
+        // What fades out can be another one than is chosen now.
+        if (ViewModel.IsVisualising) hasMedia = ViewModel.ShowsMedia;
+        sidebar.IsOverVisualiser = ViewModel.IsVisualising && !hasMedia;
+        if (CompactTrackCard is null) return;
+        cardOverVisualiser ??= CompactTrackCard.Background;
+        // The card is dark in every theme.
+        cardAcrylic ??= new AcrylicBrush
+        {
+            TintColor = Windows.UI.Color.FromArgb(255, 44, 44, 44),
+            TintOpacity = 0.15,
+            TintLuminosityOpacity = 0.8,
+            FallbackColor = Windows.UI.Color.FromArgb(166, 44, 44, 44),
+        };
+        CompactTrackCard.Background = hasMedia ? cardAcrylic : cardOverVisualiser;
+    }
+
+    // Whether the visualiser on the page, or the last one on it, is one of pictures or videos.
+    private bool hasMedia;
+    private Brush? cardOverVisualiser;
+    private AcrylicBrush? cardAcrylic;
 
     private void TrackFlyout(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase flyout)
     {
@@ -216,6 +247,8 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(PlayerViewModel.VisualiserMode) or nameof(PlayerViewModel.IsMusicMoving)
+            or nameof(PlayerViewModel.Visualisation) or nameof(PlayerViewModel.SongCanvas)) PrepareModeChange();
         if (args.PropertyName == nameof(PlayerViewModel.VideoAspect)) UpdateControls();
         if (args.PropertyName == nameof(PlayerViewModel.IsSkipIntroOffered)) OfferSkipIntro(ViewModel.IsSkipIntroOffered);
         if (args.PropertyName == nameof(PlayerViewModel.Preview)) ForgetPreview();
@@ -235,13 +268,18 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             SyncTimers();
             PlaceSidebar();
         }
-        if (args.PropertyName == nameof(PlayerViewModel.VisualiserVisibility)) LoadVisualiser();
+        if (args.PropertyName is nameof(PlayerViewModel.VisualiserVisibility) or nameof(PlayerViewModel.MediaVisualiserVisibility))
+        {
+            LoadVisualiser();
+            ShowPanelMaterial();
+            FollowPanels();
+        }
         if (args.PropertyName is nameof(PlayerViewModel.IsImmersive) or nameof(PlayerViewModel.IsVisualising))
         {
             keyboardControls = false;
             touchControls = false;
             SyncTimers();
-            Root.RequestedTheme = (ViewModel.Properties?.IsVideo == true || ViewModel.IsVisualising) ? ElementTheme.Dark : ElementTheme.Default;
+            UpdateRootTheme();
             Root.RowSpacing = 0;
             ControlsSurface.CornerRadius = new CornerRadius(12);
             PlaybackControls.RowSpacing = 0;
@@ -252,12 +290,13 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             UpdateHover();
             UpdateVideoBounds();
         }
+        // The last to be told of when the visualiser is turned on or off.
+        if (args.PropertyName == nameof(PlayerViewModel.IsImmersive)) ChangeMode();
         if (args.PropertyName is nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics)) UpdateControls();
         if (args.PropertyName is nameof(PlayerViewModel.ShowQueue) or nameof(PlayerViewModel.ShowLyrics) or nameof(PlayerViewModel.IsMusic)
             or nameof(PlayerViewModel.SidebarElement)) ShowCompactPanel();
         if (args.PropertyName is nameof(PlayerViewModel.HasMedia) or nameof(PlayerViewModel.ShowProperties)
             or nameof(PlayerViewModel.ArtworkVisibility) or nameof(PlayerViewModel.Properties)
-            or nameof(PlayerViewModel.UsesDarkVisualiserOverlay)
             or nameof(PlayerViewModel.VisualiserMode) or nameof(PlayerViewModel.IsVisualising)
             or nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.PlayingOn))
         {
@@ -336,26 +375,26 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         TrackAlbum.Visibility = Look.Current.PlayingAlbum.ToVisibility();
     }
 
-    // The colour of the cover, for the window behind it and for the visualiser.
+    // The colour of the cover, for the window behind it.
     private Windows.UI.Color? CoverTint =>
         Look.Current.PlayingTint ? ArtistArtColor.WindowTint(ViewModel.ArtworkColour, WindowLayout.ActualTheme) : null;
 
     private void OnWindowGlazeChanged() => DispatcherQueue.TryEnqueue(ShowArtworkTint);
 
-    // The same as the media bar in the content hub.
-    private const double TintedVisualiserOpacity = 0.6;
     private Storyboard? artworkTintStoryboard;
 
     // Fades from the last song's colour to this one's, at the strength the user chose for the window's tint.
     private void ShowArtworkTint()
     {
+        // The tint already fades with the visualiser.
+        isTintDue = isModeChanging;
+        if (isTintDue) return;
         var tint = CoverTint;
         var opacity = tint is null ? 0 : PlayerSettingsStore.Instance.WindowGlazeOpacity / 100.0;
         var brush = ArtworkTintLayer.Fill as SolidColorBrush;
         if (brush is null) ArtworkTintLayer.Fill = brush = new SolidColorBrush(tint ?? Microsoft.UI.Colors.Transparent);
         var fromColour = ArtworkTintLayer.Opacity > 0 ? brush.Color : tint ?? brush.Color;
         var fromOpacity = ArtworkTintLayer.Opacity;
-        var fromVisualiser = VisualiserAcrylicBrush.TintColor;
         artworkTintStoryboard?.Stop();
         brush.Color = tint ?? brush.Color;
         UpdatePanelBackgrounds();
@@ -375,15 +414,17 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         artworkTintStoryboard = new Storyboard { Children =
         {
             FadeColour(brush, nameof(SolidColorBrush.Color), fromColour, brush.Color),
-            FadeColour(VisualiserAcrylicBrush, nameof(AcrylicBrush.TintColor), fromVisualiser, VisualiserAcrylicBrush.TintColor),
             fade,
         } };
         artworkTintStoryboard.Play();
     }
 
+    private void UpdateRootTheme() =>
+        Root.RequestedTheme = ViewModel.Properties?.IsVideo == true || LooksDark ? ElementTheme.Dark : ElementTheme.Default;
+
     private void UpdateOmbreTheme()
     {
-        var light = WindowLayout.ActualTheme == ElementTheme.Light && ViewModel.Properties?.IsVideo != true && !ViewModel.IsVisualising;
+        var light = WindowLayout.ActualTheme == ElementTheme.Light && ViewModel.Properties?.IsVideo != true && !LooksDark;
         var palette = PlayerThemePalette.Ombre(light);
         TopOmbreBorder.Background = CreateOmbreBrush(ToColor(palette.TopStart), ToColor(palette.TopEnd));
         BottomOmbreBorder.Background = CreateOmbreBrush(ToColor(palette.BottomStart), ToColor(palette.BottomEnd));
@@ -413,20 +454,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         UpdateOmbreTheme();
         ControlsSurface.Background = null;
-        MusicNowPlaying.RequestedTheme = ViewModel.UsesDarkVisualiserOverlay ? ElementTheme.Dark : ElementTheme.Default;
-        var transparentVis = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true && ViewModel.EffectiveTransparentVisualiserBackground;
-        VideoArea.Background = transparentVis ? null : new SolidColorBrush(Microsoft.UI.Colors.Black);
-
-        var acrylic = PlayerThemePalette.Visualiser(WindowLayout.ActualTheme == ElementTheme.Light);
-        // It hides the window's background and with it the tint there, so it takes the colour itself.
-        var tint = CoverTint;
-        VisualiserAcrylicBrush.TintColor = tint ?? ToColor(acrylic.Tint);
-        VisualiserAcrylicBrush.FallbackColor = tint ?? ToColor(acrylic.Fallback);
-        VisualiserAcrylicBrush.TintOpacity = tint is null ? acrylic.TintOpacity : TintedVisualiserOpacity;
-        VisualiserAcrylicBrush.TintLuminosityOpacity = acrylic.TintLuminosityOpacity;
+        var isAlbumArt = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true && !ViewModel.IsVisualising;
+        VideoArea.Background = isAlbumArt && !isModeChanging ? null : new SolidColorBrush(Microsoft.UI.Colors.Black);
 
         // Only force a theme where the panel sits on a fixed dark surface; otherwise follow the app theme.
-        var darkCards = ViewModel.Properties?.IsVideo == true || (ViewModel.IsVisualising && !transparentVis);
+        var darkCards = ViewModel.Properties?.IsVideo == true || LooksDark;
         var cardTheme = darkCards ? ElementTheme.Dark : ElementTheme.Default;
 
         sidebar.RequestedTheme = cardTheme;
@@ -445,7 +477,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         if (VideoArea.Visibility != Visibility.Visible && CompactTrackCard is not { Visibility: Visibility.Visible }) return;
         if (MediaSpace.XamlRoot is null || WindowLayout.XamlRoot is null) return;
         var margin = new Thickness(0);
-        if (!ViewModel.IsImmersive)
+        if (!ViewModel.IsImmersive && !isModeChanging)
         {
             var origin = MediaSpace.TransformToVisual(WindowLayout).TransformPoint(new Windows.Foundation.Point(0, 0));
             margin = new Thickness(Math.Max(0, origin.X), Math.Max(0, origin.Y),
@@ -460,7 +492,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         var sizes = PlayerArtworkSizing.Calculate(contentWidth, WindowLayout.ActualHeight);
         if (CompactArtworkFrame != null) SetSquareSize(CompactArtworkFrame, sizes.CompactArtwork);
         if (CompactArtwork != null) SetSquareSize(CompactArtwork, sizes.CompactArtwork);
-        var cardMargin = hasAppliedMetrics ? pageMetrics.CardMargin : 20;
+        var cardMargin = hasAppliedMetrics ? pageMetrics.CardMargin : 24;
         if (CompactTrackCard != null) CompactTrackCard.MaxWidth = Math.Max(140, Math.Min(sizes.CompactCardMaxWidth, columnWidth - cardMargin * 2));
     }
 
@@ -604,16 +636,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             var card = EnsureCompactTrackCard();
             var firstShow = card.Visibility != Visibility.Visible;
             card.Visibility = Visibility.Visible;
-            var targetY = ControlsLiftOffsets.CompactCard(reveal, ControlsHeight, ControlsLiftGap);
-            if (firstShow || ControlsLiftOffsets.ShouldAnimate(targetY, lastCompactTargetY))
-            {
-                lastCompactTargetY = targetY;
-                HoverAnimation.AnimateY(card, targetY);
-            }
+            PlaceCompactCard(reveal, firstShow);
         }
         else
         {
-            if (CompactTrackCard != null) CompactTrackCard.Visibility = Visibility.Collapsed;
+            if (CompactTrackCard != null && !isModeChanging) CompactTrackCard.Visibility = Visibility.Collapsed;
             lastCompactTargetY = double.NaN;
         }
         if (ViewModel.ArtworkVisibility == Visibility.Visible)
@@ -622,8 +649,11 @@ public sealed partial class PlayerPage : UserControl, IDisposable
             var musicTargetY = ControlsLiftOffsets.MusicCard(reveal, sliderHeight);
             if (ControlsLiftOffsets.ShouldAnimate(musicTargetY, lastMusicShiftY))
             {
+                // The cover is about to fly there, so its place does not move as well.
+                var isArriving = isModeChanging && double.IsNaN(lastMusicShiftY);
                 lastMusicShiftY = musicTargetY;
-                HoverAnimation.AnimateY(MusicNowPlaying, musicTargetY, 220);
+                if (isArriving) MusicNowPlayingTransform.TranslateY = musicTargetY;
+                else HoverAnimation.AnimateY(MusicNowPlaying, musicTargetY, 220);
             }
         }
         else
@@ -633,11 +663,45 @@ public sealed partial class PlayerPage : UserControl, IDisposable
         SetControlsRevealed(reveal);
     }
 
+    /// <summary>Whether the window's title bar is out of the way, so that the sidebar can go up to the top.</summary>
+    internal bool IsTitleBarHidden
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            StretchSidebar();
+        }
+    }
+
+    private void StretchSidebar() => sidebar.Stretch(toTop: IsTitleBarHidden, toBottom: !ControlsRevealed);
+
+    private void PlaceCompactCard()
+    {
+        if (ViewModel.IsVisualising && CompactTrackCard is { Visibility: Visibility.Visible }) PlaceCompactCard(ControlsRevealed, firstShow: false);
+    }
+
+    // Along with the sidebar, which ends at the same height.
+    private void PlaceCompactCard(bool reveal, bool firstShow)
+    {
+        var targetY = reveal ? -ControlsReach : 0;
+        if (!firstShow && !ControlsLiftOffsets.ShouldAnimate(targetY, lastCompactTargetY)) return;
+        cardLift = (firstShow && isModeChanging ? targetY : CardLiftNow, targetY, Stopwatch.GetTimestamp());
+        FollowPanels();
+        lastCompactTargetY = targetY;
+        // The cover is about to fly there, so it is there already.
+        if (firstShow && isModeChanging) CompactTrackCard.RenderTransform = new TranslateTransform { Y = targetY };
+        else HoverAnimation.AnimateY(CompactTrackCard, targetY, MediaSidebar.StretchMilliseconds);
+    }
+
     private void SetControlsRevealed(bool reveal)
     {
         if (ControlsRevealed == reveal) return;
         ControlsRevealed = reveal;
+        // The window hides or shows its title bar here.
         ControlsRevealedChanged?.Invoke(this, EventArgs.Empty);
+        StretchSidebar();
     }
 
     /// <summary>Does what the user gave a pressed key to do. The window passes on every key that nothing else took.</summary>
@@ -1256,8 +1320,6 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
         if (fadeOut)
         {
-            if (MusicNowPlaying.Visibility == Visibility.Visible && ViewModel.VisualiserMode)
-                AddZoomFade(MusicNowPlaying, MusicNowPlayingTransform, 0.0, 0.90);
             if (VideoArea.Visibility == Visibility.Visible)
                 AddZoomFade(VideoArea, VideoAreaScale, 0.0, 0.94);
         }
@@ -1378,6 +1440,7 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         if (isOnScreen == onScreen) return;
         isOnScreen = onScreen;
+        FinishModeChange();
         sidebar.SetActive(onScreen && compactOverlay is null);
         SyncTimers();
         if (!onScreen) return;
@@ -1406,6 +1469,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
 
     // The menus are shared with the hub's media bar, so these open the sidebar of whichever page is on screen.
     private void ToggleSettingsPanelFromMenu() => TogglePanel(HubPlayerAction.Settings);
+
+    // From the menu it was asked for in, as this page may not be on screen.
+    private void ShowSettingsGroup(SettingsGroup group, XamlRoot? root)
+    {
+        if ((root ?? XamlRoot) is { } place) _ = SettingsView.OpenAloneAsync(group, place, ViewModel);
+    }
 
     internal void ToggleVideoPanel() => TogglePanel(HubPlayerAction.Video);
 
@@ -1439,9 +1508,12 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     private void PlaceSidebar()
     {
         // The controls run the whole width of the page, so there is never room beside them. Their padding is empty.
-        var bar = ViewModel.HasMedia ? controlsRoom - ControlsSurface.Padding.Top + Root.Padding.Bottom : 0;
-        sidebar.Place(WindowLayout.ActualWidth, bar, besideBar: 0);
+        sidebar.Place(WindowLayout.ActualWidth, ControlsReach, besideBar: 0);
+        PlaceCompactCard();
     }
+
+    // How far the controls reach up from the bottom of the window, also while they are hidden.
+    private double ControlsReach => ViewModel.HasMedia ? controlsRoom - ControlsSurface.Padding.Top + Root.Padding.Bottom : 0;
 
     // The content already has its new size and place. These start it from where it was, so it is seen to move over for
     // the sidebar and back again.
@@ -1488,6 +1560,9 @@ public sealed partial class PlayerPage : UserControl, IDisposable
     {
         if (CompactTrackCard is not null) return CompactTrackCard;
         var card = (Border)FindName(nameof(CompactTrackCard));
+        if (hasAppliedMetrics) card.Margin = new Thickness(pageMetrics.CardMargin);
+        card.SizeChanged += (_, _) => FollowPanels();
+        ShowPanelMaterial();
         UpdateVideoBounds();
         return card;
     }

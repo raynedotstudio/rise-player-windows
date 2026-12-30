@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Rise.Player.Extensions;
 
@@ -22,10 +23,12 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
     private const string PlayerSidebarPinned = "player.sidebarPinned";
     private const string PlayerToggleSidebarPin = "player.toggleSidebarPin";
     private const string PlayerSeek = "player.seek";
+    private const string PlayerBeat = "player.beat";
 
     private LyricsView? view;
     private Microsoft.UI.Dispatching.DispatcherQueue? ui;
     private IExtensionHost? player;
+    private (Action<bool> Listen, Func<double, double> Next) beat;
     private LyricsCore? core;
     private LyricsLoader? loader;
     private LyricsState state = LyricsState.Empty;
@@ -54,7 +57,11 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
                 family = settings.FontFamily;
             var families = SystemFonts.GetFamilies();
             var weights = SystemFonts.GetWeights(family);
-            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { families, weights }, Wire));
+            return Task.FromResult<JsonElement?>(LyricsJson.Element(new()
+            {
+                ["families"] = LyricsJson.Node(families),
+                ["weights"] = JsonSerializer.SerializeToNode(weights, LyricsJson.Default.IReadOnlyListWeightOption),
+            }));
         });
 
         // Lets the player offer the lyrics sidebar before the view exists. The view is created lazily on first open.
@@ -87,6 +94,7 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
             {
                 // The panel is created on the UI thread, so its dispatcher is captured here for background loads.
                 ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                beat = host.Take(PlayerBeat) is ValueTuple<Action<bool>, Func<double, double>> given ? given : (_ => { }, _ => 0);
                 view = new LyricsView(this);
                 view.ShowPinned(isPinned);
                 host.AttachView(PlayerSidebarPanel, view.Root);
@@ -125,10 +133,10 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         host.Handle("lyrics.load", async payload =>
         {
             await LoadAsync(payload);
-            return JsonSerializer.SerializeToElement(new { plainText = loader!.PlainText, lineCount = loader!.RowCount }, Wire);
+            return LyricsJson.Element(new() { ["plainText"] = loader!.PlainText, ["lineCount"] = loader!.RowCount });
         });
 
-        host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { text = loader!.PlainText }, Wire)));
+        host.Handle("lyrics.plainText", _ => Task.FromResult<JsonElement?>(LyricsJson.Element(new() { ["text"] = loader!.PlainText })));
 
         // Single-provider lookup for other extensions (such as the metadata manager). Does not touch the panel or the loaded track.
         host.Handle("lyrics.fetchOnline", payload => FetchOnlineAsync(payload));
@@ -143,7 +151,7 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
             var words = (await core.ReadAsync(path).ConfigureAwait(false)).Text;
             if (words.Length == 0) return null;
             var plain = string.Join(" ", words.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-            return JsonSerializer.SerializeToElement(new { text = plain }, Wire);
+            return LyricsJson.Element(new() { ["text"] = plain });
         });
     }
 
@@ -223,6 +231,8 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         }
     }
 
+    (Action<bool> Listen, Func<double, double> Next) ILyricsPanelHost.Beat => beat;
+
     LyricsSettings ILyricsPanelHost.Settings => settings;
 
     // The clock goes there at once, so the line that was clicked lights up without waiting for the player.
@@ -230,7 +240,7 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
     {
         var position = Math.Max(0, lyricMs - settings.SyncOffsetMs);
         lock (clock) clock.Jump(position, Now);
-        player?.Raise(PlayerSeek, JsonSerializer.SerializeToElement(new { positionMs = position }));
+        player?.Raise(PlayerSeek, LyricsJson.Element(new() { ["positionMs"] = position }));
     }
 
     void ILyricsPanelHost.ChangeSettings(Action<LyricsSettings> change)
@@ -248,10 +258,10 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
 
     // The player opens its page for an artist, or searches for the name when it has none.
     void ILyricsPanelHost.ShowPerson(string name) =>
-        _ = player?.Request("host.showPerson", JsonSerializer.SerializeToElement(new { name }, Wire));
+        _ = player?.Request("host.showPerson", LyricsJson.Element(new() { ["name"] = name }));
 
     void ILyricsPanelHost.ShowSettings() =>
-        _ = player?.Request("player.openSettings", JsonSerializer.SerializeToElement(new { page = "lyrics" }, Wire));
+        _ = player?.Request("player.openSettings", LyricsJson.Element(new() { ["page"] = "lyrics" }));
 
     void ILyricsPanelHost.TogglePin() => player?.Raise(PlayerToggleSidebarPin);
 
@@ -296,34 +306,34 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
         var seconds = TryGetNumber(request, "durationSeconds", out var duration) ? Math.Max(0, (int)duration) : 0;
         if (await core!.FindFromAsync(provider, ReadSong(payload, seconds)) is not { } found) return null;
         var credit = found.GetProperty("credit");
-        return JsonSerializer.SerializeToElement(new
+        return LyricsJson.Element(new()
         {
-            lines = found.GetProperty("lines"),
-            syncedText = ReadString(found, "syncedText"),
-            submitter = ReadString(credit, "submitter"),
-            submitterKeyId = ReadString(credit, "submitterKeyId"),
-            videoId = ReadString(credit, "videoId"),
-        }, Wire);
+            ["lines"] = JsonArray.Create(found.GetProperty("lines")),
+            ["syncedText"] = ReadString(found, "syncedText"),
+            ["submitter"] = ReadString(credit, "submitter"),
+            ["submitterKeyId"] = ReadString(credit, "submitterKeyId"),
+            ["videoId"] = ReadString(credit, "videoId"),
+        });
     }
 
-    private JsonElement WriteSettings() => JsonSerializer.SerializeToElement(new
+    private JsonElement WriteSettings() => LyricsJson.Element(new()
     {
-        internetFallback = settings.InternetFallback,
-        internetUntimed = settings.InternetUntimed,
-        unison = settings.Unison,
-        lrcmux = settings.Lrcmux,
-        lrclib = settings.Lrclib,
-        embed = settings.Embed,
-        fontFamily = settings.FontFamily,
-        fontSize = settings.FontSize,
-        fontWeight = settings.FontWeight,
-        textAlignment = settings.TextAlignment,
-        lineSpacing = settings.LineSpacing,
-        wordSync = settings.WordSync,
-        fadeInactiveLines = settings.FadeInactiveLines,
-        showCredits = settings.ShowCredits,
-        syncOffsetMs = settings.SyncOffsetMs,
-    }, Wire);
+        ["internetFallback"] = settings.InternetFallback,
+        ["internetUntimed"] = settings.InternetUntimed,
+        ["unison"] = settings.Unison,
+        ["lrcmux"] = settings.Lrcmux,
+        ["lrclib"] = settings.Lrclib,
+        ["embed"] = settings.Embed,
+        ["fontFamily"] = settings.FontFamily,
+        ["fontSize"] = settings.FontSize,
+        ["fontWeight"] = settings.FontWeight,
+        ["textAlignment"] = settings.TextAlignment,
+        ["lineSpacing"] = settings.LineSpacing,
+        ["wordSync"] = settings.WordSync,
+        ["fadeInactiveLines"] = settings.FadeInactiveLines,
+        ["showCredits"] = settings.ShowCredits,
+        ["syncOffsetMs"] = settings.SyncOffsetMs,
+    });
 
     private static bool TryGetBool(JsonElement payload, string name, out bool value)
     {
@@ -360,6 +370,4 @@ public sealed class LyricsExtension : IRiseExtension, ILyricsPanelHost
 
     private static string ReadString(JsonElement? payload, string name) =>
         payload is { } p && p.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
-
-    private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 }

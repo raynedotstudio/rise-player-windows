@@ -58,6 +58,19 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_Group_Colours" playerctl:SettingsGroupCard.Opens="Colours">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B9;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionInterface" />
+            <controls:SettingsCard x:Uid="Settings_Group_Sidebar" playerctl:SettingsGroupCard.Opens="Sidebar">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8A0;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_AppFont">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE8D2;" />
@@ -75,52 +88,6 @@
                     <FontIcon Glyph="&#xE945;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch playerctl:Setting.Key="Look.Animations" />
-            </controls:SettingsCard>
-        </StackPanel>
-        <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionCustomise" />
-            <controls:SettingsCard x:Uid="Settings_Group_Colours" playerctl:SettingsGroupCard.Opens="Colours">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE790;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_LibraryLook" playerctl:SettingsGroupCard.Opens="LibraryLook">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8FD;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_Sidebar" playerctl:SettingsGroupCard.Opens="Sidebar">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8A0;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-        </StackPanel>
-        <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionWhilePlaying" />
-            <controls:SettingsCard x:Uid="Settings_Group_NowPlaying" playerctl:SettingsGroupCard.Opens="NowPlaying">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEC4F;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_CustomiseControls" playerctl:SettingsGroupCard.Opens="Controls">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE90B;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_PopOut" playerctl:SettingsGroupCard.Opens="PopOut">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEE49;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_Lyrics" playerctl:SettingsGroupCard.Opens="Lyrics">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xF12E;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Subtitles" playerctl:SettingsGroupCard.Opens="Subtitles">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8D2;" />
-                </controls:SettingsCard.HeaderIcon>
             </controls:SettingsCard>
         </StackPanel>
     </StackPanel>

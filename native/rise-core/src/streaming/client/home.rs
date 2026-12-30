@@ -8,13 +8,21 @@ use serde_json::json;
 use super::apple::storefront_of;
 use super::net::Priority;
 use super::{is_same_name, Client, Failure, Session};
+use crate::streaming::apple::api::{parse_resource_ids, parse_station_url};
 use crate::streaming::apple::browse::{self, ShelfTitles};
+use crate::streaming::apple::concert::{
+    parse_artist_concerts, parse_artist_nearby, parse_concert, parse_nearby_shelves, Concert,
+    ConcertShelf, LocalConcert, UpcomingConcert,
+};
+use crate::streaming::apple::page::parse_page;
 use crate::streaming::apple::{home as apple, link};
+use crate::streaming::links::is_apple_music_url;
 use crate::streaming::model::{
     AccountProfile, CardSize, Item, ItemKind, Provider, Section, SectionLayout,
 };
 use crate::streaming::spotify::home::{self as spotify, Chip};
 use crate::tasks::{at_once, both};
+use crate::text::{encode_component, filled};
 
 use CardSize::{Large, Medium, Small};
 use SectionLayout::{Grid, HorizontalCards, TrackList};
@@ -178,6 +186,154 @@ impl Client {
         }
     }
 
+    /// What Apple Music's public page of a concert says.
+    pub async fn concert(&self, url: &str) -> Option<Concert> {
+        if !is_apple_music_url(url) {
+            return None;
+        }
+        parse_concert(&self.net.page(url, Priority::Page).await?)
+    }
+
+    /// The country concerts are shown for: the Apple Music account's, else the Spotify account's,
+    /// else `fallback`.
+    pub async fn concert_country(&self, fallback: &str) -> String {
+        if let Some(session) = self.usable(Provider::AppleMusic) {
+            // The one saved at sign-in can be a guess, so Apple is asked.
+            let answer = self.apple(&session, "me/storefront").await.ok().flatten();
+            let home = answer.and_then(|json| parse_resource_ids(&json).into_iter().next());
+            if home.is_some() || session.storefront.as_deref().and_then(filled).is_some() {
+                return home.unwrap_or_else(|| storefront_of(Some(&session), None));
+            }
+        }
+        let country = match self.usable(Provider::Spotify) {
+            Some(session) => self.spotify_country(&session).await,
+            None => None,
+        };
+        country.unwrap_or_else(|| fallback.to_owned())
+    }
+
+    /// Apple's shelves of concerts near a place, which is given as a geohash; empty when they could
+    /// not be read. Only the signed-in API takes a place. `country` is the place's, which need not
+    /// be the account's.
+    pub async fn nearby_concerts(&self, place: &str, country: &str) -> Vec<ConcertShelf> {
+        let Some(session) = self.usable(Provider::AppleMusic) else {
+            return Vec::new();
+        };
+        let path = format!(
+            "concerts/{country}/hub?containers=popular-concerts,favorite-artists-concerts,\
+             concerts-this-week,concerts-next-week,all-upcoming-concerts,more-upcoming-concerts\
+             &include[concerts]=venues,artists&omit[resource]=autos&art[artists:url]=c\
+             &limit[concerts-this-week]=12&limit[concerts-next-week]=12\
+             &format[resources]=map&platform=web&geoHashLocation={}",
+            encode_component(place)
+        );
+        self.concerts_near(&session, &path, parse_nearby_shelves)
+            .await
+    }
+
+    /// Those of an artist's concerts that are near a place, as [`Self::nearby_concerts`].
+    pub async fn artist_nearby_concerts(
+        &self,
+        name: &str,
+        id: Option<String>,
+        place: &str,
+        country: &str,
+    ) -> Vec<LocalConcert> {
+        let Some(session) = self.usable(Provider::AppleMusic) else {
+            return Vec::new();
+        };
+        let id = match id.filter(|id| link::is_numeric(id)) {
+            Some(id) => Some(id),
+            None => {
+                let found = self.apple_artist_id(&session, country, name).await;
+                found.ok().flatten()
+            }
+        };
+        let Some(id) = id else {
+            return Vec::new();
+        };
+        let path = format!(
+            "catalog/{country}/artists/{id}?views=nearby-upcoming-concerts\
+             &include[concerts]=venues&format[resources]=map&platform=web&geoHashLocation={}",
+            encode_component(place)
+        );
+        self.concerts_near(&session, &path, parse_artist_nearby)
+            .await
+    }
+
+    async fn concerts_near<T>(
+        &self,
+        session: &Session,
+        path: &str,
+        read: fn(&[u8]) -> Vec<T>,
+    ) -> Vec<T> {
+        // The place is left out of the log.
+        let what = path.split('?').next().unwrap_or_default();
+        match self.apple(session, path).await {
+            Ok(Some(json)) => {
+                let found = read(&json);
+                self.net.log(format!(
+                    "Concerts nearby: {what} gave {} in {} bytes.",
+                    found.len(),
+                    json.len()
+                ));
+                found
+            }
+            Ok(None) => {
+                self.net
+                    .log(format!("Concerts nearby: {what} gave no answer."));
+                Vec::new()
+            }
+            Err(error) => {
+                self.net.log(format!("Concerts nearby: {error}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// The address of an artist's own station on Apple Music; `None` when there is none, or nobody is
+    /// signed in to play it.
+    pub async fn artist_station(&self, name: &str, id: Option<String>) -> Option<String> {
+        let session = self.usable(Provider::AppleMusic)?;
+        let storefront = storefront_of(Some(&session), None);
+        let id = match id.filter(|id| link::is_numeric(id)) {
+            Some(id) => id,
+            None => {
+                let found = self.apple_artist_id(&session, &storefront, name).await;
+                found.ok()??
+            }
+        };
+        let path = format!("catalog/{storefront}/artists/{id}/station");
+        parse_station_url(&self.apple(&session, &path).await.ok()??)
+    }
+
+    /// The concerts an artist has coming up; `id` is the artist's Apple Music id when it is known.
+    /// They are read afresh, since the pages kept on disk can be a week old.
+    pub async fn artist_concerts(
+        &self,
+        name: &str,
+        id: Option<String>,
+        country: &str,
+    ) -> Vec<UpcomingConcert> {
+        let ids = match id.filter(|id| link::is_numeric(id)) {
+            Some(id) => vec![id],
+            None => self.artist_ids(name).await,
+        };
+        let mut first = None;
+        for id in ids {
+            let url = format!("https://music.apple.com/{country}/artist/{id}");
+            let Some(html) = self.net.page(url, Priority::Page).await else {
+                continue;
+            };
+            // Artists can share a name; the one with a photo is the one people know.
+            if parse_page(&html).is_some_and(|page| page.photo_template.is_some()) {
+                return parse_artist_concerts(&html);
+            }
+            first.get_or_insert(html);
+        }
+        first.map_or_else(Vec::new, |html| parse_artist_concerts(&html))
+    }
+
     async fn public_feed(&self, provider: Provider, notice: Notice) -> Result<Feed, Failure> {
         let sections = match provider {
             Provider::AppleMusic => self.apple_charts().await?,
@@ -306,7 +462,11 @@ impl Client {
         country: &str,
         titles: &HomeTitles,
     ) -> Feed {
-        let storefront = storefront_of(session, Some(country));
+        // Concerts are gone to, and not played, so they are those of where the listener is.
+        let storefront = match tab {
+            Tab::Concerts => country.to_owned(),
+            _ => storefront_of(session, Some(country)),
+        };
         let station = async {
             match session.filter(|_| tab == Tab::Radio) {
                 Some(session) => self.personal_station(session, &storefront, titles).await,
@@ -315,7 +475,8 @@ impl Client {
         };
         let shelves = async {
             let shelves = self.read_shelves(tab, &storefront, titles).await;
-            if shelves.is_empty() && storefront != link::DEFAULT_STOREFRONT {
+            if shelves.is_empty() && storefront != link::DEFAULT_STOREFRONT && tab != Tab::Concerts
+            {
                 return self
                     .read_shelves(tab, link::DEFAULT_STOREFRONT, titles)
                     .await;

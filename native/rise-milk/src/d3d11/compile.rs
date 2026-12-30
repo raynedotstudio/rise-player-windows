@@ -1,6 +1,5 @@
 //! Compiles HLSL, and finds out what a preset's shader wants to know.
 
-use crate::dialect;
 use crate::shader::{self, Sampler, Source, Stage, Uniform};
 use std::ffi::c_void;
 use windows::core::{s, Interface, PCSTR};
@@ -23,7 +22,7 @@ const MOST_REGISTERS: usize = 4096;
 
 /// A shader the graphics card can be given.
 #[derive(Debug)]
-pub(super) struct Binary(Vec<u8>);
+pub(crate) struct Binary(Vec<u8>);
 
 impl Binary {
     pub(super) fn bytes(&self) -> &[u8] {
@@ -92,22 +91,13 @@ fn errors_in(text: &str) -> String {
 
 /// Compiles a preset's shader. If that does not work, there is what `MilkDrop` draws then, and what
 /// the compiler has to say.
-pub(super) fn compile_preset(stage: Stage, text: &str) -> (Option<Binary>, Option<String>) {
-    // Many times the length of the longest there are.
-    const LONGEST: usize = 200_000;
-    let compile = |text: &str, change: fn(&str) -> String| {
-        let text = shader::assemble(stage, text, change).ok_or("There is no shader_body.")?;
-        if text.len() > LONGEST {
-            return Err("It is too long.".to_owned());
-        }
-        debug_assert_eq!(shader::ENTRY, "PS");
-        compile(&text, s!("PS"), Kind::Pixel)
-    };
-    let compiled = compile(text, dialect::modern).or_else(|_| compile(text, str::to_owned));
-    match compiled {
+pub(crate) fn compile_preset(stage: Stage, text: &str) -> (Option<Binary>, Option<String>) {
+    debug_assert_eq!(shader::ENTRY, "PS");
+    let compile = |text: &str| compile(text, s!("PS"), Kind::Pixel);
+    match shader::either_way(stage, text, compile) {
         Ok(binary) => (Some(binary), None),
         Err(problem) => (
-            compile(stage.instead(), str::to_owned).ok(),
+            shader::either_way(stage, stage.instead(), compile).ok(),
             Some(format!("{stage:?} shader: {problem}")),
         ),
     }

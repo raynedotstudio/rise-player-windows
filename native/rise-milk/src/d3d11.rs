@@ -1,8 +1,9 @@
 //! Draws presets with Direct3D 11.
 
 mod card;
-mod compile;
+pub(crate) mod compile;
 
+use crate::adjust::Adjust;
 use crate::blur;
 use crate::mesh::{self, Aspect, Point};
 use crate::noise;
@@ -50,6 +51,7 @@ pub struct Renderer {
     noise: Vec<(&'static str, ID3D11ShaderResourceView)>,
     canvases: Option<Canvases>,
     show: Option<Show>,
+    adjust: Adjust,
     problems: Vec<String>,
 }
 
@@ -67,6 +69,7 @@ impl Renderer {
             noise: Vec::new(),
             canvases: None,
             show: None,
+            adjust: Adjust::default(),
             problems: Vec::new(),
         })
     }
@@ -126,6 +129,11 @@ impl Renderer {
         drawn
     }
 
+    /// Changes how presets look from the next picture on.
+    pub fn adjust(&mut self, adjust: Adjust) {
+        self.adjust = adjust;
+    }
+
     /// What the shader compiler did not like about the preset that was loaded last.
     pub fn problems(&self) -> &[String] {
         &self.problems
@@ -147,6 +155,8 @@ impl Renderer {
             self.card.clear(target);
             return Ok(());
         };
+        show.scene.adjust = self.adjust;
+        self.heard.adjust = self.adjust;
         self.card.reset();
         self.card.set_rasterizer(&self.tools.rasterizer);
         let canvases = canvases(&self.card, &self.tools, &mut self.canvases, [width, height])?;

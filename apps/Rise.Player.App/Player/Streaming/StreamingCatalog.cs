@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rise.App.Player.Services;
+using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
@@ -14,7 +15,7 @@ namespace Rise.App.Player;
 /// </summary>
 internal static class StreamingCatalog
 {
-    private static bool IsOpen => PlayerSettingsStore.Instance.StreamingEnabled && NetworkStatus.HasInternetAccess();
+    private static bool IsOpen => PlayerSettingsStore.Instance.StreamingEnabled && RiseNetwork.IsOnline;
 
     /// <summary>Searches the whole catalogue; null when there is none to search or the search failed.</summary>
     internal static async Task<StreamingSearchResults?> SearchAsync(string term, CancellationToken cancellationToken) =>

@@ -2,6 +2,8 @@
     <ContentDialog.Resources>
         <x:Double x:Key="ContentDialogMaxWidth">720</x:Double>
         <x:Double x:Key="ContentDialogMaxHeight">800</x:Double>
+        <!-- What scrolls goes on to the edge of the dialog. -->
+        <Thickness x:Key="ContentDialogPadding">24,24,24,0</Thickness>
     </ContentDialog.Resources>
 
     <Grid x:Name="Layout">
@@ -79,8 +81,8 @@
             </controls:TokenView.ItemTemplate>
         </controls:TokenView>
 
-        <ScrollViewer x:Name="SettingsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" Padding="0,0,0,12">
-            <Grid>
+        <ScrollViewer x:Name="SettingsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" Margin="0,0,-16,0">
+            <Grid Margin="0,0,16,24">
                 <StackPanel x:Name="TextSettings" Spacing="2" Visibility="Collapsed">
                 <controls:SettingsCard x:Uid="Settings_SubtitleFont">
                     <playerctl:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">

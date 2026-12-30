@@ -75,7 +75,7 @@ public sealed partial class MediaSidebar : UserControl
         pageEdge = new ScrollEdge(ScrolledAway, ScrollEdgePlace.Panel);
         lyricsEdge = new ScrollEdge(ScrolledAway, ScrollEdgePlace.Open);
         SizeChanged += (_, _) => ArrangeInPlace();
-        PinnedBackdrop.Margin = WindowTint.Margin = new Thickness(0, -TitleBarHeight, -EdgeGap, -EdgeGap);
+        ShowShape(ShapeNow);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         SidebarGrabber.ShowOnHover(Edge, this, RememberWidth);
         onRootPressed = OnRootPointerPressed;
@@ -151,7 +151,7 @@ public sealed partial class MediaSidebar : UserControl
         if (tint == (colour, opacity)) return;
         tint = (colour, opacity);
 
-        if (WindowTint.Fill is not SolidColorBrush brush) WindowTint.Fill = brush = new SolidColorBrush(colour ?? Microsoft.UI.Colors.Transparent);
+        if (WindowTint.Fill is not SolidColorBrush brush) WindowTint.Fill = brush = new SolidColorBrush(colour ?? Microsoft.UI.Colors.Transparent) { Opacity = PinnedBackdrop.Opacity };
         var fromOpacity = WindowTint.Opacity;
         var fromColour = fromOpacity > 0 ? brush.Color : colour ?? brush.Color;
         tintFade?.Stop();
@@ -199,6 +199,24 @@ public sealed partial class MediaSidebar : UserControl
         ownPage = null;
         ShowPage(null, animate: false);
         if (pages.TryGetValue(HubPlayerAction.Lyrics, out var lyrics)) ((Grid)lyrics).Children.Clear();
+    }
+
+    /// <summary>Whether it has a page open.</summary>
+    internal bool IsOpen => isActive && shownPage is not null;
+
+    /// <summary>
+    /// Keeps it closed while the window turns into the small player or back. What was open slides away, and comes back
+    /// once this ends.
+    /// </summary>
+    internal bool IsHeld
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Update();
+        }
     }
 
     internal void Toggle(HubPlayerAction page)
@@ -269,25 +287,16 @@ public sealed partial class MediaSidebar : UserControl
         if (pageWidth <= 0 || shownPage is null) return;
         var room = TakesColumn ? PinnedRoom - EdgeGap : pageWidth - (EdgeGap * 2);
         MaxWidth = Math.Clamp(room, MinWidth, WidestWidth);
-        var clearsBar = TakesColumn || barHeight == 0 || besideBar >= PanelWidth + (EdgeGap * 2);
-        Margin = new Thickness(EdgeGap, TitleBarHeight, EdgeGap, clearsBar ? EdgeGap : barHeight + EdgeGap);
+        isColumn = TakesColumn;
+        // It is laid out only once for a change of its height, as large as it gets. Until that is over, some of it is cut off.
+        var resting = RestingShape;
+        Margin = isStretching ? new Thickness(EdgeGap) : new Thickness(EdgeGap, resting.Top, EdgeGap, resting.Bottom);
         TakeRoom();
 
-        ShowBackground();
-        // While it slides the window's background stays whole, or there would be nothing behind the gap.
-        if (PinnedBackdrop.Visibility != Visibility.Visible) SetPinnedBackdropWidth(0);
-    }
-
-    // Pinned, it is part of the window: acrylic up to the edges, tinted like the rest. Over the page it is on a plain card.
-    private void ShowBackground()
-    {
-        // It keeps its look while it slides out.
-        if (shownPage is null) return;
-        var onBackdrop = TakesColumn;
-        PinnedBackdrop.Visibility = WindowTint.Visibility = onBackdrop.ToVisibility();
-        Card.Visibility = (!onBackdrop).ToVisibility();
-        // Pinned, there is room up to the top of the window.
-        ScrolledAway.Margin = new Thickness(0, onBackdrop ? -TitleBarHeight : 0, 0, 0);
+        ShowShape(ShapeNow);
+        // While it moves the window's background stays whole, or there would be nothing behind the gap.
+        if (!isColumn) SetPinnedBackdropWidth(0);
+        Moved?.Invoke();
     }
 
     private void SetPinnedBackdropWidth(double width)
@@ -299,7 +308,7 @@ public sealed partial class MediaSidebar : UserControl
 
     private void OnSettled()
     {
-        if (PinnedBackdrop.Visibility == Visibility.Visible && shownPage is not null) SetPinnedBackdropWidth(ReservedWidth);
+        if (isColumn && !isStretching && shownPage is not null) SetPinnedBackdropWidth(ReservedWidth);
     }
 
     // Takes or gives back the column in a single layout, and returns the width the content lost by it.
@@ -319,6 +328,7 @@ public sealed partial class MediaSidebar : UserControl
         if (shownPage is null) return;
         var from = motion.Current(Slide, nameof(TranslateTransform.X), 0);
         var before = ReservedWidth;
+        if (TakesColumn != isColumn) Reshape(SettleAnimation.Milliseconds, SettleAnimation.Power);
         Arrange();
         Settle(from, 0, ReservedWidth - before, animate: true, OnSettled);
     }
@@ -330,6 +340,7 @@ public sealed partial class MediaSidebar : UserControl
         var tracks = new List<SettleAnimation.Track> { new(Slide, nameof(TranslateTransform.X), from, to) };
         if (Math.Abs(lost) >= 0.5) tracks.AddRange(contentMoves(lost));
         motion.Start(tracks, animate, completed);
+        Moved?.Invoke();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -362,7 +373,7 @@ public sealed partial class MediaSidebar : UserControl
     {
         if (!isActive) return;
         var hasPages = viewModel.HasMedia || (ShowsSettingsWithoutMedia && ownPage == HubPlayerAction.Settings);
-        HubPlayerAction? wanted = !hasPages ? null
+        HubPlayerAction? wanted = IsHeld || !hasPages ? null
             : ownPage is { } own ? own
             : viewModel.ShowQueue ? HubPlayerAction.Queue
             : viewModel.ShowLyrics && viewModel.IsMusic ? HubPlayerAction.Lyrics

@@ -14,11 +14,11 @@ using Rise.Library.Native;
 namespace Rise.App.Player;
 
 /// <summary>How videos are shown, and which of their tracks are used.</summary>
-public sealed partial class SettingsVideoGroup : UserControl, ISettingsPart
+public sealed partial class SettingsVideoPage : UserControl
 {
     private bool initializing;
 
-    public SettingsVideoGroup()
+    public SettingsVideoPage()
     {
         InitializeComponent();
         SizeChanged += (_, e) =>
@@ -33,7 +33,7 @@ public sealed partial class SettingsVideoGroup : UserControl, ISettingsPart
 
     internal IPlayerSettings Preferences { get; set; } = null!;
 
-    public void SyncFromState()
+    internal void SyncFromState()
     {
         initializing = true;
         try

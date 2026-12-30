@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -106,27 +107,27 @@ internal sealed class DeviceHostBridge
     }
 
     public Task OpenPathsAsync(string[] paths) =>
-        host.Request("host.openPaths", JsonSerializer.SerializeToElement(new { paths }));
+        host.Request("host.openPaths", DeviceJson.Element(new JsonObject { ["paths"] = DeviceJson.List(paths) }));
 
     public Task QueuePathsAsync(string[] paths, int startIndex) =>
-        host.Request("host.queuePaths", JsonSerializer.SerializeToElement(new { paths, startIndex }));
+        host.Request("host.queuePaths", DeviceJson.Element(new JsonObject { ["paths"] = DeviceJson.List(paths), ["startIndex"] = startIndex }));
 
     public Task ShufflePathsAsync(string[] paths) =>
-        host.Request("host.shufflePaths", JsonSerializer.SerializeToElement(new { paths }));
+        host.Request("host.shufflePaths", DeviceJson.Element(new JsonObject { ["paths"] = DeviceJson.List(paths) }));
 
     public Task ClosePathsUnderRootAsync(string? rootPath) =>
         string.IsNullOrWhiteSpace(rootPath)
             ? Task.CompletedTask
-            : host.Request("host.closePathsUnderRoot", JsonSerializer.SerializeToElement(new { rootPath }));
+            : host.Request("host.closePathsUnderRoot", DeviceJson.Element(new JsonObject { ["rootPath"] = rootPath }));
 
     public Task ShowNoticeAsync(string message, string glyph) =>
-        host.Request("host.showNotice", JsonSerializer.SerializeToElement(new { message, glyph }));
+        host.Request("host.showNotice", DeviceJson.Element(new JsonObject { ["message"] = message, ["glyph"] = glyph }));
 
     // Asks the player to tint the window from an artwork image, as it does for an album page. Returns the page colour
     // to paint behind the hero, or null when the player has none (no colour in the image, or the page was left).
     public async Task<Windows.UI.Color?> ApplyArtworkPageColourAsync(string path)
     {
-        var result = await host.Request("host.artworkPageColour", JsonSerializer.SerializeToElement(new { path }));
+        var result = await host.Request("host.artworkPageColour", DeviceJson.Element(new JsonObject { ["path"] = path }));
         return result is { ValueKind: JsonValueKind.String } hex ? ParseHexColour(hex.GetString()) : null;
     }
 

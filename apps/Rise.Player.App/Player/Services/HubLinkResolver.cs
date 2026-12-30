@@ -83,7 +83,7 @@ internal sealed class HubLinkResolver(IContentHubHost host)
     // A slow lookup gives null, like a failed one, and the lookup itself carries on for the next request.
     private static async Task<StreamingItemOrigin?> FindOriginAsync(string path, CancellationToken cancellationToken)
     {
-        if (!NetworkStatus.HasInternetAccess()) return null;
+        if (!RiseNetwork.IsOnline) return null;
         try
         {
             return await StreamingShell.Client.OriginAsync(path, cancellationToken).WaitAsync(LookupTimeout);

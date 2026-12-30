@@ -10,7 +10,7 @@ const HALF: usize = REMEMBERED / 2;
 /// Quieter than this is taken for silence: 50 steps of the sound's 65,536.
 const SILENCE: f32 = 0.001_5;
 /// How loud the loudest of the last seconds is made, so that the listener's volume makes no difference.
-const LOUD: f32 = 0.9;
+const LOUD: f32 = 0.7;
 /// How much of the loudest is left after a frame, which halves it in some 8 seconds.
 const FADES: f32 = 0.998_6;
 /// Full-scale music is far from loud in any one frequency.
@@ -37,6 +37,8 @@ pub(crate) struct Listener {
     turns: Vec<(f32, f32)>,
     parts: Vec<(f32, f32)>,
     pub heard: Heard,
+    /// How strongly the picture follows the sound.
+    pub sensitivity: f32,
 }
 
 impl Listener {
@@ -53,6 +55,7 @@ impl Listener {
             turns: (0..HALF).map(|n| (turn(n).cos(), turn(n).sin())).collect(),
             parts: vec![(0.0, 0.0); REMEMBERED],
             heard: Heard::default(),
+            sensitivity: 1.0,
         }
     }
 
@@ -76,6 +79,18 @@ impl Listener {
             self.samples.iter_mut().for_each(|side| side.fill(0.0));
         }
         self.count = count;
+        self.look_into();
+    }
+
+    /// Takes in made-up music as if it had played for so many seconds, for pictures of what a
+    /// visualiser looks like.
+    pub fn rehearse(&mut self, seconds: f32) {
+        for n in 0..REMEMBERED {
+            let since = (REMEMBERED - n) as f32 / SAMPLE_RATE as f32;
+            let (left, right) = made_up((seconds - since).max(0.0));
+            self.samples[0][n] = left;
+            self.samples[1][n] = right;
+        }
         self.look_into();
     }
 
@@ -125,7 +140,33 @@ impl Listener {
         for (band, into) in self.heard.bands.iter_mut().enumerate() {
             *into = band_level(&loud, band);
         }
+        if self.sensitivity != 1.0 {
+            let gain = self.sensitivity;
+            let (sound, bands) = (&mut self.heard.sound, &mut self.heard.bands);
+            let sides = sound.waveform.iter_mut().chain(&mut sound.spectrum);
+            for loud in sides.flatten().chain(bands) {
+                *loud = (*loud * gain).clamp(-1.0, 1.0);
+            }
+        }
     }
+}
+
+/// A kick, a bass line, hats and a melody, on both sides.
+fn made_up(time: f32) -> (f32, f32) {
+    const BASS: [f32; 8] = [55.0, 55.0, 65.4, 55.0, 82.4, 55.0, 73.4, 49.0];
+    const MELODY: [f32; 8] = [440.0, 523.3, 659.3, 587.3, 440.0, 784.0, 659.3, 392.0];
+    let beat = time % 0.5;
+    let pitch = 45.0 * beat + 6.0 * (1.0 - (-beat * 30.0).exp());
+    let kick = (pitch * TAU).sin() * (-beat * 9.0).exp() * 0.55;
+    let phase = (time * BASS[(time * 4.0) as usize % 8]).fract();
+    let bass = (phase * 2.0 - 1.0) * (-(time % 0.25) * 3.0).exp() * 0.16;
+    // Many tones that do not fit together are as good as noise.
+    let noise = (time * 7919.0 * TAU).sin() * (time * 10_007.0 * TAU).cos();
+    let hat = noise * (-((time + 0.125) % 0.25) * 40.0).exp() * 0.2;
+    let note = MELODY[(time * 2.0) as usize % 8];
+    let melody = |detune: f32| (time * note * detune * TAU).sin() * 0.16;
+    let middle = kick + bass;
+    (middle + hat + melody(1.0), middle - hat + melody(1.006))
 }
 
 /// How loud a band is. Bands are as wide as they sound, and high ones are raised, as music has
@@ -142,7 +183,7 @@ fn band_level(loud: &[[f32; HALF]; 2], band: usize) -> f32 {
         .flat_map(|side| &side[first..end])
         .fold(0.0_f32, |a, b| a.max(*b));
     let raised = 1.0 + 7.0 * (band as f32 / BANDS as f32).powi(2);
-    (most * raised * 2.2).sqrt().min(1.0)
+    (most * raised * 1.6).sqrt().min(1.0)
 }
 
 /// The fast Fourier transform, in place.

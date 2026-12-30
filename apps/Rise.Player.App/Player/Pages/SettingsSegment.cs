@@ -7,9 +7,11 @@ internal enum SettingsPage
 {
     General,
     Appearance,
-    Playback,
-    /// <summary>Includes streaming services.</summary>
     Library,
+    Streaming,
+    Player,
+    Sound,
+    Video,
     Extensions,
     About,
 }

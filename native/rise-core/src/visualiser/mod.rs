@@ -24,6 +24,9 @@ pub fn is_drawn(effect: &str) -> bool {
     !effect.is_empty() && effect != ALBUM_ART
 }
 
+/// How much of the way to a louder sound a level goes with each picture, so that it does not jump.
+const RISES: f32 = 0.6;
+
 /// How loud each band is, falling slowly after a sound ends.
 #[derive(Debug, Clone, Default)]
 struct Levels {
@@ -34,7 +37,11 @@ struct Levels {
 impl Levels {
     fn follow(&mut self, heard: &[f32; BANDS]) {
         for ((now, peak), heard) in self.now.iter_mut().zip(&mut self.peaks).zip(heard) {
-            *now = heard.max(*now - 0.042);
+            *now = if heard > now {
+                *now + (heard - *now) * RISES
+            } else {
+                heard.max(*now - 0.042)
+            };
             *peak = now.max(*peak - 0.011);
         }
     }
@@ -96,7 +103,7 @@ impl Visualiser {
         self.palette = palette.into_iter().map(Colour::from).collect();
     }
 
-    /// Draws the next frame of an effect, for sound whose `bands` go from 0 to 1. Pixels are
+    /// Draws the next frame of an effect, of which there are to be some 30 a second, for sound whose `bands` go from 0 to 1. Pixels are
     /// `0xAARRGGBB`, with the colour already multiplied by how solid it is.
     pub fn draw(&mut self, effect: &str, bands: &[f32; BANDS], output: &mut [u32]) {
         self.canvas.prepare();
@@ -172,9 +179,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn levels_rise_at_once_and_fall_slowly() {
+    fn levels_rise_fast_and_fall_slowly() {
         let mut levels = Levels::default();
         levels.follow(&[0.5; BANDS]);
+        assert!(levels.now.iter().all(|level| (level - 0.3).abs() < 1e-6));
+        for _ in 0..30 {
+            levels.follow(&[0.5; BANDS]);
+        }
         assert!(levels.now.iter().all(|level| (level - 0.5).abs() < 1e-6));
         levels.follow(&[0.0; BANDS]);
         assert!((levels.now[3] - 0.458).abs() < 1e-6 && (levels.peaks[3] - 0.489).abs() < 1e-6);

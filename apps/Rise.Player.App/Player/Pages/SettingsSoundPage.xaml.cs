@@ -9,31 +9,16 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class SettingsPlaybackPage : UserControl
+/// <summary>Where sound goes, how loud it is, and what is done to it.</summary>
+public sealed partial class SettingsSoundPage : UserControl
 {
     private bool initializing;
 
-    public SettingsPlaybackPage()
+    public SettingsSoundPage()
     {
         InitializeComponent();
         SizeChanged += (_, e) => ApplyResponsiveWidths(e.NewSize.Width);
-        Loaded += (_, _) => ShowHeldBack();
     }
-
-    // There only while Smart queue was told to hold some songs back.
-    private void ShowHeldBack()
-    {
-        var (less, never) = SuggestionStore.Count;
-        HeldBackCard.Visibility = (less + never > 0).ToVisibility();
-        HeldBackCard.Description = Strings.Format("Settings_HeldBack_Count", less, never);
-    }
-
-    private void OnClearHeldBackClick(object sender, RoutedEventArgs e) => ViewModel.Run(() =>
-    {
-        SuggestionStore.Clear();
-        ShowHeldBack();
-        return System.Threading.Tasks.Task.CompletedTask;
-    });
 
     // Shrinks fixed-width controls on narrow sidebars so no setting is clipped.
     private void ApplyResponsiveWidths(double width)

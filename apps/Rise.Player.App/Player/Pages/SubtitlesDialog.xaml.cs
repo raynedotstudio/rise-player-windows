@@ -33,7 +33,7 @@ public sealed class SubtitlesTabItem(string label, string glyph, FrameworkElemen
 public sealed partial class SubtitlesDialog : ContentDialog
 {
     private const double MaxLayoutWidth = 640;
-    private const double MaxLayoutHeight = 720;
+    private const double MaxLayoutHeight = 744;
     // Below this the settings need the preview's room.
     private const double PreviewMinHeight = 520;
 
@@ -107,7 +107,7 @@ public sealed partial class SubtitlesDialog : ContentDialog
     private void FitToWindow()
     {
         Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 272, MaxLayoutWidth);
-        Layout.Height = Math.Clamp(XamlRoot.Size.Height - 96, 320, MaxLayoutHeight);
+        Layout.Height = Math.Clamp(XamlRoot.Size.Height - 72, 320, MaxLayoutHeight);
         PreviewCard.Visibility = (Layout.Height >= PreviewMinHeight).ToVisibility();
     }
 

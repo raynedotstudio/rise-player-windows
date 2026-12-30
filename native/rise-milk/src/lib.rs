@@ -8,10 +8,12 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod adjust;
 mod blur;
 #[cfg(windows)]
 mod d3d11;
 mod dialect;
+mod glsl;
 mod mesh;
 mod noise;
 mod preset;
@@ -24,6 +26,7 @@ mod sketch;
 mod sound;
 mod waves;
 
+pub use adjust::Adjust;
 #[cfg(windows)]
 pub use d3d11::Renderer;
 pub use preset::Preset;

@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
 using Rise.App.Player;
+using Rise.Library.Native;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -54,7 +55,7 @@ internal sealed partial class UpdateViewModel : ObservableObject
     {
         if (checkStarted) return;
         checkStarted = true;
-        if (!NetworkStatus.HasInternetAccess()) return;
+        if (!RiseNetwork.IsOnline) return;
         _ = CheckForAppUpdateAsync();
         _ = CheckForExtensionUpdatesAsync();
     }

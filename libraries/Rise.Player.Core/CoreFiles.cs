@@ -17,6 +17,13 @@ public static class CoreFiles
     public static long TrimPictures(string folder, long most) =>
         Ask("files.trimPictures", With("folder", folder).Add("most", most, Json.Int64), Json.Int64);
 
+    /// <summary>
+    /// Moves files to the recycle bin, from which they can still be taken back. Gives those that have none or are refused
+    /// by it: they stay where they are, so the listener can be asked before they are deleted for good.
+    /// </summary>
+    public static string[] MoveToBin(IEnumerable<string> paths) =>
+        Ask("system.moveToBin", With("paths", paths.ToArray(), Json.StringArray), Json.StringArray)!;
+
     /// <summary>The scripts and libraries in a folder that mpv can load, by name.</summary>
     public static string[] Plugins(string folder) => Ask("files.plugins", With("folder", folder), Json.StringArray)!;
 

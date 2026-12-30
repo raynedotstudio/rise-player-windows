@@ -46,6 +46,7 @@ public sealed class TransportChip(TransportControl control, string glyph, FontFa
             TransportControl.Open => (Icons.Open, false),
             TransportControl.OpenFileLocation => (Icons.OpenFileLocation, false),
             TransportControl.Shuffle => (Icons.Shuffle, false),
+            TransportControl.Customise => (Icons.Customise, false),
             TransportControl.Repeat => ("\uE8EE", false),
             _ => (Icons.Settings, false),
         };

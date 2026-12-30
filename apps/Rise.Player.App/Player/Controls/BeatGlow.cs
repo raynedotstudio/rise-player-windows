@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Rise.App.Player.Services;
 using Rise.App.Player.Helpers;
+using Rise.Library.Native;
 
 namespace Rise.App.Player.Controls;
 
@@ -45,8 +46,7 @@ public sealed partial class BeatGlow : UserControl
     private readonly ShapeVisual outlineVisual;
     private readonly CompositionVisualSurface outlineSurface;
     private readonly DispatcherQueueTimer timer;
-    private readonly AudioLevelMeter meter = new();
-    private readonly MusicPulse pulse = new();
+    private readonly RiseBeat beat = new();
     private readonly OnScreenWatcher watcher;
     private SolidColorBrush? accent;
     private long accentWatch;
@@ -133,8 +133,8 @@ public sealed partial class BeatGlow : UserControl
         var canAnimate = Motion.IsOn && Look.Current.Glow == GlowKind.Beat;
         if (!canAnimate) presence = IsPlaying ? 1 : 0;
         var shouldDraw = canAnimate && watcher.IsOnScreen && (IsPlaying || presence > 0);
-        meter.SetRunning(shouldDraw && IsPlaying);
-        if (!shouldDraw && (!isDrawing || !canAnimate)) Show(beat: 0);
+        beat.Listen(shouldDraw && IsPlaying);
+        if (!shouldDraw && (!isDrawing || !canAnimate)) Show(0);
         if (shouldDraw == isDrawing) return;
         isDrawing = shouldDraw;
         if (shouldDraw)
@@ -154,14 +154,16 @@ public sealed partial class BeatGlow : UserControl
         // A step after a stall moves things on as far as a slow one would, not all at once.
         var elapsedMs = Math.Min(100, Stopwatch.GetElapsedTime(lastFrame, now).TotalMilliseconds);
         lastFrame = now;
-        presence = MusicPulse.Approach(presence, IsPlaying ? 1 : 0, elapsedMs, IsPlaying ? FadeInMs : FadeOutMs);
+        // At a pace that does not depend on how often this runs.
+        var goal = IsPlaying ? 1 : 0;
+        presence = goal + ((presence - goal) * Math.Exp(-elapsedMs / (IsPlaying ? FadeInMs : FadeOutMs)));
         if (!IsPlaying && presence < 0.01) presence = 0;
-        Show(pulse.Next(meter.Peak, elapsedMs));
+        Show(beat.Next(elapsedMs));
         if (presence == 0) UpdateDrawing();
     }
 
-    private void Show(double beat) =>
-        light.Opacity = (float)(presence * (RestingStrength + ((BeatStrength - RestingStrength) * beat)));
+    private void Show(double strength) =>
+        light.Opacity = (float)(presence * (RestingStrength + ((BeatStrength - RestingStrength) * strength)));
 
     // A shadow cannot take its colour from the theme, so the style puts the accent in an unused border brush and the
     // shadow follows it, through a change of theme and through each song's own accent.

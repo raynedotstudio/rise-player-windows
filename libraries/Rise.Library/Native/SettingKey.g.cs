@@ -59,8 +59,7 @@ public static class SettingKey
     public const string PlayerAdaptiveAppTheme = "Player.AdaptiveAppTheme";
     public const string PlayerAccentColour = "Player.AccentColour";
     public const string PlayerVisualiserColourSource = "Player.VisualiserColourSource";
-    public const string PlayerVisualiserFadeIn = "Player.VisualiserFadeIn";
-    public const string PlayerVisualiserFadeOut = "Player.VisualiserFadeOut";
+    public const string PlayerVisualiserTweaks = "Player.VisualiserTweaks";
     public const string PlayerCustomVisualiserColours = "Player.CustomVisualiserColours";
     public const string AppLanguage = "App.Language";
     public const string HubWindowGlazeEnabled = "Hub.WindowGlaze.Enabled";
@@ -149,6 +148,7 @@ public static class SettingKey
     public const string AppPerformance = "App.Performance";
     public const string LibraryReadingNotice = "Library.ReadingNotice";
     public const string StreamingFirstService = "Streaming.FirstService";
+    public const string StreamingConcertCity = "Streaming.ConcertCity";
     public const string PrivacyShowRecentMedia = "Privacy.ShowRecentMedia";
     public const string PrivacyRecentCount = "Privacy.RecentCount";
     public const string PrivacyPlaybackPositionHistory = "Privacy.PlaybackPositionHistory";

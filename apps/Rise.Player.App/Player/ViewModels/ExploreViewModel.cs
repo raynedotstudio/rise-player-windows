@@ -37,12 +37,18 @@ public sealed partial class ExploreViewModel : ObservableObject
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
     public event EventHandler<StreamingHomeItem>? PlaylistOpened;
+    public event EventHandler<StreamingHomeItem>? ConcertOpened;
 
     internal ExploreViewModel(IContentHubHost host, IStreamingAuthService authService, IUiDispatcher dispatcher)
     {
         Accounts = new StreamingServicesSettingsViewModel(authService, dispatcher);
         this.dispatcher = dispatcher;
-        playItem = item => StreamingCardFactory.Play(host, item);
+        // A concert has a page and nothing to play.
+        playItem = item =>
+        {
+            if (item.Kind == StreamingItemKind.Concert) ConcertOpened?.Invoke(this, item);
+            else StreamingCardFactory.Play(host, item);
+        };
     }
 
     /// <summary>The services to sign in to, offered while there is nothing to explore without one.</summary>
@@ -108,10 +114,12 @@ public sealed partial class ExploreViewModel : ObservableObject
         {
             started = true;
             StreamingSessionStore.SessionChanged += OnSessionChanged;
+            // Another city was chosen, or location was turned on or off in Windows' settings.
+            ConcertPlace.Changed += () => dispatcher.Enqueue(() => { if (SelectedTab?.Tab == ExploreTab.Concerts) _ = Feed?.EnsureLoadedAsync(isOpen: true); });
             StreamingLibraryStore.Changed += (_, _) => dispatcher.Enqueue(ShowTabs);
             await UseServiceAsync();
         }
-        else if (Feed is { } feed) await feed.EnsureLoadedAsync();
+        else if (Feed is { } feed) await feed.EnsureLoadedAsync(isOpen: true);
     }
 
     [RelayCommand]
@@ -239,7 +247,7 @@ public sealed partial class ExploreViewModel : ObservableObject
     // list is read; their pictures and cards wait until they are shown.
     private async Task LoadAsync(StreamingProviderHomeViewModel open)
     {
-        await open.EnsureLoadedAsync();
+        await open.EnsureLoadedAsync(isOpen: true);
         // Another service, or nobody, is signed in now.
         if (!feeds.ContainsValue(open)) return;
         if (open.Chips.Count > 0) ShowTabs();

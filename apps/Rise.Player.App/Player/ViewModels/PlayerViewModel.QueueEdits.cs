@@ -31,7 +31,11 @@ public sealed partial class PlayerViewModel
 
     partial void OnCurrentQueueItemChanged(QueueItem? value) => PlayingSong.Set(value, IsPlaying);
 
-    partial void OnIsPlayingChanged(bool value) => PlayingSong.Set(CurrentQueueItem, value);
+    partial void OnIsPlayingChanged(bool value)
+    {
+        PlayingSong.Set(CurrentQueueItem, value);
+        FollowPlaying(value);
+    }
 
     [ObservableProperty] public partial QueueTab QueueTab { get; set; }
 

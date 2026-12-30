@@ -60,8 +60,9 @@ public sealed class LibraryHubEntry
     public string LengthText => Duration <= TimeSpan.Zero ? "" : Duration.TotalHours >= 1 ? Duration.ToString(@"h\:mm\:ss") : Duration.ToString(@"m\:ss");
     public double RatingValue => Rating ?? 0;
 
-    // Album card state. The album page sets these from its View menu and cover loader.
-    public LibraryCardState Card { get; } = new();
+    // Album card state. The album page sets these from its View menu and cover loader. Made when first asked for, as most
+    // rows of a library are never seen.
+    public LibraryCardState Card => field ??= new();
 
     // Set by the hosting page. Play starts the entry; Open navigates to its details page.
     public ICommand? PlayCommand { get; set; }
@@ -78,21 +79,34 @@ public static class LibraryHubEntries
 {
     public static List<LibraryHubEntry> Build(RiseHubCatalog? catalog, LibraryHubKind kind,
         LibrarySortField? sort = null, bool descending = false, HubScope? scope = null) =>
-        catalog is null ? new() : catalog.Entries(kind, sort, descending, scope).Select(FromCore).ToList();
+        catalog is null ? new() : FromCore(catalog.Entries(kind, sort, descending, scope));
 
     // One row per playlist track, in playlist order. Tracks missing from the library index still get a row from their file name.
     public static List<LibraryHubEntry> FromPaths(RiseHubCatalog? catalog, IEnumerable<string> paths) =>
         catalog is null
             ? paths.Select(path => new LibraryHubEntry { Title = Path.GetFileName(path), FileName = Path.GetFileName(path), TrackCount = 1, Paths = new[] { path } }).ToList()
-            : catalog.RowsForPaths(paths).Select(FromCore).ToList();
+            : FromCore(catalog.RowsForPaths(paths));
+
+    // Songs repeat their album, artist and genre, so the rows share one copy of each.
+    private static List<LibraryHubEntry> FromCore(HubEntry[] entries)
+    {
+        var names = new Dictionary<string, string>();
+        var rows = new List<LibraryHubEntry>(entries.Length);
+        foreach (var entry in entries) rows.Add(FromCore(entry, Shared));
+        return rows;
+
+        string Shared(string name) => names.TryAdd(name, name) ? name : names[name];
+    }
+
+    public static LibraryHubEntry FromCore(HubEntry entry) => FromCore(entry, name => name);
 
     // A fused streaming song has no file to read a cover from, so it carries its service's cover.
-    public static LibraryHubEntry FromCore(HubEntry entry) => new()
+    private static LibraryHubEntry FromCore(HubEntry entry, Func<string, string> shared) => new()
     {
         Title = entry.Title,
-        Album = entry.Album,
-        Artist = entry.Artist,
-        Genre = entry.Genre,
+        Album = shared(entry.Album),
+        Artist = shared(entry.Artist),
+        Genre = shared(entry.Genre),
         Year = entry.Year,
         TrackNumber = entry.TrackNumber,
         TrackCount = entry.TrackCount,

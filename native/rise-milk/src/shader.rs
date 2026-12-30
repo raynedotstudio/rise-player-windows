@@ -62,6 +62,24 @@ pub(crate) fn assemble(
     ))
 }
 
+/// Compiles a preset's shader, changed for the compilers of today or else as it is.
+pub(crate) fn either_way<T>(
+    stage: Stage,
+    text: &str,
+    compile: impl Fn(&str) -> Result<T, String>,
+) -> Result<T, String> {
+    // Many times the length of the longest there are.
+    const LONGEST: usize = 200_000;
+    let compile = |change: fn(&str) -> String| {
+        let text = assemble(stage, text, change).ok_or("There is no shader_body.")?;
+        if text.len() > LONGEST {
+            return Err("It is too long.".to_owned());
+        }
+        compile(&text)
+    };
+    compile(dialect::modern).or_else(|_| compile(str::to_owned))
+}
+
 /// The warp shader of a preset that should have one but does not.
 pub(crate) fn default_warp(numbers: &Numbers) -> String {
     let wrap = if numbers.is_on(Number::Wrap) {

@@ -179,6 +179,7 @@
 		<uap:Capability Name="musicLibrary"/>
 		<uap:Capability Name="videosLibrary"/>
 		<uap:Capability Name="picturesLibrary"/>
+		<DeviceCapability Name="location"/>
 	</Capabilities>
 
 	<Extensions>

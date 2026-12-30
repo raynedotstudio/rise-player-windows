@@ -12,46 +12,40 @@
             </TransitionCollection>
         </StackPanel.ChildrenTransitions>
         <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionStreaming" />
-        <controls:SettingsExpander x:Uid="Settings_StreamingAccounts" Description="{x:Bind StreamingServices.AccountDescription, Mode=OneWay}">
-            <controls:SettingsExpander.HeaderIcon>
-                <FontIcon Glyph="&#xE774;" />
-            </controls:SettingsExpander.HeaderIcon>
-            <Viewbox Height="32">
-                <playerctl:ServiceLogoStack />
-            </Viewbox>
-            <controls:SettingsExpander.Items>
-                <controls:SettingsCard
-                    Header="{x:Bind StreamingServices.AppleMusic.Name}"
-                    Description="{x:Bind StreamingServices.AppleMusic.StatusDescription, Mode=OneWay}"
-                    HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.AppleMusic)}">
-                    <Button
-                        Content="{x:Bind StreamingServices.AppleMusic.ActionButtonText, Mode=OneWay}"
-                        Command="{x:Bind StreamingServices.AppleMusic.ToggleAuthCommand}"
-                        IsEnabled="{x:Bind StreamingServices.AppleMusic.CanToggleAuth, Mode=OneWay}" />
-                </controls:SettingsCard>
-                <controls:SettingsCard
-                    Header="{x:Bind StreamingServices.Spotify.Name}"
-                    Description="{x:Bind StreamingServices.Spotify.StatusDescription, Mode=OneWay}"
-                    HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Spotify)}">
-                    <Button
-                        Content="{x:Bind StreamingServices.Spotify.ActionButtonText, Mode=OneWay}"
-                        Command="{x:Bind StreamingServices.Spotify.ToggleAuthCommand}"
-                        IsEnabled="{x:Bind StreamingServices.Spotify.CanToggleAuth, Mode=OneWay}" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_FirstService">
-                    <ComboBox MinWidth="180" playerctl:Setting.Key="Streaming.FirstService">
-                        <ComboBoxItem Content="Apple Music" Tag="AppleMusic" />
-                        <ComboBoxItem Content="Spotify" Tag="Spotify" />
-                    </ComboBox>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_PlannedService" Header="YouTube Music" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.YouTubeMusic)}">
-                    <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="Settings_PlannedService" Header="Deezer" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Deezer)}">
-                    <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
-                </controls:SettingsCard>
-            </controls:SettingsExpander.Items>
-        </controls:SettingsExpander>
+        <TextBlock Margin="0,0,0,8" Text="{x:Bind StreamingServices.AccountDescription, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        <controls:SettingsCard
+            Header="{x:Bind StreamingServices.AppleMusic.Name}"
+            Description="{x:Bind StreamingServices.AppleMusic.StatusDescription, Mode=OneWay}"
+            HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.AppleMusic)}">
+            <Button
+                Content="{x:Bind StreamingServices.AppleMusic.ActionButtonText, Mode=OneWay}"
+                Command="{x:Bind StreamingServices.AppleMusic.ToggleAuthCommand}"
+                IsEnabled="{x:Bind StreamingServices.AppleMusic.CanToggleAuth, Mode=OneWay}" />
+        </controls:SettingsCard>
+        <controls:SettingsCard
+            Header="{x:Bind StreamingServices.Spotify.Name}"
+            Description="{x:Bind StreamingServices.Spotify.StatusDescription, Mode=OneWay}"
+            HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Spotify)}">
+            <Button
+                Content="{x:Bind StreamingServices.Spotify.ActionButtonText, Mode=OneWay}"
+                Command="{x:Bind StreamingServices.Spotify.ToggleAuthCommand}"
+                IsEnabled="{x:Bind StreamingServices.Spotify.CanToggleAuth, Mode=OneWay}" />
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_PlannedService" Header="YouTube Music" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.YouTubeMusic)}">
+            <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_PlannedService" Header="Deezer" HeaderIcon="{x:Bind playerctl:ServiceIcons.FromLogo(svc:StreamingLogos.Deezer)}">
+            <Button x:Uid="Settings_PlannedServiceButton" IsEnabled="False" />
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_FirstService">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE734;" />
+            </controls:SettingsCard.HeaderIcon>
+            <ComboBox MinWidth="180" playerctl:Setting.Key="Streaming.FirstService">
+                <ComboBoxItem Content="Apple Music" Tag="AppleMusic" />
+                <ComboBoxItem Content="Spotify" Tag="Spotify" />
+            </ComboBox>
+        </controls:SettingsCard>
 
         <InfoBar
             IsOpen="True"
@@ -59,6 +53,7 @@
             Severity="Error"
             Message="{x:Bind StreamingServices.ErrorMessage, Mode=OneWay}"
             Visibility="{x:Bind StreamingServices.ErrorVisibility, Mode=OneWay}" />
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionOnline" />
         <InfoBar
             x:Name="StreamingYtDlpInfo"
             x:Uid="Settings_StreamingYtDlpInfo"

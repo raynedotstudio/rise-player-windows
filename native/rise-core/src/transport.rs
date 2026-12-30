@@ -34,11 +34,12 @@ const CONTROLS: &[(&str, Section)] = &[
     ("Fit", Section::Right),
     ("CompactOverlay", Section::Right),
     ("FullScreen", Section::Right),
-    ("Settings", Section::Right),
+    ("Customise", Section::Right),
     ("Speed", Section::Overflow),
     ("Share", Section::Overflow),
     ("Open", Section::Overflow),
     ("OpenFileLocation", Section::Overflow),
+    ("Settings", Section::Overflow),
     ("Shuffle", Section::Right),
     ("Repeat", Section::Right),
 ];

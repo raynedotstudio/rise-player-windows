@@ -598,6 +598,19 @@ fn a_spotify_sign_in_that_has_run_out_still_gets_the_small_player() {
 }
 
 #[test]
+fn spotify_gets_the_small_player_when_only_the_browser_knows_the_sign_in() {
+    let stage = Stage::new().with_players();
+    let opened = stage.open(TRACK);
+    assert_eq!(stage.orders(), [SPOTIFY_FOR_TRACK]);
+    // Without one there either, the web app has the last word.
+    let signed_out = json!({ "type": "signedOut", "message": "Sign in." });
+    stage.say(SPOTIFY, &signed_out);
+    assert_eq!(stage.orders(), ["go https://open.spotify.com/"]);
+    stage.say(SPOTIFY, &signed_out);
+    assert_eq!(answer(&opened).problem, Some(PlayerProblem::SignIn));
+}
+
+#[test]
 fn a_song_that_does_not_start_gets_a_new_small_player_before_the_web_app() {
     let light = "go https://open.spotify.com/robots.txt";
     let stage = Stage::spotify().with_players();

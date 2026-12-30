@@ -4,7 +4,6 @@ using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Windows.UI.ViewManagement;
 using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
@@ -18,9 +17,9 @@ internal sealed class SettleAnimation
 {
     internal readonly record struct Track(DependencyObject Target, string Property, double From, double Rest);
 
-    private const double Power = 4;
-    private static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(340);
-    private static readonly UISettings System = new();
+    internal const double Power = 4;
+    internal const int Milliseconds = 340;
+    private static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(Milliseconds);
 
     private readonly List<Track> tracks = new();
     private Storyboard? storyboard;

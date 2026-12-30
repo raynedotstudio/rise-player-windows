@@ -294,36 +294,6 @@
   <data name="Settings_CrossfadeLength.Description" xml:space="preserve">
     <value>En segundos</value>
   </data>
-  <data name="Settings_Visualisation.Header" xml:space="preserve">
-    <value>Estilo</value>
-  </data>
-  <data name="Settings_Visualisation_AlbumArt.Content" xml:space="preserve">
-    <value>Carátula del álbum</value>
-  </data>
-  <data name="Settings_Visualisation_Bars.Content" xml:space="preserve">
-    <value>Barras</value>
-  </data>
-  <data name="Settings_Visualisation_Waves.Content" xml:space="preserve">
-    <value>Ondas</value>
-  </data>
-  <data name="Settings_Visualisation_Alchemy.Content" xml:space="preserve">
-    <value>Alquimia</value>
-  </data>
-  <data name="Settings_Visualisation_Panoptic.Content" xml:space="preserve">
-    <value>Panóptico</value>
-  </data>
-  <data name="Settings_VisualiserFadeIn.Header" xml:space="preserve">
-    <value>Aparición gradual</value>
-  </data>
-  <data name="Settings_VisualiserFadeIn.Description" xml:space="preserve">
-    <value>En milisegundos</value>
-  </data>
-  <data name="Settings_VisualiserFadeOut.Header" xml:space="preserve">
-    <value>Desaparición gradual</value>
-  </data>
-  <data name="Settings_VisualiserFadeOut.Description" xml:space="preserve">
-    <value>En milisegundos</value>
-  </data>
   <data name="Settings_VisualiserColours.Header" xml:space="preserve">
     <value>Colores</value>
   </data>
@@ -530,12 +500,6 @@
   </data>
   <data name="Settings_Segment_Library.Content" xml:space="preserve">
     <value>Biblioteca</value>
-  </data>
-  <data name="Settings_Segment_Playback.Content" xml:space="preserve">
-    <value>Reproducción</value>
-  </data>
-  <data name="Settings_SectionVisualiser.Header" xml:space="preserve">
-    <value>Visualizador</value>
   </data>
   <data name="Settings_AboutCommand.Label" xml:space="preserve">
     <value>Acerca de</value>
@@ -1281,7 +1245,7 @@ Canción de {1}</value>
     <value>Eliminar</value>
   </data>
   <data name="Settings_SectionPrivacy.Text" xml:space="preserve">
-    <value>Privacidad</value>
+    <value>Historial</value>
   </data>
   <data name="Settings_ShowRecentMedia.Header" xml:space="preserve">
     <value>Reproducido recientemente</value>
@@ -1658,29 +1622,8 @@ Canción de {1}</value>
   <data name="Menu_Show_More.Text" xml:space="preserve">
     <value>Mostrar más opciones</value>
   </data>
-  <data name="Menu_Visuals.Text" xml:space="preserve">
-    <value>Visualizaciones</value>
-  </data>
-  <data name="Menu_Visualiser_Mode.Text" xml:space="preserve">
-    <value>Modo de visualización</value>
-  </data>
-  <data name="Menu_No_Visualiser.Text" xml:space="preserve">
-    <value>Sin visualización</value>
-  </data>
-  <data name="Menu_Bars.Text" xml:space="preserve">
-    <value>Barras</value>
-  </data>
-  <data name="Menu_Waves.Text" xml:space="preserve">
-    <value>Ondas</value>
-  </data>
-  <data name="Menu_Alchemy.Text" xml:space="preserve">
-    <value>Alquimia</value>
-  </data>
-  <data name="Menu_Panoptic.Text" xml:space="preserve">
-    <value>Panóptico</value>
-  </data>
-  <data name="Menu_Add_Visualiser.Text" xml:space="preserve">
-    <value>Añadir visualización (.milk, .avs)...</value>
+  <data name="Menu_CustomiseControls.Text" xml:space="preserve">
+    <value>Personalizar controles</value>
   </data>
   <data name="Menu_Subtitles.Text" xml:space="preserve">
     <value>Subtítulos</value>
@@ -2076,7 +2019,7 @@ Canción de {1}</value>
     <value>30 segundos</value>
   </data>
   <data name="Settings_CustomiseControls.Header" xml:space="preserve">
-    <value>Controles de reproducción</value>
+    <value>Botones de reproducción</value>
   </data>
   <data name="Settings_CustomiseControls.Description" xml:space="preserve">
     <value>Elige qué botones mostrar y dónde</value>
@@ -2826,9 +2769,6 @@ Canción de {1}</value>
   <data name="Explore_SignInText.Text" xml:space="preserve">
     <value>Iniciar sesión</value>
   </data>
-  <data name="Settings_StreamingAccounts.Header" xml:space="preserve">
-    <value>Servicios de música</value>
-  </data>
   <data name="Settings_StreamingAccounts_SignedIn" xml:space="preserve">
     <value>Sesión iniciada en {0}</value>
   </data>
@@ -2864,9 +2804,6 @@ Canción de {1}</value>
   </data>
   <data name="Settings_SectionStartup.Text" xml:space="preserve">
     <value>Inicio</value>
-  </data>
-  <data name="Settings_SectionSound.Text" xml:space="preserve">
-    <value>Sonido</value>
   </data>
   <data name="Notice_ReadingLibrary.Text" xml:space="preserve">
     <value>Leyendo tu biblioteca de {0}… {1} de {2} canciones</value>
@@ -2912,6 +2849,9 @@ Canción de {1}</value>
   </data>
   <data name="Controls_Name_CompactOverlay" xml:space="preserve">
     <value>Reproductor emergente</value>
+  </data>
+  <data name="Controls_Name_Customise" xml:space="preserve">
+    <value>Personalizar</value>
   </data>
   <data name="Controls_Name_FullScreen" xml:space="preserve">
     <value>Pantalla completa</value>
@@ -3549,9 +3489,6 @@ Canción de {1}</value>
   <data name="Settings_SongInTitle.Description" xml:space="preserve">
     <value>También se ve en la barra de tareas</value>
   </data>
-  <data name="Settings_Window.Header" xml:space="preserve">
-    <value>Ventana</value>
-  </data>
   <data name="Settings_CoverCorners.Header" xml:space="preserve">
     <value>Esquinas de las carátulas</value>
   </data>
@@ -4119,11 +4056,8 @@ Canción de {1}</value>
   <data name="Settings_SectionTheme.Text" xml:space="preserve">
     <value>Tema</value>
   </data>
-  <data name="Settings_SectionCustomise.Text" xml:space="preserve">
-    <value>Biblioteca</value>
-  </data>
   <data name="Settings_SectionWhilePlaying.Text" xml:space="preserve">
-    <value>Reproductor</value>
+    <value>En pantalla</value>
   </data>
   <data name="Settings_SectionQueue.Text" xml:space="preserve">
     <value>Cola</value>
@@ -4135,7 +4069,7 @@ Canción de {1}</value>
     <value>Música y vídeos</value>
   </data>
   <data name="Settings_SectionStreaming.Text" xml:space="preserve">
-    <value>En línea</value>
+    <value>Servicios de música</value>
   </data>
   <data name="Settings_Group_Notifications.Header" xml:space="preserve">
     <value>Notificaciones</value>
@@ -4165,7 +4099,13 @@ Canción de {1}</value>
     <value>Reproduciendo ahora</value>
   </data>
   <data name="Settings_Group_NowPlaying.Description" xml:space="preserve">
-    <value>Carátula, visualizador y controles</value>
+    <value>Carátula y controles</value>
+  </data>
+  <data name="Settings_Group_Visualiser.Header" xml:space="preserve">
+    <value>Visualizador</value>
+  </data>
+  <data name="Settings_Group_Visualiser.Description" xml:space="preserve">
+    <value>Elige, descarga y ajusta visualizadores</value>
   </data>
   <data name="Settings_Group_PopOut.Header" xml:space="preserve">
     <value>Reproductor emergente</value>
@@ -4180,16 +4120,10 @@ Canción de {1}</value>
     <value>Fuentes, tipografía y sincronización</value>
   </data>
   <data name="Settings_Group_Behaviour.Header" xml:space="preserve">
-    <value>Saltos y clics</value>
+    <value>Saltos, volumen y velocidad</value>
   </data>
   <data name="Settings_Group_Behaviour.Description" xml:space="preserve">
-    <value>Duración de los saltos, ratón y pausas</value>
-  </data>
-  <data name="Settings_Group_Video.Header" xml:space="preserve">
-    <value>Vídeo</value>
-  </data>
-  <data name="Settings_Group_Video.Description" xml:space="preserve">
-    <value>Ventana, imagen e idiomas</value>
+    <value>Duración de los saltos, rueda del ratón y pausas</value>
   </data>
   <data name="Settings_Group_OnlineInfo.Header" xml:space="preserve">
     <value>Imágenes e información de Internet</value>
@@ -4238,9 +4172,6 @@ Canción de {1}</value>
   </data>
   <data name="Settings_Part_SongAndCover.Text" xml:space="preserve">
     <value>Canción y portada</value>
-  </data>
-  <data name="Settings_Part_Visualiser.Text" xml:space="preserve">
-    <value>Visualizador</value>
   </data>
   <data name="Settings_Part_Controls.Text" xml:space="preserve">
     <value>Controles</value>
@@ -4359,5 +4290,275 @@ Se conservan tus carpetas, listas, cuentas, historial y extensiones.</value>
   </data>
   <data name="About_BuiltWith.Description" xml:space="preserve">
     <value>Los proyectos que hacen posible Rise Player</value>
+  </data>
+  <data name="Settings_Segment_Streaming.Content" xml:space="preserve">
+    <value>Streaming</value>
+  </data>
+  <data name="Settings_Segment_Player.Content" xml:space="preserve">
+    <value>Reproductor</value>
+  </data>
+  <data name="Settings_Segment_Sound.Content" xml:space="preserve">
+    <value>Sonido</value>
+  </data>
+  <data name="Settings_Segment_Video.Content" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="Settings_SectionInterface.Text" xml:space="preserve">
+    <value>Interfaz</value>
+  </data>
+  <data name="Settings_SectionFiles.Text" xml:space="preserve">
+    <value>CD y archivos</value>
+  </data>
+  <data name="Settings_SectionOnline.Text" xml:space="preserve">
+    <value>Reproducción en línea</value>
+  </data>
+  <data name="Settings_SectionOutput.Text" xml:space="preserve">
+    <value>Salida y volumen</value>
+  </data>
+  <data name="Settings_SectionEffects.Text" xml:space="preserve">
+    <value>Efectos</value>
+  </data>
+  <data name="Concert_Tickets.Text" xml:space="preserve">
+    <value>Comprar entradas</value>
+  </data>
+  <data name="Concert_Station.Text" xml:space="preserve">
+    <value>Reproducir emisora del artista</value>
+  </data>
+  <data name="Concert_AddToCalendar.Text" xml:space="preserve">
+    <value>Añadir al calendario</value>
+  </data>
+  <data name="Concert_OpenMap.Text" xml:space="preserve">
+    <value>Abrir mapa</value>
+  </data>
+  <data name="Concert_More.Text" xml:space="preserve">
+    <value>Más conciertos próximos</value>
+  </data>
+  <data name="Concert_Failure.Message" xml:space="preserve">
+    <value>No se ha podido cargar este concierto</value>
+  </data>
+  <data name="Concert_Retry.Content" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="Hub_Concerts.Text" xml:space="preserve">
+    <value>Próximos conciertos</value>
+  </data>
+  <data name="Hub_Concerts_All.Content" xml:space="preserve">
+    <value>Mostrar todos</value>
+  </data>
+  <data name="Concert_CardTickets.Content" xml:space="preserve">
+    <value>Entradas</value>
+  </data>
+  <data name="Concert_NoTickets" xml:space="preserve">
+    <value>Apple Music no tiene un enlace de entradas para este concierto</value>
+  </data>
+  <data name="Explore_ConcertPlace.Message" xml:space="preserve">
+    <value>Windows no comparte tu ubicación con Rise Player. Elige una ciudad para ver los conciertos cercanos.</value>
+  </data>
+  <data name="Explore_ConcertPlaceButton.Content" xml:space="preserve">
+    <value>Configuración de ubicación</value>
+  </data>
+  <data name="Explore_City.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Ciudad para los conciertos</value>
+  </data>
+  <data name="Explore_ChooseCity" xml:space="preserve">
+    <value>Elegir una ciudad</value>
+  </data>
+  <data name="Explore_NearMe" xml:space="preserve">
+    <value>Cerca de mí</value>
+  </data>
+  <data name="Explore_UseMyLocation" xml:space="preserve">
+    <value>Usar mi ubicación</value>
+  </data>
+  <data name="Explore_NoCityConcerts" xml:space="preserve">
+    <value>Apple Music no muestra nada en {0}, así que estos conciertos son de todo el país.</value>
+  </data>
+  <data name="Settings_ShowVisualiser" xml:space="preserve">
+    <value>Mostrar visualizador</value>
+  </data>
+  <data name="Visualiser_BuiltIn.Text" xml:space="preserve">
+    <value>Integrados</value>
+  </data>
+  <data name="Visualiser_BuiltInList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Visualizadores integrados</value>
+  </data>
+  <data name="Visualiser_Downloaded.Text" xml:space="preserve">
+    <value>Descargados</value>
+  </data>
+  <data name="Visualiser_DownloadedList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Visualizadores descargados</value>
+  </data>
+  <data name="Visualiser_Available.Text" xml:space="preserve">
+    <value>Disponibles para descargar</value>
+  </data>
+  <data name="Visualiser_NoneDownloaded.Text" xml:space="preserve">
+    <value>Aún no hay nada. Elige uno de abajo o importa un archivo AVS o MILK.</value>
+  </data>
+  <data name="Visualiser_ArtistImages" xml:space="preserve">
+    <value>Fotos del artista</value>
+  </data>
+  <data name="Visualiser_SpotifyCanvas" xml:space="preserve">
+    <value>Canvas de Spotify</value>
+  </data>
+  <data name="Visualiser_Bars" xml:space="preserve">
+    <value>Barras</value>
+  </data>
+  <data name="Visualiser_Ambience" xml:space="preserve">
+    <value>Ondas</value>
+  </data>
+  <data name="Visualiser_Plenoptic" xml:space="preserve">
+    <value>Panóptico</value>
+  </data>
+  <data name="Visualiser_OnlineList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Visualizadores para descargar</value>
+  </data>
+  <data name="Visualiser_AddFile.Text" xml:space="preserve">
+    <value>Importar AVS o MILK</value>
+  </data>
+  <data name="Visualiser_DeleteAsk" xml:space="preserve">
+    <value>¿Eliminar «{0}»?</value>
+  </data>
+  <data name="Visualiser_DeleteHint" xml:space="preserve">
+    <value>El archivo irá a la papelera de reciclaje.</value>
+  </data>
+  <data name="Visualiser_DeleteConfirm" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="Visualiser_DownloadFailed" xml:space="preserve">
+    <value>No se pudo descargar «{0}». Comprueba la conexión e inténtalo de nuevo.</value>
+  </data>
+  <data name="Visualiser_Status_Downloading" xml:space="preserve">
+    <value>Descargando</value>
+  </data>
+  <data name="Visualiser_Status_Chosen" xml:space="preserve">
+    <value>En uso</value>
+  </data>
+  <data name="Visualiser_Status_Online" xml:space="preserve">
+    <value>Sin descargar</value>
+  </data>
+  <data name="Visualiser_Search.PlaceholderText" xml:space="preserve">
+    <value>Buscar por nombre o autor</value>
+  </data>
+  <data name="Visualiser_Search.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Buscar visualizadores</value>
+  </data>
+  <data name="Visualiser_Category.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Categoría</value>
+  </data>
+  <data name="Visualiser_Shuffle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Mezclar</value>
+  </data>
+  <data name="Visualiser_Shuffle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Mezclar</value>
+  </data>
+  <data name="Visualiser_Count" xml:space="preserve">
+    <value>{0:N0} visualizadores</value>
+  </data>
+  <data name="Visualiser_NothingFound" xml:space="preserve">
+    <value>No se ha encontrado nada</value>
+  </data>
+  <data name="Visualiser_Credit.Text" xml:space="preserve">
+    <value>Creados por sus autores y compartidos a través de</value>
+  </data>
+  <data name="Visualiser_Category_All" xml:space="preserve">
+    <value>Todo</value>
+  </data>
+  <data name="Visualiser_Category_Dancer" xml:space="preserve">
+    <value>Baile</value>
+  </data>
+  <data name="Visualiser_Category_Drawing" xml:space="preserve">
+    <value>Dibujo</value>
+  </data>
+  <data name="Visualiser_Category_Fractal" xml:space="preserve">
+    <value>Fractal</value>
+  </data>
+  <data name="Visualiser_Category_Geometric" xml:space="preserve">
+    <value>Geométrico</value>
+  </data>
+  <data name="Visualiser_Category_Hypnotic" xml:space="preserve">
+    <value>Hipnótico</value>
+  </data>
+  <data name="Visualiser_Category_Particles" xml:space="preserve">
+    <value>Partículas</value>
+  </data>
+  <data name="Visualiser_Category_Reaction" xml:space="preserve">
+    <value>Reacción</value>
+  </data>
+  <data name="Visualiser_Category_Sparkle" xml:space="preserve">
+    <value>Destellos</value>
+  </data>
+  <data name="Visualiser_Category_Supernova" xml:space="preserve">
+    <value>Supernova</value>
+  </data>
+  <data name="Visualiser_Category_Waveform" xml:space="preserve">
+    <value>Forma de onda</value>
+  </data>
+  <data name="Visualiser_Category_Avs" xml:space="preserve">
+    <value>Winamp AVS</value>
+  </data>
+  <data name="Visualiser_Tweaks" xml:space="preserve">
+    <value>Ajustes de {0}</value>
+  </data>
+  <data name="Visualiser_ResetTweaks.Content" xml:space="preserve">
+    <value>Restablecer</value>
+  </data>
+  <data name="Visualiser_Tweak_sensitivity" xml:space="preserve">
+    <value>Sensibilidad</value>
+  </data>
+  <data name="Visualiser_Tweak_sensitivity_Hint" xml:space="preserve">
+    <value>Cuánto reacciona a la música</value>
+  </data>
+  <data name="Visualiser_Tweak_speed" xml:space="preserve">
+    <value>Velocidad</value>
+  </data>
+  <data name="Visualiser_Tweak_speed_Hint" xml:space="preserve">
+    <value>Lo rápido que se mueve</value>
+  </data>
+  <data name="Visualiser_Tweak_brightness" xml:space="preserve">
+    <value>Brillo</value>
+  </data>
+  <data name="Visualiser_Tweak_brightness_Hint" xml:space="preserve">
+    <value>Bájalo si es demasiado intenso</value>
+  </data>
+  <data name="Visualiser_Tweak_zoom" xml:space="preserve">
+    <value>Zoom</value>
+  </data>
+  <data name="Visualiser_Tweak_zoom_Hint" xml:space="preserve">
+    <value>Acerca o aleja la imagen</value>
+  </data>
+  <data name="Visualiser_Tweak_turn" xml:space="preserve">
+    <value>Giro</value>
+  </data>
+  <data name="Visualiser_Tweak_turn_Hint" xml:space="preserve">
+    <value>Gira la imagen a la izquierda o a la derecha</value>
+  </data>
+  <data name="Visualiser_Tweak_warp" xml:space="preserve">
+    <value>Ondulación</value>
+  </data>
+  <data name="Visualiser_Tweak_warp_Hint" xml:space="preserve">
+    <value>Cuánto se deforma la imagen</value>
+  </data>
+  <data name="Visualiser_Tweak_detail" xml:space="preserve">
+    <value>Detalle</value>
+  </data>
+  <data name="Visualiser_Tweak_detail_Hint" xml:space="preserve">
+    <value>Más alto es más nítido, pero consume más</value>
+  </data>
+  <data name="Visualiser_Download" xml:space="preserve">
+    <value>Descargar</value>
+  </data>
+  <data name="Visualiser_Delete" xml:space="preserve">
+    <value>Eliminar</value>
+  </data>
+  <data name="Visualiser_Styles.Text" xml:space="preserve">
+    <value>Estilo</value>
+  </data>
+  <data name="Visualiser_StyleList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Estilos</value>
+  </data>
+  <data name="Visualiser_Style" xml:space="preserve">
+    <value>Estilo {0}</value>
+  </data>
+  <data name="Visualiser_StyleEachSong" xml:space="preserve">
+    <value>Cambia con cada canción</value>
   </data>
 </root>

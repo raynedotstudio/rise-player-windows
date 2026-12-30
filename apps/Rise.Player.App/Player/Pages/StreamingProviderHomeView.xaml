@@ -183,6 +183,20 @@
 
         <!-- Notices & Errors -->
         <StackPanel Grid.Row="0" Spacing="8">
+            <DropDownButton x:Uid="Explore_City" HorizontalAlignment="Left" Visibility="{x:Bind ViewModel.PlaceVisibility, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="16" Glyph="&#xE707;" />
+                    <TextBlock Text="{x:Bind ViewModel.PlaceName, Mode=OneWay}" />
+                </StackPanel>
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="CityMenu" Placement="BottomEdgeAlignedLeft" Opening="OnCityMenuOpening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <InfoBar x:Uid="Explore_ConcertPlace" Severity="Informational" IsClosable="False" IsOpen="{x:Bind ViewModel.IsPlaceUnknown, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="Explore_ConcertPlaceButton" Click="OnLocationSettingsClick" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar
                 IsOpen="True"
                 IsClosable="False"

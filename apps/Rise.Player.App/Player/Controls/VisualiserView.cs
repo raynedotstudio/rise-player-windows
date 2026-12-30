@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -11,18 +13,23 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player.Controls;
 
+/// <summary>Something that lies over the visualiser and has it blurred behind, as much as its strength from 0 to 1.</summary>
+internal sealed record VisualiserPanel(double X, double Y, double Width, double Height, double Radius, double Strength);
+
 /// <summary>
 /// The visualiser. The shared library hears what the app plays and draws it on a surface of its own, which this shows, so
 /// it looks the same whichever player the sound comes from.
 /// </summary>
 public sealed partial class VisualiserView : SwapChainPanel, IDisposable
 {
-    // It takes a moment to make and some memory to keep, so it stays for a while once it is hidden.
-    private static readonly TimeSpan KeptHidden = TimeSpan.FromSeconds(8);
+    // It takes a moment to make and some memory to keep, so it stays for a while once it is hidden. Music is often paused
+    // for as long.
+    private static readonly TimeSpan KeptHidden = TimeSpan.FromSeconds(60);
 
     private readonly OnScreenWatcher onScreen;
     private readonly DispatcherQueueTimer release;
     private RiseVisualiser? visualiser;
+    private IReadOnlyList<VisualiserPanel> panels = [];
     private bool isOpening;
     private bool isDisposed;
 
@@ -74,7 +81,10 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         PlayerSettingsStore.Instance.Changed += OnSettingChanged;
     }
 
-    private bool IsShown => onScreen.IsOnScreen && Effect != AudioVisualisation.AlbumArt && !isDisposed;
+    private bool IsShown => onScreen.IsOnScreen && IsDrawn && !isDisposed;
+
+    // The others are pictures and videos, which another view shows.
+    private bool IsDrawn => Effect is not (AudioVisualisation.AlbumArt or AudioVisualisation.ArtistImages or AudioVisualisation.SpotifyCanvas);
 
     private void Update()
     {
@@ -126,15 +136,42 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         Show(opened.Surface);
     }
 
-    private void Tell() => visualiser?.Change(new JsonObject
+    private void Tell()
     {
-        ["effect"] = Effect.ToString(),
-        ["song"] = Song,
-        ["fadeIn"] = PlayerSettingsStore.Instance.Number(SettingKey.PlayerVisualiserFadeIn),
-        ["fadeOut"] = PlayerSettingsStore.Instance.Number(SettingKey.PlayerVisualiserFadeOut),
-        ["isPlaying"] = IsPlaying,
-        ["isShown"] = IsShown,
-    }.ToJsonString());
+        if (visualiser is null) return;
+        var state = new JsonObject
+        {
+            ["song"] = Song,
+            ["isPlaying"] = IsPlaying,
+            ["isShown"] = IsShown,
+            ["panels"] = PanelsJson(),
+        };
+        // What it drew last stays while it fades out.
+        if (IsDrawn)
+        {
+            state["effect"] = Effect.ToString();
+            state["tweaks"] = VisualiserTweaks.Of(Effect == AudioVisualisation.Custom ? VisualiserLook.PresetId : Effect.ToString());
+        }
+        visualiser.Change(state.ToJsonString());
+    }
+
+    /// <summary>Says what lies over it. This may be called for every frame.</summary>
+    internal void ShowPanels(IReadOnlyList<VisualiserPanel> shown)
+    {
+        if (panels.SequenceEqual(shown)) return;
+        panels = shown;
+        visualiser?.Change(new JsonObject { ["panels"] = PanelsJson() }.ToJsonString());
+    }
+
+    private JsonArray PanelsJson() => new([.. panels.Select(panel => new JsonObject
+    {
+        ["x"] = panel.X,
+        ["y"] = panel.Y,
+        ["width"] = panel.Width,
+        ["height"] = panel.Height,
+        ["radius"] = panel.Radius,
+        ["strength"] = panel.Strength,
+    })]);
 
     private void Resize()
     {
@@ -143,10 +180,15 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
 
     private void OnSettingChanged(string key)
     {
-        if (key is SettingKey.PlayerVisualiserFadeIn or SettingKey.PlayerVisualiserFadeOut) DispatcherQueue.TryEnqueue(Tell);
+        if (key == SettingKey.PlayerVisualiserTweaks) DispatcherQueue.TryEnqueue(Tell);
     }
 
-    private void OnLookChanged(string changes) => visualiser?.Change(changes);
+    private void OnLookChanged(string changes)
+    {
+        visualiser?.Change(changes);
+        // Another preset may have been changed in other ways.
+        DispatcherQueue.TryEnqueue(Tell);
+    }
 
     private void Close()
     {

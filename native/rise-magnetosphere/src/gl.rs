@@ -233,19 +233,20 @@ impl Canvas {
         }
     }
 
-    /// The pixels as `0xAARRGGBB`, from the bottom row to the top.
-    pub fn read(&self, into: &mut Vec<u32>) {
+    /// Leaves the pixels as `0xAARRGGBB`, from the bottom row to the top.
+    ///
+    /// # Safety
+    /// There has to be room for all of them.
+    pub unsafe fn read(&self, into: *mut u32) {
         const BGRA: u32 = 0x80E1;
         const WHOLE_PIXELS: u32 = 0x8367;
         const PACK_BUFFER: u32 = 0x88EB;
-        into.resize((self.width * self.height) as usize, 0);
         let (width, height) = (self.width as i32, self.height as i32);
-        // SAFETY: there is room for them all.
+        // SAFETY: as the caller has promised.
         unsafe {
             glBindFramebuffer(FRAMEBUFFER, self.framebuffer);
             glBindBuffer(PACK_BUFFER, 0);
-            let to = into.as_mut_ptr().cast();
-            glReadPixels(0, 0, width, height, BGRA, WHOLE_PIXELS, to);
+            glReadPixels(0, 0, width, height, BGRA, WHOLE_PIXELS, into.cast());
         }
     }
 }

@@ -156,6 +156,8 @@ internal sealed class ScrollEdge
 
     private static Control? ScrollerOf(DependencyObject page)
     {
+        // A dialog gives its scroller itself, and what follows only looks inside.
+        if (page is ScrollViewer or ScrollView) return (Control)page;
         if (VisualTreeHelpers.FindAroundLists<ScrollView>(page, static _ => true) is { } view) return view;
         if (VisualTreeHelpers.FindAroundLists<ScrollViewer>(page, static s => Array.IndexOf(KnownScrollers, s.Name) >= 0) is { } known) return known;
         var list = page as ListViewBase ?? VisualTreeHelpers.FindAroundLists<ListViewBase>(page, static l => Array.IndexOf(KnownLists, l.Name) >= 0);
@@ -224,7 +226,7 @@ internal sealed class ScrollEdge
     // A line that is off screen leaves an empty place behind.
     private static bool IsSeen(UIElement element) => element.Opacity > 0 && element is not Border { Child: null or { Opacity: 0 } };
 
-    private bool FillsWindow => page is HubArtistDetailsPage or CollectionDetailsPage;
+    private bool FillsWindow => page is HubArtistDetailsPage or CollectionDetailsPage or HubConcertPage;
 
     private void Make()
     {

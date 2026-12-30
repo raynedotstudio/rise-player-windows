@@ -107,15 +107,35 @@
                 <CompositeTransform x:Name="VideoAreaScale" ScaleX="1" ScaleY="1" />
             </playerctl:CursorGrid.RenderTransform>
             <player:MpvVideoView x:Name="VideoView" FitMode="{x:Bind ViewModel.FitMode, Mode=OneWay}" />
-            <!-- Loaded once a visualiser is first chosen. -->
-            <playerctl:VisualiserView x:Name="Visualiser" x:Load="False" IsHitTestVisible="False" Effect="{x:Bind ViewModel.EffectiveVisualisation, Mode=OneWay}" IsPlaying="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" Song="{x:Bind ViewModel.Properties.Path, Mode=OneWay}" Visibility="{x:Bind ViewModel.VisualiserVisibility, Mode=OneWay}" />
+            <!-- Loaded once the visualiser is first on. -->
+            <playerctl:VisualiserView x:Name="Visualiser" x:Load="False" IsHitTestVisible="False" Effect="{x:Bind ViewModel.Visualisation, Mode=OneWay}" IsPlaying="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" Song="{x:Bind ViewModel.Properties.Path, Mode=OneWay}" Visibility="{x:Bind ViewModel.VisualiserVisibility, Mode=OneWay}" />
+            <playerctl:MediaVisualiser x:Name="MediaVisualiser" x:Load="False" IsHitTestVisible="False" ViewModel="{x:Bind ViewModel}" Visibility="{x:Bind ViewModel.MediaVisualiserVisibility, Mode=OneWay}" />
             <!-- The video's thumbnail while it opens. -->
             <Image x:Name="VideoPosterImage" Stretch="Uniform" IsHitTestVisible="False" Visibility="Collapsed" />
         </playerctl:CursorGrid>
-        <Border x:Name="VisualiserAcrylicBackdrop" Grid.RowSpan="2" Grid.ColumnSpan="1" IsHitTestVisible="False" Visibility="{x:Bind ViewModel.VisualiserBackdropVisibility, Mode=OneWay}">
-            <Border.Background>
-                <AcrylicBrush x:Name="VisualiserAcrylicBrush" TintColor="#B31A1A1A" TintOpacity="0" TintLuminosityOpacity="0.00" FallbackColor="#B31A1A1A" />
-            </Border.Background>
+        <!-- Looks like the sidebar, which it stands next to. Below the big cover, which flies to its place in here as the visualiser is turned on. -->
+        <Border x:Name="CompactTrackCard" x:Load="False" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="24" Padding="12" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="{ThemeResource OverVisualiserFillBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1" RequestedTheme="Dark" Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="520">
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="CompactArtworkFrame" CornerRadius="6" Width="88" Height="88">
+                    <Grid>
+                        <player:AlbumArtView x:Name="CompactArtwork" CornerRadius="6" Width="88" Height="88" Compact="True" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
+                        <playerctl:SourcePill Margin="6" IconSize="18" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" FontSize="16" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind ViewModel.Properties.Album, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind player:PlayerPage.WhenNamed(ViewModel.OtherDevice), Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind ViewModel.DeviceGlyph, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{x:Bind ViewModel.PlayingOn, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
         </Border>
         <Grid x:Name="MusicNowPlaying" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="28" Margin="24" Visibility="{x:Bind player:PlayerPage.FullArtwork(ViewModel.ArtworkVisibility, ViewModel.IsCompactOverlay), Mode=OneWay}" RenderTransformOrigin="0.5,0.5">
             <Grid.RenderTransform>
@@ -130,18 +150,23 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <playerctl:BeatGlow x:Name="MusicGlow" ArtSize="320" HorizontalAlignment="Center" VerticalAlignment="Center" IsPlaying="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}" />
-            <Border x:Name="MusicArtworkFrame" Width="320" Height="320" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
-                <Border.Shadow>
-                    <ThemeShadow />
-                </Border.Shadow>
-                <Border.RenderTransform>
-                    <CompositeTransform x:Name="MusicArtworkScale" ScaleX="1" ScaleY="1" />
-                </Border.RenderTransform>
-                <Grid>
-                    <player:AlbumArtView x:Name="MusicArtwork" Width="320" Height="320" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
-                    <playerctl:SourcePill Margin="12" IconSize="28" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
-                </Grid>
-            </Border>
+            <Grid x:Name="MusicCover" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <CompositeTransform x:Name="MusicCoverFlight" />
+                </Grid.RenderTransform>
+                <Border x:Name="MusicArtworkFrame" Width="320" Height="320" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="{x:Bind ViewModel.AlbumArtVisibility, Mode=OneWay}">
+                    <Border.Shadow>
+                        <ThemeShadow />
+                    </Border.Shadow>
+                    <Border.RenderTransform>
+                        <CompositeTransform x:Name="MusicArtworkScale" ScaleX="1" ScaleY="1" />
+                    </Border.RenderTransform>
+                    <Grid>
+                        <player:AlbumArtView x:Name="MusicArtwork" Width="320" Height="320" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
+                        <playerctl:SourcePill Margin="12" IconSize="28" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
+                    </Grid>
+                </Border>
+            </Grid>
             <StackPanel x:Name="MusicInfoPanel" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Spacing="6" MaxWidth="520" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
                 <StackPanel.RenderTransform>
                     <CompositeTransform x:Name="MusicInfoTransform" />
@@ -155,29 +180,6 @@
                 </StackPanel>
             </StackPanel>
         </Grid>
-        <Border x:Name="CompactTrackCard" x:Load="False" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="20" Padding="12" CornerRadius="12" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" RequestedTheme="Dark" Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="520">
-            <Grid ColumnSpacing="14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Border x:Name="CompactArtworkFrame" CornerRadius="6" Width="88" Height="88">
-                    <Grid>
-                        <player:AlbumArtView x:Name="CompactArtwork" CornerRadius="6" Width="88" Height="88" Compact="True" Artwork="{x:Bind ViewModel.Properties.AlbumArt, Mode=OneWay}" AnimatedArt="{x:Bind ViewModel.AnimatedArtwork, Mode=OneWay}" IsAnimating="{x:Bind ViewModel.IsPlaying, Mode=OneWay}" />
-                        <playerctl:SourcePill Margin="6" IconSize="18" Source="{x:Bind ViewModel.NowPlayingService, Mode=OneWay}" InLibrary="False" />
-                    </Grid>
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="{x:Bind ViewModel.Properties.Title, Mode=OneWay}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{x:Bind ViewModel.Properties.Album, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{x:Bind ViewModel.Properties.Artist, Mode=OneWay}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind player:PlayerPage.WhenNamed(ViewModel.OtherDevice), Mode=OneWay}">
-                        <FontIcon Glyph="{x:Bind ViewModel.DeviceGlyph, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        <TextBlock Text="{x:Bind ViewModel.PlayingOn, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </StackPanel>
-            </Grid>
-        </Border>
         <Grid x:Name="CompactOverlayHost" Grid.RowSpan="2" Grid.ColumnSpan="2" />
         <Grid x:Name="PlayerOverlays" Grid.Row="1" Grid.Column="0" Margin="16,0,16,0">
             <Border x:Name="PlayPauseOverlay" Width="72" Height="72" CornerRadius="36" Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed" IsHitTestVisible="False">

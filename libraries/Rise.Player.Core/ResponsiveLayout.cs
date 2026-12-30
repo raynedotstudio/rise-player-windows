@@ -49,7 +49,7 @@ public static class ResponsiveLayout
             HorizontalMargin: width < 340 ? 8 : 16,
             MusicMargin: Math.Clamp(width * 0.04, 8, 24),
             ControlsPadding: compact ? 10 : 16,
-            CardMargin: width < 360 ? 8 : 20,
+            CardMargin: width < 360 ? 8 : 24,
             SubtitleSideMargin: width < 360 ? 8 : 24);
     }
 

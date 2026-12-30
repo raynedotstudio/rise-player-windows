@@ -164,7 +164,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         }
         else if (eventName == PlayerEvents.ReopenAsAlbumArt)
         {
-            dispatcher.Enqueue(() => Visualisation = AudioVisualisation.AlbumArt);
+            dispatcher.Enqueue(() => VisualiserMode = false);
         }
         else if (eventName == PlayerEvents.CloseSidebar)
         {
@@ -380,9 +380,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VideoVisibility))]
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
-    [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
@@ -530,9 +530,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VideoVisibility))]
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
-    [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
     [NotifyPropertyChangedFor(nameof(VideoControlsVisibility))]
     [NotifyPropertyChangedFor(nameof(MusicControlsVisibility))]
@@ -563,6 +563,35 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PlayPauseGlyph))]
     public partial bool IsPlaying { get; set; }
+
+    // Pausing for less than this changes nothing, as there can be a gap between two songs.
+    private static readonly TimeSpan Pauses = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>Whether there is music for the visualiser to follow. While it is paused, the album art is shown.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VideoVisibility))]
+    [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
+    [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
+    [NotifyPropertyChangedFor(nameof(IsVisualising))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(IsImmersive))]
+    public partial bool IsMusicMoving { get; private set; }
+
+    private void FollowPlaying(bool isPlaying)
+    {
+        if (isPlaying) IsMusicMoving = true;
+        else _ = RestVisualiserAsync();
+    }
+
+    private async Task RestVisualiserAsync()
+    {
+        do await Task.Delay(Pauses);
+        // Another song is on its way.
+        while (IsBusy && !IsPlaying && !disposed);
+        if (!IsPlaying && !disposed) IsMusicMoving = false;
+    }
+
     [ObservableProperty] public partial bool CanSeek { get; set; }
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMute))]
@@ -655,7 +684,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [NotifyPropertyChangedFor(nameof(FullScreenGlyph))]
     public partial bool IsFullScreen { get; set; }
     /// <summary>The window is a small one that stays on top of the others.</summary>
-    [ObservableProperty] public partial bool IsCompactOverlay { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VideoVisibility))]
+    [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
+    [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
+    [NotifyPropertyChangedFor(nameof(IsVisualising))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(IsImmersive))]
+    public partial bool IsCompactOverlay { get; set; }
     [ObservableProperty] public partial string StreamAddress { get; set; } = "";
     [ObservableProperty] public partial string StreamError { get; set; } = "";
     [ObservableProperty] public partial string AdvancedCommand { get; set; } = "";
@@ -749,7 +786,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void ApplyVisualiserState()
     {
         if (!VisualiserExtensionLoaded) return;
-        FrameRendererFacade.SetTransparentBackground(!VisualiserMode);
+        FrameRendererFacade.SetTransparentBackground(false);
         FrameRendererFacade.SetUseAlbumArtColours(PlayerSettingsStore.Instance.UseAlbumArtVisualiserColors);
         VisualiserPalette.Apply(Properties?.AlbumArt);
         FrameRendererFacade.SelectPreset();
@@ -1206,8 +1243,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     public Visibility SecondarySubtitleVisibility => (Properties?.IsVideo == true && SecondarySubtitleText.Length > 0).ToVisibility();
 
     public Visibility VideoVisibility => (HasMedia && (Properties?.IsVideo == true || UsesVisualisation)).ToVisibility();
-    public Visibility ArtworkVisibility => (HasMedia && Properties?.IsVideo != true && (!UsesVisualisation || !VisualiserMode)).ToVisibility();
-    public Visibility VisualiserBackdropVisibility => (HasMedia && Properties?.IsVideo != true && UsesVisualisation && !VisualiserMode).ToVisibility();
+    public Visibility ArtworkVisibility => (HasMedia && Properties?.IsVideo != true && !UsesVisualisation).ToVisibility();
     public string PlayPauseGlyph => IsPlaying ? "\uE62E" : "\uF5B0";
     public bool CanControl => HasMedia && !IsBusy;
     public bool HasMultipleFiles => HasMedia && queue.HasMultiple;
@@ -1220,17 +1256,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private bool IsContinuousItemPlaying => playback is IContinuousPlayback { CanSkip: true };
     // They follow what this computer plays, so a song on another device has nothing for them.
     private bool SupportsVisualisation => Properties is { IsVideo: false } && OtherDevice is null;
-    private bool UsesVisualisation => SupportsVisualisation && EffectiveVisualisation != AudioVisualisation.AlbumArt;
+    // There is either the visualiser or the album art. Without the visualiser's extension, and in the small window, it is the
+    // album art.
+    private bool UsesVisualisation => VisualiserMode && IsMusicMoving && !IsCompactOverlay && SupportsVisualisation && VisualiserExtensionLoaded && CanShow(Visualisation);
 
-    // Without the visualiser extension, every visualisation falls back to album art.
-    public AudioVisualisation EffectiveVisualisation =>
-        VisualiserExtensionLoaded ? Visualisation : AudioVisualisation.AlbumArt;
-    public bool IsVisualisationActive => HasMedia && UsesVisualisation;
-    public Visibility VisualiserVisibility => IsVisualisationActive.ToVisibility();
-    public bool IsVisualising => HasMedia && UsesVisualisation && VisualiserMode;
+    // A song without a Canvas has its album art shown instead.
+    private bool CanShow(AudioVisualisation visualisation) =>
+        visualisation != AudioVisualisation.AlbumArt && (visualisation != AudioVisualisation.SpotifyCanvas || SongCanvas is not null);
+
+    public bool IsVisualising => HasMedia && UsesVisualisation;
+    public Visibility VisualiserVisibility => (IsVisualising && !ShowsMedia).ToVisibility();
+    public Visibility MediaVisualiserVisibility => (IsVisualising && ShowsMedia).ToVisibility();
+    /// <summary>Whether the visualiser is one of pictures or videos of the music, rather than one that is drawn.</summary>
+    internal bool ShowsMedia => Visualisation is AudioVisualisation.ArtistImages or AudioVisualisation.SpotifyCanvas;
     public bool IsImmersive => HasMedia && (Properties?.IsVideo == true || UsesVisualisation);
-    public bool EffectiveTransparentVisualiserBackground => !VisualiserMode;
-    public bool UsesDarkVisualiserOverlay => HasMedia && UsesVisualisation && VisualiserMode;
     public bool CanOpenFileLocation => HasMedia && queue.Count > 0
         && MediaSource.Allows(queue.Current, MediaActions.ShowInExplorer) && File.Exists(queue.Current);
 
@@ -1270,54 +1309,55 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VideoVisibility))]
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
-    [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
-    [NotifyPropertyChangedFor(nameof(EffectiveTransparentVisualiserBackground))]
-    [NotifyPropertyChangedFor(nameof(UsesDarkVisualiserOverlay))]
     public partial bool VisualiserMode { get; set; }
 
     partial void OnVisualiserModeChanged(bool value)
     {
-        if (restoringSettings) return;
-        FrameRendererFacade.SetTransparentBackground(!value);
-        PlayerSettingsStore.Instance.Visualisation = (Visualisation, value);
+        if (!restoringSettings) PlayerSettingsStore.Instance.Visualisation = (Visualisation, value);
+        FollowCanvas();
     }
-
-    [RelayCommand]
-    private void ToggleVisualiserMode() => VisualiserMode = !VisualiserMode;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VideoVisibility))]
     [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
-    [NotifyPropertyChangedFor(nameof(VisualiserBackdropVisibility))]
     [NotifyPropertyChangedFor(nameof(IsVisualising))]
-    [NotifyPropertyChangedFor(nameof(IsVisualisationActive), nameof(VisualiserVisibility), nameof(EffectiveVisualisation))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
     [NotifyPropertyChangedFor(nameof(IsImmersive))]
-    [NotifyPropertyChangedFor(nameof(UsesDarkVisualiserOverlay))]
     [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
     public partial AudioVisualisation Visualisation { get; set; }
 
     partial void OnVisualisationChanged(AudioVisualisation value)
     {
         if (!restoringSettings) PlayerSettingsStore.Instance.Visualisation = (value, VisualiserMode);
+        FollowCanvas();
     }
 
+    // Choosing a visualiser also turns it on.
     [RelayCommand]
-    private Task ChangeVisualisationAsync(string option)
+    private async Task ChangeVisualisationAsync(string option)
     {
-        if (Enum.TryParse<AudioVisualisation>(option, out var selected) && Enum.IsDefined(selected))
-            return SelectVisualisationAsync(selected);
-        Error = Strings.Format("Vm_Unknown_Audio_Display.Text", option);
-        return Task.CompletedTask;
+        if (!Enum.TryParse<AudioVisualisation>(option, out var selected) || !Enum.IsDefined(selected))
+        {
+            Error = Strings.Format("Vm_Unknown_Audio_Display.Text", option);
+            return;
+        }
+        await SelectVisualisationAsync(selected);
+        VisualiserMode = true;
     }
 
     public async Task SelectVisualisationAsync(AudioVisualisation selected)
     {
         if (selected == Visualisation) return;
         if (!Enum.IsDefined(selected)) throw new ArgumentOutOfRangeException(nameof(selected));
-        if (!CanVisualise)
+        // Known beforehand, one visualiser can go straight over into the other.
+        if (selected == AudioVisualisation.SpotifyCanvas && IsVisualising) await Task.WhenAny(FindCanvasAsync(), Task.Delay(LongestCanvasWait));
+        // Where the visualiser comes or goes with this, the page animates that by itself.
+        if (!IsVisualising || !CanShow(selected))
         {
             Visualisation = selected;
             return;
@@ -1326,6 +1366,57 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         await Task.Delay(160);
         Visualisation = selected;
         VisualisationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static readonly TimeSpan LongestCanvasWait = TimeSpan.FromSeconds(2.5);
+
+    private (string Path, string Title, string Artist)? canvasFor;
+    private Task canvasLookup = Task.CompletedTask;
+
+    /// <summary>The looping video Spotify has for the song; null when there is none, or none is known yet.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VideoVisibility))]
+    [NotifyPropertyChangedFor(nameof(ArtworkVisibility))]
+    [NotifyPropertyChangedFor(nameof(CanSelectAudioTracks))]
+    [NotifyPropertyChangedFor(nameof(IsVisualising))]
+    [NotifyPropertyChangedFor(nameof(VisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(MediaVisualiserVisibility))]
+    [NotifyPropertyChangedFor(nameof(IsImmersive))]
+    public partial Uri? SongCanvas { get; private set; }
+
+    private bool WantsCanvas => VisualiserMode && Visualisation == AudioVisualisation.SpotifyCanvas;
+
+    private void FollowCanvas()
+    {
+        if (WantsCanvas) _ = FindCanvasAsync();
+    }
+
+    // The last song's video plays on until it is known whether this one has its own, so that the album art does not come
+    // up between the two.
+    private Task FindCanvasAsync()
+    {
+        if (Properties is not { IsVideo: false } song || string.IsNullOrWhiteSpace(song.Title)) return Task.CompletedTask;
+        var wanted = (song.Path, song.Title, song.Artist);
+        if (wanted == canvasFor) return canvasLookup;
+        canvasFor = wanted;
+        // It is from some song before.
+        if (!WantsCanvas) SongCanvas = null;
+        return canvasLookup = LookUpCanvasAsync(wanted);
+    }
+
+    private async Task LookUpCanvasAsync((string Path, string Title, string Artist) song)
+    {
+        Uri? found = null;
+        try
+        {
+            if (PerformancePlan.Current.PlaysMotionArt &&
+                await StreamingShell.Client.SongCanvasAsync(song.Title, song.Artist, song.Path) is { } url) found = new Uri(url);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append("visualiser.log", $"The Canvas of '{song.Title}' could not be looked up: {ex.Message}");
+        }
+        if (canvasFor == song && !disposed) SongCanvas = found;
     }
 
     // The listener's presets, which are drawn as AudioVisualisation.Custom.
@@ -1349,8 +1440,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [RelayCommand]
     private Task ChooseVisualiserPresetAsync(string id) => GuardAsync(async () =>
     {
-        if (id == CurrentVisualiserPreset) return;
-        var isFading = Visualisation == AudioVisualisation.Custom && CanVisualise;
+        if (id == CurrentVisualiserPreset)
+        {
+            VisualiserMode = true;
+            return;
+        }
+        var isFading = VisualiserMode && Visualisation == AudioVisualisation.Custom && CanVisualise;
         if (isFading)
         {
             VisualisationChanging?.Invoke(this, EventArgs.Empty);
@@ -1360,6 +1455,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         RefreshVisualiserPresets();
         if (isFading) VisualisationChanged?.Invoke(this, EventArgs.Empty);
         else await SelectVisualisationAsync(AudioVisualisation.Custom);
+        VisualiserMode = true;
     });
 
     // Asks for a preset, and shows it. Nothing changes when the listener chooses none.
@@ -1370,10 +1466,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             await ShowCustomVisualiserAsync();
     });
 
-    private Task ShowCustomVisualiserAsync()
+    private async Task ShowCustomVisualiserAsync()
     {
         RefreshVisualiserPresets();
-        return SelectVisualisationAsync(AudioVisualisation.Custom);
+        await SelectVisualisationAsync(AudioVisualisation.Custom);
+        VisualiserMode = true;
     }
 
     // An extension that has chosen a preset by itself raises this.
@@ -1970,6 +2067,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         ExtensionRegistry.Broadcast(PlayerEvents.SidebarVisibility, payload);
         // An extension may have loaded since the last change.
         if (open) BroadcastSidebarPinned();
+        MemoryTrimmer.TrimSoon();
     }
 
     private bool isSidebarPinned = PlayerSettingsStore.Instance.SidebarPinned;
@@ -2164,15 +2262,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     private void NotifyVisualiser()
     {
         OnPropertyChanged(nameof(CanVisualise));
-        OnPropertyChanged(nameof(EffectiveVisualisation));
-        OnPropertyChanged(nameof(IsVisualisationActive));
         OnPropertyChanged(nameof(VisualiserVisibility));
+        OnPropertyChanged(nameof(MediaVisualiserVisibility));
         OnPropertyChanged(nameof(IsVisualising));
         OnPropertyChanged(nameof(IsImmersive));
-        OnPropertyChanged(nameof(UsesDarkVisualiserOverlay));
         OnPropertyChanged(nameof(VideoVisibility));
         OnPropertyChanged(nameof(ArtworkVisibility));
-        OnPropertyChanged(nameof(VisualiserBackdropVisibility));
     }
 
     internal void BroadcastCurrentMediaToExtensions()
@@ -2668,6 +2763,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     partial void OnPropertiesChanged(MediaProperties? value)
     {
         UpdateAnimatedArtwork(value);
+        FollowCanvas();
         // The last song's pictures and lyrics have just been let go.
         MemoryTrimmer.TrimSoon();
         AudioTracks = Array.Empty<PlaybackTrack>();
@@ -2772,7 +2868,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         IReadOnlyList<string> blocked = [];
         await GuardAsync(async () =>
         {
-            blocked = await Task.Run(() => RecycleBin.MoveToBin(list));
+            blocked = await Task.Run(() => CoreFiles.MoveToBin(list));
             LibraryHiddenStore.Unhide(list.Except(blocked, StringComparer.OrdinalIgnoreCase));
             await RefreshLibraryIndexAsync();
         }, ex => Error = Strings.Format("Vm_Delete_Failed.Text", ex.Message));

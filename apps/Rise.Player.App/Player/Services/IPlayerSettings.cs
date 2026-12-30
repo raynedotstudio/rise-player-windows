@@ -36,6 +36,7 @@ internal interface IPlayerSettings
     string AccentColour { get; set; }
     bool AnimatedArt { get; set; }
     bool ArtistInfo { get; set; }
+    string ConcertCity { get; set; }
     bool AlbumInfo { get; set; }
     bool CacheAlbumArt { get; set; }
     bool CacheArtistArt { get; set; }

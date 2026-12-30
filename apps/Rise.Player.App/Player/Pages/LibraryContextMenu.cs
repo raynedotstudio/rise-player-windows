@@ -13,6 +13,7 @@ using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 using Rise.Library;
+using Rise.Library.Native;
 using Windows.Foundation;
 
 namespace Rise.App.Player;
@@ -233,7 +234,7 @@ public static class LibraryContextMenu
 
         // Share link > offers a link for each supported music service.
         var links = new MenuFlyoutSubItem { Text = Strings.Get("Menu_ShareLink.Text") };
-        var online = NetworkStatus.HasInternetAccess();
+        var online = RiseNetwork.IsOnline;
         links.IsEnabled = online;
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareAppleMusicLink.Text"), StreamingLogos.AppleMusic, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.AppleMusic, viewModel))));
         links.Items.Add(ServiceItem(Strings.Get("Menu_ShareSpotifyLink.Text"), StreamingLogos.Spotify, () => viewModel.Run(() => ShareMusicLinkAsync(entry, kind, MusicLinkService.Spotify, viewModel))));

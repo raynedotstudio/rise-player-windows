@@ -428,6 +428,31 @@ impl Client {
         })
     }
 
+    /// The links of the pictures Spotify has of an artist; none when it is not signed in.
+    pub async fn artist_pictures(self: &Arc<Self>, name: &str) -> Vec<String> {
+        let Some(session) = self.usable(Provider::Spotify) else {
+            return Vec::new();
+        };
+        let artist = match self.find_artist(&session, name).await {
+            Ok(Some(artist)) => artist,
+            Ok(None) => return Vec::new(),
+            Err(error) => {
+                self.log_catalog(&error);
+                return Vec::new();
+            }
+        };
+        let variables = json!({
+            "uri": format!("spotify:artist:{}", artist.id),
+            "locale": "",
+            "preReleaseV2": false,
+            "includeMusicVideoPreviews": false,
+        });
+        let json = self
+            .spotify_or_none(&session, "queryArtistOverview", variables)
+            .await;
+        json.map_or_else(Vec::new, |json| artist::parse_pictures(&json))
+    }
+
     async fn spotify_sections(
         self: &Arc<Self>,
         session: &Session,

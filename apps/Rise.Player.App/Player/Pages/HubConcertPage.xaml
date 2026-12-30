@@ -1,0 +1,143 @@
+<UserControl
+    x:Class="Rise.App.Player.HubConcertPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:Rise.App.Player"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    HorizontalAlignment="Stretch"
+    VerticalAlignment="Stretch">
+
+    <UserControl.Resources>
+        <SolidColorBrush x:Name="TextBrush" />
+    </UserControl.Resources>
+
+    <!-- Laid out as the artist's page is. -->
+    <Grid x:Name="Root" Margin="-56,-56,-56,0" SizeChanged="OnRootSizeChanged">
+        <Grid.Background>
+            <SolidColorBrush x:Name="PageTint" Color="Transparent" />
+        </Grid.Background>
+
+        <Grid x:Name="HeroMedia" VerticalAlignment="Top" Opacity="0" IsHitTestVisible="False">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="HeroImageOffset" />
+            </Grid.RenderTransform>
+            <local:OpacityMaskView x:Name="HeroMaskView">
+                <local:OpacityMaskView.Content>
+                    <Image x:Name="HeroImage" Opacity="0.3" Stretch="UniformToFill" Visibility="Collapsed" />
+                </local:OpacityMaskView.Content>
+                <local:OpacityMaskView.OpacityMask>
+                    <Rectangle>
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="White" Offset="0" />
+                                <GradientStop Color="Transparent" Offset="1" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                </local:OpacityMaskView.OpacityMask>
+            </local:OpacityMaskView>
+            <Border x:Name="HeroVideo" Opacity="0.3" Visibility="Collapsed" />
+            <Rectangle x:Name="HeroVideoFade" Visibility="Collapsed" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" IsHitTestVisible="False">
+                <Rectangle.Fill>
+                    <LinearGradientBrush x:Name="HeroVideoFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0.00" />
+                        <GradientStop Offset="0.35" />
+                        <GradientStop Offset="0.65" />
+                        <GradientStop Offset="1.00" />
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Rectangle x:Name="HeroFade">
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="Transparent" Offset="0.0" />
+                        <GradientStop x:Name="HeroFadeBottom" Color="Transparent" Offset="1" />
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+        </Grid>
+
+        <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" ViewChanged="OnPageScrollChanged">
+            <!-- The panel is what the hub adds room to, so the media bar never covers the end. -->
+            <StackPanel Spacing="2" Padding="56,0,56,32">
+                <Grid x:Name="Hero" MinHeight="240" Margin="0,0,0,24">
+                    <StackPanel VerticalAlignment="Bottom" Spacing="12">
+                        <Image x:Name="ArtistLogo" MaxHeight="84" MaxWidth="480" HorizontalAlignment="Left" Stretch="Uniform" Visibility="Collapsed" />
+                        <Viewbox x:Name="ArtistNameView" HorizontalAlignment="Left" StretchDirection="DownOnly">
+                            <TextBlock x:Name="ArtistText" Style="{ThemeResource DisplayTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" AutomationProperties.HeadingLevel="Level1" />
+                        </Viewbox>
+                        <TextBlock x:Name="SummaryText" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                        <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button x:Name="TicketsButton" Click="OnTicketsClick" Visibility="Collapsed" Style="{ThemeResource AccentButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xE8A7;" />
+                                    <TextBlock x:Uid="Concert_Tickets" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ArtistButton" Click="OnArtistClick" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xE77B;" />
+                                    <TextBlock x:Uid="Menu_ShowArtist" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="StationButton" Click="OnStationClick" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xEC05;" />
+                                    <TextBlock x:Uid="Concert_Station" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ShareButton" Click="OnShareClick" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="16" Glyph="&#xE72D;" />
+                                    <TextBlock x:Uid="Menu_ShareLink" />
+                                </StackPanel>
+                            </Button>
+                        </playerctl:WrapPanel>
+                    </StackPanel>
+                </Grid>
+
+                <ProgressRing x:Name="Loading" Width="32" Height="32" Margin="0,24" HorizontalAlignment="Center" />
+                <InfoBar x:Name="Failure" x:Uid="Concert_Failure" Severity="Error" IsClosable="False" IsOpen="False">
+                    <InfoBar.ActionButton>
+                        <Button x:Uid="Concert_Retry" Click="OnRetryClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <controls:SettingsCard x:Name="DateCard" IsClickEnabled="True" Click="OnDateClick" Visibility="Collapsed">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE787;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <controls:SettingsCard.ActionIcon>
+                        <FontIcon Glyph="&#xE710;" />
+                    </controls:SettingsCard.ActionIcon>
+                    <TextBlock x:Uid="Concert_AddToCalendar" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </controls:SettingsCard>
+                <controls:SettingsCard x:Name="VenueCard" IsClickEnabled="True" Click="OnVenueClick" Visibility="Collapsed">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE707;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <controls:SettingsCard.ActionIcon>
+                        <FontIcon Glyph="&#xE8A7;" />
+                    </controls:SettingsCard.ActionIcon>
+                    <TextBlock x:Uid="Concert_OpenMap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </controls:SettingsCard>
+
+                <StackPanel x:Name="UpcomingSection" Margin="0,24,0,0" Spacing="8" Visibility="Collapsed">
+                    <TextBlock x:Uid="Concert_More" Style="{ThemeResource SubtitleTextBlockStyle}" Foreground="{StaticResource TextBrush}" AutomationProperties.HeadingLevel="Level2" />
+                    <GridView
+                        x:Name="UpcomingList"
+                        Margin="-4,0"
+                        SelectionMode="None"
+                        IsItemClickEnabled="True"
+                        ItemClick="OnUpcomingClick"
+                        ItemTemplate="{StaticResource ConcertCardTemplate}"
+                        ScrollViewer.VerticalScrollMode="Disabled"
+                        ScrollViewer.VerticalScrollBarVisibility="Disabled" />
+                </StackPanel>
+
+                <TextBlock x:Name="CreditText" Margin="0,16,0,0" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

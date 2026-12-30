@@ -54,7 +54,7 @@ public sealed partial class PlayerViewModel
     {
         var song = new HubSong(seed.Title, seed.Artist, seed.Genre, seed.Year);
         var taste = await Task.Run(() => SuggestionStore.Taste(catalogSource.Current));
-        if (PlayerSettingsStore.Instance.StreamingEnabled && NetworkStatus.HasInternetAccess())
+        if (PlayerSettingsStore.Instance.StreamingEnabled && RiseNetwork.IsOnline)
         {
             // One favourite like the song joins what the service recommends.
             var favourite = await Task.Run(() => catalogSource.Current?.Similar(song, exclude, taste, onlyFavourites: true, 1, Random.Shared.NextInt64()).Select(Traits).FirstOrDefault());

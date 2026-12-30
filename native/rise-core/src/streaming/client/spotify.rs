@@ -558,6 +558,18 @@ impl Client {
         }
     }
 
+    /// The country of an account, as `gb`.
+    pub(super) async fn spotify_country(&self, session: &Session) -> Option<String> {
+        for url in [PRODUCT_STATE, ME] {
+            let request = as_web_player(Request::get(url), session);
+            let answer = self.net.authorized(session, request).await.ok().flatten();
+            if let Some(country) = answer.and_then(|json| account::parse_country(&json)) {
+                return Some(country);
+            }
+        }
+        None
+    }
+
     async fn plan_from(&self, session: &Session, url: &str, is_product_state: bool) -> Plan {
         let request = as_web_player(Request::get(url), session);
         match self.net.authorized(session, request).await {
@@ -630,10 +642,74 @@ impl Client {
         if uris.is_empty() {
             return Ok(None);
         }
+        self.canvas_of(session, &uris).await
+    }
+
+    /// A song's own Canvas. A song from elsewhere is found on Spotify by its title and artist.
+    pub async fn song_canvas(
+        self: &Arc<Self>,
+        title: &str,
+        artist: &str,
+        path: Option<&str>,
+    ) -> Option<String> {
+        let session = self.usable(Provider::Spotify)?;
+        let id = path
+            .and_then(|path| {
+                id_of(path, TRACK_PREFIX).or_else(|| {
+                    links::try_parse_spotify_url(path)
+                        .filter(|(kind, _)| *kind == SpotifyLinkKind::Track)
+                        .map(|(_, id)| id)
+                })
+            })
+            .map(str::to_owned);
+        if id.is_none() && is_blank(title) {
+            return None;
+        }
+        // Albums are kept in the same place, by their ids or names.
+        let key = match &id {
+            Some(id) => format!("{TRACK_PREFIX}{id}"),
+            None => format!(
+                "{TRACK_PREFIX}{}",
+                case_key(&format!("{}\n{}", artist.trim(), title.trim()))
+            ),
+        };
+        let client = Arc::clone(self);
+        let (title, artist) = (title.to_owned(), artist.to_owned());
+        let found = self.canvases.get(key, || async move {
+            let id = match id {
+                Some(id) => id,
+                None => {
+                    let term = format!("{title} {artist}");
+                    let Some(json) = client.spotify_search(&session, term.trim(), 10, 0).await
+                    else {
+                        return Ok(None);
+                    };
+                    match search::find_track_id(&json, &title, &artist) {
+                        Some(id) => id,
+                        None => return Ok(Some(None)),
+                    }
+                }
+            };
+            client
+                .canvas_of(&session, &[format!("{TRACK_PREFIX}{id}")])
+                .await
+        });
+        match found.await {
+            Ok(found) => found?,
+            Err(error) => {
+                self.net
+                    .log(format!("Spotify Canvas lookup failed: {error}"));
+                None
+            }
+        }
+    }
+
+    /// The Canvas of the first of these songs that has one. `Some(None)` when none does.
+    async fn canvas_of(&self, session: &Session, uris: &[String]) -> Answer<Option<String>> {
         let request = Request::post(
             CANVASES,
             "application/x-protobuf",
-            canvas::encode_request(&uris),
+            canvas::encode_request(uris),
         )
         .header("Accept", "application/protobuf");
         let answer = self

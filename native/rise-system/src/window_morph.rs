@@ -93,6 +93,7 @@ mod path {
     pub struct End {
         pub window: Area,
         pub hero: Area,
+        #[cfg_attr(not(windows), allow(dead_code))]
         pub corner: f64,
     }
 

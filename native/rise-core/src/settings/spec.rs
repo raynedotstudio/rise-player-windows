@@ -155,7 +155,6 @@ static SPECS: &[(&str, Spec)] = &[
         Spec::TextChoice {
             default: "Ambience",
             choices: &[
-                "AlbumArt",
                 "Alchemy",
                 "Bars",
                 "Scope",
@@ -166,6 +165,8 @@ static SPECS: &[(&str, Spec)] = &[
                 "Particle",
                 "Plenoptic",
                 "Custom",
+                "ArtistImages",
+                "SpotifyCanvas",
             ],
         },
     ),
@@ -265,25 +266,8 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Player.VisualiserColourSource", Spec::Text("AlbumArt")),
-    // In milliseconds. Without any, it comes or goes at once.
-    (
-        "Player.VisualiserFadeIn",
-        Spec::Int {
-            default: 400,
-            min: 0,
-            max: 5000,
-            step: 100,
-        },
-    ),
-    (
-        "Player.VisualiserFadeOut",
-        Spec::Int {
-            default: 1500,
-            min: 0,
-            max: 5000,
-            step: 100,
-        },
-    ),
+    // By visualiser, what the listener changed about it, as JSON.
+    ("Player.VisualiserTweaks", Spec::Text("")),
     (
         "Player.CustomVisualiserColours",
         Spec::List {
@@ -466,6 +450,8 @@ static SPECS: &[(&str, Spec)] = &[
         "Streaming.FirstService",
         choice("AppleMusic", &["AppleMusic", "Spotify"]),
     ),
+    // The city whose concerts are shown, as `gb:Glasgow`; empty for wherever the computer is.
+    ("Streaming.ConcertCity", Spec::Text("")),
     ("Privacy.ShowRecentMedia", Spec::Bool(true)),
     (
         "Privacy.RecentCount",

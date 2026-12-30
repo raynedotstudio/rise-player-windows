@@ -35,10 +35,14 @@ internal sealed record SettingsArea(HashSet<string> Keys, bool HasLyrics = false
         [SettingsGroup.NowPlaying] =
         [
             SettingKey.LookPlayingCover, SettingKey.LookPlayingDetails, SettingKey.LookPlayingArtist, SettingKey.LookPlayingAlbum, SettingKey.LookGlow,
-            SettingKey.LookShrinkWhenPaused, SettingKey.PlayerVisualiserMode, SettingKey.PlayerVisualisation, SettingKey.PlayerVisualiserFadeIn,
-            SettingKey.PlayerVisualiserFadeOut, SettingKey.PlayerVisualiserColourSource, SettingKey.PlayerCustomVisualiserColours,
+            SettingKey.LookShrinkWhenPaused,
             SettingKey.PlayerControlsShowWhenPaused, SettingKey.PlayerControlsDismissSeconds, SettingKey.LookSeekBar, SettingKey.PlayerTimeRemaining,
-            SettingKey.LookActionSymbols, SettingKey.LookBarWidth, SettingKey.PlayerSidebarLightDismiss,
+            SettingKey.LookBarWidth, SettingKey.PlayerSidebarLightDismiss,
+        ],
+        [SettingsGroup.Visualiser] =
+        [
+            SettingKey.PlayerVisualiserMode, SettingKey.PlayerVisualisation, SettingKey.PlayerVisualiserColourSource,
+            SettingKey.PlayerCustomVisualiserColours, SettingKey.PlayerVisualiserTweaks,
         ],
         [SettingsGroup.PopOut] =
         [
@@ -51,13 +55,8 @@ internal sealed record SettingsArea(HashSet<string> Keys, bool HasLyrics = false
         [SettingsGroup.Behaviour] =
         [
             SettingKey.PlayerSeekBackSeconds, SettingKey.PlayerSeekForwardSeconds, SettingKey.PlayerSeekHoldSeconds, SettingKey.PlayerPreviousRestarts,
-            SettingKey.PlayerVideoClick, SettingKey.PlayerVideoDoubleClick, SettingKey.PlayerWheel, SettingKey.PlayerVolumeStep,
+            SettingKey.PlayerWheel, SettingKey.PlayerVolumeStep,
             SettingKey.PlayerSpeedKeep, SettingKey.PlayerPauseMinimised,
-        ],
-        [SettingsGroup.Video] =
-        [
-            SettingKey.PlayerVideoAutoResize, SettingKey.PlayerVideoFill, SettingKey.PlayerVideoHardware, SettingKey.PlayerDiscStart,
-            SettingKey.PlayerTracksPreferredAudio, SettingKey.PlayerTracksPreferredSubtitles, SettingKey.PlayerSubtitlesEmbedExternal,
         ],
         [SettingsGroup.OnlineInfo] =
         [
@@ -94,22 +93,36 @@ internal sealed record SettingsArea(HashSet<string> Keys, bool HasLyrics = false
                 SettingKey.AppTheme, SettingKey.PlayerAdaptiveAppTheme, SettingKey.PlayerAccentColour, SettingKey.HubMaterial,
                 SettingKey.HubAcrylicOpacity, SettingKey.AppFont, SettingKey.LookAnimations,
             ],
-            [
-                SettingsGroup.Colours, SettingsGroup.LibraryLook, SettingsGroup.Sidebar, SettingsGroup.NowPlaying, SettingsGroup.Controls,
-                SettingsGroup.PopOut, SettingsGroup.Lyrics, SettingsGroup.Subtitles,
-            ]),
-        [SettingsPage.Playback] = (
-            [
-                SettingKey.PlayerAudioDevice, SettingKey.PlayerCrossfadeEnabled, SettingKey.PlayerCrossfadeSeconds, SettingKey.PlayerSmartVolume,
-                SettingKey.PlayerVolumeBoostPercent, SettingKey.PlayerStreamSmartQueue, SettingKey.PlayerQueueFolder,
-            ],
-            [SettingsGroup.Shortcuts, SettingsGroup.Behaviour, SettingsGroup.Video]),
+            [SettingsGroup.Colours, SettingsGroup.Sidebar]),
         [SettingsPage.Library] = (
             [
                 SettingKey.CdRipFormat, SettingKey.CdRipBitrate, SettingKey.AmmShowContextMenu, SettingKey.AmmShowProperties, SettingKey.AmmShowConvert,
+            ],
+            [SettingsGroup.LibraryLook, SettingsGroup.OnlineInfo, SettingsGroup.Storage]),
+        [SettingsPage.Streaming] = (
+            [
                 SettingKey.StreamingFirstService, SettingKey.PlayerStreamEnabled, SettingKey.PlayerStreamQuality, SettingKey.PlayerStreamBrowserCookies,
             ],
-            [SettingsGroup.OnlineInfo, SettingsGroup.Storage]),
+            []),
+        [SettingsPage.Player] = (
+            [SettingKey.PlayerStreamSmartQueue, SettingKey.PlayerQueueFolder],
+            [
+                SettingsGroup.NowPlaying, SettingsGroup.Visualiser, SettingsGroup.Controls, SettingsGroup.Lyrics, SettingsGroup.PopOut,
+                SettingsGroup.Shortcuts, SettingsGroup.Behaviour,
+            ]),
+        [SettingsPage.Sound] = (
+            [
+                SettingKey.PlayerAudioDevice, SettingKey.PlayerCrossfadeEnabled, SettingKey.PlayerCrossfadeSeconds, SettingKey.PlayerSmartVolume,
+                SettingKey.PlayerVolumeBoostPercent,
+            ],
+            []),
+        [SettingsPage.Video] = (
+            [
+                SettingKey.PlayerVideoAutoResize, SettingKey.PlayerVideoFill, SettingKey.PlayerVideoHardware, SettingKey.PlayerDiscStart,
+                SettingKey.PlayerTracksPreferredAudio, SettingKey.PlayerTracksPreferredSubtitles, SettingKey.PlayerSubtitlesEmbedExternal,
+                SettingKey.PlayerVideoClick, SettingKey.PlayerVideoDoubleClick, SettingKey.LookActionSymbols,
+            ],
+            [SettingsGroup.Subtitles]),
     };
 
     internal static SettingsArea Of(SettingsGroup group) => new(GroupKeys[group].ToHashSet(), HasLyrics: group == SettingsGroup.Lyrics);
@@ -117,7 +130,7 @@ internal sealed record SettingsArea(HashSet<string> Keys, bool HasLyrics = false
     internal static SettingsArea Of(SettingsPage page)
     {
         var (keys, groups) = Pages[page];
-        return new([.. keys, .. groups.SelectMany(group => GroupKeys[group])], groups.Contains(SettingsGroup.Lyrics), page == SettingsPage.Playback);
+        return new([.. keys, .. groups.SelectMany(group => GroupKeys[group])], groups.Contains(SettingsGroup.Lyrics), page == SettingsPage.Sound);
     }
 
     internal static SettingsArea Everything { get; } = new(Pages.Keys.SelectMany(page => Of(page).Keys).ToHashSet(), true, true);

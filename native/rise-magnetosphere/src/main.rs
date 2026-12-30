@@ -18,26 +18,13 @@ mod mac;
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod sound;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod stack;
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod stage;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn main() -> Result<(), String> {
-    // Code for macOS does not grow its stack as Windows wants it, so it is there from the start.
-    std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(|| {
-            touch_stack();
-            stage::perform()
-        })
-        .map_err(|error| error.to_string())?
-        .join()
-        .map_err(|_| "Magnetosphere stopped.".to_owned())?
-}
-
-#[cfg(all(windows, target_arch = "x86_64"))]
-#[inline(never)]
-fn touch_stack() {
-    std::hint::black_box(&mut [0_u8; 4 << 20]);
+    stack::on_a_whole_stack(stage::perform)
 }
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]

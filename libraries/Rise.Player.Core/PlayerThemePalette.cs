@@ -4,9 +4,7 @@ public readonly record struct ArgbColor(byte Alpha, byte Red, byte Green, byte B
 
 public readonly record struct OmbrePalette(ArgbColor TopStart, ArgbColor TopEnd, ArgbColor BottomStart, ArgbColor BottomEnd);
 
-public readonly record struct AcrylicPalette(ArgbColor Tint, ArgbColor Fallback, double TintOpacity, double TintLuminosityOpacity);
-
-// Colour choices for the player's overlays and visualiser backdrop, separated from the XAML that applies them.
+// Colour choices for the player's overlays, separated from the XAML that applies them.
 public static class PlayerThemePalette
 {
     private static readonly ArgbColor Transparent = new(0x00, 0x00, 0x00, 0x00);
@@ -23,8 +21,4 @@ public static class PlayerThemePalette
             Transparent,
             Transparent,
             new ArgbColor(0xB8, 0x00, 0x00, 0x00));
-
-    public static AcrylicPalette Visualiser(bool lightTheme) => lightTheme
-        ? new AcrylicPalette(new ArgbColor(0xFF, 0xF5, 0xF5, 0xF5), new ArgbColor(0xB8, 0xF5, 0xF5, 0xF5), 0.50, 0.55)
-        : new AcrylicPalette(new ArgbColor(0xFF, 0x1A, 0x1A, 0x1A), new ArgbColor(0xB3, 0x1A, 0x1A, 0x1A), 0.40, 0.50);
 }

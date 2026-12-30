@@ -74,7 +74,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
     }
 
     // Shows what is stored, without taking that for a change.
-    private void Load()
+    internal void Load()
     {
         loading = true;
         CrossfadeEnabled = settings.CrossfadeEnabled;

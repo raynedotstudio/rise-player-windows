@@ -142,7 +142,7 @@ impl Sessions {
     }
 
     /// As [`Self::load`], but a session that has run out is given too.
-    pub fn load_any(&self, provider: Provider, shell: &dyn Shell) -> Option<Session> {
+    fn load_any(&self, provider: Provider, shell: &dyn Shell) -> Option<Session> {
         self.all(&mut lock(&self.read), shell)
             .remove(name(provider))
             .map(|stored| stored.into(provider))

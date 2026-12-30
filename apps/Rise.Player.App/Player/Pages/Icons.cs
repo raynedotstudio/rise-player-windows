@@ -41,6 +41,7 @@ public static class Icons
     public const string Rename = "\uE932";
     public const string Options = "\uE712";
     public const string Settings = "\uE713";
+    public const string Customise = "\uE771";
     public const string Cast = "\uEC15";
     public const string Speed = "\uEC57";
     public const string Quality = "\uE7F4";

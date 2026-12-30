@@ -8,8 +8,6 @@ namespace Rise.Lyrics;
 // Lyric preferences the extension owns. Stored as JSON in the extension's data folder.
 internal sealed class LyricsSettings
 {
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
-
     public bool InternetFallback { get; set; } = true;
     public bool InternetUntimed { get; set; } = true;
     public bool Unison { get; set; } = true;
@@ -45,7 +43,7 @@ internal sealed class LyricsSettings
         var path = Path.Combine(dataFolder, "settings.json");
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<LyricsSettings>(File.ReadAllText(path)) is { } saved)
+            if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), LyricsSettingsJson.Default.LyricsSettings) is { } saved)
             {
                 saved.FilePath = path;
                 saved.Normalize();
@@ -62,7 +60,7 @@ internal sealed class LyricsSettings
     public void Save()
     {
         Normalize();
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Options));
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, LyricsSettingsJson.Default.LyricsSettings));
     }
 
     public void ResetToDefaults()

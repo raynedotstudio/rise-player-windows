@@ -1,6 +1,5 @@
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Rise.App.Player.Services;
 using Rise.Lyrics;
 
 namespace Rise.App.Player.Tests;
@@ -67,29 +66,5 @@ public sealed class LyricTimingTests
         // A seek the player did not make is given up on.
         clock.Sample(2_200, isPlaying: true, now: 1_200);
         Assert.AreEqual(2_200, clock.PositionAt(1_200), 0.01);
-    }
-
-    [TestMethod]
-    public void Pulse_MovesAsMuchForAQuietSong()
-    {
-        static double Beat(double volume)
-        {
-            var pulse = new MusicPulse();
-            var highest = 0d;
-            for (var i = 0; i < 60; i++) highest = System.Math.Max(highest, pulse.Next(i % 10 < 3 ? volume : volume * 0.3, 33));
-            return highest;
-        }
-
-        Assert.AreEqual(Beat(0.9), Beat(0.05), 0.01);
-        Assert.IsTrue(Beat(0.9) > 0.8);
-    }
-
-    [TestMethod]
-    public void Pulse_FallsAwayInSilence()
-    {
-        var pulse = new MusicPulse();
-        pulse.Next(0.5, 200);
-        for (var i = 0; i < 60; i++) pulse.Next(0, 33);
-        Assert.IsTrue(pulse.Value < 0.01);
     }
 }

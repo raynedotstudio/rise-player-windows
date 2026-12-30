@@ -1,0 +1,71 @@
+<UserControl x:Class="Rise.App.Player.SettingsSoundPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <StackPanel.ChildrenTransitions>
+            <TransitionCollection>
+                <RepositionThemeTransition />
+            </TransitionCollection>
+        </StackPanel.ChildrenTransitions>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionOutput" />
+            <controls:SettingsCard x:Uid="Settings_AudioDevice">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE7F5;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="AudioDeviceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnAudioDeviceSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="player:AudioDeviceInfo">
+                            <TextBlock Text="{x:Bind Description}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SmartVolume">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9D9;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Settings.SmartVolume, Mode=TwoWay}" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_VolumeBoost">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE995;" />
+                </controls:SettingsCard.HeaderIcon>
+                <playerctl:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                    <Slider x:Name="VolumeBoostSlider" x:FieldModifier="internal" Width="200" Minimum="0" Maximum="100" StepFrequency="25" TickFrequency="25" TickPlacement="Outside" SnapsTo="Ticks" ValueChanged="OnVolumeBoostChanged" />
+                    <TextBlock x:Name="VolumeBoostLabel" x:FieldModifier="internal" MinWidth="70" VerticalAlignment="Center" TextAlignment="Right" />
+                </playerctl:WrapPanel>
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionEffects" />
+            <player:CrossfadeSettingExpander x:Name="CrossfadeExpander" x:FieldModifier="internal" EnabledChanged="OnCrossfadeEnabledChanged" SecondsChanged="OnCrossfadeSecondsChanged" />
+            <!-- Only there with the equaliser extension. -->
+            <StackPanel x:Name="EqualiserSection" Spacing="2">
+                <controls:SettingsCard x:Uid="Settings_SoundProfile">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE9E9;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="SoundProfileCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnSoundProfileSelectionChanged">
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Off" Tag="Off" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Flat" Tag="Flat" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_BassBoost" Tag="BassBoost" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Vocal" Tag="Vocal" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_TrebleBoost" Tag="TrebleBoost" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_NightMode" Tag="NightMode" />
+                        <ComboBoxItem x:Uid="Settings_SoundProfile_Cinema" Tag="Cinema" />
+                    </ComboBox>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    x:Name="OpenEqualiserCard"
+                    x:Uid="Settings_OpenEqualiser"
+                    IsClickEnabled="True" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

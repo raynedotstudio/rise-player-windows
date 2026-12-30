@@ -24,6 +24,8 @@ public sealed partial class PlayerPage
     // The panel is never laid out lower than this. A window that is still growing shows the top of it.
     private double compactPanelLeast = SmallestCompactPanel;
     private double compactShape = 1;
+    private const double CompactPanelSlide = 56;
+    private const int CompactPanelSlideMilliseconds = 380;
 
     /// <summary>The least room the queue or lyrics can have under the player.</summary>
     internal const double SmallestCompactPanel = 160;
@@ -39,6 +41,22 @@ public sealed partial class PlayerPage
         }
     }
 
+    private bool holdsPanels;
+
+    /// <summary>Whether the queue, the lyrics or another panel is open, in either window.</summary>
+    internal bool HasOpenPanel => compactOverlay is null ? sidebar.IsOpen : compactPanel is not null;
+
+    /// <summary>
+    /// Keeps the panels away while the window turns into the small player or back. They open again by themselves once
+    /// this ends, beside the player or under it.
+    /// </summary>
+    internal void HoldPanels(bool hold)
+    {
+        holdsPanels = hold;
+        sidebar.IsHeld = hold;
+        ShowCompactPanel();
+    }
+
     /// <summary>Raised with the height that the panel fills with its own background, or 0. The window's background has to end there.</summary>
     internal event Action<double>? CompactPanelArranged;
 
@@ -48,13 +66,15 @@ public sealed partial class PlayerPage
     private double SubtitleScale => compactOverlay is null ? 1
         : Math.Clamp(WindowLayout.ActualHeight / FullSubtitleHeight, SmallestSubtitles, 1);
 
-    /// <summary>Where the cover is in the full window, or null without one.</summary>
+    /// <summary>Where the cover is in the full window, or null without one. Beside the visualiser, it is the one in the small card.</summary>
     internal Windows.Foundation.Rect? CoverPlace
     {
         get
         {
-            if (ViewModel.AlbumArtVisibility != Visibility.Visible || MusicNowPlaying.Visibility != Visibility.Visible || MusicArtwork.ActualWidth == 0) return null;
-            return MusicArtwork.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, MusicArtwork.ActualWidth, MusicArtwork.ActualHeight));
+            if (ViewModel.AlbumArtVisibility != Visibility.Visible) return null;
+            var (cover, holder) = ViewModel.IsVisualising ? (CompactArtwork, (UIElement)CompactTrackCard) : (MusicArtwork, MusicNowPlaying);
+            if (cover is null || holder.Visibility != Visibility.Visible || cover.ActualWidth == 0) return null;
+            return cover.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, cover.ActualWidth, cover.ActualHeight));
         }
     }
 
@@ -70,6 +90,7 @@ public sealed partial class PlayerPage
     internal void EnterCompactOverlay(Action resized, Action panelToggled)
     {
         if (compactOverlay is not null) return;
+        FinishModeChange();
         compactOverlayResized = resized;
         compactPanelToggled = panelToggled;
         HideMenus();
@@ -166,7 +187,8 @@ public sealed partial class PlayerPage
     private void ShowCompactPanel()
     {
         if (compactOverlay is null) return;
-        HubPlayerAction? wanted = ViewModel.ShowQueue ? HubPlayerAction.Queue
+        HubPlayerAction? wanted = holdsPanels ? null
+            : ViewModel.ShowQueue ? HubPlayerAction.Queue
             : ViewModel.ShowLyrics && ViewModel.CanShowSidebar ? HubPlayerAction.Lyrics
             : null;
         UIElement? content = wanted switch
@@ -196,7 +218,16 @@ public sealed partial class PlayerPage
         // The window's new size arranges the rest.
         compactPanelLeast = compactPanelHeight;
         ArrangeCompactPanel();
+        if (wanted is not null) SlideCompactPanelIn();
         compactPanelToggled?.Invoke();
+    }
+
+    // It comes out from under the player as the window makes room for it.
+    private void SlideCompactPanelIn()
+    {
+        if (!Helpers.Motion.IsOn) return;
+        CompactPanelContent.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform { Y = -CompactPanelSlide };
+        HoverAnimation.AnimateY(CompactPanelContent, 0, CompactPanelSlideMilliseconds);
     }
 
     private void ClearCompactPanel()

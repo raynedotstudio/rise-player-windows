@@ -3,8 +3,12 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod sys;
 #[cfg(windows)]
-mod windows;
+#[path = "windows.rs"]
+mod sys;
 
 pub const SAMPLE_RATE: u32 = 44_100;
 /// How many samples of each channel are remembered: enough to find low notes in.
@@ -20,7 +24,7 @@ struct Heard {
 }
 
 impl Heard {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     /// `samples` are one of the left and one of the right in turn.
     fn add(&mut self, mut samples: impl Iterator<Item = i16>) {
         while let (Some(left), Some(right)) = (samples.next(), samples.next()) {
@@ -39,8 +43,8 @@ type Memory = Arc<Mutex<Heard>>;
 #[derive(Debug)]
 pub struct Hearing {
     heard: Memory,
-    #[cfg(windows)]
-    _listening: windows::Listening,
+    #[cfg(not(target_os = "macos"))]
+    _listening: sys::Listening,
 }
 
 impl Hearing {
@@ -55,12 +59,12 @@ impl Hearing {
             next: 0,
             count: 0,
         }));
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         return Some(Self {
-            _listening: windows::Listening::start(process, Arc::clone(&heard))?,
+            _listening: sys::Listening::start(process, Arc::clone(&heard))?,
             heard,
         });
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         {
             let _ = (process, heard);
             None

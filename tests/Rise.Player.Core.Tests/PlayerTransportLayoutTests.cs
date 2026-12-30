@@ -64,7 +64,8 @@ public sealed class PlayerTransportLayoutTests
     {
         var controls = Calculate(2000);
         Assert.IsTrue(controls.HasFlag(TransportControl.Volume));
-        Assert.IsTrue(controls.HasFlag(TransportControl.Settings));
+        Assert.IsTrue(controls.HasFlag(TransportControl.Customise));
+        Assert.IsFalse(controls.HasFlag(TransportControl.Settings));
         Assert.IsTrue(controls.HasFlag(TransportControl.Tracks));
     }
 
@@ -135,7 +136,7 @@ public sealed class PlayerTransportLayoutTests
         var layout = TransportLayoutModel.Default();
         layout = layout.Place(TransportControl.Lyrics, TransportSection.Overflow, 0);
         var width = 400.0;
-        while (!PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true).HasFlag(TransportControl.Settings)) width += 4;
+        while (!PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true).HasFlag(TransportControl.Customise)) width += 4;
         var pinned = PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true, TransportControl.Lyrics);
         var unpinned = PlayerTransportLayout.Calculate(width, Widths, 44, false, layout, false, true);
         Assert.IsTrue(pinned.HasFlag(TransportControl.Lyrics));

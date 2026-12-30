@@ -29,6 +29,13 @@ public sealed partial class ShellWindow
     // Let go of below this, a panel that was being dragged open goes away again.
     private const double LeastDraggedOpen = 40;
     private static readonly TimeSpan MoveTime = TimeSpan.FromMilliseconds(320);
+    // The panels start fast, and are out of the way by then.
+    private static readonly TimeSpan PutAwayTime = TimeSpan.FromMilliseconds(200);
+    // How long the pictures of the window move, and how long the small one fades in once it is there. See window_morph.rs.
+    private static readonly TimeSpan MorphTime = TimeSpan.FromMilliseconds(380);
+    private static readonly TimeSpan MorphFade = TimeSpan.FromMilliseconds(180);
+    // The window itself is back a frame or two later.
+    private static readonly TimeSpan MorphEnds = TimeSpan.FromMilliseconds(30);
     // A frame that took longer slows the window down for a moment, where it would otherwise jump.
     private static readonly TimeSpan LongestStep = TimeSpan.FromMilliseconds(24);
 
@@ -57,6 +64,10 @@ public sealed partial class ShellWindow
     private static bool IsMorphing { get => Motion.IsUnseen; set => Motion.IsUnseen = value; }
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? morphTimer;
     private int morphWaits;
+    private long morphStarted;
+    private TimeSpan moveTakes = MoveTime;
+    private bool isPuttingAway;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? landing;
     // The user is dragging the window or one of its edges.
     private bool dragging;
     private bool draggedEdge;
@@ -69,9 +80,61 @@ public sealed partial class ShellWindow
     // Kept here because Windows calls it for as long as the overlay is open.
     private readonly SubclassProc limitOverlaySize;
 
-    private void OnCompactOverlayRequested(object? sender, EventArgs args)
+    // Only the player itself turns into the other window. The queue, the lyrics or another panel goes away first, and
+    // comes in again once that has landed.
+    private async void OnCompactOverlayRequested(object? sender, EventArgs args)
     {
-        SetCompactOverlay(!ViewModel.IsCompactOverlay, animate: true);
+        if (isPuttingAway) return;
+        var isCompact = !ViewModel.IsCompactOverlay;
+        landing?.Stop();
+        if (Motion.IsOn)
+        {
+            var isOpen = playerPage.HasOpenPanel || contentHub?.HasOpenPanel == true;
+            isPuttingAway = true;
+            moveTakes = PutAwayTime;
+            HoldPanels(true);
+            if (isOpen)
+            {
+                await System.Threading.Tasks.Task.Delay(PutAwayTime);
+                FinishWindowMove();
+            }
+            moveTakes = MoveTime;
+            isPuttingAway = false;
+        }
+        if (isCompact != ViewModel.IsCompactOverlay) SetCompactOverlay(isCompact, animate: true);
+        // It can be that nothing plays any more.
+        if (isCompact != ViewModel.IsCompactOverlay) HoldPanels(false);
+    }
+
+    private void HoldPanels(bool hold)
+    {
+        landing?.Stop();
+        playerPage?.HoldPanels(hold);
+        contentHub?.HoldPanels(hold);
+    }
+
+    // Lets the panels in once the window is where it was going.
+    private void LandPanels(TimeSpan wait)
+    {
+        landing?.Stop();
+        if (wait <= TimeSpan.Zero)
+        {
+            HoldPanels(false);
+            return;
+        }
+        if (landing is null)
+        {
+            landing = DispatcherQueue.CreateTimer();
+            landing.IsRepeating = false;
+            landing.Tick += (timer, _) =>
+            {
+                // The window cannot make room for them while the user holds it.
+                if (dragging) timer.Start();
+                else HoldPanels(false);
+            };
+        }
+        landing.Interval = wait;
+        landing.Start();
     }
 
     // This is the ordinary window kept small and on top. The compact overlay that Windows has cannot be resized by its
@@ -81,8 +144,10 @@ public sealed partial class ShellWindow
         if (isCompact == ViewModel.IsCompactOverlay)
         {
             // What follows may need the window's full size.
-            if (!animate) FinishWindowMove();
-            if (!animate) EndMorph();
+            if (animate) return;
+            FinishWindowMove();
+            EndMorph();
+            if (!isPuttingAway) HoldPanels(false);
             return;
         }
         if (isCompact && !ViewModel.HasMedia) return;
@@ -164,6 +229,7 @@ public sealed partial class ShellWindow
         }
         SetNoticeAtBottom(noticeAtBottom);
         ShowPage();
+        if (!IsMorphing) LandPanels(windowTarget is null ? TimeSpan.Zero : MoveTime);
     }
 
     private PointInt32 OnScreen(double x, double y)
@@ -203,6 +269,7 @@ public sealed partial class ShellWindow
     {
         if (!IsMorphing) return;
         WindowMorph.Go(hero());
+        morphStarted = Stopwatch.GetTimestamp();
         morphWaits = 0;
         var frames = playerPage.ShownVideoFrames;
         morphTimer = DispatcherQueue.CreateTimer();
@@ -217,6 +284,9 @@ public sealed partial class ShellWindow
             timer.Stop();
             IsMorphing = false;
             WindowMorph.Arrive(hero());
+            // The small window is on its way since it could go. The full one only sets off now.
+            var left = ViewModel.IsCompactOverlay ? MorphTime - Stopwatch.GetElapsedTime(morphStarted) : MorphTime;
+            LandPanels((left > MorphFade ? left : MorphFade) + MorphEnds);
         };
         morphTimer.Start();
     }
@@ -266,7 +336,7 @@ public sealed partial class ShellWindow
         var step = windowMoveStep == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(windowMoveStep, now);
         windowMoveStep = now;
         windowMoveTime += step < LongestStep ? step : LongestStep;
-        var part = windowMoveTime / MoveTime;
+        var part = windowMoveTime / moveTakes;
         if (part >= 1 || windowTarget is not { } to)
         {
             FinishWindowMove();

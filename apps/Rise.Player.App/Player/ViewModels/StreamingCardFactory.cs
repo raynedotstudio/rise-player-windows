@@ -86,16 +86,10 @@ internal static class StreamingCardFactory
 
     /// <summary>
     /// Plays an item by its link on its service, or failing that its preview clip. The player works out where the
-    /// link plays from. A concert has nothing to play, so its page opens in the browser.
+    /// link plays from.
     /// </summary>
     internal static void Play(IContentHubHost host, StreamingHomeItem item)
     {
-        if (item.Kind == StreamingItemKind.Concert)
-        {
-            if (Uri.TryCreate(item.ExternalUrl, UriKind.Absolute, out var page))
-                host.Run(async () => await Windows.System.Launcher.LaunchUriAsync(page));
-            return;
-        }
         if (item.QueuePath is not null || IsSpotifyVideo(item))
         {
             host.Run(() => host.OpenRemoteTracksAsync(new[] { item.ToTrack() }, 0));

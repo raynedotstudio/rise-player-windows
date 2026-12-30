@@ -204,6 +204,8 @@
     const open = (trackId) => {
         const element = document.createElement('iframe');
         element.allow = 'autoplay; encrypted-media';
+        // Not drawn: the player would move its bars many times a second, for nobody to see.
+        element.style.display = 'none';
         element.src = EmbedPath + trackId;
         const player = {
             trackId, element, openedAt: performance.now(), track: null, media: null,
@@ -381,6 +383,15 @@
         }
     };
 
+    // Starting a song and opening the frame of the next leave megabytes behind that the browser is in no hurry to collect.
+    const TidyAfterMs = SettleMs + 6000;
+    let tidyTimer = 0;
+    const tidyLater = () => {
+        if (typeof window.gc !== 'function') return;
+        clearTimeout(tidyTimer);
+        tidyTimer = setTimeout(() => window.gc({ type: 'major', execution: 'async' }), TidyAfterMs);
+    };
+
     const takeOver = (player) => {
         const old = active || finished;
         active = player;
@@ -391,6 +402,7 @@
         isStalled = false;
         stopTimer();
         timer = setInterval(check, 1000);
+        tidyLater();
         localStorage.setItem(LastTrackKey, player.trackId);
     };
 

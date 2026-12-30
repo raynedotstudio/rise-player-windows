@@ -135,12 +135,6 @@ public sealed class StreamingClient : IDisposable
     public void Dispose() => client.Dispose();
 
     /// <summary>
-    /// Whether the computer has internet access. While it has none, the core does not try the requests that only add to
-    /// what is shown.
-    /// </summary>
-    public void SetOnline(bool isOnline) => Do("setOnline", With("isOnline", isOnline, Json.Boolean));
-
-    /// <summary>
     /// The service's own player. There is one of each service at a time; it closes when it is disposed.
     /// </summary>
     /// <param name="view">What it runs in; null when the core has the web views.</param>
@@ -205,6 +199,14 @@ public sealed class StreamingClient : IDisposable
     /// <summary>The looping video Spotify shows for an album from any service.</summary>
     public Task<string?> CanvasAsync(string title, string artist, string? albumUrl, CancellationToken cancellationToken = default) =>
         AskAsync("canvas", Named(title, artist).Add("albumUrl", albumUrl), Json.String, cancellationToken);
+
+    /// <summary>The looping video Spotify shows for a song from any service; null when it has none or is not signed in.</summary>
+    public Task<string?> SongCanvasAsync(string title, string artist, string? path, CancellationToken cancellationToken = default) =>
+        AskAsync("songCanvas", Named(title, artist).Add("path", path), Json.String, cancellationToken);
+
+    /// <summary>The links of the pictures on the artist's Spotify page; none while it is not signed in.</summary>
+    public Task<string[]?> ArtistPicturesAsync(string name, CancellationToken cancellationToken = default) =>
+        AskAsync("artistPictures", With("name", name), Json.StringArray, cancellationToken);
 
     /// <summary>The page that sells an Apple Music song in the iTunes Store. Throws as the class says.</summary>
     public Task<string?> StorePageAsync(string path, CancellationToken cancellationToken = default) =>
@@ -426,6 +428,33 @@ public sealed class StreamingClient : IDisposable
         StreamingProvider provider, ExploreTab tab, string chip, string country, StreamingHomeTitles titles, CancellationToken cancellationToken = default) =>
         (await AskAsync("home", Of(provider).Add("tab", tab, Json.ExploreTab).Add("chip", chip).Add("country", country).Add("titles", titles, Json.StreamingHomeTitles),
             Json.StreamingHomeFeed, cancellationToken).ConfigureAwait(false))!;
+
+    /// <summary>The concerts an artist has coming up; empty when there are none or they could not be read.</summary>
+    /// <param name="id">The artist's Apple Music id, when it is known.</param>
+    public async Task<IReadOnlyList<UpcomingConcert>> ArtistConcertsAsync(string name, string? id, string country, CancellationToken cancellationToken = default) =>
+        await AskAsync("artistConcerts", With("name", name).Add("id", id).Add("country", country), Json.UpcomingConcertArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>The address of an artist's own Apple Music station; null when there is none, or nobody is signed in to play it.</summary>
+    /// <param name="id">The artist's Apple Music id, when it is known.</param>
+    public Task<string?> ArtistStationAsync(string name, string? id, CancellationToken cancellationToken = default) =>
+        AskAsync("artistStation", With("name", name).Add("id", id), Json.String, cancellationToken);
+
+    /// <summary>The country to show concerts for: the Apple Music account's, else the Spotify account's, else <paramref name="fallback"/>.</summary>
+    public async Task<string> ConcertCountryAsync(string fallback, CancellationToken cancellationToken = default) =>
+        await AskAsync("concertCountry", With("country", fallback), Json.String, cancellationToken).ConfigureAwait(false) ?? fallback;
+
+    /// <summary>Apple Music's concerts near a place, shelf by shelf; empty when signed out of it or they could not be read.</summary>
+    /// <param name="place">A geohash.</param>
+    public async Task<IReadOnlyList<ConcertShelf>> NearbyConcertsAsync(string place, string country, CancellationToken cancellationToken = default) =>
+        await AskAsync("nearbyConcerts", With("place", place).Add("country", country), Json.ConcertShelfArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>Those of an artist's concerts that are near a place, as <see cref="NearbyConcertsAsync"/>.</summary>
+    public async Task<IReadOnlyList<LocalConcert>> ArtistNearbyConcertsAsync(string name, string? id, string place, string country, CancellationToken cancellationToken = default) =>
+        await AskAsync("artistNearbyConcerts", With("name", name).Add("id", id).Add("place", place).Add("country", country), Json.LocalConcertArray, cancellationToken).ConfigureAwait(false) ?? [];
+
+    /// <summary>What Apple Music's public page of a concert says; null when it could not be read.</summary>
+    public Task<ConcertDetails?> ConcertAsync(string url, CancellationToken cancellationToken = default) =>
+        AskAsync("concert", With("url", url), Json.ConcertDetails, cancellationToken);
 
     /// <summary>
     /// Turns the fused library on or off: the songs saved in the libraries of the services signed in to, which join the app's own.

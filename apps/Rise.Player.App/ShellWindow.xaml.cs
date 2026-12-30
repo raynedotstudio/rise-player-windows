@@ -781,6 +781,8 @@ public sealed partial class ShellWindow : Window
     {
         hubCovered = covered;
         if (contentHubOpen && !inShellSettingsOpen) ContentHubHost.Visibility = (!covered).ToVisibility();
+        // What draws the side that is out of sight has just been let go of.
+        MemoryTrimmer.TrimSoon();
     }
 
     private void LeaveNowPlaying()
@@ -913,8 +915,8 @@ public sealed partial class ShellWindow : Window
     {
         if (ViewModel.IsFullScreen && !ViewModel.HasMedia) SetFullScreen(false);
         if (ViewModel.IsCompactOverlay && !ViewModel.HasMedia) SetCompactOverlay(false);
-        var musicAcrylic = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true
-            && !ViewModel.IsVisualising;
+        // The visualiser covers the background itself, and it has to be there as soon as that fades out.
+        var musicAcrylic = ViewModel.HasMedia && ViewModel.Properties?.IsVideo != true;
         var black = ViewModel.IsFullScreen && !musicAcrylic;
         WindowBackground.Visibility = (!black).ToVisibility();
         WindowLayout.Background = black ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) : null;
@@ -1092,6 +1094,8 @@ public sealed partial class ShellWindow : Window
                 if (!ViewModel.IsFullScreen) AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             }
             titleHidden = false;
+            // In full screen there is none. Its buttons at the left come and go with the controls.
+            playerPage.IsTitleBarHidden = ViewModel.IsFullScreen && ViewModel.HasMedia && !playerPage.ControlsRevealed;
             return;
         }
         var video = ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true;
@@ -1120,6 +1124,7 @@ public sealed partial class ShellWindow : Window
                 PlayerTitleBarHost.Opacity = 1;
         }
         titleHidden = hidden;
+        playerPage.IsTitleBarHidden = hidden;
         ApplyCaptionColours(video, hidden);
     }
 

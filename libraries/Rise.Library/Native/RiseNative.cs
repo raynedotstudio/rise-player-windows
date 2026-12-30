@@ -56,6 +56,13 @@ internal static unsafe partial class RiseNative
     [LibraryImport(Lib)]
     internal static partial RiseStatus rise_video_loop_next(nint video, byte* pixels, nuint length, out long timeMs);
 
+    // The beat, and the network
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_beat_open(out nint beat);
+    [LibraryImport(Lib)] internal static partial void rise_beat_close(nint beat);
+    [LibraryImport(Lib)] internal static partial RiseStatus rise_beat_listen(nint beat, [MarshalAs(UnmanagedType.U1)] bool isOn);
+    [LibraryImport(Lib)] internal static partial double rise_beat_next(nint beat, double elapsedMs);
+    [LibraryImport(Lib)] [return: MarshalAs(UnmanagedType.U1)] internal static partial bool rise_is_online();
+
     // Visualiser
     [LibraryImport(Lib)] internal static partial RiseStatus rise_visual_open(out nint visual, out nint surface);
     [LibraryImport(Lib)] internal static partial void rise_visual_close(nint visual);
@@ -65,6 +72,9 @@ internal static unsafe partial class RiseNative
 
     [LibraryImport(Lib)] internal static partial RiseStatus rise_visual_resize(nint visual, float width, float height, float scale);
     [LibraryImport(Lib)] internal static partial ulong rise_visual_frames(nint visual);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial RiseStatus rise_visual_picture(string subjectJson, out uint width, out uint height, out RiseBuffer pixels);
 
     // Conversion
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

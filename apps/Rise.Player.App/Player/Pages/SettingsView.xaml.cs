@@ -27,7 +27,9 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // Each page is made when it is first needed. Making them all together held the app up whenever settings opened.
     private SettingsGeneralPage? generalPage;
     private SettingsStreamingPage? streamingPage;
-    private SettingsPlaybackPage? playbackPage;
+    private SettingsPlayerPage? playerPage;
+    private SettingsSoundPage? soundPage;
+    private SettingsVideoPage? videoPage;
     private SettingsAppearancePage? appearancePage;
     private SettingsLibraryPage? libraryPage;
     private SettingsExtensionsPage? extensionsPage;
@@ -77,8 +79,13 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsStreamingPage StreamingPage => streamingPage ??= Ready(
         new SettingsStreamingPage { Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
 
-    private SettingsPlaybackPage PlaybackPage => playbackPage ??= Ready(
-        new SettingsPlaybackPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
+    private SettingsPlayerPage PlayerSettings => playerPage ??= new SettingsPlayerPage { ViewModel = ViewModel, Settings = settings };
+
+    private SettingsVideoPage VideoPage => videoPage ??= Ready(
+        new SettingsVideoPage { Settings = settings, Preferences = preferences }, (_, _) => { }, page => page.SyncFromState());
+
+    private SettingsSoundPage SoundPage => soundPage ??= Ready(
+        new SettingsSoundPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy),
         page =>
         {
             page.SyncFromState();
@@ -109,11 +116,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
             SettingsGroup.Colours => new SettingsColoursGroup(),
             SettingsGroup.LibraryLook => new SettingsLibraryLookGroup(),
             SettingsGroup.Sidebar => new SettingsSidebarGroup { Preferences = preferences },
-            SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = ViewModel, Settings = settings, Preferences = preferences },
+            SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = ViewModel, Preferences = preferences },
+            SettingsGroup.Visualiser => new SettingsVisualiserGroup { ViewModel = ViewModel, Settings = settings },
             SettingsGroup.PopOut => new SettingsPopOutGroup(),
             SettingsGroup.Lyrics => new SettingsLyricsGroup(),
             SettingsGroup.Behaviour => new SettingsBehaviourGroup { ViewModel = ViewModel },
-            SettingsGroup.Video => new SettingsVideoGroup { Settings = settings, Preferences = preferences },
             SettingsGroup.OnlineInfo => new SettingsOnlineInfoGroup { Preferences = preferences },
             SettingsGroup.Storage => new SettingsStorageGroup { ViewModel = ViewModel, Preferences = preferences },
             _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
@@ -145,6 +152,39 @@ public sealed partial class SettingsView : UserControl, IHubPage
         await dialog.ShowInAppThemeAsync();
     });
 
+    /// <summary>
+    /// Opens the settings of the visualiser, of now playing or of the playback controls on their own, without a settings
+    /// page behind them.
+    /// </summary>
+    internal static Task OpenAloneAsync(SettingsGroup group, XamlRoot root, PlayerViewModel player) => ErrorDialog.Guard(root, async () =>
+    {
+        var store = PlayerSettingsStore.Instance;
+        var settings = new SettingsViewModel(player, store);
+        UserControl? part = group switch
+        {
+            SettingsGroup.Visualiser => new SettingsVisualiserGroup { ViewModel = player, Settings = settings },
+            SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = player, Preferences = store },
+            SettingsGroup.Controls => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
+        };
+        void Sync() => (part as ISettingsPart)?.SyncFromState();
+        async Task Reset()
+        {
+            await settings.ResetAsync(SettingsArea.Of(group));
+            Sync();
+        }
+        Sync();
+        ContentDialog dialog;
+        if (part is null) dialog = new CustomiseControlsDialog(player, Reset);
+        else
+        {
+            var place = SettingsGroupPlace.All.First(place => place.Group == group);
+            dialog = new SettingsGroupDialog(place.Title, place.Hint, part, Reset);
+        }
+        dialog.XamlRoot = root;
+        await dialog.ShowInAppThemeAsync();
+    });
+
     private SettingsExtensionsPage ExtensionsPage => extensionsPage ??= new SettingsExtensionsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = ViewModel };
 
     private SettingsAboutPage AboutPage => aboutPage ??= new SettingsAboutPage();
@@ -170,7 +210,8 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         generalPage?.SyncFromState();
         streamingPage?.SyncFromState();
-        playbackPage?.SyncFromState();
+        soundPage?.SyncFromState();
+        videoPage?.SyncFromState();
         appearancePage?.SyncFromState();
         libraryPage?.SyncFromState();
         foreach (var part in groups.Values.OfType<ISettingsPart>()) part.SyncFromState();
@@ -178,7 +219,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
 
     private void OnExtensionsReloaded()
     {
-        playbackPage?.ApplyComponentStates(IsEqualiserReady);
+        soundPage?.ApplyComponentStates(IsEqualiserReady);
         foreach (var part in groups.Values.OfType<ISettingsPart>()) part.SyncFromState();
         libraryPage?.SyncFromState();
         extensionsPage?.Refresh();
@@ -201,7 +242,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // Opens the Library segment with the CD ripping options expander expanded.
     public void ShowCdRippingOptions() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandCdRipping());
 
-    public void ShowLyricsSettings() => OpenAt(SettingsPage.Appearance, () => OpenGroup(SettingsGroup.Lyrics));
+    public void ShowLyricsSettings() => OpenAt(SettingsPage.Player, () => OpenGroup(SettingsGroup.Lyrics));
 
     // The tabs go back to the first one when their template is applied, so on settings that have only just been made that
     // has to happen before a tab is chosen, and it can only happen once they are on the page.
@@ -256,8 +297,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         SettingsPage.General => [GeneralPage, ResetPart(page)],
         SettingsPage.Appearance => [AppearancePage, ResetPart(page)],
-        SettingsPage.Playback => [PlaybackPage, ResetPart(page)],
-        SettingsPage.Library => [LibraryPage, StreamingPage, ResetPart(page)],
+        SettingsPage.Library => [LibraryPage, ResetPart(page)],
+        SettingsPage.Streaming => [StreamingPage, ResetPart(page)],
+        SettingsPage.Player => [PlayerSettings, ResetPart(page)],
+        SettingsPage.Sound => [SoundPage, ResetPart(page)],
+        SettingsPage.Video => [VideoPage, ResetPart(page)],
         SettingsPage.Extensions => [ExtensionsPage],
         _ => [AboutPage, ResetPart(page)],
     };
@@ -296,8 +340,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         new(SettingsPage.General, "\uE713", "Settings_Segment_General.Content"),
         new(SettingsPage.Appearance, "\uE771", "Settings_Segment_Appearance.Content"),
-        new(SettingsPage.Playback, "\uE768", "Settings_Segment_Playback.Content"),
         new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
+        new(SettingsPage.Streaming, "\uE774", "Settings_Segment_Streaming.Content"),
+        new(SettingsPage.Player, "\uE768", "Settings_Segment_Player.Content"),
+        new(SettingsPage.Sound, "\uE767", "Settings_Segment_Sound.Content"),
+        new(SettingsPage.Video, "\uE8B2", "Settings_Segment_Video.Content"),
         new(SettingsPage.Extensions, "\uEA86", "Settings_Segment_Extensions.Content"),
         new(SettingsPage.About, "\uE946", "Settings_AboutCommand.Label"),
     };

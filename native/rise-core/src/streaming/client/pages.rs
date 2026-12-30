@@ -268,6 +268,23 @@ impl Client {
         urls?.into_iter().next()
     }
 
+    /// The ids of the artists with exactly this name.
+    pub(super) async fn artist_ids(&self, name: &str) -> Vec<String> {
+        let search = Search::artist(name.trim());
+        let urls = self.search_itunes_links(&search, Priority::Page).await;
+        urls.unwrap_or_default()
+            .iter()
+            .filter_map(|url| {
+                Url::parse(url)
+                    .ok()?
+                    .path_segments()?
+                    .next_back()
+                    .map(str::to_owned)
+            })
+            .filter(|id| is_numeric(id))
+            .collect()
+    }
+
     /// The address of the page of the album with exactly this title.
     pub async fn album_url(&self, title: &str, artist: &str) -> Option<String> {
         let term = format!("{artist} {}", title.trim());

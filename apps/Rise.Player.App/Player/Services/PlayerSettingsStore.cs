@@ -71,6 +71,8 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public bool BrowserCookies { get => Bool(SettingKey.PlayerStreamBrowserCookies); set => Write(SettingKey.PlayerStreamBrowserCookies, value); }
     // Animated album and artist art from Apple Music. Only applies when internet artist art is on.
     public bool AnimatedArt { get => Bool(SettingKey.LibraryAnimatedArt); set => Write(SettingKey.LibraryAnimatedArt, value); }
+    // The city whose concerts are shown, as "gb:Glasgow"; empty for wherever the computer is.
+    public string ConcertCity { get => Text(SettingKey.StreamingConcertCity); set => Write(SettingKey.StreamingConcertCity, value); }
     // These three read as off while the master internet switch is.
     public bool ArtistInfo { get => Bool(SettingKey.InternetArtistInfo); set => Write(SettingKey.InternetArtistInfo, value); }
     public bool AlbumInfo { get => Bool(SettingKey.InternetAlbumInfo); set => Write(SettingKey.InternetAlbumInfo, value); }
@@ -114,6 +116,8 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
     public string StreamQuality { get => Text(SettingKey.PlayerStreamQuality); set => Write(SettingKey.PlayerStreamQuality, value); }
     // "AlbumArt", "SystemAccent", "BuiltIn" or "Custom".
     public string VisualiserColourSource { get => Text(SettingKey.PlayerVisualiserColourSource); set => Write(SettingKey.PlayerVisualiserColourSource, value); }
+    /// <summary>See <see cref="Services.VisualiserTweaks"/>.</summary>
+    public string VisualiserTweaks { get => Text(SettingKey.PlayerVisualiserTweaks); set => Write(SettingKey.PlayerVisualiserTweaks, value); }
     public string Language { get => Text(SettingKey.AppLanguage); set => Write(SettingKey.AppLanguage, value); }
     // "never", "always" or "launch".
     public string AutoResize { get => Text(SettingKey.PlayerVideoAutoResize); set => Write(SettingKey.PlayerVideoAutoResize, value); }
@@ -201,7 +205,13 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
 
     public (AudioVisualisation Visualisation, bool VisualiserMode) Visualisation
     {
-        get => (Choice<AudioVisualisation>(SettingKey.PlayerVisualisation), Bool(SettingKey.PlayerVisualiserMode));
+        get
+        {
+            var chosen = Choice<AudioVisualisation>(SettingKey.PlayerVisualisation);
+            // That one is no longer there to choose.
+            if (chosen == AudioVisualisation.Alchemy) chosen = AudioVisualisation.Bars;
+            return (chosen, Bool(SettingKey.PlayerVisualiserMode));
+        }
         set
         {
             Write(SettingKey.PlayerVisualisation, value.Visualisation.ToString());

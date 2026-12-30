@@ -13,7 +13,6 @@ using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.UI.ViewManagement;
-using Rise.App.Player.Services;
 
 namespace Rise.Lyrics;
 
@@ -24,6 +23,9 @@ internal interface ILyricsPanelHost
     double PositionMs { get; }
 
     bool IsPlaying { get; }
+
+    /// <summary>The beat of the music: to listen for it or not, and how strong it is so many milliseconds after it was last asked.</summary>
+    (Action<bool> Listen, Func<double, double> Next) Beat { get; }
 
     LyricsSettings Settings { get; }
 
@@ -65,8 +67,8 @@ internal sealed partial class LyricsView
     private static readonly TimeSpan BrowsingLasts = TimeSpan.FromSeconds(4);
 
     private readonly ILyricsPanelHost host;
-    private readonly AudioLevelMeter meter = new();
-    private readonly MusicPulse pulse = new();
+    // How strong the beat of the music was when it was last drawn, 0 to 1.
+    private double beat;
     private readonly UISettings system = new();
     private readonly DispatcherQueueTimer browsingTimer;
     private readonly DispatcherQueueTimer wake;
@@ -320,8 +322,8 @@ internal sealed partial class LyricsView
         var isVisible = isOpen && Root.IsLoaded && watchedRoot is { IsHostVisible: true };
         // Only the dots of an interlude move with the beat.
         var hasDots = current >= 0 && current < rows.Count && rows[current].Row.Kind == LyricRowKind.Interlude;
-        var shouldDraw = isVisible && IsTimed && (host.IsPlaying || (hasDots && pulse.Value > 0.01));
-        meter.SetRunning(isVisible && hasDots && host.IsPlaying && CanAnimate);
+        var shouldDraw = isVisible && IsTimed && (host.IsPlaying || (hasDots && beat > 0.01));
+        host.Beat.Listen(isVisible && hasDots && host.IsPlaying && CanAnimate);
         if (shouldDraw == isDrawing) return;
         isDrawing = shouldDraw;
         if (shouldDraw) Draw();
@@ -346,7 +348,7 @@ internal sealed partial class LyricsView
         var elapsedMs = Math.Min(100, Stopwatch.GetElapsedTime(lastDraw, now).TotalMilliseconds);
         lastDraw = now;
         var position = host.PositionMs;
-        var beat = pulse.Next(meter.Peak, elapsedMs);
+        beat = host.Beat.Next(elapsedMs);
         var active = state.ActiveIndex(position);
         if (active != current)
         {

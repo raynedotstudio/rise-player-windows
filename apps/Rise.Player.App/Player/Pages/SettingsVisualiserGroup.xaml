@@ -1,0 +1,25 @@
+<UserControl x:Class="Rise.App.Player.SettingsVisualiserGroup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:player="using:Rise.App.Player">
+
+    <StackPanel x:Name="Parts" Spacing="2" HorizontalAlignment="Stretch">
+        <controls:SettingsCard x:Uid="Settings_VisualiserColours">
+            <ComboBox x:Name="VisualiserColourSourceCombo" x:FieldModifier="internal" MinWidth="180" SelectionChanged="OnVisualiserColourSourceChanged">
+                <ComboBoxItem x:Uid="Settings_ColourSource_AlbumArt" Tag="AlbumArt" />
+                <ComboBoxItem x:Uid="Settings_ColourSource_SystemAccent" Tag="SystemAccent" />
+                <ComboBoxItem x:Uid="Settings_ColourSource_BuiltIn" Tag="BuiltIn" />
+                <ComboBoxItem x:Uid="Settings_ColourSource_Custom" Tag="Custom" />
+            </ComboBox>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Name="CustomColoursCard" x:FieldModifier="internal" x:Uid="Settings_CustomColours" Visibility="Collapsed">
+            <playerctl:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                <playerctl:WrapPanel x:Name="CustomColourSwatches" HorizontalSpacing="6" VerticalSpacing="6" />
+                <Button x:Name="AddCustomColourButton" x:Uid="Settings_CustomColours_Add" Click="OnAddCustomColourClick" />
+            </playerctl:WrapPanel>
+        </controls:SettingsCard>
+        <player:VisualiserPicker x:Name="Picker" x:FieldModifier="internal" Margin="0,12,0,0" />
+    </StackPanel>
+</UserControl>

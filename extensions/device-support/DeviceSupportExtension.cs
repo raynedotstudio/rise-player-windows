@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Rise.Player.Extensions;
@@ -36,20 +37,20 @@ public sealed class DeviceSupportExtension : IRiseExtension
 
         host.Handle("devices.list", _ =>
         {
-            var items = service.GetDevices().Select(d =>
+            var items = service.GetDevices().Select(JsonNode? (d) =>
             {
                 var (glyph, iconPath) = MediaDeviceItemViewModel.ResolveGlyphAndIconPath(d, bridge);
-                return new
+                return new JsonObject
                 {
-                    id = d.Id,
-                    name = d.Name,
-                    glyph,
-                    iconPath,
-                    isAppleDevice = d.Kind == MediaDeviceKind.AppleDevice,
-                    rootPath = d.RootPath,
+                    ["id"] = d.Id,
+                    ["name"] = d.Name,
+                    ["glyph"] = glyph,
+                    ["iconPath"] = iconPath,
+                    ["isAppleDevice"] = d.Kind == MediaDeviceKind.AppleDevice,
+                    ["rootPath"] = d.RootPath,
                 };
             }).ToArray();
-            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(items));
+            return Task.FromResult<JsonElement?>(DeviceJson.Element(new JsonArray(items)));
         });
 
         host.Handle("devices.openPage", _ => OnUiAsync(() =>
@@ -68,18 +69,18 @@ public sealed class DeviceSupportExtension : IRiseExtension
 
         // Asked before the device page is replaced or the window closes. Answers false to stay.
         host.Handle("devices.confirmLeave", async _ =>
-            JsonSerializer.SerializeToElement(detailsPage is null || await detailsPage.ConfirmLeaveAsync()));
+            DeviceJson.Element(detailsPage is null || await detailsPage.ConfirmLeaveAsync()));
 
         host.Handle("devices.eject", async payload =>
         {
             if (ReadDeviceId(payload) is not { } id)
-                return JsonSerializer.SerializeToElement(false);
+                return DeviceJson.Element(false);
 
             var info = service.GetDevice(id);
             var ok = await service.EjectDeviceAsync(id, info?.RootPath);
             if (ok)
                 await bridge.ShowNoticeAsync(ResourceStrings.Get("Devices_SafeToDisconnect"), "\uF847");
-            return JsonSerializer.SerializeToElement(ok);
+            return DeviceJson.Element(ok);
         });
 
         host.Handle("devices.dispose", _ =>

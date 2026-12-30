@@ -1,11 +1,14 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Globalization;
+using System.Linq;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Rise.App.Player.Hub;
+using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
@@ -40,6 +43,35 @@ public sealed partial class StreamingProviderHomeView : UserControl
         get => (StreamingProviderHomeViewModel?)GetValue(ViewModelProperty);
         set => SetValue(ViewModelProperty, value);
     }
+
+    // The cities of the listener's country, then the other countries with theirs.
+    private void OnCityMenuOpening(object sender, object e)
+    {
+        CityMenu.Items.Clear();
+        var chosen = ConcertPlace.City;
+        CityMenu.Items.Add(Choice(Strings.Get("Explore_UseMyLocation"), chosen is null, null));
+        CityMenu.Items.Add(new MenuFlyoutSeparator());
+        var home = ConcertPlace.CountryHere;
+        foreach (var city in ConcertCity.All.Where(city => city.Country == home).OrderBy(city => city.Name, StringComparer.CurrentCulture))
+            CityMenu.Items.Add(Choice(city.Name, city == chosen, city));
+        var others = ConcertCity.All.Where(city => city.Country != home).GroupBy(city => new RegionInfo(city.Country.ToUpperInvariant()).DisplayName);
+        foreach (var country in others.OrderBy(country => country.Key, StringComparer.CurrentCulture))
+        {
+            var menu = new MenuFlyoutSubItem { Text = country.Key };
+            foreach (var city in country.OrderBy(city => city.Name, StringComparer.CurrentCulture)) menu.Items.Add(Choice(city.Name, city == chosen, city));
+            CityMenu.Items.Add(menu);
+        }
+    }
+
+    private static ToggleMenuFlyoutItem Choice(string text, bool isChosen, ConcertCity? city)
+    {
+        var item = new ToggleMenuFlyoutItem { Text = text, IsChecked = isChosen };
+        item.Click += (_, _) => ConcertPlace.City = city;
+        return item;
+    }
+
+    private async void OnLocationSettingsClick(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-location"));
 
     private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {

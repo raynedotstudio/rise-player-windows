@@ -40,7 +40,9 @@ public enum AudioVisualisation
     Ambience,
     Particle,
     Plenoptic,
-    Custom
+    Custom,
+    ArtistImages,
+    SpotifyCanvas
 }
 public enum SoundProfile { Off, Flat, BassBoost, Vocal, TrebleBoost, NightMode, Cinema }
 public enum PlaybackTrackType { Audio, Subtitle, Video }

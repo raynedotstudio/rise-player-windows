@@ -6,6 +6,7 @@
 //! `include/rise_core.h` is generated from this crate by `build.rs`.
 
 mod abi;
+mod beat;
 mod call;
 mod client;
 mod convert;

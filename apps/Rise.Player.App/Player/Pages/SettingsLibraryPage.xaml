@@ -52,11 +52,24 @@
                     </Button>
                 </controls:SettingsExpander.Content>
             </controls:SettingsExpander>
+            <controls:SettingsCard x:Uid="Settings_Group_LibraryLook" playerctl:SettingsGroupCard.Opens="LibraryLook">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8FD;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_Group_OnlineInfo" playerctl:SettingsGroupCard.Opens="OnlineInfo">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE77B;" />
                 </controls:SettingsCard.HeaderIcon>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Group_Storage" playerctl:SettingsGroupCard.Opens="Storage">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xEDA2;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionFiles" />
             <controls:SettingsExpander x:Name="CdRippingExpander" x:FieldModifier="internal" x:Uid="Settings_CdRipping">
                 <controls:SettingsExpander.HeaderIcon>
                     <FontIcon Glyph="&#xE958;" />
@@ -100,11 +113,6 @@
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
-            <controls:SettingsCard x:Uid="Settings_Group_Storage" playerctl:SettingsGroupCard.Opens="Storage">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEDA2;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
         </StackPanel>
     </StackPanel>
 </UserControl>

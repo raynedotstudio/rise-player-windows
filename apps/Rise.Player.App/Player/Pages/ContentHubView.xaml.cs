@@ -222,6 +222,11 @@ public sealed partial class ContentHubView : UserControl
     /// <summary>True while the hub is the page on screen, so its sidebar shows the queue and lyrics.</summary>
     internal void SetOwnsSidebar(bool owns) => sidebar.SetActive(owns);
 
+    internal bool HasOpenPanel => sidebar.IsOpen;
+
+    /// <inheritdoc cref="MediaSidebar.IsHeld" />
+    internal void HoldPanels(bool hold) => sidebar.IsHeld = hold;
+
     internal void ToggleSidebar(HubPlayerAction page) => sidebar.Toggle(page);
 
     // The lyrics can stay open beside these, so changes to them are seen as they are made.
@@ -1093,6 +1098,7 @@ public sealed partial class ContentHubView : UserControl
     private void OpenArtistPage(string artistName, bool scrollToInfo = false, StreamingArtistRef? serviceArtist = null)
     {
         var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items, serviceArtist);
+        details.ConcertOpened += (_, concert) => OpenConcertPage(concert);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
         details.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
@@ -1103,9 +1109,20 @@ public sealed partial class ContentHubView : UserControl
         ShowHubContent(details, pushCurrent: true);
     }
 
+    private void OpenConcertPage(StreamingHomeItem concert)
+    {
+        var page = new HubConcertPage(viewModel, hubSettings, concert);
+        page.TintRequested += (_, color) => SetArtistTint(color, page.IsTinted);
+        page.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
+        page.ConcertOpened += (_, other) => OpenConcertPage(other);
+        page.ArtistOpened += (_, artist) => OpenArtistPage(artist.Name, serviceArtist: artist);
+        ShowHubContent(page, pushCurrent: true);
+    }
+
     private HubExplorePage CreateExplorePage()
     {
         var page = new HubExplorePage(viewModel);
+        page.ConcertOpened += (_, concert) => OpenConcertPage(concert);
         page.AlbumOpened += (_, album) => OpenAlbumPage(album);
         page.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         page.ShowAlbumRequested += OnShowAlbumRequested;
@@ -1282,15 +1299,16 @@ public sealed partial class ContentHubView : UserControl
             HubFrame.Content is UserControl current && !ReferenceEquals(current, content))
             hubBackStack.Push(current);
         HubFrame.Content = content;
-        if (content is not HubArtistDetailsPage) ClearArtistTint();
-        if (content is not (HubArtistDetailsPage or CollectionDetailsPage)) ClearAdaptiveTheme();
+        if (content is not (HubArtistDetailsPage or HubConcertPage)) ClearArtistTint();
+        if (content is not (HubArtistDetailsPage or CollectionDetailsPage or HubConcertPage)) ClearAdaptiveTheme();
         if (!forward)
         {
             if (content is HubArtistDetailsPage artistPage) artistPage.RestoreWindowThemeAndTint();
             else if (content is CollectionDetailsPage albumPage) albumPage.RestoreWindowThemeAndTint();
+            else if (content is HubConcertPage concertPage) concertPage.RestoreWindowThemeAndTint();
         }
         SetEmptyAwareContent(content);
-        hubTitleAllowed = !hideHubTitle && content is not (HubArtistDetailsPage or CollectionDetailsPage or HubSearchPage);
+        hubTitleAllowed = !hideHubTitle && content is not (HubArtistDetailsPage or CollectionDetailsPage or HubSearchPage or HubConcertPage);
         ShowChrome(homeVisible: false, showHubTitle: hubTitleAllowed);
         UpdateHubTitleVisibility();
         UpdateBackButton();
@@ -1344,7 +1362,11 @@ public sealed partial class ContentHubView : UserControl
             pageTimer.Tick += (_, _) => CloseUnusedPages();
         }
         pageTimer.Stop();
-        if (!PerformancePlan.Current.ClosesPages) return;
+        if (!PerformancePlan.Current.ClosesPages)
+        {
+            MemoryTrimmer.TrimSoon();
+            return;
+        }
         pageTimer.Interval = PerformancePlan.Current.PageCloseDelay;
         pageTimer.Start();
     }

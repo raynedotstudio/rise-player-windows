@@ -41,19 +41,6 @@
         </StackPanel>
         <StackPanel Tag="&#xE962;" Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Mouse" />
-            <controls:SettingsCard x:Uid="Settings_VideoClick">
-                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoClick">
-                    <ComboBoxItem x:Uid="Settings_VideoClick_PlayPause" Tag="PlayPause" />
-                    <ComboBoxItem x:Uid="Settings_VideoClick_Nothing" Tag="Nothing" />
-                </ComboBox>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_VideoDoubleClick">
-                <ComboBox MinWidth="180" playerctl:Setting.Key="Player.VideoDoubleClick">
-                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Skip" Tag="Skip" />
-                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_FullScreen" Tag="FullScreen" />
-                    <ComboBoxItem x:Uid="Settings_VideoDoubleClick_Nothing" Tag="Nothing" />
-                </ComboBox>
-            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_Wheel">
                 <ComboBox MinWidth="180" playerctl:Setting.Key="Player.Wheel">
                     <ComboBoxItem x:Uid="Settings_Wheel_Nothing" Tag="Nothing" />

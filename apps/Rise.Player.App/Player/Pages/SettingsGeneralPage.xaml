@@ -36,6 +36,9 @@
                     <ComboBoxItem x:Uid="Settings_StartPage_videos" Tag="videos" />
                 </ComboBox>
             </controls:SettingsCard>
+        </StackPanel>
+        <StackPanel Spacing="2">
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_Part_Window" />
             <controls:SettingsCard x:Uid="Settings_WindowOpenAs">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE740;" />
@@ -45,6 +48,18 @@
                     <ComboBoxItem x:Uid="Settings_WindowOpenAs_Default" Tag="Default" />
                     <ComboBoxItem x:Uid="Settings_WindowOpenAs_Maximised" Tag="Maximised" />
                 </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_WindowOnTop">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE718;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Window.OnTop" />
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_SongInTitle">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8D6;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch playerctl:Setting.Key="Window.SongInTitle" />
             </controls:SettingsCard>
         </StackPanel>
         <StackPanel Spacing="2">
@@ -71,19 +86,6 @@
                     <ComboBoxItem x:Uid="Settings_Performance_Maximum" Tag="Maximum" />
                 </ComboBox>
             </controls:SettingsCard>
-            <controls:SettingsExpander x:Uid="Settings_Window">
-                <controls:SettingsExpander.HeaderIcon>
-                    <FontIcon Glyph="&#xE737;" />
-                </controls:SettingsExpander.HeaderIcon>
-                <controls:SettingsExpander.Items>
-                    <controls:SettingsCard x:Uid="Settings_WindowOnTop">
-                        <ToggleSwitch playerctl:Setting.Key="Window.OnTop" />
-                    </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="Settings_SongInTitle">
-                        <ToggleSwitch playerctl:Setting.Key="Window.SongInTitle" />
-                    </controls:SettingsCard>
-                </controls:SettingsExpander.Items>
-            </controls:SettingsExpander>
             <controls:SettingsCard x:Uid="Settings_Group_Notifications" playerctl:SettingsGroupCard.Opens="Notifications">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xEA8F;" />

@@ -17,8 +17,8 @@
 #define RISE_ABI_VERSION 5
 
 // For `rise_client_open`: the core makes the network requests and keeps the time itself, so
-// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
-// method `setOnline` when the computer goes offline.
+// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. While the computer is
+// offline, it does not try what only adds to a page.
 #define RISE_CORE_NETWORK 1
 
 // For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
@@ -250,6 +250,9 @@ typedef int32_t RiseWebService;
 
 typedef struct Option_RiseLibraryListener Option_RiseLibraryListener;
 
+// Follows the beat for one that draws with it. Opaque to callers.
+typedef struct RiseBeat RiseBeat;
+
 // A client. Opaque to callers. Every call is thread-safe.
 typedef struct RiseClient RiseClient;
 
@@ -371,6 +374,37 @@ void rise_buffer_free(RiseBuffer buffer);
 // # Safety
 // `out` must be valid for writes.
 RiseStatus rise_last_error_message(RiseBuffer *out);
+
+// Makes one, to be released with `rise_beat_close`. It does not listen yet.
+//
+// # Safety
+// `out` must be writable.
+RiseStatus rise_beat_open(RiseBeat **out);
+
+// Releases one. Null is ignored.
+//
+// # Safety
+// `beat` must be null or a handle from `rise_beat_open` that no other call is using and that is not
+// used again.
+void rise_beat_close(RiseBeat *beat);
+
+// Starts or stops listening to the speakers, which takes a little of the processor. Without that the
+// beat falls away.
+//
+// # Safety
+// `beat` must be a live handle.
+RiseStatus rise_beat_listen(const RiseBeat *beat,
+                            bool is_on);
+
+// How strong the beat is `elapsed_ms` after it was last asked, from 0 to 1. Never waits for the system.
+//
+// # Safety
+// `beat` must be null or a live handle.
+double rise_beat_next(const RiseBeat *beat,
+                      double elapsed_ms);
+
+// Whether the computer has internet access. Never waits: until the system has said so, it is taken to.
+bool rise_is_online(void);
 
 // Calls the function named `method` with the members of the JSON object `args`, and writes its
 // result as JSON. `body` is what a parser reads; other functions ignore it. An unknown method or a
@@ -1238,7 +1272,8 @@ RiseStatus rise_video_loop_next(const RiseVideoLoop *video,
 
 // Makes a visualiser, to be released with `rise_visual_close`. It takes a moment, so not on the
 // thread of the page. `out_surface` is what the page is to show: on Windows an `IDXGISwapChain1`,
-// which is only borrowed and has to be off the page before the visualiser is released.
+// which is only borrowed and has to be off the page before the visualiser is released. It is null
+// on other systems, where the page shows what `rise_visual_read` gives.
 //
 // # Safety
 // `out` and `out_surface` must be writable.
@@ -1252,8 +1287,8 @@ RiseStatus rise_visual_open(RiseVisual **out, void **out_surface);
 void rise_visual_close(RiseVisual *visual);
 
 // Changes what it draws. `changes_json` may have `effect`, `transparentBackground`, `usePalette`,
-// `palette` (a list of `0xRRGGBB`), `preset` (a path, or empty for none), `reload`, `isPlaying` and
-// `isShown`. It is done for the next frame.
+// `palette` (a list of `0xRRGGBB`), `preset` (a path, or empty for none), `reload`, `isPlaying`,
+// `isShown`, `tweaks` and `panels`. It is done for the next frame.
 //
 // # Safety
 // `visual` must be a live handle and `changes_json` a valid string.
@@ -1273,6 +1308,30 @@ RiseStatus rise_visual_resize(const RiseVisual *visual,
 // # Safety
 // `visual` must be null or a live handle.
 uint64_t rise_visual_frames(const RiseVisual *visual);
+
+// Copies the newest picture, on systems where `rise_visual_open` gives no surface. `pixels` gets rows
+// of premultiplied BGRA from the top down, and has room for `capacity` of them. The page is filled
+// with it. Without enough room only its size is given, which is 0 before the first picture.
+//
+// # Safety
+// `visual` must be a live handle, `pixels` null or writable for `capacity` pixels, and the others
+// writable.
+RiseStatus rise_visual_read(const RiseVisual *visual,
+                            uint32_t *pixels,
+                            size_t capacity,
+                            uint32_t *out_width,
+                            uint32_t *out_height);
+
+// Draws what a visualiser looks like, off the screen and to made-up music. It takes a second or so.
+// `subject_json` has `effect`, `preset` (a path) and `palette`. `out_pixels` gets rows of BGRA from
+// the top down, to be released with `rise_buffer_free`.
+//
+// # Safety
+// `subject_json` must be a valid string, and the others writable.
+RiseStatus rise_visual_picture(const char *subject_json,
+                               uint32_t *out_width,
+                               uint32_t *out_height,
+                               RiseBuffer *out_pixels);
 
 // Writes what the player of `service`, a `RiseWebService`, is doing now. The position goes on
 // between the player's own reports, but only while there is sound.

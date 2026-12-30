@@ -23,6 +23,7 @@ use rise_core::streaming::client::{
 use rise_core::streaming::model::Provider;
 use rise_core::tasks::Task;
 use rise_http::{ChannelHappened, Http};
+use rise_system::network;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -35,8 +36,8 @@ use crate::system;
 use crate::system::{Browser, Direct, DirectTell, Happened, Soloist, SoloistHappened};
 
 /// For `rise_client_open`: the core makes the network requests and keeps the time itself, so
-/// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. Tell it with the
-/// method `setOnline` when the computer goes offline.
+/// `Send`, `Wait` and `Abandon` only come for what the shell was asked to do. While the computer is
+/// offline, it does not try what only adds to a page.
 pub const RISE_CORE_NETWORK: u32 = 1;
 /// For `rise_client_open`: the core encrypts the sign-ins itself, so `Protect` and `Unprotect` do not
 /// come. On Linux and macOS the key is in the user's keyring or keychain.
@@ -435,6 +436,14 @@ pub unsafe extern "C" fn rise_client_open(
                 }
             }))
         });
+        if let Some(http) = &http {
+            let http = Arc::downgrade(http);
+            network::follow(move |is_online| {
+                if let Some(http) = http.upgrade() {
+                    http.set_online(is_online);
+                }
+            });
+        }
         let browser = has_browser.then(|| {
             let place = Arc::clone(&place);
             let tell = move |provider, happened| {
@@ -589,11 +598,6 @@ pub unsafe extern "C" fn rise_client_call(
                 Args(json_arg(args, "args")?),
             )
         };
-        if method == "setOnline" {
-            if let Some(http) = &client.http {
-                http.set_online(args.get("isOnline")?);
-            }
-        }
         let answer = call(&client.client, method, &args)?;
         // SAFETY: caller contract.
         unsafe { write_out(out, answer, "out") }
@@ -602,8 +606,6 @@ pub unsafe extern "C" fn rise_client_call(
 
 fn call(client: &Arc<Client>, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
     match method {
-        // For `RISE_CORE_NETWORK`: whether the computer has internet access, which it is taken to have.
-        "setOnline" => {}
         "session" => return json_buffer(&client.session(a.get("provider")?)),
         "hasSignedIn" => return json_buffer(&client.has_signed_in(a.get("provider")?)),
         // The one the listener wants first is first, which `putFirst` says.
@@ -824,6 +826,15 @@ impl Question<'_> {
                 let (title, artist) = (text("title")?, text("artist")?);
                 let url: Option<String> = a.get("albumUrl")?;
                 self.run(async move { c.canvas(&title, &artist, url.as_deref()).await })
+            }
+            "songCanvas" => {
+                let (title, artist) = (text("title")?, text("artist")?);
+                let path: Option<String> = a.get("path")?;
+                self.run(async move { c.song_canvas(&title, &artist, path.as_deref()).await })
+            }
+            "artistPictures" => {
+                let name = text("name")?;
+                self.run(async move { c.artist_pictures(&name).await })
             }
             "storePage" => {
                 let path = text("path")?;
@@ -1049,6 +1060,31 @@ impl Question<'_> {
                 let chip = text("chip")?;
                 self.try_run(async move { c.home(provider, tab, &chip, &country, &titles).await })
             }
+            "artistConcerts" => {
+                let (name, id, country) = (text("name")?, a.get("id")?, text("country")?);
+                self.run(async move { c.artist_concerts(&name, id, &country).await })
+            }
+            "artistStation" => {
+                let (name, id) = (text("name")?, a.get("id")?);
+                self.run(async move { c.artist_station(&name, id).await })
+            }
+            "concertCountry" => {
+                let country = text("country")?;
+                self.run(async move { c.concert_country(&country).await })
+            }
+            "nearbyConcerts" => {
+                let (place, country) = (text("place")?, text("country")?);
+                self.run(async move { c.nearby_concerts(&place, &country).await })
+            }
+            "artistNearbyConcerts" => {
+                let (name, id) = (text("name")?, a.get("id")?);
+                let (place, country) = (text("place")?, text("country")?);
+                self.run(async move { c.artist_nearby_concerts(&name, id, &place, &country).await })
+            }
+            "concert" => {
+                let url = text("url")?;
+                self.run(async move { c.concert(&url).await })
+            }
             "account" => {
                 let provider = a.get("provider")?;
                 self.run(async move { c.account(provider).await })
@@ -1250,8 +1286,6 @@ mod tests {
         );
         serving.join().expect("served");
         assert!(lock(&stage.heard.requests).is_empty());
-        let offline = json!({ "isOnline": false });
-        assert_eq!(stage.call("setOnline", &offline), Value::Null);
     }
 
     #[test]

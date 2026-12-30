@@ -91,6 +91,7 @@ public sealed partial class PlaybackTransport : UserControl
             optionsButton.Flyout = value?.Options;
             tracksButton.Flyout = value?.Subtitles;
             qualityButton.Flyout = value?.Quality;
+            ((Button)slots[TransportControl.Customise].Element).Flyout = value?.Customise;
             RefreshLayout(rearrange: false);
         }
     }
@@ -239,7 +240,7 @@ public sealed partial class PlaybackTransport : UserControl
     {
         var model = ViewModel!;
         var allowed = TransportControl.Previous | TransportControl.Next | TransportControl.Repeat
-            | TransportControl.Shuffle | TransportControl.Time | TransportControl.Settings | TransportControl.Open;
+            | TransportControl.Shuffle | TransportControl.Time | TransportControl.Settings | TransportControl.Customise | TransportControl.Open;
         if (model.CanSeek) allowed |= TransportControl.SkipBack | TransportControl.SkipForward;
         if (model.HasChapters) allowed |= TransportControl.Chapters;
         if (model.CanSetVolume) allowed |= TransportControl.Volume;

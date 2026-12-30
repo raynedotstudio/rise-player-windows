@@ -31,6 +31,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
     private const double WideHighlightsWidth = 800;
     // A longer song list scrolls by itself, so only the rows in view are built.
     private const int MaxUnscrolledSongs = 150;
+    // The rest are behind Show all.
+    private const int FirstConcerts = 6;
 
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
@@ -58,6 +60,9 @@ public sealed partial class HubArtistDetailsPage : UserControl
 
     // Raised when one of the artist's playlists on the streaming service is clicked.
     public event EventHandler<StreamingHomeItem>? PlaylistOpened;
+
+    // Raised when one of the artist's coming concerts is clicked.
+    public event EventHandler<StreamingHomeItem>? ConcertOpened;
 
     // Raised by the song menu's Show album item, with the song the menu was opened on.
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
@@ -165,7 +170,7 @@ public sealed partial class HubArtistDetailsPage : UserControl
         var hasSongs = songs.Count > 0;
         DiscographySection.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
         StatsText.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
-        CommandBar.Visibility = hasSongs ? Visibility.Visible : Visibility.Collapsed;
+        ShowCommands();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -189,6 +194,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
         viewModel.Run(LoadAlbumCoversAsync);
         viewModel.Run(() => LoadRelatedArtistsAsync(token));
         viewModel.Run(() => LoadArtistInfoAsync(token));
+        viewModel.Run(() => LoadConcertsAsync(token));
+        viewModel.Run(() => LoadStationAsync(token));
         if (scrollToInfoOnLoad) ScrollToArtistInfo();
     }
 
@@ -221,7 +228,29 @@ public sealed partial class HubArtistDetailsPage : UserControl
         if ((AlbumsList.ItemsSource as IReadOnlyList<LibraryHubEntry>)?.Count != allAlbums.Count) AlbumsList.ItemsSource = allAlbums;
         if (allAlbums.Count > 0) DiscographySection.Visibility = Visibility.Visible;
         // An artist with nothing in the library plays from the service's top songs.
-        if (Catalog.TopSongs.Count > 0) CommandBar.Visibility = Visibility.Visible;
+        ShowCommands();
+    }
+
+    private string? station;
+
+    // An artist without songs to play can still have a station.
+    private void ShowCommands()
+    {
+        var canPlay = (songs.Count > 0 || Catalog.TopSongs.Count > 0).ToVisibility();
+        HeroPlayButton.Visibility = HeroShuffleButton.Visibility = AddToButton.Visibility = ShareButton.Visibility = canPlay;
+        StationButton.Visibility = (station is not null).ToVisibility();
+        CommandBar.Visibility = station is not null ? Visibility.Visible : canPlay;
+    }
+
+    private async Task LoadStationAsync(CancellationToken ct)
+    {
+        station ??= await StreamingShell.Client.ArtistStationAsync(artistName, AppleMusicId, ct);
+        ShowCommands();
+    }
+
+    private void OnStationClick(object sender, RoutedEventArgs e)
+    {
+        if (station is { } link) viewModel.Run(() => viewModel.OpenAsync([link], scanFolder: false));
     }
 
     // Replaces the library's songs with every song the artist has released, the first time the song list is shown.
@@ -270,6 +299,35 @@ public sealed partial class HubArtistDetailsPage : UserControl
         var bio = await ArtistCardArtwork.LoadBioAsync(artistName, AppleMusicId, ct);
         ArtistInfoText.Blocks.Clear();
         ArtistInfoText.Blocks.Add(BioParser.ToParagraph(bio ?? Strings.Get("Hub_Artist_NoBio.Text")));
+    }
+
+    private IReadOnlyList<ConcertRow> concerts = [];
+
+    // Apple's page for the artist lists them, as it does what the artist info is.
+    private async Task LoadConcertsAsync(CancellationToken ct)
+    {
+        if (!settings.ArtistInfo) return;
+        // The nearest first, then the rest of the country's, then the others. Only the Concerts tab asks where the listener is.
+        var place = await ConcertPlace.NearAsync(ask: false);
+        var country = await ConcertPlace.CountryAsync();
+        var readingAll = StreamingShell.Client.ArtistConcertsAsync(artistName, AppleMusicId, country, ct);
+        var near = place is null ? [] : await StreamingShell.Client.ArtistNearbyConcertsAsync(artistName, AppleMusicId, place, country, ct);
+        var all = near.Select(ConcertRow.Upcoming).Concat(ConcertPlace.CountryFirst(await readingAll, country)).DistinctBy(concert => concert.Id);
+        concerts = ConcertRow.Of(all, viewModel);
+        ConcertsList.ItemsSource = concerts.Take(FirstConcerts).ToArray();
+        AllConcertsButton.Visibility = (concerts.Count > FirstConcerts).ToVisibility();
+        ConcertsSection.Visibility = (concerts.Count > 0).ToVisibility();
+    }
+
+    private void OnAllConcertsClick(object sender, RoutedEventArgs e)
+    {
+        ConcertsList.ItemsSource = concerts;
+        AllConcertsButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnConcertClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is ConcertRow concert) ConcertOpened?.Invoke(this, concert.ToItem(artistName));
     }
 
     // Called before the page is shown, so the info flyout opens once the layout exists.

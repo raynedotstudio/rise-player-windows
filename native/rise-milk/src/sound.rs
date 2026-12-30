@@ -1,6 +1,7 @@
 //! What `MilkDrop` hears: how loud the bass, middle and treble are next to what they were lately,
 //! and the waveform, shifted so that it stays in place from picture to picture.
 
+use crate::adjust::Adjust;
 use rise_eel::Sound;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -90,6 +91,7 @@ pub(crate) struct Listener {
     recent: Bands,
     usual: Bands,
     /// From -128 to 128.
+    pub(crate) adjust: Adjust,
     pub(crate) waveform: Box<[[f32; SAMPLES]; 2]>,
     /// The waveform as large and as smooth as the preset wants its wave.
     pub(crate) smooth: Box<[[f32; SAMPLES]; 2]>,
@@ -114,6 +116,7 @@ impl Listener {
             smooth: Box::new([[0.0; SAMPLES]; 2]),
             spectrum: Box::new([[0.0; FREQUENCIES]; 2]),
             loudness: [0.0; 3],
+            adjust: Adjust::default(),
             relative: [1.0; 3],
             attenuated: [1.0; 3],
         }
@@ -177,8 +180,8 @@ impl Listener {
                     loudness / usual
                 }
             };
-            self.relative[band] = next_to(now);
-            self.attenuated[band] = next_to(self.recent[band]);
+            self.relative[band] = self.adjust.loudness(next_to(now));
+            self.attenuated[band] = self.adjust.loudness(next_to(self.recent[band]));
         }
     }
 

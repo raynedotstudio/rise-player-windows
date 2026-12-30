@@ -10,7 +10,7 @@ public enum TransportControl
     Volume = 32, Repeat = 64, Tracks = 128, Fit = 256, FullScreen = 512,
     SkipBack = 1024, SkipForward = 2048, Shuffle = 4096, Queue = 8192, Lyrics = 16384, Chapters = 32768, Settings = 65536,
     Speed = 131072, Share = 262144, Open = 1048576, OpenFileLocation = 2097152, Quality = 4194304,
-    CompactOverlay = 8388608
+    CompactOverlay = 8388608, Customise = 16777216
 }
 
 // Decides which now-playing bar controls are shown, from their measured widths. Previous and next are never dropped;
@@ -26,7 +26,7 @@ public static class PlayerTransportLayout
     {
         TransportControl.Queue, TransportControl.Lyrics, TransportControl.Tracks, TransportControl.Quality,
         TransportControl.Chapters, TransportControl.Fit, TransportControl.CompactOverlay, TransportControl.SkipBack, TransportControl.SkipForward,
-        TransportControl.Volume, TransportControl.Time, TransportControl.FullScreen, TransportControl.Settings
+        TransportControl.Volume, TransportControl.Time, TransportControl.FullScreen, TransportControl.Settings, TransportControl.Customise
     };
 
     // Always on the bar. Shuffle and repeat are added here only when they are not shown in the queue header.
@@ -41,7 +41,7 @@ public static class PlayerTransportLayout
         double fixedRightWidth, bool video, TransportLayoutModel layout, bool timeOnSeekBar, bool shuffleRepeatInQueue,
         TransportControl pinned = TransportControl.None)
     {
-        var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.CompactOverlay | TransportControl.FullScreen | TransportControl.Settings;
+        var controls = Always | TransportControl.Volume | TransportControl.Queue | TransportControl.CompactOverlay | TransportControl.FullScreen | TransportControl.Settings | TransportControl.Customise;
         if (!shuffleRepeatInQueue) controls |= ShuffleAndRepeat;
         if (!timeOnSeekBar) controls |= TransportControl.Time;
         controls |= video

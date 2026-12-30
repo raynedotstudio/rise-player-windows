@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -27,6 +28,18 @@ internal static class VisualiserLook
                 Kept[change.Name] = JsonNode.Parse(change.Value.GetRawText());
         }
         Changed?.Invoke(changes.GetRawText());
+    }
+
+    /// <summary>The id of the preset that is drawn, as far as it can be told from its file.</summary>
+    internal static string PresetId
+    {
+        get
+        {
+            string file;
+            lock (Gate) file = Path.GetFileName(Kept["preset"]?.GetValue<string>() ?? "");
+            // Only this one has no ending: it is a program.
+            return Path.HasExtension(file) ? file : Services.VisualiserTweaks.Magnetosphere;
+        }
     }
 
     internal static string All()

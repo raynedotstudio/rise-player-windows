@@ -47,6 +47,16 @@ internal static class HoverAnimation
         Run(element, transform, "Y", from, toY, milliseconds, null);
     }
 
+    /// <summary>Fades from what is on screen now.</summary>
+    internal static void FadeTo(UIElement element, double opacity, int milliseconds)
+    {
+        var state = states.GetOrCreateValue(element);
+        var from = element.Opacity;
+        state.Storyboard?.Stop();
+        element.Opacity = opacity;
+        Run(element, element, "Opacity", from, opacity, milliseconds, null);
+    }
+
     private static void Fade(UIElement element, bool show, Action? completed = null)
     {
         var state = states.GetOrCreateValue(element);

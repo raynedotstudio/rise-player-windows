@@ -17,10 +17,10 @@ public enum SettingsGroup
     LibraryLook,
     Sidebar,
     NowPlaying,
+    Visualiser,
     PopOut,
     Lyrics,
     Behaviour,
-    Video,
     OnlineInfo,
     Storage,
     // These have dialogs that were made for them.
@@ -39,14 +39,14 @@ internal sealed record SettingsGroupPlace(SettingsGroup Group, SettingsPage Page
     internal static readonly SettingsGroupPlace[] All =
     [
         new(SettingsGroup.Notifications, SettingsPage.General, "\uEA8F"),
-        new(SettingsGroup.Colours, SettingsPage.Appearance, "\uE790"),
-        new(SettingsGroup.LibraryLook, SettingsPage.Appearance, "\uE8FD"),
+        new(SettingsGroup.Colours, SettingsPage.Appearance, "\uE8B9"),
+        new(SettingsGroup.LibraryLook, SettingsPage.Library, "\uE8FD"),
         new(SettingsGroup.Sidebar, SettingsPage.Appearance, "\uE8A0"),
-        new(SettingsGroup.NowPlaying, SettingsPage.Appearance, "\uEC4F"),
-        new(SettingsGroup.PopOut, SettingsPage.Appearance, "\uEE49"),
-        new(SettingsGroup.Lyrics, SettingsPage.Appearance, "\uF12E"),
-        new(SettingsGroup.Behaviour, SettingsPage.Playback, "\uE962"),
-        new(SettingsGroup.Video, SettingsPage.Playback, "\uE8B2"),
+        new(SettingsGroup.NowPlaying, SettingsPage.Player, "\uEC4F"),
+        new(SettingsGroup.Visualiser, SettingsPage.Player, "\uEDA8"),
+        new(SettingsGroup.PopOut, SettingsPage.Player, "\uEE49"),
+        new(SettingsGroup.Lyrics, SettingsPage.Player, "\uF12E"),
+        new(SettingsGroup.Behaviour, SettingsPage.Player, "\uE962"),
         new(SettingsGroup.OnlineInfo, SettingsPage.Library, "\uE77B"),
         new(SettingsGroup.Storage, SettingsPage.Library, "\uEDA2"),
     ];

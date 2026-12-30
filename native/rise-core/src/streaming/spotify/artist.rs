@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::entity::{is_playable, read_album, read_playlist, read_track};
+use super::entity::{is_playable, read_album, read_image, read_playlist, read_track};
 use crate::streaming::model::{ArtistCatalog, ArtistRef, Item, ItemKind};
 use crate::streaming::node::{read_or_default, Node};
 
@@ -61,6 +61,29 @@ pub fn parse_overview(json: &[u8], artist: ArtistRef) -> Option<ArtistCatalog> {
             music_videos: read_videos(union),
             artist,
         })
+    })
+}
+
+/// The links of the pictures on the artist's page: the wide one at its top, and then the gallery.
+pub fn parse_pictures(json: &[u8]) -> Vec<String> {
+    read_artist(json, |union| {
+        let visuals = union.object("visuals");
+        let mut pictures: Vec<String> = [
+            union.path(&["headerImage", "data"]),
+            visuals.object("headerImage"),
+        ]
+        .into_iter()
+        .chain(visuals.object("gallery").list("items"))
+        .filter_map(read_image)
+        .filter(|url| url.starts_with("https://"))
+        .collect();
+        // An artist without a gallery still has the round picture.
+        if pictures.is_empty() {
+            pictures.extend(read_image(visuals.object("avatarImage")));
+        }
+        let mut seen = HashSet::new();
+        pictures.retain(|url| seen.insert(url.clone()));
+        pictures
     })
 }
 

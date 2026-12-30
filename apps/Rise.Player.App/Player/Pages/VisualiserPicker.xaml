@@ -1,0 +1,171 @@
+<UserControl x:Class="Rise.App.Player.VisualiserPicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:player="using:Rise.App.Player">
+
+    <UserControl.Resources>
+        <!-- White on a dark picture in every theme. -->
+        <Style x:Key="CardToolStyle" TargetType="Button" BasedOn="{StaticResource SidebarToolButtonStyle}">
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Background" Value="#99000000" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <DataTemplate x:Key="CardTemplate" x:DataType="player:VisualiserCard">
+            <Grid Tag="{x:Bind}">
+                <Button
+                    Tag="{x:Bind}"
+                    Click="OnCardClick"
+                    Padding="0"
+                    BorderThickness="0"
+                    CornerRadius="8"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
+                    AutomationProperties.Name="{x:Bind FullName}"
+                    AutomationProperties.ItemStatus="{x:Bind Status, Mode=OneWay}">
+                    <Grid Background="#FF1B1B27">
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="28" Foreground="#66FFFFFF" Margin="0,0,0,16" />
+                        <Image Source="{x:Bind Picture, Mode=OneWay}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <!-- Behind the buttons at the top, and the name at the bottom. -->
+                                    <GradientStop Offset="0" Color="#B3000000" />
+                                    <GradientStop Offset="0.2" Color="#66000000" />
+                                    <GradientStop Offset="0.45" Color="#00000000" />
+                                    <GradientStop Offset="1" Color="#D9000000" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <StackPanel VerticalAlignment="Bottom" Margin="10,0,10,8">
+                            <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" Foreground="White" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Author}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="#CCFFFFFF" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{x:Bind player:PlayerPage.WhenNamed(Author)}" />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+
+                <Border x:Name="Ring" x:Load="{x:Bind IsChosen, Mode=OneWay}" CornerRadius="8" BorderThickness="3" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" IsHitTestVisible="False">
+                    <Border Width="24" Height="24" Margin="6" CornerRadius="12" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource AccentFillColorDefaultBrush}">
+                        <FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                    </Border>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="6" HorizontalAlignment="Right" VerticalAlignment="Top">
+                    <Button Tag="{x:Bind}" Style="{StaticResource CardToolStyle}" Click="OnSettingsClick" Visibility="{x:Bind HasSettings, Mode=OneWay}" AutomationProperties.Name="{x:Bind SettingsName}">
+                        <FontIcon Glyph="&#xE713;" FontSize="14" />
+                    </Button>
+                    <Button Tag="{x:Bind}" Style="{StaticResource CardToolStyle}" Click="OnToolClick" Visibility="{x:Bind HasTool, Mode=OneWay}" AutomationProperties.Name="{x:Bind ToolName, Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind ToolGlyph, Mode=OneWay}" FontSize="14" />
+                    </Button>
+                </StackPanel>
+                <!-- Each of these is costly, and hardly ever needed. -->
+                <ProgressRing x:Name="Busy" x:Load="{x:Bind IsBusy, Mode=OneWay}" Width="20" Height="20" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="White" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+    <StackPanel Spacing="8">
+        <FlyoutBase.AttachedFlyout>
+            <Flyout x:Name="TweaksFlyout" Placement="BottomEdgeAlignedRight">
+                <Flyout.FlyoutPresenterStyle>
+                    <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                        <Setter Property="MaxHeight" Value="460" />
+                    </Style>
+                </Flyout.FlyoutPresenterStyle>
+                <StackPanel Width="300" Spacing="12">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TweaksTitle" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <HyperlinkButton x:Name="ResetTweaksButton" x:Uid="Visualiser_ResetTweaks" Grid.Column="1" Click="OnResetTweaksClick" />
+                    </Grid>
+                    <StackPanel x:Name="TweakRows" Spacing="12" />
+                    <StackPanel x:Name="StylesPanel" Spacing="8" Visibility="Collapsed">
+                        <TextBlock x:Uid="Visualiser_Styles" />
+                        <ItemsRepeater x:Name="Styles" x:Uid="Visualiser_StyleList" VerticalCacheLength="0.5" ItemTemplate="{StaticResource CardTemplate}" ElementPrepared="OnCardPrepared" ElementClearing="OnCardClearing">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout MinItemWidth="140" MinItemHeight="84" MinColumnSpacing="8" MinRowSpacing="8" ItemsStretch="Uniform" />
+                            </ItemsRepeater.Layout>
+                        </ItemsRepeater>
+                    </StackPanel>
+                </StackPanel>
+            </Flyout>
+        </FlyoutBase.AttachedFlyout>
+
+        <InfoBar x:Name="Problem" Severity="Error" />
+
+        <StackPanel Spacing="8">
+            <TextBlock x:Uid="Visualiser_BuiltIn" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+            <ItemsRepeater x:Name="BuiltIn" x:Uid="Visualiser_BuiltInList" VerticalCacheLength="0.5" ItemTemplate="{StaticResource CardTemplate}" ElementPrepared="OnCardPrepared" ElementClearing="OnCardClearing">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184" MinItemHeight="110" MinColumnSpacing="10" MinRowSpacing="10" ItemsStretch="Uniform" />
+                </ItemsRepeater.Layout>
+            </ItemsRepeater>
+        </StackPanel>
+
+        <StackPanel Spacing="8" Margin="0,16,0,0">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="Visualiser_Downloaded" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" Click="OnAddClick">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="14" />
+                        <TextBlock x:Uid="Visualiser_AddFile" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+            <TextBlock x:Name="NoneDownloaded" x:Uid="Visualiser_NoneDownloaded" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+            <ItemsRepeater x:Name="Downloaded" x:Uid="Visualiser_DownloadedList" VerticalCacheLength="0.5" ItemTemplate="{StaticResource CardTemplate}" ElementPrepared="OnCardPrepared" ElementClearing="OnCardClearing">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184" MinItemHeight="110" MinColumnSpacing="10" MinRowSpacing="10" ItemsStretch="Uniform" />
+                </ItemsRepeater.Layout>
+            </ItemsRepeater>
+        </StackPanel>
+
+        <!-- What is under this heading joins the ones above once it is downloaded. -->
+        <StackPanel x:Name="OnlinePanel" Spacing="8" Margin="0,8,0,0">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="Visualiser_Available" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="OnlineCount" Grid.Column="1" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <AutoSuggestBox x:Name="OnlineSearch" x:Uid="Visualiser_Search" VerticalAlignment="Center" Style="{StaticResource PillSearchBoxStyle}" QueryIcon="Find" TextChanged="OnSearchTextChanged" />
+                <ComboBox x:Name="CategoryCombo" x:Uid="Visualiser_Category" Grid.Column="1" MinWidth="150" VerticalAlignment="Center" SelectionChanged="OnCategoryChanged" />
+                <Button x:Uid="Visualiser_Shuffle" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource SidebarToolButtonStyle}" Click="OnShuffleClick">
+                    <FontIcon Glyph="&#xE8B1;" FontSize="14" />
+                </Button>
+            </Grid>
+            <ItemsRepeater x:Name="Online" x:Uid="Visualiser_OnlineList" VerticalCacheLength="0.5" ItemTemplate="{StaticResource CardTemplate}" ElementPrepared="OnCardPrepared" ElementClearing="OnCardClearing">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184" MinItemHeight="110" MinColumnSpacing="10" MinRowSpacing="10" ItemsStretch="Uniform" />
+                </ItemsRepeater.Layout>
+            </ItemsRepeater>
+            <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
+                <Run x:Uid="Visualiser_Credit" />
+                <Hyperlink NavigateUri="https://github.com/projectM-visualizer/presets-cream-of-the-crop"><Run Text="projectM (MilkDrop)" /></Hyperlink>
+                <Run Text="·" />
+                <Hyperlink NavigateUri="https://github.com/aidinabedi/avs4unity"><Run Text="avs4unity (Winamp AVS)" /></Hyperlink>
+            </TextBlock>
+        </StackPanel>
+    </StackPanel>
+        <!-- A card that was just downloaded flies to its place over all of it. -->
+        <Canvas x:Name="Flights" IsHitTestVisible="False" />
+    </Grid>
+</UserControl>

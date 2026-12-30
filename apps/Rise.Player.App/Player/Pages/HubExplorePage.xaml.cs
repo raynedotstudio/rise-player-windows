@@ -23,6 +23,7 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
 
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
     public event EventHandler<StreamingHomeItem>? PlaylistOpened;
+    public event EventHandler<StreamingHomeItem>? ConcertOpened;
     public event EventHandler<LibraryHubEntry>? ShowAlbumRequested;
     public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
 
@@ -38,6 +39,7 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         ViewModel = new ExploreViewModel(host, new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
         ViewModel.AlbumOpened += (_, album) => AlbumOpened?.Invoke(this, album);
         ViewModel.PlaylistOpened += (_, playlist) => PlaylistOpened?.Invoke(this, playlist);
+        ViewModel.ConcertOpened += (_, concert) => ConcertOpened?.Invoke(this, concert);
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         InitializeComponent();
         Loaded += (_, _) =>

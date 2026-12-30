@@ -25,7 +25,7 @@ pub enum ItemKind {
     Station,
     /// A music video: one item that is watched, never part of a song list.
     MusicVideo,
-    /// An upcoming concert: a page to open on the web, with nothing to play.
+    /// An upcoming concert: it has a page of its own, with nothing to play.
     Concert,
 }
 

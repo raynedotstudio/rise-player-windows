@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -169,7 +170,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     {
         try
         {
-            var payload = JsonSerializer.SerializeToElement(new { path });
+            var payload = JsonSerializer.SerializeToElement(new JsonObject { ["path"] = path }, AppJsonContext.Default.JsonObject);
             var result = await ExtensionRegistry.Invoke("risems-ex-lyrics", "lyrics.readLocal", payload).ConfigureAwait(false);
             return result is { ValueKind: JsonValueKind.Object } obj &&
                 obj.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String

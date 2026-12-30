@@ -8,6 +8,8 @@
     <ContentDialog.Resources>
         <x:Double x:Key="ContentDialogMaxWidth">720</x:Double>
         <x:Double x:Key="ContentDialogMaxHeight">800</x:Double>
+        <!-- What scrolls goes on to the edge of the dialog. -->
+        <Thickness x:Key="ContentDialogPadding">24,24,24,0</Thickness>
     </ContentDialog.Resources>
 
     <Grid x:Name="Layout">
@@ -23,15 +25,18 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock x:Name="TitleText" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Name="HintText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
-            <Button x:Name="ResetButton" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}">
+            <!-- The switch for all of the group, if it has one. -->
+            <ContentPresenter x:Name="MainSwitch" Grid.Column="1" VerticalAlignment="Top" Margin="0,0,4,0" />
+            <Button x:Name="ResetButton" Grid.Column="2" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}">
                 <FontIcon Glyph="&#xE777;" FontSize="14" />
             </Button>
-            <Button x:Name="CloseButton" Grid.Column="2" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
+            <Button x:Name="CloseButton" Grid.Column="3" VerticalAlignment="Top" Style="{StaticResource SidebarToolButtonStyle}" Click="OnCloseClick">
                 <FontIcon Glyph="&#xE8BB;" FontSize="13" />
             </Button>
         </Grid>
@@ -47,8 +52,8 @@
             </controls:TokenView.ItemTemplate>
         </controls:TokenView>
 
-        <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" Padding="0,0,0,12">
-            <Border x:Name="Host" />
+        <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" Margin="0,0,-16,0">
+            <Border x:Name="Host" Margin="0,0,16,24" />
         </ScrollViewer>
     </Grid>
 </ContentDialog>

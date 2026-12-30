@@ -12,6 +12,7 @@ pub mod midi;
 pub mod opening;
 pub mod options;
 pub mod plugins;
+pub mod pulse;
 pub mod queue;
 pub mod session;
 pub mod smart;

@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
     xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:vm="using:Rise.App.Player.ViewModels"
     xmlns:extensions="using:CommunityToolkit.WinUI">
 
     <ResourceDictionary.ThemeDictionaries>
@@ -520,6 +521,21 @@
                     <playerctl:SourcePill Margin="0,4,0,0" IconSize="16" Source="{x:Bind Source}" InLibrary="{x:Bind InLibrary}" />
                 </Border>
             </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <!-- One of an artist's coming concerts: its day as a leaf of a calendar, then where it is. -->
+    <DataTemplate x:Key="ConcertCardTemplate" x:DataType="vm:ConcertRow">
+        <Grid Width="360" Height="72" Padding="12,8" ColumnSpacing="12" ColumnDefinitions="48,*,Auto" CornerRadius="4" BorderThickness="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind Month}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" />
+                <TextBlock Text="{x:Bind Day}" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind City}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Details}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Button x:Uid="Concert_CardTickets" Grid.Column="2" VerticalAlignment="Center" Command="{x:Bind TicketsCommand}" />
         </Grid>
     </DataTemplate>
 </ResourceDictionary>

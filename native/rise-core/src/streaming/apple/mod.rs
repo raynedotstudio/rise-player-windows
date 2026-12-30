@@ -5,6 +5,7 @@ pub mod api;
 pub mod bridge;
 pub mod browse;
 pub mod catalog;
+pub mod concert;
 pub mod home;
 pub mod itunes;
 pub mod library;

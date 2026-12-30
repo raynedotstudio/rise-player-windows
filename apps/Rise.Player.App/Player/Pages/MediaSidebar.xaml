@@ -29,15 +29,32 @@
             IsHitTestVisible="False"
             Opacity="0"
             Visibility="Collapsed" />
-        <Border
-            x:Name="Card"
-            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="{ThemeResource OverlayCornerRadius}" />
-        <!-- What has scrolled past the top of the page. Behind it, so that its title and buttons stay clear. -->
-        <Border x:Name="ScrolledAway" CornerRadius="{ThemeResource OverlayCornerRadius}" IsHitTestVisible="False" />
-        <Grid x:Name="Pages" Margin="8,0,0,0" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+        <Grid x:Name="Card">
+            <Border
+                x:Name="CardAcrylic"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                CornerRadius="{x:Bind Card.CornerRadius, Mode=OneWay}" />
+            <!-- Acrylic is solid over the visualiser, which has its own blur there instead. -->
+            <Border
+                x:Name="CardOverVisualiser"
+                Background="{ThemeResource OverVisualiserFillBrush}"
+                CornerRadius="{x:Bind Card.CornerRadius, Mode=OneWay}"
+                Opacity="0" />
+            <Border
+                x:Name="CardEdge"
+                BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="{x:Bind Card.CornerRadius, Mode=OneWay}" />
+        </Grid>
+        <!-- Its place and what is cut off follow the card while that grows or shrinks. -->
+        <Grid x:Name="Inside">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="InsideShift" />
+            </Grid.RenderTransform>
+            <!-- What has scrolled past the top of the page. Behind it, so that its title and buttons stay clear. -->
+            <Border x:Name="ScrolledAway" CornerRadius="{ThemeResource OverlayCornerRadius}" IsHitTestVisible="False" />
+            <Grid x:Name="Pages" Margin="8,0,0,0" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+        </Grid>
         <controls:ContentSizer
             x:Name="Edge"
             HorizontalAlignment="Left"
