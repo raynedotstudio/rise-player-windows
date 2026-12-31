@@ -56,7 +56,7 @@ internal interface IPlayerSettings
     int AcrylicOpacity { get; set; }
     string AutoResize { get; set; }
     (string AudioLanguages, string SubtitleLanguages) PreferredTrackLanguages { get; set; }
-    List<SidebarSection> SidebarLayout { get; set; }
+    List<SidebarEntry> SidebarLayout { get; set; }
 
     void NotifyInternetArtistArtChanged();
     event Action<ElementTheme>? AppThemeChanged;

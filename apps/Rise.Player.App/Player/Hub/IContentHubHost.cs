@@ -30,6 +30,8 @@ public interface IContentHubHost : INotifyPropertyChanged
     bool HasRecentlyPlayed { get; }
     bool HasAudioCd { get; }
     bool HasDvd { get; }
+    // Whether the video disc is a Blu-ray.
+    bool HasBluRay { get; }
     bool IsInsertedVideoDiscOpen { get; }
     bool CanOpenSource { get; }
 
@@ -96,6 +98,12 @@ public interface IHubEmptyAware
 {
     bool IsLibraryEmpty { get; }
     event EventHandler? EmptyStateChanged;
+}
+
+/// <summary>A page that does not always scroll in the same place.</summary>
+internal interface IHubScrolls
+{
+    event EventHandler? ScrollerChanged;
 }
 
 /// <summary>A sidebar page that is made again when it is next opened, rather than kept.</summary>

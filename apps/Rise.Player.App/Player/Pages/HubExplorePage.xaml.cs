@@ -11,7 +11,7 @@ using Rise.App.Player.ViewModels;
 namespace Rise.App.Player;
 
 /// <summary>What a streaming service signed in to suggests, in the tabs its own app has.</summary>
-public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
+public sealed partial class HubExplorePage : UserControl, IHubEmptyAware, IHubScrolls
 {
     // Set while the view model's tab is shown on the selector, so showing it does not choose it again.
     private bool showingTab;
@@ -30,6 +30,7 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
     /// <summary>Whether there is no service to explore, which hides the hub's title like an empty library does.</summary>
     public bool IsLibraryEmpty => ViewModel.IsSignedOut;
     public event EventHandler? EmptyStateChanged;
+    public event EventHandler? ScrollerChanged;
 
     public ExploreViewModel ViewModel { get; }
 
@@ -71,8 +72,6 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         }
     }
 
-    private void OnAccountActionClick(object sender, RoutedEventArgs e) => AccountFlyout.Hide();
-
     private void ShowFeed()
     {
         foreach (var other in feedViews)
@@ -100,6 +99,7 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         }
         feedViews.Add(view);
         KeepViews(KeptViews);
+        ScrollerChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void KeepViews(int count)
@@ -130,10 +130,6 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware
         try { TabTokenView.SelectedItem = ViewModel.SelectedTab; }
         finally { showingTab = false; }
     }
-
-    // The name is in the menu of the button too, and the tabs need the room more.
-    private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs e) =>
-        AccountText.Visibility = e.NewSize.Width >= 440 ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

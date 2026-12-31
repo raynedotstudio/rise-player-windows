@@ -23,6 +23,7 @@
         </ItemsPanelTemplate>
     </UserControl.Resources>
 
+    <Grid>
     <Grid x:Name="Root" Margin="-56,-56,-56,0" SizeChanged="OnRootSizeChanged">
         <Grid.Background>
             <SolidColorBrush x:Name="PageTint" Color="Transparent" />
@@ -107,7 +108,7 @@
                                 </Grid>
                             </Border>
                             <StackPanel x:Name="HeroInfoPanel" Grid.Column="1" VerticalAlignment="Center" Spacing="12">
-                                <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                                <Viewbox x:Name="TitleView" HorizontalAlignment="Left" StretchDirection="DownOnly">
                                     <TextBlock x:Name="TitleText" Style="{ThemeResource TitleLargeTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" />
                                 </Viewbox>
                                 <!-- An album links to its artist; a playlist shows its description instead. -->
@@ -232,5 +233,9 @@
                 </StackPanel>
             </ListView.Footer>
         </ListView>
+    </Grid>
+
+    <!-- Not in the grid above, as the blurred end of the page is drawn over everything in that. -->
+    <playerctl:StickyHeader x:Name="StickyBar" />
     </Grid>
 </UserControl>

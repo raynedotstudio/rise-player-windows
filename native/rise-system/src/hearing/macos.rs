@@ -8,9 +8,9 @@ use std::sync::PoisonError;
 use std::time::Duration;
 
 use libloading::os::unix::Library;
+use objc2::msg_send;
 use objc2::rc::{autoreleasepool, Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::msg_send;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 
 use super::{Memory, SAMPLE_RATE};

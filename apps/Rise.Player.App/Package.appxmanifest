@@ -16,7 +16,7 @@
 	<Identity
 	  Name="rayne.studio.RisePlayer"
 	  Publisher="CN=DCE90DD1-48AA-41EA-87D4-2F8B0622F1E2"
-	  Version="0.3.5.0" />
+	  Version="0.3.5.1" />
 
 	<mp:PhoneIdentity PhoneProductId="ec93d713-24a1-4e24-8f83-262c79bfe339" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -57,10 +57,10 @@
 			</uap:VisualElements>
 				<Extensions>
           <uap:Extension Category="windows.fileTypeAssociation">
-            <uap:FileTypeAssociation Name="media">
+            <uap:FileTypeAssociation Name="audio">
+              <uap:DisplayName>Audio file</uap:DisplayName>
+              <uap:Logo>Assets\App\FileIcons\RiseAudio.png</uap:Logo>
               <uap:SupportedFileTypes>
-                <uap:FileType>.3g2</uap:FileType>
-                <uap:FileType>.3gp</uap:FileType>
                 <uap:FileType>.aac</uap:FileType>
                 <uap:FileType>.ac3</uap:FileType>
                 <uap:FileType>.aif</uap:FileType>
@@ -68,73 +68,39 @@
                 <uap:FileType>.alac</uap:FileType>
                 <uap:FileType>.amr</uap:FileType>
                 <uap:FileType>.ape</uap:FileType>
-                <uap:FileType>.asf</uap:FileType>
                 <uap:FileType>.au</uap:FileType>
-                <uap:FileType>.avi</uap:FileType>
-                <uap:FileType>.avchd</uap:FileType>
                 <uap:FileType>.cda</uap:FileType>
-                <uap:FileType>.divx</uap:FileType>
-                <uap:FileType>.drc</uap:FileType>
                 <uap:FileType>.dts</uap:FileType>
-                <uap:FileType>.dv</uap:FileType>
                 <uap:FileType>.eac3</uap:FileType>
                 <uap:FileType>.flac</uap:FileType>
-                <uap:FileType>.flv</uap:FileType>
-                <uap:FileType>.h261</uap:FileType>
-                <uap:FileType>.h263</uap:FileType>
-                <uap:FileType>.h264</uap:FileType>
-                <uap:FileType>.iso</uap:FileType>
                 <uap:FileType>.kar</uap:FileType>
-                <uap:FileType>.m1v</uap:FileType>
-                <uap:FileType>.m2t</uap:FileType>
-                <uap:FileType>.m2ts</uap:FileType>
-                <uap:FileType>.m2v</uap:FileType>
                 <uap:FileType>.m4a</uap:FileType>
-                <uap:FileType>.m4v</uap:FileType>
                 <uap:FileType>.mid</uap:FileType>
                 <uap:FileType>.midi</uap:FileType>
-                <uap:FileType>.mjpeg</uap:FileType>
-                <uap:FileType>.mjpg</uap:FileType>
                 <uap:FileType>.mka</uap:FileType>
-                <uap:FileType>.mkv</uap:FileType>
                 <uap:FileType>.mlp</uap:FileType>
                 <uap:FileType>.mod</uap:FileType>
-                <uap:FileType>.mov</uap:FileType>
                 <uap:FileType>.mp1</uap:FileType>
                 <uap:FileType>.mp2</uap:FileType>
                 <uap:FileType>.mp3</uap:FileType>
-                <uap:FileType>.mp4</uap:FileType>
                 <uap:FileType>.mpa</uap:FileType>
                 <uap:FileType>.mpc</uap:FileType>
-                <uap:FileType>.mpeg</uap:FileType>
-                <uap:FileType>.mpg</uap:FileType>
-                <uap:FileType>.mts</uap:FileType>
-                <uap:FileType>.mxf</uap:FileType>
                 <uap:FileType>.oga</uap:FileType>
                 <uap:FileType>.ogg</uap:FileType>
-                <uap:FileType>.ogm</uap:FileType>
-                <uap:FileType>.ogv</uap:FileType>
                 <uap:FileType>.opus</uap:FileType>
-                <uap:FileType>.qt</uap:FileType>
                 <uap:FileType>.ra</uap:FileType>
                 <uap:FileType>.ram</uap:FileType>
-                <uap:FileType>.rm</uap:FileType>
                 <uap:FileType>.rmi</uap:FileType>
-                <uap:FileType>.rmvb</uap:FileType>
                 <uap:FileType>.s3m</uap:FileType>
                 <uap:FileType>.snd</uap:FileType>
                 <uap:FileType>.spx</uap:FileType>
                 <uap:FileType>.tak</uap:FileType>
                 <uap:FileType>.thd</uap:FileType>
-                <uap:FileType>.ts</uap:FileType>
                 <uap:FileType>.tta</uap:FileType>
-                <uap:FileType>.vob</uap:FileType>
                 <uap:FileType>.voc</uap:FileType>
                 <uap:FileType>.w64</uap:FileType>
                 <uap:FileType>.wav</uap:FileType>
-                <uap:FileType>.webm</uap:FileType>
                 <uap:FileType>.wma</uap:FileType>
-                <uap:FileType>.wmv</uap:FileType>
                 <uap:FileType>.wv</uap:FileType>
                 <uap:FileType>.xm</uap:FileType>
                 <uap:FileType>.it</uap:FileType>
@@ -142,8 +108,53 @@
             </uap:FileTypeAssociation>
           </uap:Extension>
           <uap:Extension Category="windows.fileTypeAssociation">
+            <uap:FileTypeAssociation Name="video">
+              <uap:DisplayName>Video file</uap:DisplayName>
+              <uap:Logo>Assets\App\FileIcons\RiseVideo.png</uap:Logo>
+              <uap:SupportedFileTypes>
+                <uap:FileType>.3g2</uap:FileType>
+                <uap:FileType>.3gp</uap:FileType>
+                <uap:FileType>.asf</uap:FileType>
+                <uap:FileType>.avi</uap:FileType>
+                <uap:FileType>.avchd</uap:FileType>
+                <uap:FileType>.divx</uap:FileType>
+                <uap:FileType>.drc</uap:FileType>
+                <uap:FileType>.dv</uap:FileType>
+                <uap:FileType>.flv</uap:FileType>
+                <uap:FileType>.h261</uap:FileType>
+                <uap:FileType>.h263</uap:FileType>
+                <uap:FileType>.h264</uap:FileType>
+                <uap:FileType>.iso</uap:FileType>
+                <uap:FileType>.m1v</uap:FileType>
+                <uap:FileType>.m2t</uap:FileType>
+                <uap:FileType>.m2ts</uap:FileType>
+                <uap:FileType>.m2v</uap:FileType>
+                <uap:FileType>.m4v</uap:FileType>
+                <uap:FileType>.mjpeg</uap:FileType>
+                <uap:FileType>.mjpg</uap:FileType>
+                <uap:FileType>.mkv</uap:FileType>
+                <uap:FileType>.mov</uap:FileType>
+                <uap:FileType>.mp4</uap:FileType>
+                <uap:FileType>.mpeg</uap:FileType>
+                <uap:FileType>.mpg</uap:FileType>
+                <uap:FileType>.mts</uap:FileType>
+                <uap:FileType>.mxf</uap:FileType>
+                <uap:FileType>.ogm</uap:FileType>
+                <uap:FileType>.ogv</uap:FileType>
+                <uap:FileType>.qt</uap:FileType>
+                <uap:FileType>.rm</uap:FileType>
+                <uap:FileType>.rmvb</uap:FileType>
+                <uap:FileType>.ts</uap:FileType>
+                <uap:FileType>.vob</uap:FileType>
+                <uap:FileType>.webm</uap:FileType>
+                <uap:FileType>.wmv</uap:FileType>
+              </uap:SupportedFileTypes>
+            </uap:FileTypeAssociation>
+          </uap:Extension>
+          <uap:Extension Category="windows.fileTypeAssociation">
             <uap:FileTypeAssociation Name="rmpx">
               <uap:DisplayName>Rise Player extension</uap:DisplayName>
+              <uap:Logo>Assets\App\FileIcons\RiseExtension.png</uap:Logo>
               <uap:SupportedFileTypes>
                 <uap:FileType>.rmpx</uap:FileType>
               </uap:SupportedFileTypes>

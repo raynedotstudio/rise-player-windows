@@ -18,7 +18,7 @@ use super::web_player::PlayerEvent;
 use super::Client;
 use crate::playback::elsewhere::LONGEST_QUEUE;
 use crate::streaming::model::Provider;
-use crate::streaming::spotify::{catalog, is_episode, playable_id, TRACK_PREFIX};
+use crate::streaming::spotify::{catalog, is_episode, playable_id};
 use crate::tasks::lock;
 
 /// For a device that was silent when it was first heard of.
@@ -656,7 +656,10 @@ impl Client {
 
     /// What a Spotify song is called and where its cover is, looked up when nobody has said it yet.
     pub async fn spotify_details(self: &Arc<Self>, path: &str) -> Option<TrackDetails> {
-        if self.track_details(path).is_none() {
+        let is_whole = |known: TrackDetails| {
+            !known.title.is_empty() && known.artwork_url.is_some_and(|url| !url.is_empty())
+        };
+        if !self.track_details(path).is_some_and(is_whole) {
             self.find_spotify_cover(path).await;
         }
         self.track_details(path)
@@ -779,11 +782,18 @@ impl Client {
         };
         let mut song = here.unwrap_or_default();
         if song.artwork.is_none() {
-            song.fill_from(self.spotify_song(path).await?);
+            if let Some(found) = self.spotify_song(path).await {
+                song.fill_from(found);
+            }
         }
-        let cover = song.artwork.clone()?;
+        if song.title.is_empty() && song.artwork.is_none() {
+            return None;
+        }
+        let cover = song.artwork.clone();
         let mut details = self.track_details(path).unwrap_or_default();
-        details.artwork_url = Some(cover.clone());
+        if cover.is_some() {
+            details.artwork_url.clone_from(&cover);
+        }
         if details.title.is_empty() {
             details.title = song.title;
             details.artist = song.artist;
@@ -791,10 +801,41 @@ impl Client {
             details.duration = song.duration;
         }
         self.set_track_details(path, details);
-        Some(cover)
+        cover
     }
 
+    /// What a song is called, from the listener's sign-in, or else from the page anyone can see.
     async fn spotify_song(self: &Arc<Self>, uri: &str) -> Option<Song> {
+        playable_id(uri)?;
+        if let Some(song) = self.signed_in_song(uri).await {
+            return Some(song);
+        }
+        let public = self.public_song(uri).await;
+        // Without a word of it, a queue without names could not be explained.
+        self.net.log(format!(
+            "Spotify did not say what {uri} is called{}; its public page {}.",
+            if self.usable(Provider::Spotify).is_none() {
+                ", as the sign-in has run out"
+            } else {
+                ""
+            },
+            if public.is_some() {
+                "did"
+            } else {
+                "did not either"
+            }
+        ));
+        public.map(|track| Song {
+            uri: uri.to_owned(),
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            artwork: track.artwork_url,
+            duration: track.duration,
+        })
+    }
+
+    async fn signed_in_song(self: &Arc<Self>, uri: &str) -> Option<Song> {
         let session = self.usable(Provider::Spotify)?;
         let variables = json!({ "uri": uri });
         if is_episode(uri) {
@@ -809,9 +850,6 @@ impl Client {
                 duration: episode.duration,
                 ..Song::default()
             });
-        }
-        if !uri.starts_with(TRACK_PREFIX) {
-            return None;
         }
         let json = self.spotify_or_none(&session, "getTrack", variables).await;
         song_in(&json?)

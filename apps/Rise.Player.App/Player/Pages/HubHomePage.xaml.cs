@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.Library;
 using Rise.App.Player.Services;
@@ -192,7 +193,7 @@ public sealed partial class HubHomePage : UserControl
 
     private MenuFlyout BuildSortMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         sortItems.Clear();
         foreach (var field in new[] { RecentSort.Recent, RecentSort.Title, RecentSort.Artist })
         {
@@ -200,7 +201,7 @@ public sealed partial class HubHomePage : UserControl
             sortItems.Add((field, item));
             flyout.Items.Add(item);
         }
-        flyout.Opening += (_, _) => SyncSortMenu();
+        flyout.Preparing += SyncSortMenu;
         return flyout;
     }
 
@@ -231,7 +232,7 @@ public sealed partial class HubHomePage : UserControl
 
     private MenuFlyout BuildViewMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Home.Art", showArt = value), ApplyAllCards, () => showTitle));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Home.Title", showTitle = value), ApplyAllCards, () => showArt));
         LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Home.Size", cardSize = value); ApplyAllCards(); });

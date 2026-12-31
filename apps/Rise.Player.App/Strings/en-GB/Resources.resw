@@ -705,17 +705,14 @@
   <data name="ContentHub_Devices.Content" xml:space="preserve">
     <value>Devices</value>
   </data>
-  <data name="ContentHub_Network.Content" xml:space="preserve">
-    <value>Network</value>
-  </data>
   <data name="ContentHub_AudioCd.Content" xml:space="preserve">
     <value>Audio CD</value>
   </data>
   <data name="ContentHub_Dvd.Content" xml:space="preserve">
-    <value>DVD / Blu-ray</value>
+    <value>DVD</value>
   </data>
   <data name="ContentHub_Music.Content" xml:space="preserve">
-    <value>Music</value>
+    <value>Music library</value>
   </data>
   <data name="ContentHub_Songs.Content" xml:space="preserve">
     <value>Songs</value>
@@ -727,16 +724,10 @@
     <value>Artists</value>
   </data>
   <data name="ContentHub_Videos.Content" xml:space="preserve">
-    <value>Videos</value>
+    <value>Video library</value>
   </data>
   <data name="ContentHub_AllVideos.Content" xml:space="preserve">
     <value>All videos</value>
-  </data>
-  <data name="ContentHub_Open.Content" xml:space="preserve">
-    <value>Open</value>
-  </data>
-  <data name="ContentHub_AddFolders.Content" xml:space="preserve">
-    <value>Add media folders</value>
   </data>
   <data name="ContentHub_DropFolderTitle.Text" xml:space="preserve">
     <value>Drop folder to add to library</value>
@@ -777,44 +768,8 @@
   <data name="Settings_SidebarShowHeader.Header" xml:space="preserve">
     <value>Show heading</value>
   </data>
-  <data name="Settings_SidebarItem_Home.Header" xml:space="preserve">
-    <value>Home</value>
-  </data>
-  <data name="Settings_SidebarItem_Playlists.Header" xml:space="preserve">
-    <value>Playlists</value>
-  </data>
-  <data name="Settings_SidebarItem_Devices.Header" xml:space="preserve">
-    <value>Devices</value>
-  </data>
-  <data name="Settings_SidebarItem_Network.Header" xml:space="preserve">
-    <value>Network</value>
-  </data>
-  <data name="Settings_SidebarItem_AudioCd.Header" xml:space="preserve">
-    <value>Audio CD</value>
-  </data>
-  <data name="Settings_SidebarItem_Dvd.Header" xml:space="preserve">
-    <value>DVD / Blu-ray</value>
-  </data>
-  <data name="Settings_SidebarItem_Search.Header" xml:space="preserve">
-    <value>Search</value>
-  </data>
   <data name="ContentHub_Search.Content" xml:space="preserve">
     <value>Search</value>
-  </data>
-  <data name="Settings_SidebarItem_Songs.Header" xml:space="preserve">
-    <value>Songs</value>
-  </data>
-  <data name="Settings_SidebarItem_Albums.Header" xml:space="preserve">
-    <value>Albums</value>
-  </data>
-  <data name="Settings_SidebarItem_Artists.Header" xml:space="preserve">
-    <value>Artists</value>
-  </data>
-  <data name="Settings_SidebarItem_AllVideos.Header" xml:space="preserve">
-    <value>Videos</value>
-  </data>
-  <data name="ContentHub_ComingSoon.Text" xml:space="preserve">
-    <value>Library browsing is coming soon.</value>
   </data>
   <data name="ContentHub_Search.PlaceholderText" xml:space="preserve">
     <value>Search</value>
@@ -2518,9 +2473,6 @@ Song by {1}</value>
   <data name="ContentHub_Explore.Content" xml:space="preserve">
     <value>Explore</value>
   </data>
-  <data name="Settings_SidebarItem_Explore.Header" xml:space="preserve">
-    <value>Explore</value>
-  </data>
   <data name="Explore_Tabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Explore sections</value>
   </data>
@@ -3487,6 +3439,39 @@ Song by {1}</value>
   <data name="Settings_AppFont_Restart.Text" xml:space="preserve">
     <value>Restart to use the new font</value>
   </data>
+  <data name="Settings_TitleIcon.Header" xml:space="preserve">
+    <value>Page title icon</value>
+  </data>
+  <data name="Settings_TitleIcon.Description" xml:space="preserve">
+    <value>Shown to the left of the title at the top of a page</value>
+  </data>
+  <data name="Settings_TitleIcon_None.Content" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Settings_TitleIcon_Regular.Content" xml:space="preserve">
+    <value>Regular</value>
+  </data>
+  <data name="Settings_TitleIcon_Colourful.Content" xml:space="preserve">
+    <value>Colourful</value>
+  </data>
+  <data name="Settings_ButtonsBesideTitle.Header" xml:space="preserve">
+    <value>Buttons beside the page title</value>
+  </data>
+  <data name="Settings_ButtonsBesideTitle.Description" xml:space="preserve">
+    <value>Automatic moves Shuffle, Play all, Sort and the like beside the title once you scroll down.</value>
+  </data>
+  <data name="Settings_ButtonsBesideTitle_Automatic.Content" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="Settings_ButtonsBesideTitle_Never.Content" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="Settings_ButtonsBesideTitle_Always.Content" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="Hub_MoreOptions" xml:space="preserve">
+    <value>More options</value>
+  </data>
   <data name="Settings_Animations.Header" xml:space="preserve">
     <value>Animations</value>
   </data>
@@ -3649,18 +3634,6 @@ Song by {1}</value>
   <data name="Settings_ActionSymbols.Header" xml:space="preserve">
     <value>Flash play and skip icons over videos</value>
   </data>
-  <data name="Settings_Pane.Header" xml:space="preserve">
-    <value>Sidebar size</value>
-  </data>
-  <data name="Settings_Pane_Auto.Content" xml:space="preserve">
-    <value>Automatic</value>
-  </data>
-  <data name="Settings_Pane_Icons.Content" xml:space="preserve">
-    <value>Icons only</value>
-  </data>
-  <data name="Settings_PlaylistsInPane.Header" xml:space="preserve">
-    <value>Show my playlists</value>
-  </data>
   <data name="Settings_SeekHold.Header" xml:space="preserve">
     <value>Skip while holding a button</value>
   </data>
@@ -3777,10 +3750,6 @@ Song by {1}</value>
   <data name="Shortcuts_AddButton" xml:space="preserve"><value>Add</value></data>
   <data name="Shortcuts_ShowKeyboard" xml:space="preserve"><value>Show keyboard</value></data>
   <data name="Shortcuts_HideKeyboard" xml:space="preserve"><value>Hide keyboard</value></data>
-  <data name="Explore_RefreshText.Text" xml:space="preserve"><value>Refresh</value></data>
-  <data name="Explore_SignOutText.Text" xml:space="preserve"><value>Sign out</value></data>
-  <data name="Explore_Account.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
-  <data name="Explore_Account.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Account</value></data>
   <data name="Settings_PopOutSize.Header" xml:space="preserve">
     <value>Size</value>
   </data>
@@ -4097,7 +4066,7 @@ Song by {1}</value>
     <value>Sidebar</value>
   </data>
   <data name="Settings_Group_Sidebar.Description" xml:space="preserve">
-    <value>Choose which pages to show</value>
+    <value>Arrange its pages and groups</value>
   </data>
   <data name="Settings_Group_NowPlaying.Header" xml:space="preserve">
     <value>Now playing</value>
@@ -4158,18 +4127,6 @@ Song by {1}</value>
   </data>
   <data name="Settings_Part_Browsing.Text" xml:space="preserve">
     <value>Browsing</value>
-  </data>
-  <data name="Settings_Part_Layout.Text" xml:space="preserve">
-    <value>Layout</value>
-  </data>
-  <data name="Settings_Part_General.Text" xml:space="preserve">
-    <value>General</value>
-  </data>
-  <data name="Settings_Part_Music.Text" xml:space="preserve">
-    <value>Music</value>
-  </data>
-  <data name="Settings_Part_Videos.Text" xml:space="preserve">
-    <value>Videos</value>
   </data>
   <data name="Settings_SidebarShowGroup.Header" xml:space="preserve">
     <value>Show this group</value>
@@ -4561,5 +4518,89 @@ Your library folders, playlists, accounts, history and extensions are kept.</val
   </data>
   <data name="Visualiser_StyleEachSong" xml:space="preserve">
     <value>Changes each song</value>
+  </data>
+  <data name="SidebarMenu_Customise.Text" xml:space="preserve">
+    <value>Customise sidebar</value>
+  </data>
+  <data name="Sidebar_DialogHint.Text" xml:space="preserve">
+    <value>Drag pages or whole groups to move them, and switch off any you don't need.</value>
+  </data>
+  <data name="Sidebar_Groups.AutomationProperties.Name" xml:space="preserve">
+    <value>Sidebar groups</value>
+  </data>
+  <data name="Sidebar_Pages.AutomationProperties.Name" xml:space="preserve">
+    <value>Pages</value>
+  </data>
+  <data name="Sidebar_Empty.Text" xml:space="preserve">
+    <value>Nothing here yet. Drag a page onto this tab.</value>
+  </data>
+  <data name="Sidebar_NoteDisc" xml:space="preserve">
+    <value>Only shown while a disc is in</value>
+  </data>
+  <data name="Sidebar_GroupUp" xml:space="preserve">
+    <value>Move group up</value>
+  </data>
+  <data name="Sidebar_GroupDown" xml:space="preserve">
+    <value>Move group down</value>
+  </data>
+  <data name="Sidebar_AddGroup" xml:space="preserve">
+    <value>Add group</value>
+  </data>
+  <data name="Sidebar_NewGroup" xml:space="preserve">
+    <value>New group</value>
+  </data>
+  <data name="Sidebar_GroupName" xml:space="preserve">
+    <value>Group name</value>
+  </data>
+  <data name="Sidebar_RemoveGroup" xml:space="preserve">
+    <value>Remove group</value>
+  </data>
+  <data name="Sidebar_RemoveGroupTip" xml:space="preserve">
+    <value>Remove this group. Its pages go back to their usual groups.</value>
+  </data>
+  <data name="Sidebar_GroupRemoved" xml:space="preserve">
+    <value>{0} removed</value>
+  </data>
+  <data name="Sidebar_Collapsible" xml:space="preserve">
+    <value>Collapsible group</value>
+  </data>
+  <data name="Sidebar_CollapsibleTip" xml:space="preserve">
+    <value>Click its heading in the sidebar to open or close it</value>
+  </data>
+  <data name="ContentHub_BluRay.Content" xml:space="preserve">
+    <value>Blu-ray</value>
+  </data>
+  <data name="ContentHub_Library.Content" xml:space="preserve">
+    <value>Library</value>
+  </data>
+  <data name="ContentHub_Profile.Content" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Explore_Refresh.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Sidebar_Main" xml:space="preserve">
+    <value>Main</value>
+  </data>
+  <data name="Sidebar_Devices" xml:space="preserve">
+    <value>Connected devices</value>
+  </data>
+  <data name="Sidebar_VideoDisc" xml:space="preserve">
+    <value>DVD or Blu-ray</value>
+  </data>
+  <data name="Sidebar_NoteGroup" xml:space="preserve">
+    <value>Group with its own tab</value>
+  </data>
+  <data name="Sidebar_NoteDevices" xml:space="preserve">
+    <value>Only shown while a device is plugged in</value>
+  </data>
+  <data name="Sidebar_OpenGroup" xml:space="preserve">
+    <value>Open group</value>
+  </data>
+  <data name="Sidebar_ColourfulIcons" xml:space="preserve">
+    <value>Colourful icons</value>
   </data>
 </root>

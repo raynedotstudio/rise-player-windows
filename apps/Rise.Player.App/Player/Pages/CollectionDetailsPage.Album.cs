@@ -339,8 +339,8 @@ public sealed partial class CollectionDetailsPage
     // The shared Add to submenu, so the album page offers the same queue and playlist choices as the library menus.
     private MenuFlyout BuildAlbumAddToMenu(LibraryHubEntry album)
     {
-        var flyout = new MenuFlyout();
-        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, album);
+        var flyout = new Rise.App.Player.Controls.PageMenu();
+        flyout.Preparing += () => FillAddToMenu(flyout.Items, album);
         return flyout;
     }
 

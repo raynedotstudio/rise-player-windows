@@ -71,6 +71,26 @@
                     <FontIcon Glyph="&#xE8A0;" />
                 </controls:SettingsCard.HeaderIcon>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_TitleIcon">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8A1;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Hub.TitleIcon">
+                    <ComboBoxItem x:Uid="Settings_TitleIcon_None" Tag="None" />
+                    <ComboBoxItem x:Uid="Settings_TitleIcon_Regular" Tag="Regular" />
+                    <ComboBoxItem x:Uid="Settings_TitleIcon_Colourful" Tag="Colourful" />
+                </ComboBox>
+            </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_ButtonsBesideTitle">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE700;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ComboBox MinWidth="180" playerctl:Setting.Key="Hub.ButtonsBesideTitle">
+                    <ComboBoxItem x:Uid="Settings_ButtonsBesideTitle_Automatic" Tag="Automatic" />
+                    <ComboBoxItem x:Uid="Settings_ButtonsBesideTitle_Never" Tag="Never" />
+                    <ComboBoxItem x:Uid="Settings_ButtonsBesideTitle_Always" Tag="Always" />
+                </ComboBox>
+            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_AppFont">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE8D2;" />

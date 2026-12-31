@@ -26,6 +26,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
+    <Grid>
     <Grid x:Name="Root" Margin="-56,-56,-56,0" SizeChanged="OnRootSizeChanged">
         <Grid.Background>
             <SolidColorBrush x:Name="PageTint" Color="Transparent" />
@@ -263,5 +264,9 @@
             </StackPanel>
         </StackPanel>
     </ScrollViewer>
+    </Grid>
+
+    <!-- Not in the grid above, as the blurred end of the page is drawn over everything in that. -->
+    <playerctl:StickyHeader x:Name="StickyBar" />
     </Grid>
 </UserControl>

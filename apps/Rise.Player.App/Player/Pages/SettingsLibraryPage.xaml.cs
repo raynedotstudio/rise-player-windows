@@ -50,7 +50,6 @@ public sealed partial class SettingsLibraryPage : UserControl
 
     internal void SetInitializing(bool value) => initializing = value;
 
-    internal void ExpandLibraryLocations() => LibraryLocationsExpander.IsExpanded = true;
 
     internal void ExpandCdRipping()
     {

@@ -12,9 +12,9 @@ internal static class HubSidebarStore
         remove => PlayerSettingsStore.Instance.SidebarLayoutChanged -= value;
     }
 
-    public static List<SidebarSection> LoadLayout() => PlayerSettingsStore.Instance.SidebarLayout;
+    public static List<SidebarEntry> LoadLayout() => PlayerSettingsStore.Instance.SidebarLayout;
 
-    public static void SaveLayout(List<SidebarSection> sections) => PlayerSettingsStore.Instance.SidebarLayout = sections;
+    public static void SaveLayout(List<SidebarEntry> layout) => PlayerSettingsStore.Instance.SidebarLayout = layout;
 
     public static double LoadPaneWidth(double defaultWidth) => PlayerSettingsStore.Instance.ContentHubSidebarWidth ?? defaultWidth;
 

@@ -16,7 +16,7 @@ namespace Rise.App;
 
 public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMetadataProvider
 {
-    private const string CrashLogFile = "crash.log";
+    internal const string CrashLogFile = "crash.log";
 
     private Func<Type, Microsoft.UI.Xaml.Markup.IXamlType?>? generatedGetXamlTypeByType;
     private Func<string, Microsoft.UI.Xaml.Markup.IXamlType?>? generatedGetXamlTypeByName;

@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
@@ -108,8 +109,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         AutomationProperties.SetName(EmptyNewPlaylistButton, Strings.Get("Playlists_New.Text"));
         AutomationProperties.SetName(ImportButton, Strings.Get("Playlists_Import.Text"));
         SortButton.Flyout = BuildSortMenu();
-        var filterMenu = new MenuFlyout();
-        filterMenu.Opening += (_, _) => FillFilterMenu(filterMenu.Items);
+        var filterMenu = new PageMenu();
+        filterMenu.Preparing += () => FillFilterMenu(filterMenu.Items);
         FilterButton.Flyout = filterMenu;
         noMatches = LibraryFilterMenu.AddNoMatchesView((Grid)Content, 2, ClearFilter);
         SortByText.Text = Strings.Get(sortDescending ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
@@ -249,7 +250,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
 
     private MenuFlyout BuildSortMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         ascendingSortItem = new RadioMenuFlyoutItem { Text = Strings.Get("Hub_Sort_Ascending"), GroupName = "PlaylistSortDirection", IsChecked = !sortDescending };
         ascendingSortItem.Click += (_, _) => SetSortDescending(false);
         descendingSortItem = new RadioMenuFlyoutItem { Text = Strings.Get("Hub_Sort_Descending"), GroupName = "PlaylistSortDirection", IsChecked = sortDescending };
@@ -269,7 +270,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         groupAscendingItem = Direction("Hub_Sort_Ascending", false);
         groupDescendingItem = Direction("Hub_Sort_Descending", true);
         flyout.Items.Add(groupBy);
-        flyout.Opening += (_, _) => SyncSortMenu();
+        flyout.Preparing += SyncSortMenu;
         return flyout;
 
         RadioMenuFlyoutItem Direction(string text, bool isDescending)

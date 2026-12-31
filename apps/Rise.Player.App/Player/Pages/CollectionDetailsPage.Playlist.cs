@@ -329,8 +329,8 @@ public sealed partial class CollectionDetailsPage
 
     private MenuFlyout BuildStreamingAddToMenu(StreamingHomeItem playlist)
     {
-        var flyout = new MenuFlyout();
-        flyout.Opening += (_, _) => FillAddToMenu(flyout.Items, new LibraryHubEntry { Title = playlist.Title, Paths = playPaths });
+        var flyout = new Rise.App.Player.Controls.PageMenu();
+        flyout.Preparing += () => FillAddToMenu(flyout.Items, new LibraryHubEntry { Title = playlist.Title, Paths = playPaths });
         return flyout;
     }
 
@@ -361,9 +361,9 @@ public sealed partial class CollectionDetailsPage
     // Play next first, then the shared Add to submenu, the same as the album page.
     private MenuFlyout BuildSavedAddToMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new Rise.App.Player.Controls.PageMenu();
         // Made as it opens, once the songs are known.
-        flyout.Opening += (_, _) =>
+        flyout.Preparing += () =>
         {
             flyout.Items.Clear();
             flyout.Items.Add(LibraryContextMenu.PlayNextItem(() => viewModel.EnqueuePaths(playPaths, playNext: true)));
@@ -375,14 +375,14 @@ public sealed partial class CollectionDetailsPage
 
     private MenuFlyout BuildSavedShareMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new Rise.App.Player.Controls.PageMenu();
         flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistInfo.Text"), null, () => viewModel.Run(ShareInfoAsync)));
         flyout.Items.Add(MenuItem(Strings.Get("Menu_SharePlaylistFile.Text"), null, () => viewModel.Run(SharePlaylistFileAsync)));
         var files = MenuItem(Strings.Get("Menu_ShareAllFiles.Text"), null, () =>
             viewModel.Run(() => viewModel.ShareFilesAsync(playPaths.Where(path => MediaSource.Allows(path, MediaActions.ShareFile)).ToList(), Saved.Name)));
         flyout.Items.Add(files);
         // Streamed songs have no files to share.
-        flyout.Opening += (_, _) => files.Visibility = playPaths.Any(path => MediaSource.Allows(path, MediaActions.ShareFile)).ToVisibility();
+        flyout.Preparing += () => files.Visibility = playPaths.Any(path => MediaSource.Allows(path, MediaActions.ShareFile)).ToVisibility();
         return flyout;
     }
 
@@ -400,10 +400,10 @@ public sealed partial class CollectionDetailsPage
 
     private MenuFlyout BuildSavedOptionsMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new Rise.App.Player.Controls.PageMenu();
         flyout.Items.Add(MenuItem(Strings.Get("Menu_ChangeCover.Text"), Icons.Cover, () => viewModel.Run(ChangeCoverAsync)));
         var removeCover = MenuItem(Strings.Get("Menu_RemoveCover.Text"), Icons.Delete, () => viewModel.Run(() => ApplyCoverAsync(null)));
-        flyout.Opening += (_, _) => removeCover.IsEnabled = !string.IsNullOrWhiteSpace(Saved.CoverPath);
+        flyout.Preparing += () => removeCover.IsEnabled = !string.IsNullOrWhiteSpace(Saved.CoverPath);
         flyout.Items.Add(removeCover);
         flyout.Items.Add(MenuItem(Strings.Get("Menu_EditDescription.Text"), Icons.Info, () => viewModel.Run(EditDescriptionAsync)));
         flyout.Items.Add(new MenuFlyoutSeparator());

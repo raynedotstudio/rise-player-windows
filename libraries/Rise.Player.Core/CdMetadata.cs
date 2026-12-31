@@ -25,7 +25,8 @@ public sealed record CdContents(string DiscId, CdText Text, IReadOnlyList<CdTrac
 /// <param name="AudioCd">The drive with an audio CD in it.</param>
 /// <param name="Video">The address of the DVD or Blu-ray in a drive.</param>
 /// <param name="HasDrive">There is a drive to put one in.</param>
-public sealed record InsertedDiscs(string? AudioCd, string? Video, bool HasDrive)
+/// <param name="IsBluRay">The video disc is a Blu-ray.</param>
+public sealed record InsertedDiscs(string? AudioCd, string? Video, bool HasDrive, bool IsBluRay = false)
 {
     /// <summary>Looks in all drives, which can wait for a disc to spin up.</summary>
     public static InsertedDiscs Find() => Ask("cd.inserted", new RiseArguments(), Json.InsertedDiscs)!;

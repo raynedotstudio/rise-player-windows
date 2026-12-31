@@ -50,8 +50,8 @@ public static class Icons
     public const string CompactOverlay = "\uEE49";
     public const string Cover = "\uE91B";
     public const string Filter = "\uE71C";
-    public const string Favourite = "\uEB51";
-    public const string FavouriteRemove = "\uEA92";
+    public const string Favourite = "\uE734";
+    public const string FavouriteRemove = "\uE8D9";
     public const string SuggestLess = "\uE8E0";
     public const string SuggestNever = "\uE733";
     public const string Code = "\uE943";

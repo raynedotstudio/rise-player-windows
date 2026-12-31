@@ -127,6 +127,9 @@ public static class SettingKey
     public const string HubLastPage = "Hub.LastPage";
     public const string HubPane = "Hub.Pane";
     public const string HubPlaylistsInPane = "Hub.PlaylistsInPane";
+    public const string HubColourfulIcons = "Hub.ColourfulIcons";
+    public const string HubTitleIcon = "Hub.TitleIcon";
+    public const string HubButtonsBesideTitle = "Hub.ButtonsBesideTitle";
     public const string HubDoubleClickPlays = "Hub.DoubleClickPlays";
     public const string HubViews = "Hub.Views";
     public const string HubRememberViews = "Hub.RememberViews";

@@ -34,9 +34,9 @@ internal sealed class LibraryFilterMenu
         this.label = label;
         this.catalog = catalog;
         this.changed = changed;
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         // The library changes while the page is open, and with it what there is to filter by.
-        flyout.Opening += (_, _) => Fill(flyout.Items);
+        flyout.Preparing += () => Fill(flyout.Items);
         button.Flyout = flyout;
         FavouritesStore.Changed += OnFavouritesChanged;
         Sync();

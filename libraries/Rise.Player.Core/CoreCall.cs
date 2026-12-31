@@ -74,6 +74,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
         typeof(NamedConverter<ApplePicture>),
         typeof(NamedConverter<AppleMusicLinkKind>),
         typeof(NamedConverter<LinkMiss>),
+        typeof(NamedConverter<NoticeKind>),
         typeof(NamedConverter<ShareLinkService>),
         typeof(NamedConverter<ExploreTab>),
         typeof(NamedConverter<ExtensionActionKind>),
@@ -218,7 +219,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(ExtensionListing))]
 [JsonSerializable(typeof(FoundDto[]))]
 [JsonSerializable(typeof(ListedAlbumDto[]))]
-[JsonSerializable(typeof(List<SidebarSection>))]
+[JsonSerializable(typeof(List<SidebarEntry>))]
 [JsonSerializable(typeof(MediaItem))]
 [JsonSerializable(typeof(MpvChoices))]
 [JsonSerializable(typeof(MusicTrack))]

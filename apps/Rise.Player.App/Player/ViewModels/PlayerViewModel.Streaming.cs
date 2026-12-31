@@ -468,27 +468,48 @@ public sealed partial class PlayerViewModel
         if (!queue.TakeFromSpotify(theirs, IsShuffling)) return;
         IsShuffling = false;
         ShowQueueEdit();
-        _ = NameQueueAsync(theirs);
     }
 
-    // Spotify only gives the songs' ids.
+    // As many as Spotify's own queue has. More of them are only looked up once they are that near.
+    private const int NamedAhead = 50;
+    private const int NamedAtOnce = 4;
+    private readonly HashSet<string> beingNamed = new(StringComparer.Ordinal);
+
+    // Spotify only gives the ids of songs that come from its other apps. Call on the UI thread.
+    private void NameQueue()
+    {
+        var current = Math.Max(0, QueueItems.ToList().FindIndex(item => item.IsCurrent));
+        var nameless = QueueItems.Skip(current).Take(NamedAhead).Select(item => item.Path).Where(MediaSource.IsSpotify).Distinct()
+            .Where(path => streaming.Find(path) is not { Title.Length: > 0, ArtworkUrl.Length: > 0 }).Where(beingNamed.Add).ToArray();
+        if (nameless.Length > 0) Run(() => NameQueueAsync(nameless));
+    }
+
     private async Task NameQueueAsync(string[] paths)
     {
-        foreach (var path in paths.Where(path => streaming.Find(path) is null).Distinct())
+        try
         {
-            RemoteTrackInfo? info;
-            try { info = await StreamingShell.Client.SpotifyDetailsAsync(path); }
-            catch (UnauthorizedAccessException) { return; }
-            if (disposed) return;
-            if (info is null) continue;
-            var items = QueueItems.Where(item => item.Path == path).ToArray();
-            // The queue is another one by now.
-            if (items.Length == 0) return;
-            foreach (var item in items)
-            {
-                item.UpdateMetadata(info.Title, info.Artist, info.Album, null);
-                item.CoverAddress = AddressOf(info.ArtworkUrl);
-            }
+            foreach (var some in paths.Chunk(NamedAtOnce))
+                await Task.WhenAll(some.Select(NameQueuedAsync));
+        }
+        finally { beingNamed.ExceptWith(paths); }
+    }
+
+    private async Task NameQueuedAsync(string path)
+    {
+        // The queue can be another one by now.
+        if (disposed || !QueueItems.Any(item => item.Path == path)) return;
+        RemoteTrackInfo? info;
+        try { info = await StreamingShell.Client.SpotifyDetailsAsync(path); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Append("streaming.log", $"Could not name a queued song: {ex.Message}");
+            return;
+        }
+        if (disposed || info is null) return;
+        foreach (var item in QueueItems.Where(item => item.Path == path))
+        {
+            item.UpdateMetadata(info.Title is { Length: > 0 } title ? title : item.Title, info.Artist, info.Album, null);
+            item.CoverAddress = AddressOf(info.ArtworkUrl);
         }
     }
 

@@ -115,7 +115,6 @@ public sealed partial class SettingsView : UserControl, IHubPage
             SettingsGroup.Notifications => new SettingsNotificationsGroup { Preferences = preferences },
             SettingsGroup.Colours => new SettingsColoursGroup(),
             SettingsGroup.LibraryLook => new SettingsLibraryLookGroup(),
-            SettingsGroup.Sidebar => new SettingsSidebarGroup { Preferences = preferences },
             SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = ViewModel, Preferences = preferences },
             SettingsGroup.Visualiser => new SettingsVisualiserGroup { ViewModel = ViewModel, Settings = settings },
             SettingsGroup.PopOut => new SettingsPopOutGroup(),
@@ -138,6 +137,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         switch (group)
         {
             case SettingsGroup.Controls: dialog = new CustomiseControlsDialog(ViewModel, Reset); break;
+            case SettingsGroup.Sidebar: dialog = new CustomiseSidebarDialog(Reset); break;
             case SettingsGroup.Subtitles: dialog = new SubtitlesDialog(settings, Reset); break;
             case SettingsGroup.Shortcuts: dialog = new ShortcutsDialog(Reset); break;
             default:
@@ -153,8 +153,8 @@ public sealed partial class SettingsView : UserControl, IHubPage
     });
 
     /// <summary>
-    /// Opens the settings of the visualiser, of now playing or of the playback controls on their own, without a settings
-    /// page behind them.
+    /// Opens the settings of the visualiser, of now playing, of the playback controls or of the sidebar on their own,
+    /// without a settings page behind them.
     /// </summary>
     internal static Task OpenAloneAsync(SettingsGroup group, XamlRoot root, PlayerViewModel player) => ErrorDialog.Guard(root, async () =>
     {
@@ -164,7 +164,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         {
             SettingsGroup.Visualiser => new SettingsVisualiserGroup { ViewModel = player, Settings = settings },
             SettingsGroup.NowPlaying => new SettingsNowPlayingGroup { ViewModel = player, Preferences = store },
-            SettingsGroup.Controls => null,
+            SettingsGroup.Controls or SettingsGroup.Sidebar => null,
             _ => throw new ArgumentOutOfRangeException(nameof(group), group, null),
         };
         void Sync() => (part as ISettingsPart)?.SyncFromState();
@@ -175,7 +175,8 @@ public sealed partial class SettingsView : UserControl, IHubPage
         }
         Sync();
         ContentDialog dialog;
-        if (part is null) dialog = new CustomiseControlsDialog(player, Reset);
+        if (group == SettingsGroup.Sidebar) dialog = new CustomiseSidebarDialog(Reset);
+        else if (part is null) dialog = new CustomiseControlsDialog(player, Reset);
         else
         {
             var place = SettingsGroupPlace.All.First(place => place.Group == group);
@@ -237,7 +238,6 @@ public sealed partial class SettingsView : UserControl, IHubPage
         (SettingsTokenView.ContainerFromItem(SettingsTokenView.SelectedItem) as UIElement)?.StartBringIntoView();
 
     // Opens the Library segment with the library locations expander expanded, so folders can be added there.
-    public void ShowLibraryLocations() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandLibraryLocations());
 
     // Opens the Library segment with the CD ripping options expander expanded.
     public void ShowCdRippingOptions() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandCdRipping());

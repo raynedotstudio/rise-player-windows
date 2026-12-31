@@ -416,6 +416,17 @@ static SPECS: &[(&str, Spec)] = &[
     ("Hub.LastPage", Spec::Text("home")),
     ("Hub.Pane", choice("Auto", &["Auto", "Icons"])),
     ("Hub.PlaylistsInPane", Spec::Bool(true)),
+    ("Hub.ColourfulIcons", Spec::Bool(false)),
+    // The icon beside the title of a page.
+    (
+        "Hub.TitleIcon",
+        choice("None", &["None", "Regular", "Colourful"]),
+    ),
+    // Automatic is once the page is scrolled down.
+    (
+        "Hub.ButtonsBesideTitle",
+        choice("Automatic", &["Automatic", "Never", "Always"]),
+    ),
     ("Hub.DoubleClickPlays", Spec::Bool(false)),
     // How each page is sorted and shown, as JSON.
     ("Hub.Views", Spec::Layout),

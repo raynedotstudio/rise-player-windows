@@ -679,6 +679,26 @@ fn a_song_without_a_cover_gets_one() {
     );
 }
 
+#[test]
+fn a_queued_song_is_named_when_the_sign_in_does_not_say() {
+    let stage = Stage::with_soloist();
+    stage.reply("getTrack", 401, "");
+    let page = json!({ "props": { "pageProps": { "state": { "data": { "entity": {
+        "type": "track", "id": "3", "name": "Third", "artists": [{ "name": "Singer" }], "duration": LENGTH,
+        "visualIdentity": { "image": [{ "url": "https://i.scdn.co/image/y", "maxWidth": 640 }] } } } } } } });
+    stage.reply(
+        "/embed/track/",
+        200,
+        format!(r#"<script id="__NEXT_DATA__" type="application/json">{page}</script>"#),
+    );
+    let named = run!(stage, |client| client.spotify_details(THREE)).expect("a name");
+    assert_eq!((&*named.title, &*named.artist), ("Third", "Singer"));
+    assert_eq!(
+        named.artwork_url.as_deref(),
+        Some("https://i.scdn.co/image/y")
+    );
+}
+
 /// Another release of the first song.
 const OTHER: &str = "spotify:track:0000000000000000000009";
 

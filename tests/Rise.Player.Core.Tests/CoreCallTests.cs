@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rise.Library.Native;
 
@@ -25,6 +28,44 @@ public sealed class CoreCallTests
     {
         var error = Assert.ThrowsExactly<RiseCoreException>(() => RiseCall.Invoke("no.such", null, "", CoreJson.Default.String));
         Assert.AreEqual(RiseStatus.InvalidArgument, error.Status);
+    }
+
+    // Extensions are updated apart from the player, so what an installed one asks for has to stay.
+    [TestMethod]
+    public void AnOlderVisualiser_StillGetsTheColoursOfACover()
+    {
+        using var args = JsonDocument.Parse("""{"pixels":[0,0,200,255,0,0,200,255],"width":2,"height":1}""");
+        var colours = RiseCall.Invoke("extensions.call", CoreCall.With("method", "visualiser.picturePalette").Add("args", args.RootElement, CoreJson.Default.JsonElement),
+            [], CoreJson.Default.JsonElement);
+        Assert.AreEqual(0xC80000, colours[0].GetInt32());
+    }
+
+    // One that is left out compiles, and fails only once the core gives it.
+    [TestMethod]
+    public void EveryEnumThatCrosses_CrossesByName()
+    {
+        var contexts = new[] { typeof(CoreJson).Assembly, typeof(RiseCall).Assembly }.SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type.IsSubclassOf(typeof(JsonSerializerContext)));
+        var missing = new List<string>();
+        foreach (var context in contexts)
+        {
+            var options = ((JsonSerializerContext)context.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!).Options;
+            var seen = new HashSet<Type>();
+            var next = new Queue<Type>(context.GetCustomAttributesData().Where(data => data.AttributeType == typeof(JsonSerializableAttribute))
+                .Select(data => (Type)data.ConstructorArguments[0].Value!));
+            while (next.TryDequeue(out var type))
+            {
+                if (!seen.Add(type)) continue;
+                if (type.IsEnum && !options.Converters.Any(converter => converter.CanConvert(type))
+                    && type.GetCustomAttribute<JsonConverterAttribute>() is null) missing.Add($"{context.Name}: {type.Name}");
+                if (type.HasElementType) next.Enqueue(type.GetElementType()!);
+                foreach (var part in type.GetGenericArguments()) next.Enqueue(part);
+                if (type.Namespace?.StartsWith("Rise", StringComparison.Ordinal) != true) continue;
+                foreach (var property in type.GetProperties().Where(property => property.GetCustomAttribute<JsonIgnoreAttribute>() is null))
+                    next.Enqueue(property.PropertyType);
+            }
+        }
+        Assert.AreEqual("", string.Join(", ", missing));
     }
 
     [TestMethod]

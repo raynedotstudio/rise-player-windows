@@ -54,21 +54,13 @@
                 </NavigationView.Resources>
 
                 <NavigationView.FooterMenuItems>
-                    <NavigationViewItem x:Uid="ContentHub_Open" Tag="open" SelectsOnInvoked="False">
-                        <NavigationViewItem.Icon>
-                            <FontIcon Glyph="&#xE8E5;" />
-                        </NavigationViewItem.Icon>
+                    <NavigationViewItem x:Name="ProfileItem" x:Uid="ContentHub_Profile" Tag="profile" SelectsOnInvoked="False">
+                        <NavigationViewItem.Resources>
+                            <!-- Room for a face. The icon shown without one has a margin that keeps it the size of the others. -->
+                            <x:Double x:Key="NavigationViewItemOnLeftIconBoxHeight">24</x:Double>
+                        </NavigationViewItem.Resources>
                     </NavigationViewItem>
-                    <NavigationViewItem x:Uid="ContentHub_AddFolders" Tag="addFolders" SelectsOnInvoked="False">
-                        <NavigationViewItem.Icon>
-                            <FontIcon Glyph="&#xE8B7;" />
-                        </NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Uid="ContentHub_Settings" Tag="settings">
-                        <NavigationViewItem.Icon>
-                            <FontIcon Glyph="&#xE713;" />
-                        </NavigationViewItem.Icon>
-                    </NavigationViewItem>
+                    <NavigationViewItem x:Name="SettingsItem" x:Uid="ContentHub_Settings" Tag="settings" />
                 </NavigationView.FooterMenuItems>
                 <Grid x:Name="HubArea">
                     <Grid.ColumnDefinitions>
@@ -109,10 +101,17 @@
                         <!-- What has scrolled up under the title and buttons. First, so that it is behind them. -->
                         <Border x:Name="ScrolledAway" IsHitTestVisible="False" />
 
-                        <TextBlock
+                        <Grid x:Name="HubHeader" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="HubTitleIcon" VerticalAlignment="Top" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock
     x:Name="HubTitle"
-    IsHitTestVisible="False"
+    Grid.Column="1"
     VerticalAlignment="Top"
+    SizeChanged="OnHubTitleSizeChanged"
     FontFamily="{ThemeResource ContentControlThemeFontFamily}"
     FontSize="{StaticResource HubTitleFontSize}"
     FontWeight="SemiBold"
@@ -120,13 +119,11 @@
     HorizontalAlignment="Stretch"
     OpticalMarginAlignment="TrimSideBearings"
     AutomationProperties.HeadingLevel="Level1" />
+                        </Grid>
                         <Grid x:Name="HubPagesContainer">
 
                             <Grid x:Name="HomeContent" Visibility="Visible" ctAnimations:Implicit.ShowAnimations="{StaticResource HubFadeInAnimation}" ctAnimations:Implicit.HideAnimations="{StaticResource HubFadeOutAnimation}">
                                 <ContentControl x:Name="HomeHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                                <StackPanel x:Name="ComingSoonContent" Margin="0,60,0,0" Spacing="8" Visibility="Collapsed">
-                                    <TextBlock x:Uid="ContentHub_ComingSoon" TextWrapping="Wrap" Opacity="0.7" />
-                                </StackPanel>
                             </Grid>
                             <ContentControl
         x:Name="HubFrame"

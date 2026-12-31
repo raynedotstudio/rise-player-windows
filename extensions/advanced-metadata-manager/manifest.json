@@ -1,7 +1,7 @@
 {
   "id": "risems-ex-amm",
   "name": "Rise Metadata Manager",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "apiVersion": 4,
   "entry": "risems-ex-amm.dll",
   "glyph": "F0E3"

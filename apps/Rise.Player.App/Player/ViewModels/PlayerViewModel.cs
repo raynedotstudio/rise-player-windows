@@ -421,6 +421,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAnyDisc))]
     public partial bool HasDvd { get; set; }
+    [ObservableProperty]
+    public partial bool HasBluRay { get; set; }
     public bool HasAnyDisc => HasAudioCd || HasDvd;
     private bool scanningDiscs;
 
@@ -436,6 +438,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             {
                 if (disposed) return;
                 HasAudioCd = discs.AudioCd is not null;
+                HasBluRay = discs.IsBluRay;
                 HasDvd = discs.Video is not null;
                 insertedVideoDisc = discs.Video;
             });

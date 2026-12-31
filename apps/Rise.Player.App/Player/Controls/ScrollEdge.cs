@@ -44,6 +44,10 @@ internal sealed class ScrollEdge
     private static readonly string[] KnownLists = ["ZoomedInList", "ItemList", "QueueList", "ControlList", "ActionList"];
     private static readonly string[] KnownScrollers = ["SettingsScroll", "StepScroll", "MenuItemsScrollViewer", "ResultsHost"];
     private const float Overlap = 1;
+    // The most that a page moves down from its place.
+    private const float MostMoved = 96;
+    // How far down a page is once all of it shows.
+    private const int ShownFrom = 4;
     // As far as it goes in a panel, whose tabs are see-through and right above the list.
     private const float PanelFade = 36;
     // Longer than a page takes to slide in, which moves it away from its place.
@@ -76,20 +80,23 @@ internal sealed class ScrollEdge
     private ContainerVisual? picture;
     private CompositionVisualSurface? surface;
     private readonly System.Collections.Generic.List<CompositionSurfaceBrush> drawn = [];
+    private readonly CompositionPropertySet? moving;
     private bool isShown;
     private readonly DispatcherQueueTimer settled;
     private readonly DispatcherQueueTimer resting;
 
     /// <param name="behindPages">What this is drawn on. It lies behind the content, and ends where the content should.</param>
-    internal ScrollEdge(FrameworkElement behindPages, ScrollEdgePlace place = ScrollEdgePlace.Window)
+    /// <param name="moving">Has as Y how far below its place a page is drawn while it moves, which this then goes along with.</param>
+    internal ScrollEdge(FrameworkElement behindPages, ScrollEdgePlace place = ScrollEdgePlace.Window, CompositionPropertySet? moving = null)
     {
+        this.moving = moving;
         this.behindPages = behindPages;
         this.place = place;
         behindPages.SizeChanged += (_, _) => PlaceNowAndSettled();
         settled = behindPages.DispatcherQueue.CreateTimer();
         settled.Interval = PageSlide;
         settled.IsRepeating = false;
-        settled.Tick += (_, _) => Place();
+        settled.Tick += (_, _) => Place(isSettled: true);
         resting = behindPages.DispatcherQueue.CreateTimer();
         resting.Interval = PageSlide;
         resting.IsRepeating = false;
@@ -154,7 +161,7 @@ internal sealed class ScrollEdge
         view.ScrollTo(0, at, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
     }
 
-    private static Control? ScrollerOf(DependencyObject page)
+    internal static Control? ScrollerOf(DependencyObject page)
     {
         // A dialog gives its scroller itself, and what follows only looks inside.
         if (page is ScrollViewer or ScrollView) return (Control)page;
@@ -184,7 +191,7 @@ internal sealed class ScrollEdge
 
     private void Update()
     {
-        var show = Scrolled > 0 && zoom is not { IsZoomedInViewActive: false };
+        var show = (IsReady || Scrolled > 0) && zoom is not { IsZoomedInViewActive: false };
         if (picture is not null && show && content is Panel)
         {
             picture.IsVisible = true;
@@ -202,7 +209,12 @@ internal sealed class ScrollEdge
                 return;
             }
         }
-        if (picture is null) return;
+        if (picture is null)
+        {
+            // The list may not have had its content yet.
+            isShown = false;
+            return;
+        }
         Place();
         if (show) settled.Start();
         if (show && content is Panel) resting.Start();
@@ -213,7 +225,7 @@ internal sealed class ScrollEdge
     // With nothing left to see here, that is for nothing.
     private void HideWhenEmpty()
     {
-        if (!isShown || picture is null || content is not Panel panel) return;
+        if (!isShown || IsReady || picture is null || content is not Panel panel) return;
         var (top, bottom) = (Scrolled - picture.Size.Y, Scrolled);
         foreach (var child in panel.Children)
         {
@@ -227,6 +239,13 @@ internal sealed class ScrollEdge
     private static bool IsSeen(UIElement element) => element.Opacity > 0 && element is not Border { Child: null or { Opacity: 0 } };
 
     private bool FillsWindow => page is HubArtistDetailsPage or CollectionDetailsPage or HubConcertPage;
+
+    // On most pages it is there before they are scrolled, as making it takes a few frames, in which there would be nothing
+    // above the edge. On one that fills the window it would cut off what is at the top.
+    private bool IsReady => place == ScrollEdgePlace.Window && (!FillsWindow || Sticky is not null);
+
+    // On its page the edge goes down as the header comes to stay at the top.
+    private StickyHeader? Sticky => (page as IHasStickyHeader)?.Sticky;
 
     private void Make()
     {
@@ -250,7 +269,7 @@ internal sealed class ScrollEdge
         {
             ScrollEdgePlace.Panel => InPanel,
             ScrollEdgePlace.Open => InOpen,
-            _ => FillsWindow ? UnderBar : AboveButtons,
+            _ => FillsWindow && Sticky is null ? UnderBar : AboveButtons,
         };
         for (var i = 0; i < Blurs.Length; i++)
         {
@@ -326,11 +345,14 @@ internal sealed class ScrollEdge
 
     // Where the scroller is on the host once the page has come to rest. A page slides in, and measured on its way it
     // would be off by as much as it still has to go.
-    private Point AtRest(FrameworkElement scroller, FrameworkElement host)
+    private Point AtRest(FrameworkElement scroller, FrameworkElement host, bool isSettled)
     {
         if (page is null || FillsWindow) return scroller.TransformToVisual(host).TransformPoint(default);
-        var at = scroller.TransformToVisual(page).TransformPoint(default);
-        for (UIElement? element = page; element is not null; element = VisualTreeHelper.GetParent(element) as UIElement)
+        // What is in the page is moved too, when its buttons go up beside the title. Just after such a change Windows can
+        // still give the old place of something for a transform, while the offsets of the layout are right at once.
+        UIElement from = !isSettled ? scroller : page is UserControl { Content: { } inner } ? inner : page;
+        var at = scroller.TransformToVisual(from).TransformPoint(default);
+        for (UIElement? element = from; element is not null; element = VisualTreeHelper.GetParent(element) as UIElement)
         {
             var parent = VisualTreeHelper.GetParent(element) as UIElement;
             at = new Point(at.X + element.ActualOffset.X, at.Y + element.ActualOffset.Y);
@@ -357,13 +379,13 @@ internal sealed class ScrollEdge
     }
 
     // Where the page ends, and how much there is above that.
-    private void Place()
+    private void Place(bool isSettled = false)
     {
         if (!isShown || picture is null || surface is null || scroller is null || host is null || !scroller.IsLoaded) return;
-        var at = AtRest(scroller, host);
+        var at = AtRest(scroller, host, isSettled);
         var padding = PaddingOf(scroller);
         var top = place == ScrollEdgePlace.Window ? (float)host.TransformToVisual(null).TransformPoint(default).Y : 0;
-        var inset = FillsWindow ? BarHeight : 0;
+        var inset = Sticky is not null ? (float)StickyHeader.EdgeAfter : FillsWindow ? BarHeight : 0;
         // A little lower than where a page ends, as the two may not meet on a whole pixel. The page is drawn over that.
         var edge = (float)at.Y + inset + (FillsWindow ? 0 : Overlap);
         // Up to the top of the window, or of the panel.
@@ -374,23 +396,55 @@ internal sealed class ScrollEdge
         picture.Offset = new Vector3((float)at.X, edge - height, 0);
         picture.Size = new Vector2((float)scroller.ActualWidth, height);
         picture.Clip ??= picture.Compositor.CreateInsetClip();
-        surface.SourceSize = new Vector2((float)scroller.ActualWidth, height + Below);
+        surface.SourceSize = new Vector2((float)scroller.ActualWidth, height + Below + (moving is null ? 0 : MostMoved));
         foreach (var child in picture.Children)
         {
             if (child is SpriteVisual { Brush: CompositionMaskBrush { Mask: CompositionLinearGradientBrush fade } }) fade.EndPoint = new Vector2(0, height);
+        }
+        // Its top stays at that of the window, and its end goes along with the page.
+        var moves = Sticky?.Edge ?? (FillsWindow ? null : moving);
+        // There the page moves with its edge. Under a header only the edge does.
+        var isPageMoved = moves is not null && !FillsWindow;
+        if (moves is not null)
+        {
+            var reach = picture.Compositor.CreateExpressionAnimation("Max(0, height + moving.Y)");
+            reach.SetScalarParameter("height", height);
+            reach.SetReferenceParameter("moving", moves);
+            picture.StartAnimation("Size.Y", reach);
+            foreach (var child in picture.Children)
+            {
+                if (child is SpriteVisual { Brush: CompositionMaskBrush { Mask: CompositionLinearGradientBrush fade } }) fade.StartAnimation("EndPoint.Y", reach);
+            }
         }
 
         var (scroll, scrolled) = scroller is ScrollView view
             ? (view.ScrollPresenter.ExpressionAnimationSources, "scroll.Position.Y")
             : (ElementCompositionPreview.GetScrollViewerManipulationPropertySet((ScrollViewer)scroller), "-scroll.Translation.Y");
-        var follow = surface.Compositor.CreateExpressionAnimation($"Vector2(0, above + ({scrolled}))");
+        var follow = surface.Compositor.CreateExpressionAnimation(
+            $"Vector2(0, above + ({scrolled}){(isPageMoved ? " - moving.Y" : "")})");
+        if (isPageMoved) follow.SetReferenceParameter("moving", moves);
         foreach (var brush in drawn) brush.Offset = new Vector2((float)padding.X, 0);
         follow.SetScalarParameter("above", edge - (float)(at.Y + padding.Y) - height);
         follow.SetReferenceParameter("scroll", scroll);
         surface.StartAnimation(nameof(surface.SourceOffset), follow);
+        if (IsReady)
+        {
+            // At the top there is only what the blur spreads up from below the edge.
+            var appear = surface.Compositor.CreateExpressionAnimation($"Clamp(({scrolled}) / {ShownFrom}, 0, 1)");
+            appear.SetReferenceParameter("scroll", scroll);
+            picture.StartAnimation(nameof(picture.Opacity), appear);
+        }
 
         // The page itself is not drawn where this is.
-        if (inset > 0) ElementCompositionPreview.GetElementVisual(scroller).Clip = surface.Compositor.CreateInsetClip(0, inset, 0, 0);
+        if (inset <= 0) return;
+        var clip = surface.Compositor.CreateInsetClip(0, inset, 0, 0);
+        ElementCompositionPreview.GetElementVisual(scroller).Clip = clip;
+        if (moves is null) return;
+        var cut = surface.Compositor.CreateExpressionAnimation($"(inset + moving.Y) * Clamp(({scrolled}) / {ShownFrom}, 0, 1)");
+        cut.SetScalarParameter("inset", inset);
+        cut.SetReferenceParameter("moving", moves);
+        cut.SetReferenceParameter("scroll", scroll);
+        clip.StartAnimation(nameof(clip.TopInset), cut);
     }
 
     private void Leave()

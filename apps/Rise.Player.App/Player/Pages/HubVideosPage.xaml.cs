@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.Library;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 
@@ -59,7 +60,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPag
 
     private MenuFlyout BuildViewMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Thumbnail"), showThumbnail, value => HubViews.Set("Videos.Thumbnail", showThumbnail = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Videos.Title", showTitle = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Duration"), showDuration, value => HubViews.Set("Videos.Duration", showDuration = value), ApplyAllCards));

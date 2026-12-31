@@ -33,6 +33,7 @@ public sealed partial class SettingsAboutPage : UserControl
         new("MusicBrainz", null, "https://musicbrainz.org"),
         new("Cover Art Archive", null, "https://coverartarchive.org"),
         new("libimobiledevice", "LGPL-2.1", "https://libimobiledevice.org"),
+        new("Fluent UI System Icons", "MIT", "https://github.com/microsoft/fluentui-system-icons"),
         new("Windows App SDK", "MIT", "https://github.com/microsoft/WindowsAppSDK"),
         new("Windows Community Toolkit", "MIT", "https://github.com/CommunityToolkit/Windows"),
     };

@@ -2,6 +2,32 @@ GeneralUser GS
 
 Native\GeneralUser-GS.flac is GeneralUser GS v2.0.3 by S. Christian Collins, unchanged but for its samples being stored as FLAC, which loses nothing. Its license is in GeneralUser-GS-LICENSE.txt. See http://www.schristiancollins.com
 
+Fluent UI System Icons
+
+The file icons in Assets\App\FileIcons, and the colour icons in Assets\App\Sidebar, are made from the shapes of Fluent UI System Icons, coloured by Rise but for home.svg, library.svg, settings.svg and favourites.svg, which keep their own colours, and so is the compass in Assets\App\RiseIcons.ttf. See https://github.com/microsoft/fluentui-system-icons
+
+MIT License
+
+Copyright (c) 2020 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 libmpv runtime provenance
 
 Source: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210

@@ -16,7 +16,9 @@ use crate::streaming::matching::album_match_key;
 use crate::streaming::model::{Item, Origin, PlaylistDetails, Provider, Track};
 use crate::streaming::node::{read_or_default, Node};
 use crate::streaming::spotify::account::{self, Plan};
-use crate::streaming::spotify::{canvas, catalog, id_of, is_id, scripts, search, TRACK_PREFIX};
+use crate::streaming::spotify::{
+    canvas, catalog, id_of, is_id, scripts, search, web_page_of, TRACK_PREFIX,
+};
 use crate::tasks::{at_once, both, lock, Shared};
 use crate::text::{case_key, encode_component, filled, is_blank, owned};
 
@@ -456,6 +458,17 @@ impl Client {
             .into_iter()
             .map(Track::from)
             .collect()
+    }
+
+    /// What a song or episode is called and its cover, for which nobody has to be signed in.
+    pub(super) async fn public_song(&self, uri: &str) -> Option<Track> {
+        if let Some(id) = id_of(uri, TRACK_PREFIX) {
+            let songs = self.embedded_songs(SpotifyLinkKind::Track, id).await;
+            if let Some(song) = songs.into_iter().find(|song| song.artwork_url.is_some()) {
+                return Some(song);
+            }
+        }
+        self.embedded_title(&web_page_of(uri)?).await
     }
 
     /// At least a title and cover, for a track whose page has no songs to read.

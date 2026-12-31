@@ -132,7 +132,7 @@ public sealed class LibraryHubController
     {
         sortLabels = fields.ToDictionary(f => f.Field, f => f.Label);
         sortItems.Clear();
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
         var fieldGroup = $"SortField_{kind}";
         foreach (var (label, field) in fields)
         {
@@ -153,7 +153,7 @@ public sealed class LibraryHubController
 
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(BuildGroupMenu(fields));
-        flyout.Opening += (_, _) => SyncSortMenu();
+        flyout.Preparing += SyncSortMenu;
         return flyout;
     }
 
@@ -210,7 +210,7 @@ public sealed class LibraryHubController
     }
 
     // Adds Small / Medium / Large radio options to a View menu and keeps them in sync with the current size.
-    public static void AddCardSizeOptions(MenuFlyout flyout, Func<LibraryCardSize> getSize, Action<LibraryCardSize> setSize)
+    public static void AddCardSizeOptions(PageMenu flyout, Func<LibraryCardSize> getSize, Action<LibraryCardSize> setSize)
     {
         flyout.Items.Add(new MenuFlyoutSeparator());
         var items = new List<(LibraryCardSize Size, RadioMenuFlyoutItem Item)>();
@@ -231,7 +231,7 @@ public sealed class LibraryHubController
             flyout.Items.Add(item);
             items.Add((size, item));
         }
-        flyout.Opening += (_, _) =>
+        flyout.Preparing += () =>
         {
             var current = getSize();
             foreach (var pair in items) pair.Item.IsChecked = pair.Size == current;

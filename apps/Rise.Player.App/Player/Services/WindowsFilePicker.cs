@@ -68,7 +68,21 @@ internal sealed class UiDispatcher(DispatcherQueue queue) : IUiDispatcher
 {
     public void Enqueue(Action action)
     {
-        if (!queue.TryEnqueue(() => action()))
+        if (!queue.TryEnqueue(() => Run(action)))
             System.Diagnostics.Debug.WriteLine("The player window closed before a playback notification could be displayed.");
+    }
+
+    // What is thrown here ends the app without App.UnhandledException being told, so this is the only word of why.
+    private static void Run(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append(App.CrashLogFile, $"{ex}\n");
+            throw;
+        }
     }
 }

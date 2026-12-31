@@ -23,7 +23,7 @@ namespace Rise.App.Player;
 
 // Artist page reached by clicking an artist in the hub. Shows a hero with Play/Shuffle and that artist's albums and
 // songs in the library. While the libraries are fused it shows everything the streaming service has as well (Catalog).
-public sealed partial class HubArtistDetailsPage : UserControl
+public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.Controls.IHasStickyHeader
 {
     // The hero image moves at a fraction of the scroll speed to give a parallax effect.
     private const double ParallaxFactor = 0.8;
@@ -103,6 +103,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
         if (PlayerSettingsStore.Instance.StreamingEnabled) Catalog.Prefetch();
         heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
         ArtistName.Text = artistName;
+        StickyBar.Attach(Hero, ArtistNameView, ArtistName, CommandBar, cover: null, ArtistLogo, StatsText);
+        StickyBar.Follow(PageScroll);
         HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
         ShowLibrary(libraryItems);
         ContentSwitch.SelectionChanged += OnContentSwitchChanged;
@@ -118,6 +120,8 @@ public sealed partial class HubArtistDetailsPage : UserControl
         Unloaded += OnUnloaded;
         Hero.SizeChanged += (_, e) => HeroMedia.Height = Math.Max(HeroHeight, e.NewSize.Height) * 2.5;
     }
+
+    Rise.App.Player.Controls.StickyHeader Rise.App.Player.Controls.IHasStickyHeader.Sticky => StickyBar;
 
     // Songs were edited, added or removed, perhaps while another page was open.
     private void OnIndexChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>

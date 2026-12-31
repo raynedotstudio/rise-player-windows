@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rise_core::colour::{self, Colour};
 use rise_core::convert;
 use rise_core::extensions::services;
+use rise_core::imaging::BgraImage;
 use rise_core::library::hub::main_genre;
 use rise_core::library::service::new_folders;
 use rise_core::library::{groups, HubKind};
@@ -550,10 +551,26 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "settings.formatSidebar" => json_buffer(&sidebar::format(&a.get::<Vec<_>>("layout")?)),
         "settings.editSidebar" => json_buffer(&sidebar::edit(
             a.get("stored")?,
-            a.text("section")?,
-            a.text("item")?,
+            a.text("id")?,
             a.get("edit")?,
         )),
+        "settings.placeInSidebar" => json_buffer(&sidebar::place(
+            a.get("stored")?,
+            a.text("id")?,
+            a.text("group")?,
+            a.get::<Option<String>>("before")?.as_deref(),
+        )),
+        "settings.addSidebarGroup" => {
+            json_buffer(&sidebar::add_group(a.get("stored")?, a.text("name")?))
+        }
+        "settings.renameSidebarGroup" => json_buffer(&sidebar::rename_group(
+            a.get("stored")?,
+            a.text("id")?,
+            a.text("name")?,
+        )),
+        "settings.removeSidebarGroup" => {
+            json_buffer(&sidebar::remove_group(a.get("stored")?, a.text("id")?))
+        }
         // The playback controls, as `{left, center, right, overflow, text}`. `text` is what is stored.
         "settings.parseTransportLayout" => transport(&TransportLayout::parse(a.text("text")?)),
         "settings.placeTransportControl" => {
@@ -774,6 +791,12 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "visualiser.textPalette" => {
             let colours: Vec<String> = a.get("colours")?;
             json_buffer(&visualiser::palette::of_text(&colours))
+        }
+        // For the visualiser extension up to 0.4.0, which shrinks the cover itself.
+        "visualiser.picturePalette" => {
+            let pixels: Vec<u8> = a.get("pixels")?;
+            let picture = BgraImage::new(&pixels, a.get("width")?, a.get("height")?);
+            json_buffer(&picture.map(|p| visualiser::palette::of_picture(&p)))
         }
         // The `cover` is the file, as base64.
         "visualiser.coverPalette" => {

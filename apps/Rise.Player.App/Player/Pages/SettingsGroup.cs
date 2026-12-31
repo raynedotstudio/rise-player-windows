@@ -15,7 +15,6 @@ public enum SettingsGroup
     Notifications,
     Colours,
     LibraryLook,
-    Sidebar,
     NowPlaying,
     Visualiser,
     PopOut,
@@ -25,6 +24,7 @@ public enum SettingsGroup
     Storage,
     // These have dialogs that were made for them.
     Controls,
+    Sidebar,
     Subtitles,
     Shortcuts,
 }
@@ -41,7 +41,6 @@ internal sealed record SettingsGroupPlace(SettingsGroup Group, SettingsPage Page
         new(SettingsGroup.Notifications, SettingsPage.General, "\uEA8F"),
         new(SettingsGroup.Colours, SettingsPage.Appearance, "\uE8B9"),
         new(SettingsGroup.LibraryLook, SettingsPage.Library, "\uE8FD"),
-        new(SettingsGroup.Sidebar, SettingsPage.Appearance, "\uE8A0"),
         new(SettingsGroup.NowPlaying, SettingsPage.Player, "\uEC4F"),
         new(SettingsGroup.Visualiser, SettingsPage.Player, "\uEDA8"),
         new(SettingsGroup.PopOut, SettingsPage.Player, "\uEE49"),

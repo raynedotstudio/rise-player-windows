@@ -127,6 +127,8 @@ pub struct Inserted {
     pub audio_cd: Option<String>,
     /// The address of the DVD or Blu-ray in a drive.
     pub video: Option<String>,
+    /// That disc is a Blu-ray.
+    pub is_blu_ray: bool,
     /// There is a drive to put one in.
     pub has_drive: bool,
 }
@@ -141,9 +143,11 @@ fn playable(drives: &[OpticalDrive]) -> Inserted {
         .iter()
         .filter(|it| it.disc == Some(DiscKind::AudioCd));
     let is_video = |it: &&OpticalDrive| matches!(it.disc, Some(DiscKind::Dvd | DiscKind::BluRay));
+    let video = drives.iter().find(is_video);
     Inserted {
         audio_cd: audio.next().map(|drive| drive.name.clone()),
-        video: drives.iter().find(is_video).and_then(OpticalDrive::address),
+        video: video.and_then(OpticalDrive::address),
+        is_blu_ray: video.is_some_and(|drive| drive.disc == Some(DiscKind::BluRay)),
         has_drive: !drives.is_empty(),
     }
 }
@@ -473,7 +477,8 @@ mod tests {
         let found = playable(&drives);
         assert_eq!(found.audio_cd.as_deref(), Some("F:"));
         assert_eq!(found.video.as_deref(), Some("bd://?device=E:"));
-        assert!(found.has_drive);
+        assert!(found.has_drive && found.is_blu_ray);
+        assert!(!playable(&[drive("D:", Some(DiscKind::Dvd))]).is_blu_ray);
         assert!(playable(&drives[..1]).has_drive);
     }
 

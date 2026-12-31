@@ -26,7 +26,7 @@ namespace Rise.App.Player;
 /// <item>A playlist shows its description, a grid of its items' covers behind the hero, and each item's own cover.</item>
 /// </list>
 /// </summary>
-public sealed partial class CollectionDetailsPage : UserControl
+public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player.Controls.IHasStickyHeader
 {
     private const double ParallaxFactor = 0.8;
     private const double HeroHeight = 240;
@@ -65,6 +65,8 @@ public sealed partial class CollectionDetailsPage : UserControl
         ItemList.ItemTemplate = (DataTemplate)Resources[isPlaylist ? "PlaylistSongRowTemplate" : "AlbumSongRowTemplate"];
         ArtistButton.Visibility = isPlaylist ? Visibility.Collapsed : Visibility.Visible;
 
+        StickyBar.Attach(Hero, TitleView, TitleText, CommandBar, AlbumArtFrame, ArtistButton, DescriptionText, StatsText, RipStatusPanel);
+
         ApplyDefaultTextColor();
         HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
         Loaded += OnLoaded;
@@ -90,6 +92,8 @@ public sealed partial class CollectionDetailsPage : UserControl
 
     /// <summary>The album shown, for the cover animation back to the page it was opened from; null for a playlist.</summary>
     internal LibraryHubEntry? Album { get; private set; }
+
+    Rise.App.Player.Controls.StickyHeader Rise.App.Player.Controls.IHasStickyHeader.Sticky => StickyBar;
 
     internal UIElement AlbumArtElement => AlbumArtFrame;
 
@@ -410,6 +414,7 @@ public sealed partial class CollectionDetailsPage : UserControl
         if (pageScroll is not null || VisualTreeHelpers.FindDescendant<ScrollViewer>(ItemList) is not { } scroll) return;
         pageScroll = scroll;
         scroll.ViewChanged += OnPageScrollChanged;
+        StickyBar.Follow(scroll);
     }
 
     // Pauses the header video while the hero is off screen, so decoding does not compete with scrolling.

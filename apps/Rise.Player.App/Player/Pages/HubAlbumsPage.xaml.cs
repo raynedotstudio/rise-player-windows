@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.Library;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 
@@ -77,7 +78,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
 
     private MenuFlyout BuildViewMenu()
     {
-        var flyout = new MenuFlyout();
+        var flyout = new PageMenu();
 
         var art = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Albums.Art", showArt = value), ApplyAllCards, () => showTitle);
         var title = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Albums.Title", showTitle = value), ApplyAllCards, () => showArt);

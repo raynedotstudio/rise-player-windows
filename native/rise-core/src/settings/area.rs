@@ -86,7 +86,12 @@ const GROUPS: [(Group, &[&str]); 14] = [
     ),
     (
         Group::Sidebar,
-        &["Hub.Pane", "Hub.PlaylistsInPane", "Player.SidebarLayout"],
+        &[
+            "Hub.Pane",
+            "Hub.PlaylistsInPane",
+            "Hub.ColourfulIcons",
+            "Player.SidebarLayout",
+        ],
     ),
     (
         Group::NowPlaying,
@@ -234,6 +239,8 @@ const PAGES: [(Page, &[&str], &[Group]); 7] = [
             "Player.AccentColour",
             "Hub.Material",
             "Hub.Acrylic.Opacity",
+            "Hub.TitleIcon",
+            "Hub.ButtonsBesideTitle",
             "App.Font",
             "Look.Animations",
         ],

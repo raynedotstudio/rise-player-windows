@@ -28,6 +28,7 @@ public sealed partial class PlayerViewModel
         }
         foreach (var item in QueueItems) item.IsCurrent = item.Index == queue.Index;
         RefreshQueueSections();
+        NameQueue();
     }
 
     private void RebuildQueueItems()
@@ -72,6 +73,7 @@ public sealed partial class PlayerViewModel
         queueTagsCts ??= new CancellationTokenSource();
         if (pendingTags.Count > 0) _ = LoadQueueTagsAsync(pendingTags, queueTagsCts.Token);
         _ = LoadQueueLengthsAsync(queueTagsCts.Token);
+        NameQueue();
     }
 
     // The library knows the lengths of streamed songs, which carry no tags to read them from.

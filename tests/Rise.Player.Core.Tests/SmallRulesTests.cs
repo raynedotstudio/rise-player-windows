@@ -18,6 +18,14 @@ public sealed class SmallRulesTests
     }
 
     [TestMethod]
+    public void EveryNoticeIsRead()
+    {
+        var kinds = WindowRules.Notices(new(HasError: false, HasStatus: true, NeedsRestart: true, CanResume: true, IsReading: true, Seconds: 5))
+            .Concat(WindowRules.Notices(new(true, false, false, false, false, 5))).Select(notice => notice.Kind).ToArray();
+        CollectionAssert.AreEquivalent(System.Enum.GetValues<NoticeKind>(), kinds);
+    }
+
+    [TestMethod]
     public void TheDevicesOfAnExtensionAreRead()
     {
         using var list = JsonDocument.Parse("""[{"id":"1","name":"Phone","glyph":"p","iconPath":"a.png"},{"id":"2"}]""");

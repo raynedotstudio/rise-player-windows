@@ -3,6 +3,7 @@ using Rise.Library.Native;
 using CommunityToolkit.WinUI.Animations;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -53,7 +54,7 @@ public sealed partial class ContentHubView : UserControl
     private CancellationTokenSource? linkCts;
     private HubVideosPage? hubVideosPage;
     private HubPlaylistsPage? hubPlaylistsPage;
-    private List<SidebarSection> layout = new();
+    private List<SidebarEntry> layout = new();
     private SidebarDevice[] cachedSidebarDevices = [];
 
     internal Window? TitleBarWindow
@@ -96,6 +97,8 @@ public sealed partial class ContentHubView : UserControl
         layout = HubSidebarStore.LoadLayout();
         HubNav.OpenPaneLength = Math.Clamp(HubSidebarStore.LoadPaneWidth(DefaultPaneWidth), MinPaneWidth, MaxPaneWidth);
         HubNav.DisplayModeChanged += OnDisplayModeChanged;
+        HubNav.Expanding += (_, args) => KeepExpanded(args.ExpandingItemContainer, isExpanded: true);
+        HubNav.Collapsed += (_, args) => KeepExpanded(args.CollapsedItemContainer, isExpanded: false);
         HubNav.SizeChanged += OnHubNavSizeChanged;
         ApplyDisplayMode(HubNav.DisplayMode);
         HubSidebarStore.LayoutChanged += OnSidebarLayoutChanged;
@@ -107,8 +110,12 @@ public sealed partial class ContentHubView : UserControl
         SongRowControl.ArtistRequested += OnShowArtistRequested;
         SongRowControl.AlbumRequested += OnShowAlbumRequested;
         RebuildSidebar();
+        ShowFooter();
+        foreach (var item in HubNav.FooterMenuItems.OfType<NavigationViewItem>()) item.ContextFlyout = new MenuFlyout { Items = { CustomiseItem() } };
         playerViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        HubTitle.Text = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault()?.Content?.ToString() ?? string.Empty;
+        titleRow = new(HubHeader, () => MiddleOfTitle) { When = ButtonsAreBesideTitle };
+        var first = SidebarItems(HubNav.MenuItems).FirstOrDefault();
+        ShowTitle(first?.Content?.ToString(), first?.Tag as string ?? "home");
         ShowHome();
         ApplyLook();
         Look.Current.PropertyChanged += OnLookChanged;
@@ -194,6 +201,13 @@ public sealed partial class ContentHubView : UserControl
     {
         if (key == SettingKey.HubPane) ApplyPaneMode();
         else if (key == SettingKey.HubPlaylistsInPane) RebuildSidebar();
+        else if (key == SettingKey.HubColourfulIcons)
+        {
+            RebuildSidebar();
+            ShowFooter();
+        }
+        else if (key == SettingKey.HubTitleIcon) ShowTitleIcon();
+        else if (key == SettingKey.HubButtonsBesideTitle) titleRow.When = ButtonsAreBesideTitle;
     }
 
     private void OnFirstLoaded(object sender, RoutedEventArgs e)
@@ -203,6 +217,7 @@ public sealed partial class ContentHubView : UserControl
             SidebarGrabber.ShowOnHover(PaneSplitter, pane, SavePaneWidth);
         Loaded -= OnFirstLoaded;
         SetMediaBarVisible(ShouldShowMediaBar());
+        viewModel.Run(LoadProfileAsync);
     }
 
     private SettingsView CreateSettings() => new(playerViewModel, onThemeChanged, compactSidebar: false, showTitle: false);
@@ -288,6 +303,7 @@ public sealed partial class ContentHubView : UserControl
         SongRowControl.AlbumRequested -= OnShowAlbumRequested;
         Look.Current.PropertyChanged -= OnLookChanged;
         PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
+        profile?.Close();
         linkCts?.Cancel();
         linkCts?.Dispose();
         linkCts = null;
@@ -298,44 +314,6 @@ public sealed partial class ContentHubView : UserControl
         ExtensionHost.Services.Remove(PlayerEvents.ArtworkPageColourService);
         SavePaneWidth();
     }
-
-    private static string Glyph(string id) => id switch
-    {
-        "home" => "\uE80F",
-        "search" => "\uE721",
-        "network" => "\uE8CE",
-        "cd" => "\uF414",
-        "dvd" => Icons.Dvd,
-        "devices" => "\uE88E",
-        "explore" => "\uF6FA",
-        "songs" => "\uEC4F",
-        "albums" => "\uED3B",
-        "artists" => "\uE716",
-        "playlists" => "\uE93F",
-        "videos" => "\uE8B2",
-        _ => "\uE8B7",
-    };
-
-    // Media Player Fluent Icons hold these glyphs, so they need that icon font.
-    private static bool UsesMediaPlayerIcons(string id) => id is "cd" or "albums" or "playlists";
-
-    private static string SectionTitleKey(string sectionId) => sectionId switch
-    {
-        SidebarLayout.SectionMusic => "ContentHub_Music",
-        SidebarLayout.SectionVideos => "ContentHub_Videos",
-        _ => string.Empty,
-    };
-
-    private static string ItemTitle(string id) => Strings.Get(ItemKey(id) + ".Content");
-
-    private static string ItemKey(string id) => id switch
-    {
-        "videos" => "ContentHub_AllVideos",
-        "cd" => "ContentHub_AudioCd",
-        "dvd" => "ContentHub_Dvd",
-        "search" => "ContentHub_Search",
-        _ => "ContentHub_" + char.ToUpperInvariant(id[0]) + id[1..],
-    };
 
     private void OnSidebarLayoutChanged() => RebuildSidebar();
 
@@ -359,15 +337,6 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "devices.navigateBack":
                 DispatcherQueue.TryEnqueue(GoBack);
-                break;
-            case "devices.empty":
-            case "devices.nonEmpty":
-                var empty = eventName == "devices.empty";
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    devicesPageEmpty = empty;
-                    UpdateHubTitleVisibility();
-                });
                 break;
         }
     }
@@ -413,26 +382,25 @@ public sealed partial class ContentHubView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(IContentHubHost.HasAudioCd) or nameof(IContentHubHost.HasDvd))
+        if (e.PropertyName is nameof(IContentHubHost.HasAudioCd) or nameof(IContentHubHost.HasDvd) or nameof(IContentHubHost.HasBluRay))
             DispatcherQueue.TryEnqueue(RebuildSidebar);
     }
 
     // Set while the menu is rebuilt so the selection change it causes does not reload the current page.
     private bool rebuildingSidebar;
 
-    // Rebuilds the nav menu from the layout, in section order, skipping hidden sections and items.
     private string shownSidebar = string.Empty;
 
     // All that the items are made from.
     private string DescribeSidebar()
     {
         var text = new System.Text.StringBuilder();
-        text.Append(viewModel.HasAudioCd).Append(viewModel.HasDvd).Append(ExtensionRegistry.HasDevices)
+        text.Append(viewModel.HasAudioCd).Append(viewModel.HasDvd).Append(viewModel.HasBluRay).Append(SidebarIcons.AreColourful)
             .Append(PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane));
-        foreach (var section in layout)
+        foreach (var (entry, group) in SidebarLayout.All(layout))
         {
-            text.Append('\n').Append(section.Id).Append(section.Visible).Append(section.ShowHeader);
-            foreach (var item in section.Items) text.Append('|').Append(item.Id).Append(item.Visible);
+            text.Append('\n').Append(group).Append('|').Append(entry.Id).Append(entry.Visible);
+            if (entry.Group is { } own) text.Append(own.ShowHeader).Append(own.Collapsible).Append(own.Name);
         }
         foreach (var playlist in viewModel.SavedPlaylists)
             text.Append('\n').Append(playlist.FilePath).Append('|').Append(playlist.Name).Append(PlaylistStore.Instance.IsFavourites(playlist));
@@ -479,49 +447,102 @@ public sealed partial class ContentHubView : UserControl
         if (IsDevicePageShown) return;
 
         // The selected item was hidden, so move to the first visible item and show its page.
-        var fallback = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault();
+        var fallback = SidebarItems(HubNav.MenuItems).FirstOrDefault(item => item.SelectsOnInvoked);
         if (fallback != null) HubNav.SelectedItem = fallback;
     }
 
     private void BuildSidebarItems()
     {
         HubNav.MenuItems.Clear();
+        sidebarPlaylists.Clear();
+        sidebarDevices.Clear();
+        sidebarGroups.Clear();
+        AddEntries(HubNav.MenuItems, layout);
+    }
 
-        var first = true;
-        foreach (var section in layout)
+    // A group with nothing to show is left out, so the one for devices is only there while something is plugged in.
+    private void AddEntries(IList<object> to, List<SidebarEntry> entries)
+    {
+        var isAfterGroup = false;
+        foreach (var entry in entries.Where(entry => entry.Visible))
         {
-            if (!section.Visible) continue;
-            var visibleItems = section.Items.Where(i => i.Visible && (i.Id != "cd" || viewModel.HasAudioCd) && (i.Id != "dvd" || viewModel.HasDvd) && (i.Id != "devices" || ExtensionRegistry.HasDevices)).ToList();
-            if (visibleItems.Count == 0) continue;
-
-            if (section.Id == SidebarLayout.SectionGeneral)
+            if (entry.Group is { Collapsible: false } group)
             {
-                foreach (var item in visibleItems)
-                    HubNav.MenuItems.Add(CreateItem(section.Id, item.Id));
-                first = false;
+                var inside = new List<object>();
+                AddEntries(inside, group.Items);
+                if (inside.Count == 0) continue;
+                if (to.Count > 0) to.Add(new NavigationViewItemSeparator());
+                if (group.ShowHeader) to.Add(new NavigationViewItemHeader { Content = SidebarPage.TitleOf(entry) });
+                foreach (var item in inside) to.Add(item);
+                isAfterGroup = true;
                 continue;
             }
 
-            if (!first) HubNav.MenuItems.Add(new NavigationViewItemSeparator());
-            first = false;
-            if (section.ShowHeader)
-                HubNav.MenuItems.Add(new NavigationViewItemHeader { Content = Strings.Get(SectionTitleKey(section.Id) + ".Content") });
-            foreach (var item in visibleItems)
-                HubNav.MenuItems.Add(CreateItem(section.Id, item.Id));
+            List<NavigationViewItem> items = entry.Group is null ? ItemsFor(entry.Id) : CreateGroup(entry) is { } folding ? [folding] : [];
+            if (items.Count == 0) continue;
+            // Otherwise what follows a group would look like a part of it.
+            if (isAfterGroup) to.Add(new NavigationViewItemSeparator());
+            isAfterGroup = false;
+            foreach (var item in items) to.Add(item);
         }
     }
+
+    // What a page of the layout is in the sidebar just now. The devices are each an item of their own.
+    private List<NavigationViewItem> ItemsFor(string id) => id switch
+    {
+        "devices" => [.. cachedSidebarDevices.Select(CreateDevice)],
+        "cd" when !viewModel.HasAudioCd => [],
+        "dvd" when !viewModel.HasDvd => [],
+        _ => [CreateItem(id)],
+    };
 
     // Finds a top-level or playlist child item by its tag, so a selected playlist survives a sidebar rebuild.
     private NavigationViewItem? FindSidebarItem(string? tag)
     {
         if (tag is null) return null;
-        foreach (var top in HubNav.MenuItems.OfType<NavigationViewItem>())
+        return SidebarItems(HubNav.MenuItems).FirstOrDefault(item => (string?)item.Tag == tag);
+    }
+
+    // Every item with those inside it, but for the groups that fold away: those have no page.
+    private IEnumerable<NavigationViewItem> SidebarItems(IEnumerable<object> items)
+    {
+        foreach (var item in items.OfType<NavigationViewItem>())
         {
-            if ((string?)top.Tag == tag) return top;
-            var child = top.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n => (string?)n.Tag == tag);
-            if (child != null) return child;
+            if (!IsGroup(item)) yield return item;
+            foreach (var inner in SidebarItems(item.MenuItems)) yield return inner;
         }
-        return null;
+    }
+
+    // The groups that fold away, which have no page.
+    private readonly HashSet<NavigationViewItem> sidebarGroups = [];
+
+    private bool IsGroup(NavigationViewItem item) => sidebarGroups.Contains(item);
+
+    // Null while there is nothing in it to show.
+    private NavigationViewItem? CreateGroup(SidebarEntry entry)
+    {
+        var group = new NavigationViewItem
+        {
+            Content = SidebarPage.TitleOf(entry),
+            Tag = entry.Id,
+            Icon = SidebarIcons.Create(entry.Id),
+            SelectsOnInvoked = false,
+            ContextFlyout = BuildItemMenu(entry),
+        };
+        AddEntries(group.MenuItems, entry.Group!.Items);
+        if (group.MenuItems.Count == 0) return null;
+        group.IsExpanded = entry.Group.Expanded;
+        sidebarGroups.Add(group);
+        return group;
+    }
+
+    // A group opens as it was left. While the pane shows only icons its pages open beside it, which says nothing about that.
+    private void KeepExpanded(NavigationViewItemBase? container, bool isExpanded)
+    {
+        if (rebuildingSidebar || !HubNav.IsPaneOpen || container is not NavigationViewItem item || !IsGroup(item)) return;
+        if (SidebarLayout.Find(layout, (string)item.Tag)?.Group is not { } group || group.Expanded == isExpanded) return;
+        group.Expanded = isExpanded;
+        HubSidebarStore.SaveLayout(layout);
     }
 
     // Saved playlists appear as children of the Playlists item. Keyed by sidebar tag so selection can find them.
@@ -533,14 +554,13 @@ public sealed partial class ContentHubView : UserControl
 
     private void AddPlaylistChildren(NavigationViewItem playlistsItem)
     {
-        sidebarPlaylists.Clear();
         if (!PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane)) return;
         playlistsItem.MenuItems.Add(new NavigationViewItem
         {
             Content = Strings.Get("Playlists_NewTitle.Text"),
             Tag = AddPlaylistTag,
             SelectsOnInvoked = false,
-            Icon = new FontIcon { Glyph = "\uE710" },
+            Icon = SidebarIcons.Create(SidebarIcons.Add),
         });
 
         if (viewModel.SavedPlaylists.Count > 0)
@@ -554,7 +574,7 @@ public sealed partial class ContentHubView : UserControl
                 {
                     Content = playlist.Name,
                     Tag = tag,
-                    Icon = MenuIcons.Create(PlaylistStore.Instance.IsFavourites(playlist) ? Icons.Favourite : Icons.Playlist),
+                    Icon = SidebarIcons.Create(PlaylistStore.Instance.IsFavourites(playlist) ? SidebarIcons.Favourites : "playlists"),
                 });
             }
         }
@@ -562,52 +582,46 @@ public sealed partial class ContentHubView : UserControl
         playlistsItem.IsExpanded = true;
     }
 
-    private NavigationViewItem CreateItem(string sectionId, string itemId)
+    private NavigationViewItem CreateItem(string id)
     {
+        var entry = SidebarLayout.Find(layout, id)!;
         var item = new NavigationViewItem
         {
-            Content = ItemTitle(itemId),
-            Tag = itemId,
+            Content = id == "dvd" ? Strings.Get(viewModel.HasBluRay ? "ContentHub_BluRay.Content" : "ContentHub_Dvd.Content") : SidebarPage.TitleOf(entry),
+            Tag = id,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Icon = UsesMediaPlayerIcons(itemId)
-                ? new FontIcon { Glyph = Glyph(itemId), FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)Application.Current.Resources["MediaPlayerIcons"] }
-                : new FontIcon { Glyph = Glyph(itemId) },
-            ContextFlyout = BuildItemMenu(sectionId, itemId),
+            Icon = SidebarIcons.Create(id),
+            ContextFlyout = BuildItemMenu(entry),
             // A video disc opens in the player and has no page of its own.
-            SelectsOnInvoked = itemId != "dvd",
+            SelectsOnInvoked = id != "dvd",
         };
-        if (itemId == "playlists") AddPlaylistChildren(item);
-        else if (itemId == "devices") AddDeviceChildren(item);
+        if (id == "playlists") AddPlaylistChildren(item);
         return item;
     }
 
-    private void AddDeviceChildren(NavigationViewItem devicesItem)
+    private NavigationViewItem CreateDevice(SidebarDevice device)
     {
-        sidebarDevices.Clear();
-        foreach (var device in cachedSidebarDevices)
+        var tag = DeviceTagPrefix + device.Id;
+        sidebarDevices[tag] = device;
+
+        var row = CreateSidebarActionRow(
+            device.Name,
+            "\uF847",
+            Strings.Get("Devices_Eject"),
+            async () => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload)));
+
+        var icon = !string.IsNullOrWhiteSpace(device.IconPath) && System.IO.File.Exists(device.IconPath)
+            ? new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(device.IconPath)) }
+            : SidebarIcons.Create(SidebarIcons.Device, glyph: device.Glyph);
+
+        return new NavigationViewItem
         {
-            var tag = DeviceTagPrefix + device.Id;
-            sidebarDevices[tag] = device;
-
-            var row = CreateSidebarActionRow(
-                device.Name,
-                "\uF847",
-                Strings.Get("Devices_Eject"),
-                async () => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload)));
-
-            IconElement icon = !string.IsNullOrWhiteSpace(device.IconPath) && System.IO.File.Exists(device.IconPath)
-                ? new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(device.IconPath)) }
-                : new FontIcon { Glyph = device.Glyph };
-
-            devicesItem.MenuItems.Add(new NavigationViewItem
-            {
-                Content = row,
-                Tag = tag,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Icon = icon,
-            });
-        }
-        devicesItem.IsExpanded = devicesItem.MenuItems.Count > 0;
+            Content = row,
+            Tag = tag,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Icon = icon,
+            ContextFlyout = new MenuFlyout { Items = { CustomiseItem() } },
+        };
     }
 
     private static Grid CreateSidebarActionRow(string title, string glyph, string tooltip, Action onClick)
@@ -648,22 +662,32 @@ public sealed partial class ContentHubView : UserControl
         return row;
     }
 
-    private MenuFlyout BuildItemMenu(string sectionId, string itemId)
+    private MenuFlyout BuildItemMenu(SidebarEntry entry)
     {
-        var section = layout.First(s => s.Id == sectionId);
-        var index = section.Items.FindIndex(i => i.Id == itemId);
-        var last = section.Items.Count - 1;
+        var id = entry.Id;
+        var parent = SidebarLayout.GroupOf(layout, id);
+        var siblings = SidebarLayout.ItemsOf(layout, parent);
+        var index = siblings.IndexOf(entry);
+        var last = siblings.Count - 1;
 
         var flyout = new MenuFlyout();
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveTop.Text"), "\uE898", index > 0, () => EditSidebar(sectionId, itemId, SidebarEdit.Top)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveUp.Text"), "\uE70E", index > 0, () => EditSidebar(sectionId, itemId, SidebarEdit.Up)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveDown.Text"), "\uE70D", index < last, () => EditSidebar(sectionId, itemId, SidebarEdit.Down)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveBottom.Text"), "\uE896", index < last, () => EditSidebar(sectionId, itemId, SidebarEdit.Bottom)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveTop.Text"), "\uE898", index > 0, () => EditSidebar(id, SidebarEdit.Top)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveUp.Text"), "\uE70E", index > 0, () => EditSidebar(id, SidebarEdit.Up)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveDown.Text"), "\uE70D", index < last, () => EditSidebar(id, SidebarEdit.Down)));
+        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveBottom.Text"), "\uE896", index < last, () => EditSidebar(id, SidebarEdit.Bottom)));
         flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_Unpin.Text"), "\uE77A", true, () => EditSidebar(sectionId, itemId, SidebarEdit.HideItem)));
-        flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_RemoveSection.Text"), "\uF166", true, () => EditSidebar(sectionId, itemId, SidebarEdit.HideSection)));
+        // For a group that is all of it, and for a page the group it is in, if any.
+        if (entry.Group is null) flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_Unpin.Text"), "\uE77A", true, () => EditSidebar(id, SidebarEdit.Hide)));
+        var section = entry.Group is null ? parent : id;
+        if (section != SidebarLayout.Root)
+            flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_RemoveSection.Text"), "\uF166", true, () => EditSidebar(section, SidebarEdit.Hide)));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(CustomiseItem());
         return flyout;
     }
+
+    private MenuFlyoutItem CustomiseItem() => MenuIcons.Item(Strings.Get("SidebarMenu_Customise.Text"), Icons.Customise,
+        () => _ = SettingsView.OpenAloneAsync(SettingsGroup.Sidebar, XamlRoot, playerViewModel));
 
     private static MenuFlyoutItem MenuItem(string text, string glyph, bool enabled, Action onClick)
     {
@@ -678,11 +702,80 @@ public sealed partial class ContentHubView : UserControl
     }
 
     // Saving raises SidebarLayoutChanged, which rebuilds the menu.
-    private void EditSidebar(string sectionId, string itemId, SidebarEdit edit)
+    private void EditSidebar(string id, SidebarEdit edit)
     {
-        if (SidebarLayoutEditor.Apply(layout, sectionId, itemId, edit) is not { } edited) return;
+        if (SidebarLayoutEditor.Apply(layout, id, edit) is not { } edited) return;
         layout = edited;
         HubSidebarStore.SaveLayout(layout);
+    }
+
+    // ---- The bottom of the sidebar ----
+
+    private const double AvatarSize = 24;
+
+    private ProfileViewModel? profile;
+    private Flyout? profileFlyout;
+
+    // Waits for the sign-ins to be read, as that can take a moment and the window is just opening.
+    private async Task LoadProfileAsync()
+    {
+        await Task.Run(() => StreamingSessionStore.SignedIn);
+        _ = Profile;
+    }
+
+    private ProfileViewModel Profile
+    {
+        get
+        {
+            if (profile is not null) return profile;
+            profile = new ProfileViewModel(new StreamingAuthService(() => XamlRoot), new UiDispatcher(DispatcherQueue));
+            profile.Changed += ShowProfile;
+            // The panel closes as the user signs in or out, so what goes wrong is said here.
+            profile.Accounts.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(StreamingServicesSettingsViewModel.ErrorMessage) && profile.Accounts.ErrorMessage is { Length: > 0 } error)
+                    viewModel.ShowStatusNotice(error);
+            };
+            return profile;
+        }
+    }
+
+    private void ShowFooter()
+    {
+        SettingsItem.Icon = SidebarIcons.Create(SidebarIcons.Settings);
+        ShowProfile();
+    }
+
+    // The name and picture of who is signed in, once they are known.
+    private void ShowProfile()
+    {
+        var title = Strings.Get("ContentHub_Profile.Content");
+        var shown = profile?.Shown;
+        ProfileItem.Content = shown?.Title ?? title;
+        AutomationProperties.SetName(ProfileItem, shown is null ? title : $"{title}, {shown.Title}");
+        var icon = SidebarIcons.Create(SidebarIcons.Profile);
+        icon.Margin = new Thickness((AvatarSize - 16) / 2);
+        ProfileItem.Icon = icon;
+        if (shown?.PictureAddress is { } picture) _ = ShowAvatarAsync(shown, picture);
+    }
+
+    private async Task ShowAvatarAsync(ProfileEntry of, Uri address)
+    {
+        try
+        {
+            var picture = await RoundPicture.LoadAsync(address, (int)Math.Ceiling(AvatarSize * (XamlRoot?.RasterizationScale ?? 1)));
+            // Someone else may be signed in by now.
+            if (profile?.Shown != of || of.PictureAddress != address) return;
+            ProfileItem.Icon = new ImageIcon { Source = picture, Width = AvatarSize, Height = AvatarSize };
+        }
+        // The icon stays when the picture cannot be had.
+        catch (Exception ex) { AppLog.Append("streaming.log", $"Could not show the profile picture: {ex.Message}"); }
+    }
+
+    private void OpenProfile()
+    {
+        profileFlyout ??= new Flyout { Content = new ProfilePanel(Profile, () => profileFlyout?.Hide()), Placement = FlyoutPlacementMode.TopEdgeAlignedLeft };
+        profileFlyout.ShowAt(ProfileItem);
     }
 
     private void SavePaneWidth() => HubSidebarStore.SavePaneWidth(HubNav.OpenPaneLength);
@@ -709,7 +802,7 @@ public sealed partial class ContentHubView : UserControl
         if (sidebarDevices.TryGetValue(tag, out var device))
         {
             shownSidebarTag = tag;
-            HubTitle.Text = device.Name;
+            ShowTitle(device.Name, SidebarIcons.Device, device.Glyph);
             hubBackStack.Clear();
             _ = ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openDevice", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload));
             return;
@@ -724,7 +817,7 @@ public sealed partial class ContentHubView : UserControl
         shownSidebarTag = tag;
         if (HubStart.IsPage(tag)) PlayerSettingsStore.Instance.Put(SettingKey.HubLastPage, tag);
 
-        HubTitle.Text = item.Content is Grid ? ItemTitle(tag) : item.Content?.ToString() ?? string.Empty;
+        ShowTitle(item.Content?.ToString(), tag);
         hubBackStack.Clear();
 
         if (sidebarPlaylists.TryGetValue(tag, out var playlist))
@@ -762,12 +855,6 @@ public sealed partial class ContentHubView : UserControl
                 break;
             case "playlists":
                 ShowHubPage(ref hubPlaylistsPage, CreatePlaylistsPage);
-                break;
-            case "devices":
-                _ = OpenDevicesPageAsync();
-                break;
-            case "network":
-                ShowComingSoon();
                 break;
             case "cd":
                 viewModel.OpenAudioCdCommand.Execute(null);
@@ -827,21 +914,14 @@ public sealed partial class ContentHubView : UserControl
 
     private void CreateNewPlaylist() => viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel));
 
-    private MenuFlyout? openMediaMenu;
-
     private void OnNavItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.InvokedItemContainer is not NavigationViewItem { Tag: string tag }) return;
 
         switch (tag)
         {
-            case "open":
-                openMediaMenu ??= OpenMediaMenu.Create(viewModel);
-                if (args.InvokedItemContainer is FrameworkElement anchor) openMediaMenu.ShowAt(anchor);
-                break;
-            case "addFolders":
-                ShowSettings();
-                settingsView?.ShowLibraryLocations();
+            case "profile":
+                OpenProfile();
                 break;
             case "dvd" when viewModel.IsInsertedVideoDiscOpen:
                 NowPlayingRequested?.Invoke(this, EventArgs.Empty);
@@ -881,7 +961,7 @@ public sealed partial class ContentHubView : UserControl
 
     private void GoHome()
     {
-        var home = HubNav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n => (string?)n.Tag == "home");
+        var home = FindSidebarItem("home");
         if (home != null && !ReferenceEquals(HubNav.SelectedItem, home))
             HubNav.SelectedItem = home;
         else
@@ -890,7 +970,6 @@ public sealed partial class ContentHubView : UserControl
 
     private object? emptyAwareContent;
     private bool hubTitleAllowed = true;
-    private bool devicesPageEmpty;
 
     private void ShowHome()
     {
@@ -906,7 +985,6 @@ public sealed partial class ContentHubView : UserControl
         }
         hubHomePage.Refresh();
         HomeHost.Content = hubHomePage;
-        ComingSoonContent.Visibility = Visibility.Collapsed;
         ShowChrome(homeVisible: true);
         UpdateBackButton();
         ApplyCurrentPageBottomInset(CurrentMediaBarInset());
@@ -922,11 +1000,48 @@ public sealed partial class ContentHubView : UserControl
 
     private void OnHubPageEmptyStateChanged(object? sender, EventArgs e) => UpdateHubTitleVisibility();
 
+    private const double TitleIconSize = 34;
+    private const double TitleIconGap = 12;
+    // How tall capitals are for the size of the text, which is nearly the same in all fonts.
+    private const double CapitalHeight = 0.7;
+
+    // What the icon beside the title is of, and the glyph for it where it has one of its own.
+    private string titleIconId = "home";
+    private string? titleGlyph;
+
+    private void ShowTitle(string? title, string iconId, string? glyph = null)
+    {
+        HubTitle.Text = title ?? string.Empty;
+        titleIconId = iconId;
+        titleGlyph = glyph;
+        ShowTitleIcon();
+    }
+
+    // The middle of the capitals. Where those are in the line is different for each font.
+    private double MiddleOfTitle => HubTitle.BaselineOffset - HubTitle.FontSize * CapitalHeight / 2;
+
+    private readonly Rise.App.Player.Controls.TitleRow titleRow;
+
+    private static Rise.App.Player.Controls.ButtonsBesideTitle ButtonsAreBesideTitle =>
+        Enum.Parse<Rise.App.Player.Controls.ButtonsBesideTitle>(PlayerSettingsStore.Instance.Choice(SettingKey.HubButtonsBesideTitle));
+
+    private void OnHubTitleSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        HubTitleIcon.Margin = new Thickness(0, MiddleOfTitle - TitleIconSize / 2, TitleIconGap, 0);
+    }
+
+    private void ShowTitleIcon()
+    {
+        var choice = PlayerSettingsStore.Instance.Choice(SettingKey.HubTitleIcon);
+        var isShown = choice != "None";
+        HubTitleIcon.Child = isShown ? SidebarIcons.Create(titleIconId, TitleIconSize, choice == "Colourful", titleGlyph) : null;
+        HubTitleIcon.Visibility = isShown.ToVisibility();
+    }
+
     private void UpdateHubTitleVisibility()
     {
-        var empty = (emptyAwareContent is IHubEmptyAware page && page.IsLibraryEmpty) ||
-                    (ReferenceEquals(HubFrame.Content, ExtensionRegistry.ViewOf(ExtensionRegistry.DevicesExtensionId, "devices.page")) && devicesPageEmpty);
-        HubTitle.Visibility = (hubTitleAllowed && !empty).ToVisibility();
+        var empty = emptyAwareContent is IHubEmptyAware { IsLibraryEmpty: true };
+        HubHeader.Visibility = (hubTitleAllowed && !empty).ToVisibility();
     }
 
     private bool ShouldShowMediaBar() => playerViewModel.HasMedia || playerViewModel.IsBusy;
@@ -1008,8 +1123,9 @@ public sealed partial class ContentHubView : UserControl
     private void ApplyCurrentPageBottomInset(double inset)
     {
         Rise.App.Player.Controls.HubScrollInset.Apply(CurrentPage(), inset);
-        scrollEdge ??= new(ScrolledAway);
+        scrollEdge ??= new(ScrolledAway, moving: titleRow.Moving);
         scrollEdge.Follow(CurrentPage());
+        titleRow.Follow(hubTitleAllowed ? CurrentPage() as UserControl : null);
         menuEdge ??= new(MenuScrolledAway, Rise.App.Player.Controls.ScrollEdgePlace.Open);
         menuEdge.Follow(HubNav);
     }
@@ -1037,11 +1153,11 @@ public sealed partial class ContentHubView : UserControl
     {
         SetEmptyAwareContent(null);
         hubTitleAllowed = true;
-        HubTitle.Text = Strings.Get("Settings_Title.Text");
+        ShowTitle(Strings.Get("Settings_Title.Text"), SidebarIcons.Settings);
         settingsView ??= CreateSettings();
         HubFrame.Content = settingsView;
         ShowArea(homeVisible: false);
-        HubTitle.Visibility = Visibility.Visible;
+        HubHeader.Visibility = Visibility.Visible;
         UpdateBackButton();
         ApplyCurrentPageBottomInset(CurrentMediaBarInset());
         PlayPageTransition(settingsView, forward: true);
@@ -1125,15 +1241,6 @@ public sealed partial class ContentHubView : UserControl
         page.ShowAlbumRequested += OnShowAlbumRequested;
         page.ShowArtistRequested += OnShowArtistRequested;
         return page;
-    }
-
-    private async System.Threading.Tasks.Task OpenDevicesPageAsync()
-    {
-        if (!ExtensionRegistry.HasDevices) return;
-        devicesPageEmpty = sidebarDevices.Count == 0;
-        await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.openPage");
-        if (ExtensionRegistry.ViewOf(ExtensionRegistry.DevicesExtensionId, "devices.page") is UserControl view)
-            ShowHubContent(view);
     }
 
     private HubPlaylistsPage CreatePlaylistsPage()
@@ -1296,12 +1403,12 @@ public sealed partial class ContentHubView : UserControl
 
     private void UpdateBackButton() => HubTitleBar.IsBackButtonVisible = hubBackStack.Count > 0 || HubFrame.Visibility == Visibility.Visible;
 
-    // Switches between the home/coming-soon area and the hub frame. Detail pages have their own large title, so the hub title is hidden for them.
+    // Switches between the home area and the hub frame. Detail pages have their own large title, so the hub title is hidden for them.
     private void ShowChrome(bool homeVisible, bool showHubTitle = true)
     {
         ShowArea(homeVisible);
         hubTitleAllowed = showHubTitle;
-        HubTitle.Visibility = showHubTitle ? Visibility.Visible : Visibility.Collapsed;
+        HubHeader.Visibility = showHubTitle ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Long enough for one area to have faded into the other.
@@ -1454,18 +1561,6 @@ public sealed partial class ContentHubView : UserControl
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, target);
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, property);
         return animation;
-    }
-
-    private void ShowComingSoon()
-    {
-        hubBackStack.Clear();
-        ClearArtistTint();
-        ClearAdaptiveTheme();
-        HomeHost.Content = null;
-        ComingSoonContent.Visibility = Visibility.Visible;
-        ShowChrome(homeVisible: true);
-        UpdateBackButton();
-        PlayPageTransition(ComingSoonContent, forward: true);
     }
 
     // Fades the artist colour in behind the navigation view at the window glaze opacity.

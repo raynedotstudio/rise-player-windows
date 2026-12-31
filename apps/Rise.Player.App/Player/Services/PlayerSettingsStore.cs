@@ -309,7 +309,7 @@ internal sealed class PlayerSettingsStore : IPlayerSettings
         Write(SettingKey.WindowHeight, height);
     }
 
-    public List<SidebarSection> SidebarLayout
+    public List<SidebarEntry> SidebarLayout
     {
         get => Player.SidebarLayout.Read(Text(SettingKey.PlayerSidebarLayout));
         set => Write(SettingKey.PlayerSidebarLayout, Player.SidebarLayout.Format(value));
