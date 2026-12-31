@@ -20,7 +20,7 @@
   </PropertyGroup>
   <Import Project="..\tools\Rmpx.targets" />
 
-  <!-- Only native\rise-magnetosphere\get.ps1 sets this, for a package that stays on the listener's own computer. It has
+  <!-- Only rise-player-core\rise-magnetosphere\get.ps1 sets this, for a package that stays on the listener's own computer. It has
        Apple's file in it, so it never goes to dist, which is in the repository and ships with the app. -->
   <PropertyGroup Condition="'$(MagnetosphereFolder)' != ''">
     <RmpxFile>$(MSBuildProjectDirectory)\obj\private\$(RmpxPackageName).rmpx</RmpxFile>

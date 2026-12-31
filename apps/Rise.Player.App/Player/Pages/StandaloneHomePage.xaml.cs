@@ -1,11 +1,9 @@
 using System;
 using System.ComponentModel;
-using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace Rise.App.Player;
 
@@ -56,23 +54,4 @@ public sealed partial class StandaloneHomePage : UserControl
     private void OnSettingsClick(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnContentHubClick(object sender, RoutedEventArgs e) => ContentHubRequested?.Invoke(this, EventArgs.Empty);
-
-    private void OnDragOver(object sender, DragEventArgs e)
-    {
-        if (!viewModel.CanOpenSource || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = Strings.Get("Home_DropToPlay");
-    }
-
-    private void OnDrop(object sender, DragEventArgs e)
-    {
-        if (!viewModel.CanOpenSource || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var data = e.DataView;
-        viewModel.Run(async () =>
-        {
-            var items = await data.GetStorageItemsAsync();
-            var files = await DroppedFiles.ToPlayAsync(items.Select(item => item.Path));
-            if (files.Length > 0) await viewModel.OpenAsync(files);
-        });
-    }
 }

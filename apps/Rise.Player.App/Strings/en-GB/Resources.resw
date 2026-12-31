@@ -1470,9 +1470,6 @@ Song by {1}</value>
   <data name="Vm_No_Optical_Drive.Text" xml:space="preserve">
     <value>No optical disc drive was found on this PC.</value>
   </data>
-  <data name="Vm_Another_File_Opening.Text" xml:space="preserve">
-    <value>Another file is still opening. Please try again.</value>
-  </data>
   <data name="Vm_No_Media_Supplied.Text" xml:space="preserve">
     <value>No media files were supplied.</value>
   </data>
@@ -2440,6 +2437,9 @@ Song by {1}</value>
   <data name="Vm_MusicVideo_Unavailable.Text" xml:space="preserve">
     <value>This music video could not be found on YouTube, and Apple Music has no preview of it.</value>
   </data>
+  <data name="Vm_YouTube_Refused.Text" xml:space="preserve">
+    <value>YouTube didn't let this video play. It may be private, removed or age-restricted. If it plays in your browser, turn on 'Use my Microsoft Edge sign-in' in settings.</value>
+  </data>
   <data name="Vm_MusicVideo_NeedsYtDlp.Text" xml:space="preserve">
     <value>Music videos play from YouTube, which needs yt-dlp. Install it with 'winget install yt-dlp.yt-dlp', then restart the app.</value>
   </data>
@@ -2548,13 +2548,19 @@ Song by {1}</value>
   <data name="About_WhatsNew.Content" xml:space="preserve">
     <value>What's new</value>
   </data>
-  <data name="About_Feedback.Header" xml:space="preserve">
+  <data name="About_Feedback.Content" xml:space="preserve">
     <value>Send feedback</value>
   </data>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Copy version details</value>
   </data>
-  <data name="About_Source.Header" xml:space="preserve">
+  <data name="About_Contribute.Content" xml:space="preserve">
+    <value>Contribute</value>
+  </data>
+  <data name="About_MadeBy.Text" xml:space="preserve">
+    <value>Made by</value>
+  </data>
+  <data name="About_Source.Content" xml:space="preserve">
     <value>Source code</value>
   </data>
   <data name="About_BuiltWith.Header" xml:space="preserve">
@@ -2794,8 +2800,11 @@ Song by {1}</value>
   <data name="Notice_ReadingLibrary.Text" xml:space="preserve">
     <value>Reading your {0} library… {1} of {2} songs</value>
   </data>
-  <data name="Home_DropToPlay" xml:space="preserve">
-    <value>Play</value>
+  <data name="Shell_DropFiles_Title" xml:space="preserve">
+    <value>Drop files to play</value>
+  </data>
+  <data name="Shell_DropFiles_Message" xml:space="preserve">
+    <value>Drop them anywhere on the window to start playing them</value>
   </data>
   <data name="Controls_Name_Play" xml:space="preserve">
     <value>Play</value>
@@ -2950,10 +2959,10 @@ Song by {1}</value>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Copy version details</value>
   </data>
-  <data name="About_Privacy.Header" xml:space="preserve">
+  <data name="About_Privacy.Content" xml:space="preserve">
     <value>Privacy policy</value>
   </data>
-  <data name="About_Licence.Header" xml:space="preserve">
+  <data name="About_Licence.Content" xml:space="preserve">
     <value>Licence</value>
   </data>
   <data name="Welcome_Start.Content" xml:space="preserve">
@@ -3934,7 +3943,7 @@ Song by {1}</value>
     <value>Use {0} itself to change its volume.</value>
   </data>
   <data name="Audio_ThisDevice" xml:space="preserve">
-    <value>Rise Media Player</value>
+    <value>Rise Player</value>
   </data>
   <data name="Audio_AndDevices" xml:space="preserve">
     <value>Audio and devices</value>
@@ -4050,8 +4059,50 @@ Song by {1}</value>
   <data name="Settings_Segment_Personalise.Content" xml:space="preserve">
     <value>Personalise</value>
   </data>
-  <data name="Settings_Segment_Extensions.Content" xml:space="preserve">
-    <value>Extensions</value>
+  <data name="Settings_Segment_Components.Content" xml:space="preserve">
+    <value>Components</value>
+  </data>
+  <data name="Settings_SectionCore.Text" xml:space="preserve">
+    <value>Core</value>
+  </data>
+  <data name="Settings_Core.Header" xml:space="preserve">
+    <value>Rise core</value>
+  </data>
+  <data name="Settings_BuiltInCore.Header" xml:space="preserve">
+    <value>Go back to the core Rise Player came with</value>
+  </data>
+  <data name="Settings_UseBuiltInCore.Content" xml:space="preserve">
+    <value>Go back</value>
+  </data>
+  <data name="Settings_Core_Version" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="Settings_Core_Checking" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="Settings_Core_Latest" xml:space="preserve">
+    <value>Up to date</value>
+  </data>
+  <data name="Settings_Core_Unreachable" xml:space="preserve">
+    <value>Couldn't check for updates</value>
+  </data>
+  <data name="Settings_Core_Available" xml:space="preserve">
+    <value>Version {0} is available</value>
+  </data>
+  <data name="Settings_Core_Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Settings_Core_Installing" xml:space="preserve">
+    <value>Downloading version {0}…</value>
+  </data>
+  <data name="Settings_Core_NotInstalled" xml:space="preserve">
+    <value>Couldn't install the update</value>
+  </data>
+  <data name="Settings_Core_Restart" xml:space="preserve">
+    <value>Restart Rise Player to use version {0}</value>
+  </data>
+  <data name="Settings_Core_Failed" xml:space="preserve">
+    <value>Rise Player didn't start with version {0}, so it went back to this one</value>
   </data>
   <data name="Settings_SectionApp.Text" xml:space="preserve">
     <value>App</value>
@@ -4260,24 +4311,6 @@ Your library folders, playlists, accounts, history and extensions are kept.</val
   </data>
   <data name="Settings_LyricsSyncOffset.Description" xml:space="preserve">
     <value>In milliseconds</value>
-  </data>
-  <data name="About_SectionLinks.Text" xml:space="preserve">
-    <value>Links</value>
-  </data>
-  <data name="About_Studio.Header" xml:space="preserve">
-    <value>rayne.studio</value>
-  </data>
-  <data name="About_Studio.Description" xml:space="preserve">
-    <value>More from the makers of Rise Player</value>
-  </data>
-  <data name="About_Source.Description" xml:space="preserve">
-    <value>Browse the code on GitHub</value>
-  </data>
-  <data name="About_Feedback.Description" xml:space="preserve">
-    <value>Report a problem or suggest something</value>
-  </data>
-  <data name="About_Privacy.Description" xml:space="preserve">
-    <value>What Rise Player stores, and what it sends</value>
   </data>
   <data name="About_BuiltWith.Description" xml:space="preserve">
     <value>The projects that make Rise Player possible</value>

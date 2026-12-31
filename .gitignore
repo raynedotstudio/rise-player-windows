@@ -364,7 +364,7 @@ FodyWeavers.xsd
 
 # LastFM constants
 LastFM.cs
-# Rust workspace build output (rise_core.dll comes from here)
-native/target/
+# The Rust core, where it is checked out inside this repository, as on GitHub
+/rise-player-core/
 
 extensions/device-support/dist/risems-ex-device-support.rmpx

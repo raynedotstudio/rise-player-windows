@@ -64,7 +64,7 @@ public interface IRiseClientShell
 }
 
 /// <summary>
-/// The streaming services' client shared with the macOS and Linux apps (<c>native/rise-core/src/streaming/client</c>).
+/// The streaming services' client shared with the macOS and Linux apps (<c>rise-player-core/rise-core/src/streaming/client</c>).
 /// It decides what to ask and reads the answers; the core makes the requests, or <see cref="IRiseClientShell"/> does.
 /// There should be one for the whole program, as it remembers what the services said.
 /// </summary>

@@ -73,7 +73,7 @@ public sealed class RiseArguments
 }
 
 /// <summary>
-/// Calls one of the core's stateless functions by name (see <c>native/rise-ffi/src/call.rs</c>). A call costs a few
+/// Calls one of the core's stateless functions by name (see <c>rise-player-core/rise-ffi/src/call.rs</c>). A call costs a few
 /// microseconds and some JSON, so work over a whole library crosses in one call, not one for each song.
 /// </summary>
 public static class RiseCall

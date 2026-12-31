@@ -9,7 +9,7 @@ using Rise.Library.Native;
 
 namespace Rise.Player.Core.Tests;
 
-// The checks themselves are tested in native/rise-core/src/extensions. These use the packages the player ships.
+// The checks themselves are tested in rise-player-core/rise-core/src/extensions. These use the packages the player ships.
 [TestClass]
 public sealed class ExtensionPackagesTests
 {

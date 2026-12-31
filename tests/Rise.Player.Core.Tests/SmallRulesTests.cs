@@ -5,7 +5,7 @@ using Rise.App.Player;
 
 namespace Rise.Player.Core.Tests;
 
-// The rules are tested in native; these see that what crosses is read on both sides.
+// The rules are tested in rise-player-core; these see that what crosses is read on both sides.
 [TestClass]
 public sealed class SmallRulesTests
 {

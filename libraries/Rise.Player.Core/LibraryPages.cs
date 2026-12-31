@@ -6,7 +6,7 @@ using static Rise.App.Player.CoreCall;
 namespace Rise.App.Player;
 
 /// <summary>Rows of a page that belong together, as positions in its list.</summary>
-/// <param name="Key">A text or a number, as <c>native/rise-core/src/library/groups.rs</c> says; null when it is not known.</param>
+/// <param name="Key">A text or a number, as <c>rise-player-core/rise-core/src/library/groups.rs</c> says; null when it is not known.</param>
 internal sealed record RowGroup(JsonElement Key, int[] Rows);
 
 /// <summary>A letter to jump to, and the group it is of, if any item starts with it.</summary>

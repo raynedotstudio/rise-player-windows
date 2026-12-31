@@ -87,7 +87,7 @@ public sealed record MediaTagData(
     long SizeInBytes,
     VideoTags? Video = null);
 
-/// <summary>What to change in a file (<c>native/rise-core/src/media/details/window.rs</c>).</summary>
+/// <summary>What to change in a file (<c>rise-player-core/rise-core/src/media/details/window.rs</c>).</summary>
 /// <param name="CreatedMs">In Unix milliseconds. Null stays as it is.</param>
 public sealed record MediaTagUpdate(
     string Path, bool IsVideo, TagEdit Edit, long? CreatedMs = null, long? ModifiedMs = null, SubtitleEdit? Subtitles = null);

@@ -125,7 +125,7 @@ public static class RiseCore
         if (actual != RiseInterop.ExpectedAbiVersion)
         {
             throw new InvalidOperationException(
-                $"rise_core implements ABI {actual}, but this build expects {RiseInterop.ExpectedAbiVersion}. Rebuild native/ (cargo build --release -p rise-ffi).");
+                $"rise_core implements ABI {actual}, but this build expects {RiseInterop.ExpectedAbiVersion}. Rebuild rise-player-core (cargo build --release -p rise-ffi).");
         }
     }
 }

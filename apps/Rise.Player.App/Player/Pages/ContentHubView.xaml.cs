@@ -109,6 +109,8 @@ public sealed partial class ContentHubView : UserControl
         playerViewModel.ExtensionsReloaded += OnExtensionsReloaded;
         ExtensionRegistry.EventRaised += OnExtensionEventRaised;
         ExtensionHost.Services[PlayerEvents.ArtworkPageColourService] = ApplyArtworkPageColourAsync;
+        // Filling the sidebar picks its first page, which already moves the title.
+        titleRow = new(HubHeader, () => MiddleOfTitle) { When = ButtonsAreBesideTitle };
         _ = RefreshDevicesSidebarAsync();
         SongRowControl.ArtistRequested += OnShowArtistRequested;
         SongRowControl.AlbumRequested += OnShowAlbumRequested;
@@ -116,7 +118,6 @@ public sealed partial class ContentHubView : UserControl
         ShowFooter();
         foreach (var item in HubNav.FooterMenuItems.OfType<NavigationViewItem>()) item.ContextFlyout = new MenuFlyout { Items = { CustomiseItem() } };
         playerViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        titleRow = new(HubHeader, () => MiddleOfTitle) { When = ButtonsAreBesideTitle };
         var first = SidebarItems(HubNav.MenuItems).FirstOrDefault();
         ShowTitle(first?.Content?.ToString(), first?.Tag as string ?? "home");
         ShowHome();
@@ -1031,6 +1032,7 @@ public sealed partial class ContentHubView : UserControl
 
     private void ShowHome()
     {
+        pageNumber++;
         hubBackStack.Clear();
         ClearArtistTint();
         ClearAdaptiveTheme();
@@ -1445,8 +1447,21 @@ public sealed partial class ContentHubView : UserControl
         if (ReferenceEquals(HubFrame.Content, content)) ShowPage();
         else LeaveDevice(ShowPage);
 
-        void ShowPage() => ReplaceHubContent(content, pushCurrent, forward, hideHubTitle, backConnectedAlbum);
+        async void ShowPage()
+        {
+            var number = ++pageNumber;
+            if (LibraryHubController.UntilCoverIsTakenFrom(content) is { } taken)
+            {
+                await taken;
+                // Another page was opened meanwhile.
+                if (number != pageNumber) return;
+            }
+            ReplaceHubContent(content, pushCurrent, forward, hideHubTitle, backConnectedAlbum);
+        }
     }
+
+    // Goes up with every page that is shown.
+    private int pageNumber;
 
     private void ReplaceHubContent(UserControl content, bool pushCurrent, bool forward, bool hideHubTitle, LibraryHubEntry? backConnectedAlbum)
     {
@@ -1734,11 +1749,18 @@ public sealed partial class ContentHubView : UserControl
     private void OnRootDragOver(object sender, DragEventArgs e)
     {
         if (isAddingDroppedFolders || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        // The queue takes what is over it.
+        if (Controls.DropPrompt.IsTaken)
+        {
+            FolderDropPrompt.Hide();
+            return;
+        }
         if (!isDraggingFolder && !isCheckingFolderDrag) return;
+        Controls.DropPrompt.IsTaken = true;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.IsCaptionVisible = false;
         e.DragUIOverride.IsGlyphVisible = false;
-        e.Handled = true;
+        if (isDraggingFolder) ShowFolderDropPrompt();
     }
 
     private void OnRootDragLeave(object sender, DragEventArgs e)
@@ -1746,7 +1768,7 @@ public sealed partial class ContentHubView : UserControl
         folderDragSessionId++;
         isCheckingFolderDrag = false;
         isDraggingFolder = false;
-        if (!isAddingDroppedFolders) HideFolderDropOverlay();
+        if (!isAddingDroppedFolders) FolderDropPrompt.Hide();
     }
 
     private async void OnRootDrop(object sender, DragEventArgs e)
@@ -1768,7 +1790,7 @@ public sealed partial class ContentHubView : UserControl
                 .ToList();
             if (folders.Count == 0)
             {
-                HideFolderDropOverlay();
+                FolderDropPrompt.Hide();
                 return;
             }
 
@@ -1776,7 +1798,7 @@ public sealed partial class ContentHubView : UserControl
             var discs = await DroppedFiles.FilmsInAsync(folders);
             if (discs.Length > 0)
             {
-                HideFolderDropOverlay();
+                FolderDropPrompt.Hide();
                 await viewModel.OpenAsync(discs);
                 return;
             }
@@ -1793,93 +1815,15 @@ public sealed partial class ContentHubView : UserControl
         finally
         {
             isAddingDroppedFolders = false;
-            HideFolderDropOverlay();
+            FolderDropPrompt.Hide();
             deferral.Complete();
         }
     }
 
-    private int folderOverlayAnimationId;
-    private Microsoft.UI.Xaml.Media.Animation.Storyboard? folderOverlayStoryboard;
+    private void ShowFolderDropPrompt() => FolderDropPrompt.Show(
+        Strings.Get("ContentHub_DropFolderTitle.Text"), Strings.Get("ContentHub_DropFolderSubtitle.Text"));
 
-    private void ShowFolderDropPrompt()
-    {
-        FolderDropView.Title = Strings.Get("ContentHub_DropFolderTitle.Text");
-        FolderDropView.Message = Strings.Get("ContentHub_DropFolderSubtitle.Text");
-        FolderDropProgressBar.Visibility = Visibility.Collapsed;
-        FolderDropOverlay.IsHitTestVisible = false;
-        AnimateFolderOverlayIn();
-    }
-
-    private void ShowFolderDropProgress(string? folderName)
-    {
-        FolderDropView.Title = Strings.Get("ContentHub_AddingFolderTitle.Text");
-        FolderDropView.Message = string.IsNullOrWhiteSpace(folderName)
-            ? Strings.Get("ContentHub_AddingFolderSubtitle.Text")
-            : folderName;
-        FolderDropProgressBar.Visibility = Visibility.Visible;
-        FolderDropOverlay.IsHitTestVisible = true;
-        if (FolderDropOverlay.Visibility != Visibility.Visible)
-            AnimateFolderOverlayIn();
-    }
-
-    private void AnimateFolderOverlayIn()
-    {
-        folderOverlayAnimationId++;
-        folderOverlayStoryboard?.Stop();
-        FolderDropOverlay.Visibility = Visibility.Visible;
-
-        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(220);
-        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(AnimateWithEase(FolderDropOverlay, "Opacity", FolderDropOverlay.Opacity, 1, TimeSpan.FromMilliseconds(180), ease));
-        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "ScaleX", 0.92, 1, duration, ease));
-        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "ScaleY", 0.92, 1, duration, ease));
-        storyboard.Children.Add(AnimateWithEase(FolderDropViewTransform, "TranslateY", 24, 0, duration, ease));
-        folderOverlayStoryboard = storyboard;
-        storyboard.Play();
-    }
-
-    private void HideFolderDropOverlay()
-    {
-        FolderDropOverlay.IsHitTestVisible = false;
-        if (FolderDropOverlay.Visibility != Visibility.Visible)
-        {
-            FolderDropProgressBar.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var animationId = ++folderOverlayAnimationId;
-        folderOverlayStoryboard?.Stop();
-        var ease = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut };
-        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-        storyboard.Children.Add(AnimateWithEase(FolderDropOverlay, "Opacity", FolderDropOverlay.Opacity, 0, TimeSpan.FromMilliseconds(150), ease));
-        storyboard.Completed += (_, _) =>
-        {
-            if (animationId != folderOverlayAnimationId) return;
-            FolderDropProgressBar.Visibility = Visibility.Collapsed;
-            FolderDropOverlay.Visibility = Visibility.Collapsed;
-        };
-        folderOverlayStoryboard = storyboard;
-        storyboard.Play();
-    }
-
-    private static Microsoft.UI.Xaml.Media.Animation.DoubleAnimation AnimateWithEase(
-        DependencyObject target,
-        string property,
-        double from,
-        double to,
-        TimeSpan duration,
-        Microsoft.UI.Xaml.Media.Animation.EasingFunctionBase ease)
-    {
-        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
-        {
-            From = from,
-            To = to,
-            Duration = new Duration(duration),
-            EasingFunction = ease
-        };
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, target);
-        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, property);
-        return animation;
-    }
+    private void ShowFolderDropProgress(string? folderName) => FolderDropPrompt.ShowProgress(
+        Strings.Get("ContentHub_AddingFolderTitle.Text"),
+        string.IsNullOrWhiteSpace(folderName) ? Strings.Get("ContentHub_AddingFolderSubtitle.Text") : folderName);
 }

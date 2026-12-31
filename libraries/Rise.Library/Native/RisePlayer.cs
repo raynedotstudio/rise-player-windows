@@ -155,7 +155,7 @@ public readonly struct RisePlayerState
 public sealed record RiseChapter(string Title, double TimeMs, double EndMs, bool IsIntro);
 
 /// <summary>
-/// The player shared with the macOS and Linux apps (<c>native/rise-mpv</c>): it opens items, moves on to the next one
+/// The player shared with the macOS and Linux apps (<c>rise-player-core/rise-mpv</c>): it opens items, moves on to the next one
 /// without a gap or with a crossfade, and keeps songs at one loudness. Its picture is seen on a
 /// <see cref="RiseScreen"/>. Every member may be used from any thread.
 /// </summary>

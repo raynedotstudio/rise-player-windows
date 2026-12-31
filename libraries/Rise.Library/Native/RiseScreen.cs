@@ -5,7 +5,7 @@ using static Rise.Library.Native.RiseInterop;
 namespace Rise.Library.Native;
 
 /// <summary>
-/// Where the video of a player is seen. It draws by itself (<c>native/rise-mpv/src/screen.rs</c>); the page only says how
+/// Where the video of a player is seen. It draws by itself (<c>rise-player-core/rise-mpv/src/screen.rs</c>); the page only says how
 /// large it is, and whether anybody can see it. A player can have one at a time, and it goes before the player does.
 /// Calls may come from any thread.
 /// </summary>

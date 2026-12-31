@@ -13,7 +13,7 @@ public readonly record struct RiseLyricsNow(double PositionMs, int Line, byte Pl
 
 /// <summary>
 /// Follows a song between the positions a player reports, and which line of its lyrics is sung
-/// (<c>native/rise-core/src/lyrics/clock.rs</c>). May be used from any thread.
+/// (<c>rise-player-core/rise-core/src/lyrics/clock.rs</c>). May be used from any thread.
 /// </summary>
 public sealed class RiseLyricsClock
 {

@@ -31,6 +31,15 @@ public sealed partial class PlayerViewModel
 
     partial void OnCurrentQueueItemChanged(QueueItem? value) => PlayingSong.Set(value, IsPlaying);
 
+    // Nothing is asked how far it is once there is no media, so what was shown last would stay.
+    partial void OnHasMediaChanged(bool value)
+    {
+        if (value) return;
+        IsPlaying = false;
+        PlayPauseText = Strings.Get("Vm_Play.Text");
+        CanSeek = false;
+    }
+
     partial void OnIsPlayingChanged(bool value)
     {
         PlayingSong.Set(CurrentQueueItem, value);

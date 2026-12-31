@@ -364,8 +364,7 @@ public sealed class LibraryHubController
 
     internal static void PrepareAlbumArt(UIElement artElement)
     {
-        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
-            .PrepareToAnimate(AlbumArtAnimationKey, artElement);
+        if (Prepare(AlbumArtAnimationKey, artElement) is not { } anim) return;
         anim.Configuration = new Microsoft.UI.Xaml.Media.Animation.GravityConnectedAnimationConfiguration();
     }
 
@@ -377,14 +376,60 @@ public sealed class LibraryHubController
     {
         var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
             .GetAnimation(AlbumArtAnimationKey);
-        anim?.TryStart(target);
+        TryStart(anim, target);
     }
 
     internal static void PrepareBackAlbumArt(UIElement source)
     {
-        var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
-            .PrepareToAnimate(AlbumArtBackAnimationKey, source);
+        if (Prepare(AlbumArtBackAnimationKey, source) is not { } anim) return;
         anim.Configuration = new Microsoft.UI.Xaml.Media.Animation.DirectConnectedAnimationConfiguration();
+    }
+
+    // Going back before a page has shown, or once it has left, finds its cover in no window. Asking for an animation from
+    // there fails, and leaves WinUI with half an animation that ends the app when it next draws.
+    private static Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation? Prepare(string key, UIElement source)
+    {
+        if (source is not FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 } || !IsInWindow(source)) return null;
+        var animation = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().PrepareToAnimate(key, source);
+        coverTaken = (source, NextFrameAsync());
+        return animation;
+    }
+
+    // The cover that was last asked for, and when WinUI has taken its picture.
+    private static (UIElement Source, Task Drawn)? coverTaken;
+
+    /// <summary>
+    /// What to wait for before a page is shown again that a cover flew from. WinUI takes the cover's picture when it next
+    /// draws, and refuses the page until then. Null when it can be shown at once.
+    /// </summary>
+    internal static Task? UntilCoverIsTakenFrom(UIElement page)
+    {
+        if (coverTaken is not { Drawn.IsCompleted: false } taken) return null;
+        for (DependencyObject? part = taken.Source; part is not null; part = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(part))
+        {
+            if (ReferenceEquals(part, page)) return taken.Drawn;
+        }
+        return null;
+    }
+
+    private static async Task NextFrameAsync()
+    {
+        var drawn = new TaskCompletionSource();
+        void OnRendered(object? sender, object args) => drawn.TrySetResult();
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered += OnRendered;
+        // Making a large page can hold the frame up for a while. A window that is not seen draws nothing at all.
+        await Task.WhenAny(drawn.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendered -= OnRendered;
+    }
+
+    private static bool IsInWindow(UIElement element)
+    {
+        if (element is not FrameworkElement { IsLoaded: true, XamlRoot.Content: { } window }) return false;
+        for (DependencyObject? part = element; part is not null; part = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(part))
+        {
+            if (ReferenceEquals(part, window)) return true;
+        }
+        return false;
     }
 
     internal static bool TryStartBackAlbumArt(ListViewBase? list, object item)
@@ -405,7 +450,7 @@ public sealed class LibraryHubController
 
     private static bool TryStart(Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation? anim, UIElement? artElement)
     {
-        if (artElement is not null) return anim?.TryStart(artElement) == true;
+        if (artElement is not null && IsInWindow(artElement)) return anim?.TryStart(artElement) == true;
         anim?.Cancel();
         return false;
     }

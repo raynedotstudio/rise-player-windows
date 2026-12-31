@@ -4,9 +4,10 @@
     xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:vm="using:Rise.App.Player.ViewModels"
     Title="Rise Player">
-    <Grid x:Name="WindowLayout" KeyDown="OnKeyDown" PreviewKeyDown="OnPreviewKeyDown">
+    <Grid x:Name="WindowLayout" KeyDown="OnKeyDown" PreviewKeyDown="OnPreviewKeyDown" AllowDrop="True" DragOver="OnFilesDragOver" DragLeave="OnFilesDragLeave" Drop="OnFilesDrop">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
@@ -98,6 +99,7 @@
             </controls:TitleBar>
         </Grid>
         
+        <playerctl:DropPrompt x:Name="FilesDropPrompt" Grid.RowSpan="2" Glyph="&#xE768;" />
         <ItemsControl x:Name="NotificationList" Grid.RowSpan="2" VerticalAlignment="Top" HorizontalAlignment="Center" MaxWidth="960" Margin="48,56,48,0" Visibility="Collapsed">
             <ItemsControl.RenderTransform>
                 <TranslateTransform x:Name="NotificationListTransform" Y="-18" />

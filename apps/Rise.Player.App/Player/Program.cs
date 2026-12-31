@@ -11,6 +11,7 @@ public static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        Rise.Library.Native.RiseCoreFiles.Load();
         if (LaunchPlan.IsForMenu(args))
         {
             FileMenu.Serve();
@@ -24,5 +25,6 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(context);
             new App();
         });
+        Rise.Library.Native.RiseConverter.Finish(TimeSpan.FromSeconds(5));
     }
 }

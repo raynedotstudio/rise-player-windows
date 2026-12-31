@@ -152,10 +152,18 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         {
             ExtensionStore.InstallBundled();
             await window.ViewModel.LoadExtensionsInBackgroundAsync();
-            if (await TryHandleExtensionLaunchAsync(forExtension)) return;
+            if (await TryHandleExtensionLaunchAsync(forExtension))
+            {
+                StandaloneWindows.WhenClosed(EndUnseen);
+                return;
+            }
         }
 
-        if (!isSelfTest && plan.IsSettings && await TryHandleSettingsLaunchAsync(activation)) return;
+        if (!isSelfTest && plan.IsSettings && await TryHandleSettingsLaunchAsync(activation))
+        {
+            StandaloneWindows.WhenClosed(EndUnseen);
+            return;
+        }
 
         // Start warming mpv and opening any "Open with" media immediately before/alongside window activation.
         if (!isSelfTest) window.ViewModel.WarmPlayback();
@@ -214,6 +222,7 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
             if (delayMs > 0) await Task.Delay(delayMs);
             await Task.Run(ExtensionStore.InstallBundled);
             await window.ViewModel.LoadExtensionsInBackgroundAsync();
+            await Task.Run(Rise.Library.Native.RiseCoreFiles.Started);
         }
         catch (Exception ex)
         {
@@ -227,6 +236,13 @@ public sealed partial class App : Application, Microsoft.UI.Xaml.Markup.IXamlMet
         activation.Kind == ExtendedActivationKind.Protocol && activation.Data is IProtocolActivatedEventArgs link ? link.Uri.AbsoluteUri : "",
         activation.Kind == ExtendedActivationKind.Launch && activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments ?? "" : "",
         commandLine);
+
+    // The main window was never shown, so it has no place to keep and nothing to let go of but its player.
+    private void EndUnseen()
+    {
+        window?.ViewModel.Dispose();
+        Exit();
+    }
 
     // Shows the settings on their own, in the window that has them already when there is one.
     private async System.Threading.Tasks.Task<bool> TryHandleSettingsLaunchAsync(AppActivationArguments activation)

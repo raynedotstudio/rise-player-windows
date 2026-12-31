@@ -13,7 +13,7 @@ namespace Rise.Lyrics;
 internal sealed record Song(string Path, string Title, string Artist, string Album, int Seconds = 0);
 
 /// <summary>
-/// The lyrics logic the player shares with its macOS and Linux versions (<c>native/rise-core/src/lyrics</c>): reading
+/// The lyrics logic the player shares with its macOS and Linux versions (<c>rise-player-core/rise-core/src/lyrics</c>): reading
 /// files, asking the online services, and when each line and word is sung. A song nothing is known about answers null.
 /// </summary>
 internal sealed class LyricsCore(IExtensionHost host)

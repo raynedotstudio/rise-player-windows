@@ -18,7 +18,7 @@ internal sealed record PresetName(string Author, string Title)
 }
 
 /// <summary>Something the listener can change about a visualiser, in percent.</summary>
-/// <param name="Key">Its name in <c>Tweaks</c> in <c>native/rise-visual</c>.</param>
+/// <param name="Key">Its name in <c>Tweaks</c> in <c>rise-player-core/rise-visual</c>.</param>
 internal sealed record VisualiserTweak(string Key, int Least, int Most, int Step, int Usual);
 
 /// <summary>What can be changed about a visualiser, what each is set to, and what was changed, to be sent to it.</summary>

@@ -1,0 +1,32 @@
+<UserControl x:Class="Rise.App.Player.Controls.DropPrompt"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Rise.App.Player"
+    IsHitTestVisible="False"
+    Opacity="0"
+    Visibility="Collapsed">
+    <Grid>
+        <Grid.Background>
+            <AcrylicBrush TintColor="{ThemeResource SolidBackgroundFillColorBase}"
+                          TintOpacity="0.72"
+                          FallbackColor="{ThemeResource SolidBackgroundFillColorBase}" />
+        </Grid.Background>
+        <local:ContentUnavailableView
+            x:Name="View"
+            IsOpen="True"
+            Margin="0,108,0,0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            RenderTransformOrigin="0.5,0.5">
+            <local:ContentUnavailableView.RenderTransform>
+                <CompositeTransform x:Name="ViewTransform" ScaleX="0.92" ScaleY="0.92" TranslateY="24" />
+            </local:ContentUnavailableView.RenderTransform>
+            <local:ContentUnavailableView.Content>
+                <FontIcon x:Name="Icon" FontSize="72" />
+            </local:ContentUnavailableView.Content>
+            <local:ContentUnavailableView.ActionContent>
+                <ProgressBar x:Name="Progress" Width="220" IsIndeterminate="True" Visibility="Collapsed" />
+            </local:ContentUnavailableView.ActionContent>
+        </local:ContentUnavailableView>
+    </Grid>
+</UserControl>

@@ -78,8 +78,8 @@ internal enum AppleFirmwareStep
 internal sealed record AppleFirmwareProgress(AppleFirmwareStep Step, double? Percent, string Status);
 
 /// <summary>
-/// Connected devices, which the player's shared core talks to: telling them apart (<c>native/rise-core/src/devices</c>)
-/// and asking them and Windows about themselves (<c>native/rise-system/src/devices</c>).
+/// Connected devices, which the player's shared core talks to: telling them apart (<c>rise-player-core/rise-core/src/devices</c>)
+/// and asking them and Windows about themselves (<c>rise-player-core/rise-system/src/devices</c>).
 /// </summary>
 internal sealed class DeviceCore(IExtensionHost host)
 {

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Rise.Amm;
 
-/// <summary>The songs of an album and what they have alike (<c>native/rise-core/src/media/details/album.rs</c>).</summary>
+/// <summary>The songs of an album and what they have alike (<c>rise-player-core/rise-core/src/media/details/album.rs</c>).</summary>
 /// <param name="Details">What differs is empty here, except for the artwork, which is then the first there is.</param>
 /// <param name="Mixed">The names of the members that differ.</param>
 /// <param name="Values">Every value of those that differ, by the name of the member.</param>

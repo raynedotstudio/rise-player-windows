@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Rise.Amm;
 
-/// <summary>The subtitles inside a video (<c>native/rise-core/src/media/details/subtitles</c>).</summary>
+/// <summary>The subtitles inside a video (<c>rise-player-core/rise-core/src/media/details/subtitles</c>).</summary>
 public sealed record EmbeddedSubtitles(bool CanEdit, IReadOnlyList<SubtitleTrack> Tracks);
 
 public sealed record SubtitleTrack(ulong Id, string Language, string Title, string Format, bool IsForced, bool IsForDeaf);

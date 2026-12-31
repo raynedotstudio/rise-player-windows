@@ -24,7 +24,7 @@ public enum RiseExtensionAsked
 }
 
 /// <summary>
-/// An extension that is a native library (<c>native/rise-system/src/extension.rs</c>). It stays loaded for as long as the
+/// An extension that is a native library (<c>rise-player-core/rise-system/src/extension.rs</c>). It stays loaded for as long as the
 /// app runs. May be used from any thread.
 /// </summary>
 public sealed unsafe class RiseNativeExtension

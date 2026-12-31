@@ -23,7 +23,7 @@ internal interface IMediaDeviceService : IDisposable
     Task<bool> EjectDeviceAsync(string deviceId);
 }
 
-/// <summary>The devices that are plugged in, as <c>native/rise-system/src/devices/watch.rs</c> finds them.</summary>
+/// <summary>The devices that are plugged in, as <c>rise-player-core/rise-system/src/devices/watch.rs</c> finds them.</summary>
 internal sealed class MediaDeviceService(DeviceHostBridge bridge) : IMediaDeviceService
 {
     // One look for devices, until the next refresh.

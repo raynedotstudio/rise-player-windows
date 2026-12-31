@@ -9,7 +9,7 @@ public enum TintTone
 }
 
 /// <summary>
-/// The colours the app takes from artwork, decided by the shared core (<c>native/rise-core/src/colour.rs</c>). Colours
+/// The colours the app takes from artwork, decided by the shared core (<c>rise-player-core/rise-core/src/colour.rs</c>). Colours
 /// are <c>0xRRGGBB</c>.
 /// </summary>
 public static class ArtworkColours

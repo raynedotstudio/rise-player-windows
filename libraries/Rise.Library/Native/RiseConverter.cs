@@ -14,6 +14,31 @@ public sealed record RiseRip(string Folder, string Format, int Kbps, string Titl
 /// <summary>Writes items to files in other formats, with an mpv of its own.</summary>
 public static unsafe class RiseConverter
 {
+    private static readonly Lock gate = new();
+    private static readonly ManualResetEventSlim isIdle = new(true);
+    private static int working;
+    private static volatile bool isEnding;
+
+    /// <summary>Stops what is still being written, and waits until its unfinished files are gone. For the end of the process,
+    /// which would otherwise leave them.</summary>
+    public static void Finish(TimeSpan atMost)
+    {
+        isEnding = true;
+        isIdle.Wait(atMost);
+    }
+
+    private static void Began()
+    {
+        lock (gate)
+            if (working++ == 0) isIdle.Reset();
+    }
+
+    private static void Ended()
+    {
+        lock (gate)
+            if (--working == 0) isIdle.Set();
+    }
+
     private sealed record Run(Action<double> Progress)
     {
         public Exception? Error { get; set; }
@@ -24,7 +49,7 @@ public static unsafe class RiseConverter
     /// now on. One that fails or is stopped leaves nothing behind.
     /// </summary>
     /// <param name="library">The path of libmpv.</param>
-    /// <param name="request">JSON with the members of <c>ConvertRequest</c> in <c>native/rise-mpv/src/convert.rs</c>.</param>
+    /// <param name="request">JSON with the members of <c>ConvertRequest</c> in <c>rise-player-core/rise-mpv/src/convert.rs</c>.</param>
     /// <param name="progress">Told how many hundredths are done, several times a second.</param>
     /// <exception cref="RiseCoreException">It cannot be converted.</exception>
     public static Task<bool> ConvertAsync(string library, string request, Action<double> progress)
@@ -40,6 +65,7 @@ public static unsafe class RiseConverter
     {
         var run = new Run(progress);
         var context = GCHandle.Alloc(run);
+        Began();
         try
         {
             var status = RiseNative.rise_conversion_run(conversion, library, &OnProgress, GCHandle.ToIntPtr(context));
@@ -52,6 +78,7 @@ public static unsafe class RiseConverter
         {
             context.Free();
             RiseNative.rise_conversion_free(conversion);
+            Ended();
         }
     }
 
@@ -72,6 +99,7 @@ public static unsafe class RiseConverter
         cancellationToken.ThrowIfCancellationRequested();
         var run = new RipRun(progress, cancellationToken);
         var context = GCHandle.Alloc(run);
+        Began();
         try
         {
             RiseStatus status;
@@ -85,6 +113,7 @@ public static unsafe class RiseConverter
         finally
         {
             context.Free();
+            Ended();
         }
     }
 
@@ -92,7 +121,7 @@ public static unsafe class RiseConverter
     private static byte OnRipProgress(nint context, nuint track, double percent)
     {
         var run = (RipRun)GCHandle.FromIntPtr(context).Target!;
-        if (run.Error is not null || run.Cancellation.IsCancellationRequested) return 0;
+        if (isEnding || run.Error is not null || run.Cancellation.IsCancellationRequested) return 0;
         try { run.Progress((int)track, percent); }
         catch (Exception ex) { run.Error = ex; }
         return run.Error is null ? (byte)1 : (byte)0;
@@ -103,6 +132,7 @@ public static unsafe class RiseConverter
     private static byte OnProgress(nint context, double percent)
     {
         var run = (Run)GCHandle.FromIntPtr(context).Target!;
+        if (isEnding) return 0;
         try { run.Progress(percent); }
         catch (Exception ex) { run.Error = ex; }
         return run.Error is null ? (byte)1 : (byte)0;

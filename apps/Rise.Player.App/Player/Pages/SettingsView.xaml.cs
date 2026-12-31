@@ -34,7 +34,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsVideoPage? videoPage;
     private SettingsAppearancePage? appearancePage;
     private SettingsLibraryPage? libraryPage;
-    private SettingsExtensionsPage? extensionsPage;
+    private SettingsComponentsPage? componentsPage;
     private SettingsAboutPage? aboutPage;
     // The settings that open in dialogs. They are kept, as the pages are.
     private readonly Dictionary<SettingsGroup, UserControl> groups = [];
@@ -204,7 +204,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         await dialog.ShowInAppThemeAsync();
     });
 
-    private SettingsExtensionsPage ExtensionsPage => extensionsPage ??= new SettingsExtensionsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = ViewModel };
+    private SettingsComponentsPage ComponentsPage => componentsPage ??= new SettingsComponentsPage { ViewModel = new ExtensionsSettingsViewModel(catalog), PlayerViewModel = ViewModel };
 
     private SettingsAboutPage AboutPage => aboutPage ??= new SettingsAboutPage();
 
@@ -242,7 +242,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         soundPage?.ApplyComponentStates(IsEqualiserReady);
         foreach (var part in groups.Values.OfType<ISettingsPart>()) part.SyncFromState();
         libraryPage?.SyncFromState();
-        extensionsPage?.Refresh();
+        componentsPage?.Refresh();
     }
 
     private void OnSettingsTokenViewSelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -324,7 +324,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         SettingsPage.Playback => [PlayerSettings, SoundPage, VideoPage, OnlinePage, ResetPart(page)],
         SettingsPage.Library => [LibraryPage, StreamingPage, ResetPart(page)],
         SettingsPage.Personalise => [AppearancePage, OnScreenPage, ResetPart(page)],
-        SettingsPage.Extensions => [ExtensionsPage],
+        SettingsPage.Components => [ComponentsPage],
         _ => [AboutPage, ResetPart(page)],
     };
 
@@ -355,7 +355,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         var part = partsToShow.Current;
         shownParts.Children.Add(part);
         // Its list is read afresh each time it is shown.
-        if (part is SettingsExtensionsPage list) list.Refresh();
+        if (part is SettingsComponentsPage list) list.Refresh();
         return true;
     }
 
@@ -415,7 +415,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
         new(SettingsPage.Playback, "\uE768", "Settings_Segment_Playback.Content"),
         new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
         new(SettingsPage.Personalise, "\uE771", "Settings_Segment_Personalise.Content"),
-        new(SettingsPage.Extensions, "\uEA86", "Settings_Segment_Extensions.Content"),
+        new(SettingsPage.Components, "\uEA86", "Settings_Segment_Components.Content"),
         new(SettingsPage.About, "\uE946", "Settings_AboutCommand.Label"),
     };
 

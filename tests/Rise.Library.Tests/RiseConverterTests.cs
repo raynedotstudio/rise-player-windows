@@ -5,7 +5,7 @@ using Rise.Library.Native;
 
 namespace Rise.Library.Tests;
 
-// Converting itself is tested in native/rise-mpv.
+// Converting itself is tested in rise-player-core/rise-mpv.
 [TestClass]
 public sealed class RiseConverterTests
 {

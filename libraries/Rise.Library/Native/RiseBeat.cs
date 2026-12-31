@@ -4,7 +4,7 @@ namespace Rise.Library.Native;
 
 /// <summary>
 /// The beat of whatever the speakers play, as a pulse from 0 to 1 that is as strong for a quiet song. The rules are in
-/// <c>native/rise-core/src/playback/pulse.rs</c>. For one that draws with it, on that one's own thread.
+/// <c>rise-player-core/rise-core/src/playback/pulse.rs</c>. For one that draws with it, on that one's own thread.
 /// </summary>
 public sealed class RiseBeat : IDisposable
 {
@@ -44,7 +44,7 @@ public sealed class RiseBeat : IDisposable
     ~RiseBeat() => Close();
 }
 
-/// <summary>The network, as <c>native/rise-system/src/network</c> follows it.</summary>
+/// <summary>The network, as <c>rise-player-core/rise-system/src/network</c> follows it.</summary>
 public static class RiseNetwork
 {
     /// <summary>Whether the computer has internet access. Never waits: until the system has said so, it is taken to.</summary>

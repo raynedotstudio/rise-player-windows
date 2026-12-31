@@ -151,36 +151,6 @@ HorizontalContentAlignment="Stretch" />
 
         </Grid>
 
-        <Grid x:Name="FolderDropOverlay"
-              Visibility="Collapsed"
-              Opacity="0"
-              IsHitTestVisible="False"
-              Canvas.ZIndex="200">
-            <Grid.Background>
-                <AcrylicBrush TintColor="{ThemeResource SolidBackgroundFillColorBase}"
-                              TintOpacity="0.72"
-                              FallbackColor="{ThemeResource SolidBackgroundFillColorBase}" />
-            </Grid.Background>
-            <local:ContentUnavailableView
-                x:Name="FolderDropView"
-                IsOpen="True"
-                Margin="0,108,0,0"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                RenderTransformOrigin="0.5,0.5">
-                <local:ContentUnavailableView.RenderTransform>
-                    <CompositeTransform x:Name="FolderDropViewTransform" ScaleX="0.92" ScaleY="0.92" TranslateY="24" />
-                </local:ContentUnavailableView.RenderTransform>
-                <local:ContentUnavailableView.Content>
-                    <FontIcon Glyph="&#xE8B7;" FontSize="72" />
-                </local:ContentUnavailableView.Content>
-                <local:ContentUnavailableView.ActionContent>
-                    <ProgressBar x:Name="FolderDropProgressBar"
-                                 Width="220"
-                                 IsIndeterminate="True"
-                                 Visibility="Collapsed" />
-                </local:ContentUnavailableView.ActionContent>
-            </local:ContentUnavailableView>
-        </Grid>
+        <playerctl:DropPrompt x:Name="FolderDropPrompt" Canvas.ZIndex="200" Glyph="&#xE8B7;" />
     </Grid>
 </UserControl>

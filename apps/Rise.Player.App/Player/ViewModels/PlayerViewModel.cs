@@ -1660,12 +1660,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public async Task OpenAsync(IEnumerable<string> paths, bool scanFolder = true)
     {
+        // What is still opening makes way for this, so the last thing that was asked for is what plays.
         if (disposed) return;
-        if (IsBusy)
-        {
-            Error = Strings.Get("Vm_Another_File_Opening.Text");
-            return;
-        }
         var opening = PlaybackPlan.Open(paths.ToArray(), PlayerSettingsStore.Instance.StreamingEnabled, scanFolder);
         if (opening is Opening.Refuse refused)
         {
@@ -1987,7 +1983,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     [RelayCommand]
     private async Task PlayQueueItemAsync(QueueItem? item)
     {
-        if (item == null || IsBusy || item.Index < 0 || item.Index >= queue.Count) return;
+        if (item == null || item.Index < 0 || item.Index >= queue.Count) return;
         if (item.Index == queue.Index)
         {
             await TogglePauseAsync();
@@ -2229,9 +2225,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
     {
         if (IsBusy || disposed) return;
         IsBusy = true;
+        var openVersion = queue.OpenNumber;
         try
         {
             await playback.StopAsync();
+            // Something else was opened meanwhile, which stays.
+            if (disposed || !IsNewest(openVersion)) return;
             CancelQueueTagLoading();
             CancelCollectionResolution();
             queue.Clear();
@@ -2246,7 +2245,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
             NotifyNavigation();
         }
         catch (Exception ex) { Report(ex); }
-        finally { IsBusy = false; }
+        finally { if (IsNewest(openVersion)) IsBusy = false; }
     }
 
     // An engine that was switched away from can still report its last track; only the active engine moves the queue.

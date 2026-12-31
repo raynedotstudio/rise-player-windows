@@ -1,7 +1,7 @@
 namespace Rise.Lyrics;
 
 /// <summary>
-/// The lyric preferences, which <c>native/rise-core/src/lyrics/settings.rs</c> keeps in the extension's data folder. It has
+/// The lyric preferences, which <c>rise-player-core/rise-core/src/lyrics/settings.rs</c> keeps in the extension's data folder. It has
 /// what is usual, and what they can be.
 /// </summary>
 /// <param name="FontFamily">Blank for the player's own.</param>

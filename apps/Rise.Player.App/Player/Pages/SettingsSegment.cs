@@ -11,7 +11,7 @@ internal enum SettingsPage
     Playback,
     Library,
     Personalise,
-    Extensions,
+    Components,
     About,
 }
 

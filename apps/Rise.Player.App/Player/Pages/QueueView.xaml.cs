@@ -502,7 +502,7 @@ public sealed partial class QueueView : UserControl
     private void OnFilesDragOver(object sender, DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        e.Handled = true;
+        Controls.DropPrompt.IsTaken = true;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = Strings.Get("Queue_Add.ToolTipService.ToolTip");
         e.DragUIOverride.IsCaptionVisible = true;

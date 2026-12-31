@@ -2,78 +2,54 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
     <StackPanel x:Name="AboutSection" Spacing="2" HorizontalAlignment="Stretch">
-        <Border Margin="0,12,0,0" Padding="16,12" CornerRadius="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <Grid ColumnSpacing="12" ColumnDefinitions="Auto,*,Auto">
-                <Image Width="32" Height="32" AutomationProperties.AccessibilityView="Raw">
-                    <Image.Source>
-                        <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="32" />
-                    </Image.Source>
-                </Image>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="AppName" Style="{ThemeResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="VersionText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Uid="About_CopyButton" Click="OnCopyDetailsClick" Width="32" Height="32" Padding="0" Style="{ThemeResource SubtleButtonStyle}">
-                        <FontIcon x:Name="CopyIcon" Glyph="&#xE8C8;" FontSize="14" />
-                    </Button>
-                    <Button x:Uid="About_WhatsNew" Click="OnWhatsNewClick" />
-                </StackPanel>
-            </Grid>
+        <Border Margin="0,12,0,0" Padding="20,20,20,12" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" SizeChanged="OnHeaderSizeChanged">
+            <StackPanel>
+                <Grid ColumnSpacing="20" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                    <Image Width="72" Height="72" AutomationProperties.AccessibilityView="Raw">
+                        <Image.Source>
+                            <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="72" />
+                        </Image.Source>
+                    </Image>
+                    <StackPanel Grid.Column="1" Grid.ColumnSpan="2" x:Name="AppDetails" VerticalAlignment="Center">
+                        <TextBlock x:Name="AppName" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                        <playerctl:WrapPanel HorizontalSpacing="4">
+                            <TextBlock x:Uid="About_MadeBy" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <HyperlinkButton Content="rayne.studio" Padding="0" BorderThickness="0" Tag="https://github.com/raynedotstudio" Click="OnLinkClick" />
+                        </playerctl:WrapPanel>
+                        <Grid HorizontalAlignment="Left" ColumnSpacing="4" ColumnDefinitions="*,Auto">
+                            <TextBlock x:Name="VersionText" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" x:Uid="About_CopyButton" Click="OnCopyDetailsClick" Width="28" Height="28" Padding="0" Style="{ThemeResource SubtleButtonStyle}">
+                                <FontIcon x:Name="CopyIcon" Glyph="&#xE8C8;" FontSize="12" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                    <playerctl:WrapPanel x:Name="HeaderButtons" HorizontalSpacing="8" VerticalSpacing="8" VerticalAlignment="Center">
+                        <Button x:Name="FeedbackButton" x:Uid="About_Feedback" Tag="github.feedbackUri" Click="OnFeedbackClick" />
+                        <Button x:Uid="About_WhatsNew" Tag="https://github.com/raynedotstudio/rise-player-windows/releases" Click="OnLinkClick" />
+                    </playerctl:WrapPanel>
+                </Grid>
+                <Border Height="1" Margin="-20,20,-20,8" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <!-- The text of the first link lines up with the icon above it. -->
+                <playerctl:WrapPanel Margin="-12,0">
+                    <HyperlinkButton x:Uid="About_Source" Tag="https://github.com/raynedotstudio/rise-player-windows" Click="OnLinkClick" />
+                    <HyperlinkButton x:Uid="About_Contribute" Tag="https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/CONTRIBUTING.md" Click="OnLinkClick" />
+                    <HyperlinkButton x:Uid="About_Privacy" Tag="https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/PRIVACY.md" Click="OnLinkClick" />
+                    <HyperlinkButton x:Uid="About_Licence" Tag="https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/LICENSE" Click="OnLinkClick" />
+                </playerctl:WrapPanel>
+            </StackPanel>
         </Border>
 
-        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="About_SectionLinks" />
-        <controls:SettingsCard x:Name="FeedbackCard" x:Uid="About_Feedback" IsClickEnabled="True" Click="OnFeedbackClick">
-            <controls:SettingsCard.HeaderIcon>
-                <FontIcon Glyph="&#xED15;" />
-            </controls:SettingsCard.HeaderIcon>
-            <controls:SettingsCard.ActionIcon>
-                <FontIcon Glyph="&#xE8A7;" />
-            </controls:SettingsCard.ActionIcon>
-        </controls:SettingsCard>
-        <controls:SettingsCard x:Uid="About_Source" IsClickEnabled="True" Click="OnLinkCardClick" Tag="https://github.com/raynedotstudio/rise-player-windows">
-            <controls:SettingsCard.HeaderIcon>
-                <FontIcon Glyph="&#xE943;" />
-            </controls:SettingsCard.HeaderIcon>
-            <controls:SettingsCard.ActionIcon>
-                <FontIcon Glyph="&#xE8A7;" />
-            </controls:SettingsCard.ActionIcon>
-        </controls:SettingsCard>
-        <controls:SettingsCard x:Uid="About_Studio" IsClickEnabled="True" Click="OnLinkCardClick" Tag="https://github.com/raynedotstudio">
-            <controls:SettingsCard.HeaderIcon>
-                <FontIcon Glyph="&#xE774;" />
-            </controls:SettingsCard.HeaderIcon>
-            <controls:SettingsCard.ActionIcon>
-                <FontIcon Glyph="&#xE8A7;" />
-            </controls:SettingsCard.ActionIcon>
-        </controls:SettingsCard>
-        <controls:SettingsCard x:Uid="About_Privacy" IsClickEnabled="True" Click="OnLinkCardClick" Tag="https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/PRIVACY.md">
-            <controls:SettingsCard.HeaderIcon>
-                <FontIcon Glyph="&#xE72E;" />
-            </controls:SettingsCard.HeaderIcon>
-            <controls:SettingsCard.ActionIcon>
-                <FontIcon Glyph="&#xE8A7;" />
-            </controls:SettingsCard.ActionIcon>
-        </controls:SettingsCard>
-        <controls:SettingsCard x:Uid="About_Licence" IsClickEnabled="True" Click="OnLinkCardClick" Tag="https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/LICENSE">
-            <controls:SettingsCard.HeaderIcon>
-                <FontIcon Glyph="&#xE8A5;" />
-            </controls:SettingsCard.HeaderIcon>
-            <controls:SettingsCard.ActionIcon>
-                <FontIcon Glyph="&#xE8A7;" />
-            </controls:SettingsCard.ActionIcon>
-            <TextBlock Text="GPL-3.0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-        </controls:SettingsCard>
-        <controls:SettingsExpander x:Uid="About_BuiltWith" ItemsSource="{x:Bind Credits}">
+        <controls:SettingsExpander x:Uid="About_BuiltWith" Margin="0,6,0,0" ItemsSource="{x:Bind Credits}">
             <controls:SettingsExpander.HeaderIcon>
                 <FontIcon Glyph="&#xE8F1;" />
             </controls:SettingsExpander.HeaderIcon>
             <controls:SettingsExpander.ItemTemplate>
                 <DataTemplate x:DataType="local:AboutCredit">
-                    <controls:SettingsCard Header="{x:Bind Name}" Content="{x:Bind Licence}" IsClickEnabled="True" Click="OnLinkCardClick" Tag="{x:Bind Url}">
+                    <controls:SettingsCard Header="{x:Bind Name}" Content="{x:Bind Licence}" IsClickEnabled="True" Click="OnLinkClick" Tag="{x:Bind Url}">
                         <controls:SettingsCard.ActionIcon>
                             <FontIcon Glyph="&#xE8A7;" />
                         </controls:SettingsCard.ActionIcon>

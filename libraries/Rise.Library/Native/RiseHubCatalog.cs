@@ -23,7 +23,7 @@ internal sealed class HubCatalogHandle : SafeHandle
 /// One row on a library page: a single file for songs and videos, a group of files for albums and
 /// artists. Times are Unix epoch milliseconds. <see cref="ArtworkUrl"/> is the cover of a song or album from a streaming
 /// service, which has no file to read one from. <see cref="Source"/> is everywhere it can be played from, in the bits of
-/// <c>native/rise-core/src/media/source.rs</c>. <see cref="InLibrary"/> is false for a link to a service that was put in a
+/// <c>rise-player-core/rise-core/src/media/source.rs</c>. <see cref="InLibrary"/> is false for a link to a service that was put in a
 /// playlist by hand.
 /// </summary>
 public sealed record HubEntry(

@@ -8,7 +8,7 @@ using Rise.Library.Native;
 namespace Rise.Library.Tests;
 
 /// <summary>
-/// Runs the sample extension. Build it first, in <c>native</c>: <c>cargo build --profile quick -p rise-extension-sample</c>.
+/// Runs the sample extension. Build it first, in <c>rise-player-core</c>: <c>cargo build --profile quick -p rise-extension-sample</c>.
 /// </summary>
 [TestClass]
 public sealed class RiseNativeExtensionTests
@@ -65,7 +65,7 @@ public sealed class RiseNativeExtensionTests
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
-            var target = Path.Combine(folder.FullName, "native", "target");
+            var target = Path.Combine(folder.FullName, "rise-player-core", "target");
             if (!Directory.Exists(target)) continue;
             string[] names = ["rise_extension_sample.dll", "librise_extension_sample.so", "librise_extension_sample.dylib"];
             return new[] { "quick", "debug", "release" }

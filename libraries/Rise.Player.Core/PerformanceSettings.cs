@@ -4,7 +4,7 @@ namespace Rise.App.Player;
 
 /// <summary>
 /// How much the app gives up to save memory and processor time. The plans are in
-/// <c>native/rise-core/src/settings/performance.rs</c>, which also says what each member means.
+/// <c>rise-player-core/rise-core/src/settings/performance.rs</c>, which also says what each member means.
 /// </summary>
 public sealed record PerformanceSettings(
     string Name, bool ClosesPages, int PagesKept, int PageCloseDelayMs, bool RestsLists, int ListRestDelayMs,

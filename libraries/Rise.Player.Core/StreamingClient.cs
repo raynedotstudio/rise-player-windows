@@ -86,6 +86,9 @@ public sealed record LikedSongs(PlaylistSong[] Songs, StreamingProvider[] Unknow
 /// <summary>A version of the app, and the page to get it from.</summary>
 public sealed record AppRelease(string Version, string PageUrl);
 
+/// <summary>A version of the Rust core that this app can load.</summary>
+public sealed record CoreRelease(string Version, string Url);
+
 /// <summary>
 /// Who is signed in to the streaming services, and everything asked of them. What to ask and what the answers mean is
 /// shared with the macOS and Linux apps. The questions may be asked from any thread, and
@@ -302,6 +305,16 @@ public sealed class StreamingClient : IDisposable
     /// <summary>The app's latest release when that is newer than <paramref name="current"/>.</summary>
     public Task<AppRelease?> NewerReleaseAsync(Version current) =>
         AskAsync("newerRelease", With("current", current.ToString()), Json.AppRelease, CancellationToken.None);
+
+    /// <summary>The newest core this app can load, when that is newer than the one it runs on. Throws when nobody could be asked.</summary>
+    public Task<CoreRelease?> NewerCoreAsync() => AskAsync("newerCore", new(), Json.CoreRelease, CancellationToken.None);
+
+    /// <summary>Downloads a core for the next start to load. Throws with a message fit to show.</summary>
+    public async Task InstallCoreAsync(CoreRelease release)
+    {
+        var version = await AskAsync("installCore", With("url", release.Url).Add("folder", RiseCoreFiles.Folder), Json.String, CancellationToken.None).ConfigureAwait(false);
+        RiseCoreFiles.Use(Version.Parse(version!));
+    }
 
     // See ExtensionPackages.
     internal async Task<CatalogEntry[]> NewerExtensionsAsync(ExtensionHostDto host, bool withMissing) =>
@@ -681,7 +694,7 @@ public sealed class StreamingClient : IDisposable
     public void ForgetSoloist() => Do("soloist.forget", null);
 
     /// <summary>
-    /// Asks for something by the name it has in <c>native/rise-ffi/src/client.rs</c>, for an extension that knows what
+    /// Asks for something by the name it has in <c>rise-player-core/rise-ffi/src/client.rs</c>, for an extension that knows what
     /// it asked for. Throws as the class says.
     /// </summary>
     public Task<JsonElement> AskAsync(string method, JsonElement arguments, CancellationToken cancellationToken = default) =>

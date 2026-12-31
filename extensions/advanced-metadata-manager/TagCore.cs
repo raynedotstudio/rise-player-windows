@@ -55,13 +55,13 @@ public sealed record ShownFile(
 /// <summary>A row of a list of values.</summary>
 public sealed record TypedValue(string? Original, string Text, bool IsForAll);
 
-/// <summary>A format to convert to (<c>native/rise-core/src/convert.rs</c>).</summary>
+/// <summary>A format to convert to (<c>rise-player-core/rise-core/src/convert.rs</c>).</summary>
 /// <param name="Name">The end of the name of its text.</param>
 public sealed record ConvertChoice(
     string Name, string Extension, string ContainerFormat, string VideoCodec, string AudioCodec, bool IsVideoOutput, bool IsLossless);
 
 /// <summary>
-/// The editing of tags the player shares with its macOS and Linux versions (<c>native/rise-core/src/media/details</c>).
+/// The editing of tags the player shares with its macOS and Linux versions (<c>rise-player-core/rise-core/src/media/details</c>).
 /// It knows the usual sound and video files, and only touches what an edit changes.
 /// </summary>
 public sealed class TagCore(IExtensionHost host)

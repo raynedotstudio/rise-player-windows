@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace Rise.Amm;
 
-/// <summary>The streams, chapters and container of a file (<c>native/rise-mpv/src/inspect.rs</c>). 0 and blank are not known.</summary>
+/// <summary>The streams, chapters and container of a file (<c>rise-player-core/rise-mpv/src/inspect.rs</c>). 0 and blank are not known.</summary>
 /// <param name="Degrees">How far around it shows; 0 for an ordinary video.</param>
 public sealed record MediaInspection(
     string Container,

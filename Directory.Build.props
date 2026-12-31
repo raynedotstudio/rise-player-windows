@@ -17,4 +17,11 @@
     <!-- The code checks take up much of the compiler's time. Visual Studio still shows them while editing, and Release runs them. -->
     <RunAnalyzersDuringBuild Condition="'$(Configuration)' != 'Release'">false</RunAnalyzersDuringBuild>
   </PropertyGroup>
+  <!-- The Rust core is a repository of its own, rise-player-core, beside this one. An environment variable of this name
+       can say that it is elsewhere. -->
+  <PropertyGroup>
+    <RiseCoreFolder Condition="'$(RiseCoreFolder)' == ''">$(MSBuildThisFileDirectory)..\rise-player-core</RiseCoreFolder>
+    <RiseCoreFolder>$([MSBuild]::EnsureTrailingSlash('$(RiseCoreFolder)'))</RiseCoreFolder>
+    <RiseCoreCommitFile>$(MSBuildThisFileDirectory)rise-player-core.commit</RiseCoreCommitFile>
+  </PropertyGroup>
 </Project>

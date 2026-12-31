@@ -1,0 +1,26 @@
+<UserControl x:Class="Rise.App.Player.CoreCards"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+
+    <StackPanel Spacing="2">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionCore" />
+
+        <controls:SettingsCard x:Name="CoreCard" x:Uid="Settings_Core" AutomationProperties.LiveSetting="Polite">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE950;" />
+            </controls:SettingsCard.HeaderIcon>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <ProgressRing x:Name="Working" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                <Button x:Name="ActionButton" Click="OnActionClick" />
+            </StackPanel>
+        </controls:SettingsCard>
+
+        <controls:SettingsCard x:Name="BuiltInCard" x:Uid="Settings_BuiltInCore" Visibility="Collapsed">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE7A7;" />
+            </controls:SettingsCard.HeaderIcon>
+            <Button x:Uid="Settings_UseBuiltInCore" Click="OnUseBuiltInClick" />
+        </controls:SettingsCard>
+    </StackPanel>
+</UserControl>

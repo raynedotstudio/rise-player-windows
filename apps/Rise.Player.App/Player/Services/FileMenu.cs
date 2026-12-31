@@ -7,7 +7,7 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player;
 
-/// <summary>What the player adds to the menu of files and discs in Explorer. The rest is in <c>native/rise-desktop/src/file_menu.rs</c>.</summary>
+/// <summary>What the player adds to the menu of files and discs in Explorer. The rest is in <c>rise-player-core/rise-desktop/src/file_menu.rs</c>.</summary>
 internal static class FileMenu
 {
     private const string AmmManifestId = "risems-ex-amm";

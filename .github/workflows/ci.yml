@@ -80,43 +80,6 @@ jobs:
       if: steps.check-step.outcome == 'failure'
       run: exit 1
 
-  # The core is shared by the Windows, macOS and Linux apps, so it has to build and pass on all three.
-  rust-core:
-    name: Rust core (${{ matrix.os }})
-
-    if: github.repository_owner == 'raynedotstudio'
-
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: native
-
-    steps:
-
-    - name: Checkout the repository
-      uses: actions/checkout@v4
-    - name: Setup Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        components: rustfmt, clippy
-
-    - name: Check formatting
-      run: cargo fmt --all --check
-
-    - name: Lint
-      run: cargo clippy --workspace --all-targets -- -D warnings
-
-    - name: Test
-      run: cargo test --workspace
-
-    # build.rs regenerates the C header from the exports; a stale committed header fails here.
-    - name: Check the generated C header is up to date
-      run: git diff --exit-code -- rise-ffi/include/rise_core.h
-
   build:
     name: Build
 
@@ -132,11 +95,35 @@ jobs:
       CONFIGURATION: ${{ matrix.configuration }}
       ARCHITECTURE: ${{ matrix.platform }}
       SLN_CONFIG_VALUE: ${{ matrix.configuration }}|${{ matrix.platform }}
+      # Where the build finds the core. On a developer's computer it is beside this repository instead.
+      RiseCoreFolder: '${{ github.workspace }}\rise-player-core'
 
     steps:
 
     - name: Checkout the repository
       uses: actions/checkout@v4
+
+    # The core has a repository of its own, with its own checks. The app is built with the commit that is named here.
+    - name: Find which core to build with
+      id: core
+      shell: pwsh
+      run: |
+        $commit = if (Test-Path rise-player-core.commit) { (Get-Content rise-player-core.commit -Raw).Trim() }
+        if ($commit -notmatch '^[0-9a-f]{40}$')
+        {
+          echo "::error::rise-player-core.commit does not name a commit. Build the app beside the core, which writes it, and commit the file."
+          exit 1
+        }
+        "commit=$commit" >> $env:GITHUB_OUTPUT
+    # While the core is private, this needs a token that can read it, as the secret RISE_CORE_TOKEN.
+    - name: Checkout the core
+      uses: actions/checkout@v4
+      with:
+        repository: raynedotstudio/rise-player-core
+        ref: ${{ steps.core.outputs.commit }}
+        path: rise-player-core
+        token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
+
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v2
     - name: Setup NuGet
@@ -154,6 +141,13 @@ jobs:
       run: |
         dotnet test tests/Rise.Library.Tests
         dotnet test tests/Rise.Player.Core.Tests
+
+    - name: Check that the core can use the libraries for Apple devices
+      if: env.CONFIGURATION == 'Debug'
+      working-directory: rise-player-core
+      env:
+        RISE_WINDOWS_APP: ${{ github.workspace }}
+      run: cargo test -p rise-system the_libraries_load
 
     - name: Restore NuGet
       shell: pwsh

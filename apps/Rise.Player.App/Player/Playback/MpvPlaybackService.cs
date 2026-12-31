@@ -29,6 +29,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
     // give up before loading, so skipping quickly never loads every track in between.
     private int openRequest;
     private CancellationTokenSource? openCancellation;
+    // What is being opened now, or was opened last. Null once the player has gone on by itself.
+    private volatile string? opening;
     private volatile int renderWidth = 640;
     private volatile int renderHeight = 480;
     // Only made for the first thing it plays.
@@ -216,12 +218,14 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
                 RaiseCompleted();
                 break;
             case RisePlayerEventKind.Advanced:
+                opening = null;
                 RaiseTrackAdvanced(happened.Path);
                 break;
             case RisePlayerEventKind.Failed:
                 var message = CannotPlay(happened.Path, happened.Message);
                 AppLog.Append("streaming.log", $"playback broke off: {message}");
-                RaiseFailed(message);
+                // It can come once something else is being opened, which has nothing wrong with it.
+                if (opening is not { } other || string.Equals(other, happened.Path, StringComparison.OrdinalIgnoreCase)) RaiseFailed(message);
                 break;
             case RisePlayerEventKind.VideoSize:
                 RaiseVideoSizeChanged((happened.Width, happened.Height));
@@ -430,7 +434,8 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         var item = PlaybackPlan.ItemOf(file?.FullName ?? path);
         // Preferred languages let mpv pick matching tracks on load. Empty leaves mpv's own choice in place.
         var (audio, subtitles) = PlayerSettingsStore.Instance.PreferredTrackLanguages;
-        var request = new RiseLoadRequest(file?.FullName ?? path)
+        opening = file?.FullName ?? path;
+        var request = new RiseLoadRequest(opening)
         {
             Found = source is null ? null : new(source.MediaUrl, source.Referer),
             Direct = ToRise(direct),
@@ -463,10 +468,12 @@ public class MpvPlaybackService : IPlaybackService, IPlaybackWarmUp, IPlaybackCo
         {
             loaded = Load(engine, request, displayName);
         }
-        catch (InvalidOperationException) when (direct is not null)
+        catch (InvalidOperationException ex) when (MediaSource.IsYouTube(path))
         {
-            streaming.ForgetDirectAudio(path);
-            throw;
+            if (direct is not null) streaming.ForgetDirectAudio(path);
+            // The player was handed the page when YouTube gave no video, and only knows that it is no media file.
+            AppLog.Append("streaming.log", $"YouTube gave nothing to play for {path}: {ex.Message}");
+            throw new InvalidOperationException(Strings.Get("Vm_YouTube_Refused.Text"), ex);
         }
         // An extracted stream can be refused (an expired or client-bound signature). The watch URL was opened instead then.
         if (loaded.DirectProblem is { } problem)

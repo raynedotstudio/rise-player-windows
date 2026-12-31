@@ -3,7 +3,7 @@ using Rise.Library.Native;
 
 namespace Rise.App.Player.Tests;
 
-// Discs are read and tested in native/rise-system and native/rise-core. This is how their answers arrive here.
+// Discs are read and tested in rise-player-core/rise-system and rise-player-core/rise-core. This is how their answers arrive here.
 [TestClass]
 public sealed class AudioCdTests
 {

@@ -10,11 +10,10 @@
 	<IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <!--
-    rise_core.dll comes from the Rust workspace in native/. Cargo runs on every build and does nothing
+    rise_core.dll comes from the Rust workspace in rise-player-core. Cargo runs on every build and does nothing
     when no Rust code has changed. Set BuildRiseCore to false to use the library that is already there.
   -->
   <PropertyGroup>
-    <RiseNative>$(MSBuildThisFileDirectory)..\..\native\</RiseNative>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RiseNativeTriple>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-x64'">x86_64-pc-windows-msvc</RiseNativeTriple>
     <RiseNativeTriple Condition="'$(RuntimeIdentifier)' == 'win-x86'">i686-pc-windows-msvc</RiseNativeTriple>
@@ -24,18 +23,61 @@
     <!-- Only what is shipped is worth the time that the best optimisation takes. -->
     <RiseProfile>release</RiseProfile>
     <RiseProfile Condition="'$(Configuration)' == 'Debug'">quick</RiseProfile>
-    <RiseCoreDll>$(RiseNative)target\$(RiseProfile)\rise_core.dll</RiseCoreDll>
-    <RiseCoreDll Condition="'$(RiseNativeTriple)' != ''">$(RiseNative)target\$(RiseNativeTriple)\$(RiseProfile)\rise_core.dll</RiseCoreDll>
+    <RiseCoreDll>$(RiseCoreFolder)target\$(RiseProfile)\rise_core.dll</RiseCoreDll>
+    <RiseCoreDll Condition="'$(RiseNativeTriple)' != ''">$(RiseCoreFolder)target\$(RiseNativeTriple)\$(RiseProfile)\rise_core.dll</RiseCoreDll>
 
     <BuildRiseCore Condition="'$(BuildRiseCore)' == ''">true</BuildRiseCore>
     <BuildRiseCore Condition="'$(DesignTimeBuild)' == 'true' Or '$(NoBuild)' == 'true'">false</BuildRiseCore>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Visual Studio skips a project whose inputs are unchanged, and does not know of these. The scripts, key and shader -->
-    <!-- are compiled into the library. -->
-    <UpToDateCheckInput Include="$(RiseNative)Cargo.*;$(RiseNative)rise-*\**\*.rs;$(RiseNative)rise-*\**\*.toml;$(RiseNative)rise-*\**\*.js;$(RiseNative)rise-*\**\*.der" />
-    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)..\..\apps\Rise.Player.App\Player\Assets\Shaders\*.glsl" />
+    <!-- Visual Studio skips a project whose inputs are unchanged, and does not know of these. The scripts and key are -->
+    <!-- compiled into the library. -->
+    <UpToDateCheckInput Include="$(RiseCoreFolder)Cargo.*;$(RiseCoreFolder)rise-*\**\*.rs;$(RiseCoreFolder)rise-*\**\*.toml;$(RiseCoreFolder)rise-*\**\*.js;$(RiseCoreFolder)rise-*\**\*.der" />
   </ItemGroup>
+  <!-- What RiseCoreFiles needs to know a newer core by. -->
+  <PropertyGroup Condition="Exists('$(RiseCoreFolder)Cargo.toml')">
+    <RiseCoreVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(RiseCoreFolder)Cargo.toml')), '(?&lt;=\nversion = .)[0-9.]+').Value)</RiseCoreVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="RiseCoreVersion" Value="$(RiseCoreVersion)" />
+    <EmbeddedResource Include="$(RiseCoreFolder)rise-core\src\extensions\release-key.der" LogicalName="release-key.der" />
+    <InternalsVisibleTo Include="Rise.Library.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(RiseCoreFolder)rise-ffi\bindings\*.cs" Link="Native\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckRiseCore" BeforeTargets="BuildRiseCore;AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(RiseCoreFolder)Cargo.toml')" Text="The Rust core is not at $(RiseCoreFolder). Clone https://github.com/raynedotstudio/rise-player-core beside this repository. See docs/BUILD.md." />
+  </Target>
+
+  <!-- Others, and the checks on GitHub, build the app with the commit of the core that rise-player-core.commit names. A build
+       with a later one names that instead, once it is pushed: only what GitHub has can be built there. -->
+  <Target Name="CheckRiseCoreCommit" AfterTargets="BuildRiseCore" Condition="'$(BuildRiseCore)' == 'true' And Exists('$(RiseCoreFolder).git')">
+    <PropertyGroup>
+      <_CoreCommitNamed Condition="Exists('$(RiseCoreCommitFile)')">$([System.IO.File]::ReadAllText('$(RiseCoreCommitFile)').Trim())</_CoreCommitNamed>
+    </PropertyGroup>
+    <Exec Command="git rev-parse --verify -q HEAD" WorkingDirectory="$(RiseCoreFolder)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_CoreCommitHere" />
+      <Output TaskParameter="ExitCode" PropertyName="_CoreCommitUnknown" />
+    </Exec>
+    <PropertyGroup>
+      <_CoreCommitDiffers Condition="'$(_CoreCommitUnknown)' == '0' And '$(_CoreCommitHere)' != '$(_CoreCommitNamed)'">true</_CoreCommitDiffers>
+      <_CoreCommitIsOlder>0</_CoreCommitIsOlder>
+    </PropertyGroup>
+    <Exec Condition="'$(_CoreCommitDiffers)' == 'true'" Command="git branch -r --contains $(_CoreCommitHere)" WorkingDirectory="$(RiseCoreFolder)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_CoreCommitPushedTo" />
+    </Exec>
+    <Exec Condition="'$(_CoreCommitDiffers)' == 'true' And '$(_CoreCommitNamed)' != ''" Command="git merge-base --is-ancestor $(_CoreCommitNamed) $(_CoreCommitHere)" WorkingDirectory="$(RiseCoreFolder)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_CoreCommitIsOlder" />
+    </Exec>
+    <PropertyGroup>
+      <_NameCoreCommit Condition="'$(_CoreCommitDiffers)' == 'true' And '$(_CoreCommitPushedTo)' != '' And '$(_CoreCommitIsOlder)' == '0'">true</_NameCoreCommit>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(_NameCoreCommit)' == 'true'" File="$(RiseCoreCommitFile)" Lines="$(_CoreCommitHere)" Overwrite="true" />
+    <Message Condition="'$(_NameCoreCommit)' == 'true'" Importance="high" Text="rise-player-core.commit now names the core that was built, $(_CoreCommitHere). Commit it with your changes." />
+    <Warning Condition="'$(_CoreCommitDiffers)' == 'true' And '$(_NameCoreCommit)' != 'true'" Code="RISE001" Text="The core beside this repository is at another commit than rise-player-core.commit names. If the app needs this one, push the core and build again. Otherwise check out the commit that is named." />
+  </Target>
 
   <Target Name="BuildRiseCore" BeforeTargets="AssignTargetPaths" Condition="'$(BuildRiseCore)' == 'true'">
     <PropertyGroup>
@@ -52,7 +94,7 @@
     </PropertyGroup>
     <Warning Condition="'$(_Cargo)' == '' And Exists('$(RiseCoreDll)')" Text="Rust is not installed, so rise_core.dll was not rebuilt and may be out of date. Get Rust from https://rustup.rs." />
     <!-- The crate can also be a static library, for other platforms. That one takes long to write, so only the DLL is made. -->
-    <Exec Condition="'$(_Cargo)' != ''" Command="&quot;$(_Cargo)&quot; rustc --lib --crate-type cdylib --profile $(RiseProfile) -p rise-ffi$(_CargoTarget)" WorkingDirectory="$(RiseNative)" StandardErrorImportance="high" />
+    <Exec Condition="'$(_Cargo)' != ''" Command="&quot;$(_Cargo)&quot; rustc --lib --crate-type cdylib --profile $(RiseProfile) -p rise-ffi$(_CargoTarget)" WorkingDirectory="$(RiseCoreFolder)" StandardErrorImportance="high" />
   </Target>
 
   <Target Name="IncludeRiseCore" AfterTargets="BuildRiseCore" BeforeTargets="AssignTargetPaths">

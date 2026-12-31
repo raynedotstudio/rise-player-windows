@@ -6,7 +6,7 @@ using Rise.Library.Native;
 namespace Rise.App.Player;
 
 /// <summary>
-/// How this assembly reaches the rules it shares with the macOS and Linux apps, which live in <c>native/rise-core</c>.
+/// How this assembly reaches the rules it shares with the macOS and Linux apps, which live in <c>rise-player-core/rise-core</c>.
 /// </summary>
 internal static class CoreCall
 {
@@ -167,6 +167,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(AppleMusicPage))]
 [JsonSerializable(typeof(ApplePicture))]
 [JsonSerializable(typeof(AppRelease))]
+[JsonSerializable(typeof(CoreRelease))]
 [JsonSerializable(typeof(ArtistStartDto))]
 [JsonSerializable(typeof(CatalogAlbum[]))]
 [JsonSerializable(typeof(CatalogEntry[]))]

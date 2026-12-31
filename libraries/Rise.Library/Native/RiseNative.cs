@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 namespace Rise.Library.Native;
 
 /// <summary>
-/// Raw imports of <c>rise_core</c> (see <c>native/rise-ffi/include/rise_core.h</c>). Nothing outside
+/// Raw imports of <c>rise_core</c> (see <c>rise-player-core/rise-ffi/include/rise_core.h</c>). Nothing outside
 /// this assembly calls these directly: the typed facades check statuses and own every buffer.
 /// </summary>
 internal static unsafe partial class RiseNative
 {
-    private const string Lib = "rise_core";
+    internal const string Lib = "rise_core";
 
     // General
     [LibraryImport(Lib)] internal static partial uint rise_abi_version();

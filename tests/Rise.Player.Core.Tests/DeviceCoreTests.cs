@@ -12,7 +12,7 @@ using Rise.Player.Extensions;
 
 namespace Rise.Player.Core.Tests;
 
-// What the device extension sends to the shared logic and gets back. The logic itself is tested in native/rise-core.
+// What the device extension sends to the shared logic and gets back. The logic itself is tested in rise-player-core/rise-core.
 [TestClass]
 public sealed class DeviceCoreTests
 {

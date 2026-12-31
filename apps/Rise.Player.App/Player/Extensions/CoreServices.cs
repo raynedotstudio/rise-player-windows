@@ -7,13 +7,13 @@ using Rise.Library.Native;
 namespace Rise.App.Player.Extensions;
 
 /// <summary>
-/// Lets extensions use the logic the player shares with its macOS and Linux versions (<c>native/rise-core</c>), so that
+/// Lets extensions use the logic the player shares with its macOS and Linux versions (<c>rise-player-core/rise-core</c>), so that
 /// they do not bring a copy of it. A request names a <c>method</c> and gives its <c>args</c>. Which methods those can be is
-/// in <c>native/rise-core/src/extensions/services.rs</c>.
+/// in <c>rise-player-core/rise-core/src/extensions/services.rs</c>.
 /// </summary>
 internal static class CoreServices
 {
-    /// <summary>Answers at once, from what it is given: a line in <c>native/rise-ffi/src/call.rs</c>.</summary>
+    /// <summary>Answers at once, from what it is given: a line in <c>rise-player-core/rise-ffi/src/call.rs</c>.</summary>
     internal const string Call = "core.call";
 
     /// <summary>
@@ -23,12 +23,12 @@ internal static class CoreServices
     internal const string Now = "core.now";
 
     /// <summary>
-    /// May ask online services first: a line in <c>native/rise-ffi/src/client.rs</c>. With <c>replacesLast</c>, an earlier
+    /// May ask online services first: a line in <c>rise-player-core/rise-ffi/src/client.rs</c>. With <c>replacesLast</c>, an earlier
     /// question to the same method is given up: the listener has moved on to another song. Null is then its answer.
     /// </summary>
     internal const string Ask = "core.ask";
 
-    /// <summary>Changes how the visualiser draws. See <c>Changes</c> in <c>native/rise-visual</c>.</summary>
+    /// <summary>Changes how the visualiser draws. See <c>Changes</c> in <c>rise-player-core/rise-visual</c>.</summary>
     internal const string VisualiserChange = "core.visualiser.change";
 
     /// <summary>

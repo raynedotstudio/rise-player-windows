@@ -16,7 +16,8 @@ internal sealed record AboutCredit(string Name, string? Licence, string Url);
 
 public sealed partial class SettingsAboutPage : UserControl
 {
-    private const string ReleasesUrl = "https://github.com/raynedotstudio/rise-player-windows/releases";
+    // Narrower than this, the buttons go below the name.
+    private const double WideHeader = 560;
 
     private readonly string version;
     private readonly string architecture;
@@ -48,17 +49,28 @@ public sealed partial class SettingsAboutPage : UserControl
         architecture = package.Id.Architecture.ToString().ToUpperInvariant();
         VersionText.Text = $"{Strings.Format("About_Version.Text", version)} ({architecture})";
         // Feedback goes through the GitHub extension, which may be turned off.
-        Loaded += (_, _) => FeedbackCard.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
+        Loaded += (_, _) => FeedbackButton.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
     }
 
-    private void OnWhatsNewClick(object sender, RoutedEventArgs e) => Open(ReleasesUrl);
+    private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var isWide = e.NewSize.Width >= WideHeader;
+        Grid.SetColumnSpan(AppDetails, isWide ? 1 : 2);
+        Grid.SetColumn(HeaderButtons, isWide ? 2 : 0);
+        Grid.SetColumnSpan(HeaderButtons, isWide ? 1 : 3);
+        Grid.SetRow(HeaderButtons, isWide ? 0 : 1);
+        HeaderButtons.Margin = new Thickness(0, isWide ? 0 : 16, 0, 0);
+    }
 
     private void OnFeedbackClick(object sender, RoutedEventArgs e) =>
         _ = ErrorDialog.Guard(XamlRoot, () => ExtensionRegistry.OpenLinkAsync(ExtensionRegistry.FeedbackUriRequest));
 
-    private void OnLinkCardClick(object sender, RoutedEventArgs e) => Open((string)((FrameworkElement)sender).Tag);
-
-    private void Open(string url) => RiseDesktop.OpenLink(url);
+    private void OnLinkClick(object sender, RoutedEventArgs e)
+    {
+        var address = (string)((FrameworkElement)sender).Tag;
+        // Windows handles other messages while it opens a link, which can bring WinUI down in the middle of a click.
+        DispatcherQueue.TryEnqueue(() => RiseDesktop.OpenLink(address));
+    }
 
     // What a bug report needs to say, and nothing that identifies the person sending it.
     private void OnCopyDetailsClick(object sender, RoutedEventArgs e)

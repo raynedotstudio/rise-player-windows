@@ -20,7 +20,7 @@ public sealed class RiseVisualiser : IDisposable
     /// <summary>The <c>IDXGISwapChain1</c> to show. It has to be off the page before this is disposed of.</summary>
     public nint Surface { get; }
 
-    /// <summary>Changes what it draws. The members are those of <c>Changes</c> in <c>native/rise-visual</c>.</summary>
+    /// <summary>Changes what it draws. The members are those of <c>Changes</c> in <c>rise-player-core/rise-visual</c>.</summary>
     public void Change(string changesJson)
     {
         lock (gate)

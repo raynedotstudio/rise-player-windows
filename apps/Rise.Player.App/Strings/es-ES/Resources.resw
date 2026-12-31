@@ -1445,9 +1445,6 @@ Canción de {1}</value>
   <data name="Vm_No_Optical_Drive.Text" xml:space="preserve">
     <value>No se encontró ninguna unidad óptica en este equipo.</value>
   </data>
-  <data name="Vm_Another_File_Opening.Text" xml:space="preserve">
-    <value>Otro archivo todavía se está abriendo. Inténtelo de nuevo.</value>
-  </data>
   <data name="Vm_No_Media_Supplied.Text" xml:space="preserve">
     <value>No se proporcionaron archivos multimedia.</value>
   </data>
@@ -2430,6 +2427,9 @@ Canción de {1}</value>
   <data name="Vm_MusicVideo_Unavailable.Text" xml:space="preserve">
     <value>No se encontró este vídeo musical en YouTube y Apple Music no tiene un avance.</value>
   </data>
+  <data name="Vm_YouTube_Refused.Text" xml:space="preserve">
+    <value>YouTube no ha permitido reproducir este vídeo. Puede ser privado, haberse eliminado o tener restricción de edad. Si se reproduce en su navegador, active «Usar mi sesión de Microsoft Edge» en la configuración.</value>
+  </data>
   <data name="Vm_MusicVideo_NeedsYtDlp.Text" xml:space="preserve">
     <value>Los vídeos musicales se reproducen desde YouTube, que necesita yt-dlp. Instálelo con 'winget install yt-dlp.yt-dlp' y reinicie la aplicación.</value>
   </data>
@@ -2538,13 +2538,19 @@ Canción de {1}</value>
   <data name="About_WhatsNew.Content" xml:space="preserve">
     <value>Novedades</value>
   </data>
-  <data name="About_Feedback.Header" xml:space="preserve">
+  <data name="About_Feedback.Content" xml:space="preserve">
     <value>Enviar comentarios</value>
   </data>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
     <value>Copiar datos de la versión</value>
   </data>
-  <data name="About_Source.Header" xml:space="preserve">
+  <data name="About_Contribute.Content" xml:space="preserve">
+    <value>Contribuir</value>
+  </data>
+  <data name="About_MadeBy.Text" xml:space="preserve">
+    <value>Creado por</value>
+  </data>
+  <data name="About_Source.Content" xml:space="preserve">
     <value>Código fuente</value>
   </data>
   <data name="About_BuiltWith.Header" xml:space="preserve">
@@ -2784,8 +2790,11 @@ Canción de {1}</value>
   <data name="Notice_ReadingLibrary.Text" xml:space="preserve">
     <value>Leyendo tu biblioteca de {0}… {1} de {2} canciones</value>
   </data>
-  <data name="Home_DropToPlay" xml:space="preserve">
-    <value>Reproducir</value>
+  <data name="Shell_DropFiles_Title" xml:space="preserve">
+    <value>Suelta los archivos para reproducirlos</value>
+  </data>
+  <data name="Shell_DropFiles_Message" xml:space="preserve">
+    <value>Suéltalos en cualquier parte de la ventana para empezar a reproducirlos</value>
   </data>
   <data name="Controls_Name_Play" xml:space="preserve">
     <value>Reproducir</value>
@@ -2940,10 +2949,10 @@ Canción de {1}</value>
   <data name="About_CopyButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Copiar datos de la versión</value>
   </data>
-  <data name="About_Privacy.Header" xml:space="preserve">
+  <data name="About_Privacy.Content" xml:space="preserve">
     <value>Política de privacidad</value>
   </data>
-  <data name="About_Licence.Header" xml:space="preserve">
+  <data name="About_Licence.Content" xml:space="preserve">
     <value>Licencia</value>
   </data>
   <data name="Welcome_Start.Content" xml:space="preserve">
@@ -3924,7 +3933,7 @@ Canción de {1}</value>
     <value>El volumen solo se puede cambiar en {0}.</value>
   </data>
   <data name="Audio_ThisDevice" xml:space="preserve">
-    <value>Rise Media Player</value>
+    <value>Rise Player</value>
   </data>
   <data name="Audio_AndDevices" xml:space="preserve">
     <value>Audio y dispositivos</value>
@@ -4046,8 +4055,50 @@ Canción de {1}</value>
   <data name="Settings_Segment_Personalise.Content" xml:space="preserve">
     <value>Personalización</value>
   </data>
-  <data name="Settings_Segment_Extensions.Content" xml:space="preserve">
-    <value>Extensiones</value>
+  <data name="Settings_Segment_Components.Content" xml:space="preserve">
+    <value>Componentes</value>
+  </data>
+  <data name="Settings_SectionCore.Text" xml:space="preserve">
+    <value>Núcleo</value>
+  </data>
+  <data name="Settings_Core.Header" xml:space="preserve">
+    <value>Núcleo de Rise</value>
+  </data>
+  <data name="Settings_BuiltInCore.Header" xml:space="preserve">
+    <value>Volver al núcleo incluido con Rise Player</value>
+  </data>
+  <data name="Settings_UseBuiltInCore.Content" xml:space="preserve">
+    <value>Volver</value>
+  </data>
+  <data name="Settings_Core_Version" xml:space="preserve">
+    <value>Versión {0}</value>
+  </data>
+  <data name="Settings_Core_Checking" xml:space="preserve">
+    <value>Buscando actualizaciones…</value>
+  </data>
+  <data name="Settings_Core_Latest" xml:space="preserve">
+    <value>Actualizado</value>
+  </data>
+  <data name="Settings_Core_Unreachable" xml:space="preserve">
+    <value>No se pudo buscar actualizaciones</value>
+  </data>
+  <data name="Settings_Core_Available" xml:space="preserve">
+    <value>La versión {0} está disponible</value>
+  </data>
+  <data name="Settings_Core_Update" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="Settings_Core_Installing" xml:space="preserve">
+    <value>Descargando la versión {0}…</value>
+  </data>
+  <data name="Settings_Core_NotInstalled" xml:space="preserve">
+    <value>No se pudo instalar la actualización</value>
+  </data>
+  <data name="Settings_Core_Restart" xml:space="preserve">
+    <value>Reinicia Rise Player para usar la versión {0}</value>
+  </data>
+  <data name="Settings_Core_Failed" xml:space="preserve">
+    <value>Rise Player no se inició con la versión {0}, así que volvió a esta</value>
   </data>
   <data name="Settings_SectionApp.Text" xml:space="preserve">
     <value>Aplicación</value>
@@ -4259,24 +4310,6 @@ Se conservan tus carpetas, listas, cuentas, historial y extensiones.</value>
   </data>
   <data name="Settings_LyricsSyncOffset.Description" xml:space="preserve">
     <value>En milisegundos</value>
-  </data>
-  <data name="About_SectionLinks.Text" xml:space="preserve">
-    <value>Enlaces</value>
-  </data>
-  <data name="About_Studio.Header" xml:space="preserve">
-    <value>rayne.studio</value>
-  </data>
-  <data name="About_Studio.Description" xml:space="preserve">
-    <value>Más de los creadores de Rise Player</value>
-  </data>
-  <data name="About_Source.Description" xml:space="preserve">
-    <value>Consulta el código en GitHub</value>
-  </data>
-  <data name="About_Feedback.Description" xml:space="preserve">
-    <value>Informa de un problema o sugiere algo</value>
-  </data>
-  <data name="About_Privacy.Description" xml:space="preserve">
-    <value>Qué guarda Rise Player y qué envía</value>
   </data>
   <data name="About_BuiltWith.Description" xml:space="preserve">
     <value>Los proyectos que hacen posible Rise Player</value>

@@ -4,6 +4,7 @@ using System.Linq;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 namespace Rise.App.Player;
@@ -61,6 +62,10 @@ internal sealed class SettingsSearchIndex
                 break;
             case SettingsCard card:
                 Add(card, card.Header, card.Description, card.Content, page, pageName, expanders);
+                break;
+            // The links of the About page; what they open is their tag.
+            case ButtonBase { Tag: string, Content: string title } link:
+                Add(link, title, null, null, page, pageName, expanders);
                 break;
             case Panel panel:
                 foreach (var child in panel.Children) Visit(child, page, pageName, expanders);

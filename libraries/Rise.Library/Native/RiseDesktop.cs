@@ -49,7 +49,7 @@ internal sealed record DesktopEventDto(string Event, DesktopKey? Command, uint L
 
 /// <summary>
 /// The player's part in the desktop: media keys, casting, where the computer is, the file manager. What it does on each
-/// system is in <c>native/rise-desktop</c>. Failures are thrown as <see cref="RiseCoreException"/>.
+/// system is in <c>rise-player-core/rise-desktop</c>. Failures are thrown as <see cref="RiseCoreException"/>.
 /// </summary>
 public static class RiseDesktop
 {

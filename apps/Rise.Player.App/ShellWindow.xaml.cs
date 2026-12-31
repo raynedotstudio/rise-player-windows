@@ -17,6 +17,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Rise.App.Player.Helpers;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Rise.App;
 
@@ -26,6 +27,7 @@ public sealed partial class ShellWindow : Window
     private ContentHubView? contentHub;
     private StandaloneHomePage? homePage;
     private WelcomePage? welcomePage;
+    private readonly DispatcherQueueTimer filesDragLeft;
     private bool contentHubOpen;
     private bool nowPlayingOpen;
     private bool nowPlayingFromHub;
@@ -110,6 +112,10 @@ public sealed partial class ShellWindow : Window
             ViewModel.TransportStateChanged += (_, _) => UpdateMediaControls();
         }
         WindowLayout.RequestedTheme = PlayerSettingsStore.Instance.Theme;
+        filesDragLeft = DispatcherQueue.CreateTimer();
+        filesDragLeft.Interval = TimeSpan.FromMilliseconds(120);
+        filesDragLeft.IsRepeating = false;
+        filesDragLeft.Tick += (_, _) => FilesDropPrompt.Hide();
         PlayerSettingsStore.Instance.AppThemeChanged += OnAppThemeChanged;
         WindowLayout.ActualThemeChanged += OnWindowActualThemeChanged;
         AppWindow.Changed += OnAppWindowChanged;
@@ -1070,6 +1076,13 @@ public sealed partial class ShellWindow : Window
 
     private void OnControlsRevealedChanged(object? sender, System.EventArgs args) => UpdateTitleBarVisibility();
 
+    // Windows refuses a height while the title bar is its own, as it is in full screen and for a moment on the way out.
+    private void SetTitleBarHeight(TitleBarHeightOption height)
+    {
+        var titleBar = AppWindow.TitleBar;
+        if (titleBar.ExtendsContentIntoTitleBar && titleBar.PreferredHeightOption != height) titleBar.PreferredHeightOption = height;
+    }
+
     private void UpdateTitleBarVisibility()
     {
         if (ViewModel.IsCompactOverlay)
@@ -1084,7 +1097,7 @@ public sealed partial class ShellWindow : Window
             {
                 PlayerTitleBarHost.Visibility = Visibility.Visible;
                 PlayerTitleBarHost.IsHitTestVisible = true;
-                if (!ViewModel.IsFullScreen) AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+                SetTitleBarHeight(TitleBarHeightOption.Tall);
             }
             titleHidden = false;
             // In full screen there is none. Its buttons at the left come and go with the controls.
@@ -1094,8 +1107,7 @@ public sealed partial class ShellWindow : Window
         var video = ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true;
         var hidden = ViewModel.HasMedia && !playerPage.ControlsRevealed;
         var targetHeight = hidden ? TitleBarHeightOption.Collapsed : TitleBarHeightOption.Tall;
-        if (AppWindow.TitleBar.PreferredHeightOption != targetHeight)
-            AppWindow.TitleBar.PreferredHeightOption = targetHeight;
+        SetTitleBarHeight(targetHeight);
         if (hidden)
         {
             if (!titleHidden)
@@ -1216,6 +1228,7 @@ public sealed partial class ShellWindow : Window
             else AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
             windowedPresenter = null;
             ExtendsContentIntoTitleBar = true;
+            SetTitleBarHeight(TitleBarHeightOption.Tall);
             PlayerTitleBar.Window = this;
         }
         ViewModel.IsFullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
@@ -1339,6 +1352,43 @@ public sealed partial class ShellWindow : Window
                 playerPage.HandleKeyDown(args);
             }
         }
+    }
+
+    // Files dropped anywhere play, except where a page has its own use for them: the queue adds them, and the library adds
+    // folders. Such a page has marked it as taken, and says itself what it does. It must not handle the event: then nothing
+    // comes here, and the prompt would stay over it.
+    private void OnFilesDragOver(object sender, DragEventArgs args)
+    {
+        filesDragLeft.Stop();
+        var isTaken = DropPrompt.IsTaken;
+        DropPrompt.IsTaken = false;
+        if (isTaken || !ViewModel.CanOpenSource || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            FilesDropPrompt.Hide();
+            return;
+        }
+        args.AcceptedOperation = DataPackageOperation.Copy;
+        args.DragUIOverride.IsCaptionVisible = false;
+        args.DragUIOverride.IsGlyphVisible = false;
+        FilesDropPrompt.Show(Strings.Get("Shell_DropFiles_Title"), Strings.Get("Shell_DropFiles_Message"));
+    }
+
+    // Also comes when the pointer only goes from one thing in the window to the next.
+    private void OnFilesDragLeave(object sender, DragEventArgs args) => filesDragLeft.Start();
+
+    private void OnFilesDrop(object sender, DragEventArgs args)
+    {
+        FilesDropPrompt.Hide();
+        if (args.Handled || !ViewModel.CanOpenSource || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        args.Handled = true;
+        var data = args.DataView;
+        ViewModel.Run(async () =>
+        {
+            var paths = (await data.GetStorageItemsAsync()).Select(item => item.Path).ToArray();
+            var files = await DroppedFiles.ToPlayAsync(paths);
+            if (files.Length == 0) files = await DroppedFiles.ToQueueAsync(paths);
+            if (files.Length > 0) await ViewModel.OpenAsync(files);
+        });
     }
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)

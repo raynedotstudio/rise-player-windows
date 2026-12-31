@@ -36,7 +36,7 @@ internal sealed partial class VisualiserCoreJson : JsonSerializerContext
 
 /// <summary>
 /// The colours and the listener's presets, which the player shares with its macOS and Linux versions
-/// (<c>native/rise-core/src/visualiser</c>).
+/// (<c>rise-player-core/rise-core/src/visualiser</c>).
 /// </summary>
 internal sealed class VisualiserCore(IExtensionHost host)
 {

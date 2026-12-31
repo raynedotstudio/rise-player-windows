@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     FontFamily="{ThemeResource ContentControlThemeFontFamily}">
-    <Grid Padding="32,56,32,0" Background="Transparent" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
+    <Grid Padding="32,56,32,0" Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
