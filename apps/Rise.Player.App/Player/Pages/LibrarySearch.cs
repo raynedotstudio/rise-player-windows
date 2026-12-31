@@ -43,6 +43,17 @@ internal static class LibrarySearch
             .ToList();
     }
 
+    // Everything of a genre, by category.
+    public static IReadOnlyList<(SearchCategory Category, IReadOnlyList<LibraryHubEntry> Entries)> OfGenre(
+        RiseHubCatalog? catalog, string genre, SearchCategory category, LibrarySortField sortField, bool descending)
+    {
+        var scope = new HubScope(Filter: new HubFilter { Genre = genre });
+        return Categories.Where(known => category == SearchCategory.All || known.Category == category)
+            .Select(known => (known.Category, (IReadOnlyList<LibraryHubEntry>)LibraryHubEntries.Build(catalog, known.Kind, sortField, descending, scope)))
+            .Where(section => section.Item2.Count > 0)
+            .ToList();
+    }
+
     // Which categories have any match for the query, whatever the active filter is.
     public static IEnumerable<SearchCategory> AvailableCategories(RiseHubCatalog? catalog, string query)
     {

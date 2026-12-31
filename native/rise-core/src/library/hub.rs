@@ -263,8 +263,12 @@ pub struct FilterChoices {
 
 /// A file can name several genres. Apple Music has some with a slash or a comma in their name.
 fn genres_of(item: &IndexedItem) -> impl Iterator<Item = &str> {
-    let genres = item.genre.as_deref().unwrap_or("").split(';');
-    genres.map(str::trim).filter(|genre| !genre.is_empty())
+    genres_in(item.genre.as_deref().unwrap_or(""))
+}
+
+pub(super) fn genres_in(text: &str) -> impl Iterator<Item = &str> {
+    let genres = text.split(';').map(str::trim);
+    genres.filter(|genre| !genre.is_empty())
 }
 
 fn decade_of(year: u32) -> Option<u32> {

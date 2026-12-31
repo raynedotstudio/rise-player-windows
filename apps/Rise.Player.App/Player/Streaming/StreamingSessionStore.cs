@@ -40,8 +40,9 @@ internal static class StreamingSessionStore
         StreamingShell.Client.KeepSetUp();
     }
 
+    // Automatic is none of them.
     private static void PutChosenFirst() => StreamingShell.Client.PutFirst(
-        Enum.Parse<StreamingProvider>(PlayerSettingsStore.Instance.Choice(SettingKey.StreamingFirstService)));
+        Enum.TryParse<StreamingProvider>(PlayerSettingsStore.Instance.Choice(SettingKey.StreamingFirstService), out var chosen) ? chosen : null);
 
     /// <summary>True when the user signed in, even if the saved token has since expired and needs refreshing.</summary>
     internal static bool HasSignedIn(StreamingProvider provider) => StreamingShell.Client.HasSignedIn(provider);

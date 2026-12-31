@@ -51,16 +51,19 @@ pub fn parse_song_search(json: &[u8]) -> Vec<Track> {
 /// and the same length, from the same album when there is a choice. `None` when none is, since
 /// playing a different song is worse than looking elsewhere.
 pub fn find_same(wanted: &Track, candidates: &[Track]) -> Option<String> {
+    let id_of = |song: &Track| song.apple_music_id.clone().filter(|id| is_numeric(id));
+    let songs = candidates.iter().filter(|song| id_of(song).is_some());
+    find_recording(wanted, songs).and_then(id_of)
+}
+
+/// The candidate that is the same recording, as [`find_same`] says, whichever service it is on.
+pub fn find_recording<'a>(
+    wanted: &Track,
+    candidates: impl Iterator<Item = &'a Track>,
+) -> Option<&'a Track> {
     let title = title_key(&wanted.title);
     let mut other = None;
     for candidate in candidates {
-        let Some(id) = candidate
-            .apple_music_id
-            .as_deref()
-            .filter(|id| is_numeric(id))
-        else {
-            continue;
-        };
         let same_length = wanted.duration <= 0
             || candidate.duration <= 0
             || (wanted.duration - candidate.duration).abs() <= DURATION_TOLERANCE_MS;
@@ -71,9 +74,9 @@ pub fn find_same(wanted: &Track, candidates: &[Track]) -> Option<String> {
             continue;
         }
         if albums::is_same_album(&candidate.album, &wanted.album) {
-            return Some(id.to_owned());
+            return Some(candidate);
         }
-        other.get_or_insert_with(|| id.to_owned());
+        other.get_or_insert(candidate);
     }
     other
 }

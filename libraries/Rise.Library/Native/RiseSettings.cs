@@ -271,6 +271,14 @@ public sealed class RiseSettings : IDisposable
     public void ResetShortcut(string id) =>
         Ask("shortcuts.reset", new RiseArguments().Add("id", id), RiseJsonContext.Default.JsonElement);
 
+    /// <summary>What was searched for lately, newest first; nothing while the listener does not want what they played shown.</summary>
+    public string[] RecentSearches() => Ask("searches.recent", new RiseArguments(), RiseJsonContext.Default.StringArray)!;
+
+    public void RecordSearch(string search) => Ask("searches.record", new RiseArguments().Add("search", search), RiseJsonContext.Default.JsonElement);
+
+    /// <summary>Forgets one search, or all of them for null.</summary>
+    public void ForgetSearch(string? search) => Ask("searches.forget", new RiseArguments().Add("search", search), RiseJsonContext.Default.JsonElement);
+
     /// <summary>How a page of the library was last shown, by a name such as <c>Albums.Year</c>; null when that is not known or not to be remembered.</summary>
     public string? ChosenView(string name) => Ask("views.chosen", new RiseArguments().Add("name", name), RiseJsonContext.Default.String);
 

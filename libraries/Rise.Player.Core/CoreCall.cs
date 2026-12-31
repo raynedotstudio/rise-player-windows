@@ -253,6 +253,7 @@ internal sealed record TransportLayoutDto(string[] Left, string[] Center, string
 [JsonSerializable(typeof(SearchQuestion))]
 [JsonSerializable(typeof(SearchStep))]
 [JsonSerializable(typeof(SearchMatches[]))]
+[JsonSerializable(typeof(SearchCandidate[]))]
 [JsonSerializable(typeof(SearchSectionPlan[]))]
 [JsonSerializable(typeof(InsertedDiscs))]
 [JsonSerializable(typeof(IReadOnlyList<SettingsSearchEntry>))]

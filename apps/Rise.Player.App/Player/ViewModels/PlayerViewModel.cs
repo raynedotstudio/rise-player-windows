@@ -1649,8 +1649,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
 
     public Task<string?> PickFolderPathAsync() => folderPicker.PickFolderPathAsync();
 
-    public Task RipAudioCdAsync(AudioCdDisc disc, string destinationFolder, Action<CdRipProgress> onProgress) =>
-        CdRipper.RipAsync(disc, destinationFolder, PlayerSettingsStore.Instance.CdRipFormat, PlayerSettingsStore.Instance.CdRipBitrate, onProgress);
+    private bool isRipping;
+
+    public async Task RipAudioCdAsync(AudioCdDisc disc, string destinationFolder, Action<CdRipProgress> onProgress)
+    {
+        isRipping = true;
+        try { await CdRipper.RipAsync(disc, destinationFolder, PlayerSettingsStore.Instance.CdRipFormat, PlayerSettingsStore.Instance.CdRipBitrate, onProgress); }
+        finally { isRipping = false; }
+    }
 
     public async Task OpenAsync(IEnumerable<string> paths, bool scanFolder = true)
     {

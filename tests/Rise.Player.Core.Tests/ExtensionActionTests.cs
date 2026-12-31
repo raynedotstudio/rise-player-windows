@@ -61,8 +61,10 @@ public sealed class ExtensionActionTests
     {
         Assert.IsFalse(StreamingCards.IsFresh(null));
         Assert.IsTrue(StreamingCards.IsFresh(TimeSpan.FromMinutes(5)));
-        Assert.AreEqual(StreamingProvider.Spotify, StreamingCards.ServiceToShow(null, [StreamingProvider.Spotify]));
-        Assert.IsNull(StreamingCards.ServiceToShow(StreamingProvider.Spotify, []));
+        StreamingProvider[] both = [StreamingProvider.Spotify, StreamingProvider.AppleMusic];
+        CollectionAssert.AreEqual(both, StreamingCards.ServicesToShow(null, both));
+        CollectionAssert.AreEqual(new[] { StreamingProvider.AppleMusic }, StreamingCards.ServicesToShow(StreamingProvider.AppleMusic, both));
+        Assert.AreEqual(0, StreamingCards.ServicesToShow(StreamingProvider.Spotify, []).Length);
         Assert.AreEqual(new QueueWindow(975, 200, 25), QueueEdits.Window(3000, 1000));
     }
 

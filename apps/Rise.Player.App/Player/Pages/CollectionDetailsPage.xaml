@@ -89,7 +89,7 @@
             <ListView.Header>
                 <StackPanel x:Name="AboveSongs" Spacing="16">
                     <Grid x:Name="Hero" MinHeight="240">
-                        <Grid VerticalAlignment="Bottom" Margin="56,0" ColumnSpacing="24">
+                        <Grid VerticalAlignment="Bottom" Margin="56,56,56,0" ColumnSpacing="24">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />

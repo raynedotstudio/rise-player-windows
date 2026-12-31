@@ -58,12 +58,16 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware, IHubSc
     private void OnServiceMenuOpening(object? sender, object e)
     {
         ServiceMenu.Items.Clear();
+        Add(Strings.Get("Explore_Together"), SidebarIcons.Create("explore", 16, isColourful: false), null);
         foreach (var service in ViewModel.Services)
+            Add(StreamingProviderNames.Of(service), ServiceIcons.FromLogo(StreamingLogos.For(service)), service);
+
+        void Add(string text, IconElement icon, StreamingProvider? service)
         {
             var item = new RadioMenuFlyoutItem
             {
-                Text = StreamingProviderNames.Of(service),
-                Icon = ServiceIcons.FromLogo(StreamingLogos.For(service)),
+                Text = text,
+                Icon = icon,
                 GroupName = "ExploreService",
                 IsChecked = service == ViewModel.Service,
             };

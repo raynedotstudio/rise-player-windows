@@ -13,7 +13,9 @@ public enum ExploreTab
     /// <summary>Upcoming concerts in the big cities of the listener's country.</summary>
     Concerts,
     /// <summary>Spotify's Home, whole or narrowed to one of its chips.</summary>
-    Home
+    Home,
+    /// <summary>The Homes of both services, as one page.</summary>
+    Together
 }
 
 /// <summary>What Spotify lets the listener narrow its Home to, such as podcasts.</summary>
@@ -24,10 +26,9 @@ public sealed record StreamingChip(string Id, string Name);
 public static class ExploreTabs
 {
     /// <summary>
-    /// The tabs for the service signed in to; none without one. What the listener has saved is among their own music, so
-    /// there is no tab for it.
+    /// The tabs for the services shown; none without one. What the listener has saved is among their own music, so there
+    /// is no tab for it.
     /// </summary>
-    public static IReadOnlyList<ExploreTab> For(StreamingProvider? signedIn) =>
-        Ask("streaming.exploreTabs",
-            With("signedIn", signedIn, Json.NullableStreamingProvider), Json.ExploreTabArray)!;
+    public static IReadOnlyList<ExploreTab> For(params StreamingProvider[] shown) =>
+        Ask("streaming.exploreTabs", With("shown", shown, Json.StreamingProviderArray), Json.ExploreTabArray)!;
 }

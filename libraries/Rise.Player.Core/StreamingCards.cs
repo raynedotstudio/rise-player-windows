@@ -25,9 +25,12 @@ public static class StreamingCards
             : (plays.ValueEquals("track"), null);
     }
 
-    /// <summary>The service to show among those signed in to: the one that shows, while the listener is signed in to it.</summary>
-    public static StreamingProvider? ServiceToShow(StreamingProvider? shown, StreamingProvider[] signedIn) =>
-        Ask("streaming.serviceToShow", With("shown", shown, Json.NullableStreamingProvider).Add("signedIn", signedIn, Json.StreamingProviderArray), Json.NullableStreamingProvider);
+    /// <summary>
+    /// The services the Explore page shows, of those signed in to: the one chosen, or all of them for null. One that is
+    /// not signed in to leaves the first of the others.
+    /// </summary>
+    public static StreamingProvider[] ServicesToShow(StreamingProvider? chosen, StreamingProvider[] signedIn) =>
+        Ask("streaming.servicesToShow", With("chosen", chosen, Json.NullableStreamingProvider).Add("signedIn", signedIn, Json.StreamingProviderArray), Json.StreamingProviderArray)!;
 
     /// <summary>Whether a page that was read this long ago can still be shown. Null is one that was not read.</summary>
     public static bool IsFresh(TimeSpan? age) =>

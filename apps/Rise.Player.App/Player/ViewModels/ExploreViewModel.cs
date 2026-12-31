@@ -20,7 +20,7 @@ public sealed record ExploreTabItem(ExploreTab Tab, string Label, string Glyph, 
 }
 
 /// <summary>
-/// The Explore page: the tabs of a streaming service signed in to, and what the chosen one shows. A tab is read when it
+/// The Explore page: the tabs of a streaming service signed in to, or of all of them, and what the chosen one shows. A tab is read when it
 /// is first opened, or once the open one has been, and kept for a while after.
 /// </summary>
 public sealed partial class ExploreViewModel : ObservableObject
@@ -28,7 +28,7 @@ public sealed partial class ExploreViewModel : ObservableObject
     private readonly IUiDispatcher dispatcher;
     private readonly Action<StreamingHomeItem> playItem;
     private readonly Dictionary<(ExploreTab Tab, string Chip), StreamingProviderHomeViewModel> feeds = new();
-    private StreamingProvider? service;
+    private IReadOnlyList<StreamingProvider> shown = [];
     private bool started;
     private bool serviceKnown;
     private bool readingAhead;
@@ -71,8 +71,16 @@ public sealed partial class ExploreViewModel : ObservableObject
 
     public Visibility SwitcherVisibility => (Services.Count > 1).ToVisibility();
 
-    /// <summary>The service whose tabs these are.</summary>
-    public StreamingProvider? Service => service;
+    /// <summary>Whether the services are shown as one page.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TogetherVisibility), nameof(LogoVisibility))]
+    public partial bool IsTogether { get; private set; }
+
+    public Visibility TogetherVisibility => IsTogether.ToVisibility();
+    public Visibility LogoVisibility => (!IsTogether).ToVisibility();
+
+    /// <summary>The service whose tabs these are, or null when they are of all.</summary>
+    public StreamingProvider? Service => shown.Count == 1 ? shown[0] : null;
 
     /// <summary>Its logo.</summary>
     [ObservableProperty]
@@ -91,11 +99,12 @@ public sealed partial class ExploreViewModel : ObservableObject
         if (!started)
         {
             started = true;
-            StreamingSessionStore.SessionChanged += OnSessionChanged;
             // Another city was chosen, or location was turned on or off in Windows' settings.
             ConcertPlace.Changed += () => dispatcher.Enqueue(() => { if (SelectedTab?.Tab == ExploreTab.Concerts) _ = Feed?.EnsureLoadedAsync(isOpen: true); });
             StreamingLibraryStore.Changed += (_, _) => dispatcher.Enqueue(ShowTabs);
-            await UseServiceAsync();
+            await ExploreSource.ReadAsync();
+            ExploreSource.Changed += UseServices;
+            UseServices();
         }
         else if (Feed is { } feed) await feed.EnsureLoadedAsync(isOpen: true);
     }
@@ -103,29 +112,19 @@ public sealed partial class ExploreViewModel : ObservableObject
     [RelayCommand]
     private Task RefreshAsync() => Feed?.RefreshAsync() ?? Task.CompletedTask;
 
-    /// <summary>Shows another service that is signed in to.</summary>
-    public void Show(StreamingProvider provider)
-    {
-        if (provider != service && Services.Contains(provider)) UseService(provider);
-    }
+    /// <summary>Shows another service that is signed in to, or all of them for null.</summary>
+    public void Show(StreamingProvider? provider) => ExploreSource.Show(provider);
 
-    private async Task UseServiceAsync()
+    private void UseServices()
     {
-        // The sessions are read from disk.
-        var signedIn = await Task.Run(() => StreamingSessionStore.SignedIn);
-        Services = signedIn;
-        var wanted = StreamingCards.ServiceToShow(service, [.. signedIn]);
-        if (serviceKnown && wanted == service) return;
+        Services = ExploreSource.SignedIn;
+        if (serviceKnown && ExploreSource.Shown.SequenceEqual(shown)) return;
         serviceKnown = true;
-        UseService(wanted);
-    }
-
-    private void UseService(StreamingProvider? provider)
-    {
-        service = provider;
-        IsSignedOut = provider is null;
-        ContentVisibility = (provider is not null).ToVisibility();
-        Logo = StreamingLogos.For(provider ?? StreamingProvider.AppleMusic);
+        shown = ExploreSource.Shown;
+        IsSignedOut = shown.Count == 0;
+        ContentVisibility = (shown.Count > 0).ToVisibility();
+        IsTogether = shown.Count > 1;
+        Logo = StreamingLogos.For(Service ?? StreamingProvider.AppleMusic);
         foreach (var feed in feeds.Values) feed.Reset();
         feeds.Clear();
         SelectedTab = null;
@@ -148,17 +147,14 @@ public sealed partial class ExploreViewModel : ObservableObject
     private List<ExploreTabItem> WantedTabs()
     {
         var tabs = new List<ExploreTabItem>();
-        foreach (var tab in ExploreTabs.For(service))
+        var chips = new List<ExploreTabItem>();
+        foreach (var tab in ExploreTabs.For([.. shown]))
         {
-            if (tab != ExploreTab.Home)
-            {
-                tabs.Add(new ExploreTabItem(tab, Strings.Get($"Explore_Tab_{tab}.Text"), GlyphOf(tab)));
-                continue;
-            }
-            tabs.Add(new ExploreTabItem(tab, Strings.Get("Explore_Tab_All"), "\uE80F"));
-            if (feeds.TryGetValue((tab, ""), out var home)) tabs.AddRange(home.Chips.Select(ItemOf));
+            var isAll = tab is ExploreTab.Home or ExploreTab.Together;
+            tabs.Add(new ExploreTabItem(tab, Strings.Get(isAll ? "Explore_Tab_All" : $"Explore_Tab_{tab}.Text"), GlyphOf(tab)));
+            if (isAll && feeds.TryGetValue((tab, ""), out var home)) chips.AddRange(home.Chips.Select(ItemOf));
         }
-        return tabs;
+        return [.. tabs, .. chips];
     }
 
     private const string FitnessPage = "spotify:page:0JQ5DAqbMKFJ6dHNHTv6Mx";
@@ -194,7 +190,7 @@ public sealed partial class ExploreViewModel : ObservableObject
     {
         if (!feeds.TryGetValue((tab.Tab, tab.Chip), out var feed))
         {
-            feeds[(tab.Tab, tab.Chip)] = feed = new StreamingProviderHomeViewModel(service ?? StreamingProvider.AppleMusic, tab.Tab, tab.Chip, playItem,
+            feeds[(tab.Tab, tab.Chip)] = feed = new StreamingProviderHomeViewModel(tab.Tab, tab.Chip, playItem,
                 album => AlbumOpened?.Invoke(this, album),
                 playlist => PlaylistOpened?.Invoke(this, playlist));
         }
@@ -221,8 +217,6 @@ public sealed partial class ExploreViewModel : ObservableObject
         }
         finally { readingAhead = false; }
     }
-
-    private void OnSessionChanged(object? sender, StreamingProvider provider) => dispatcher.Enqueue(() => _ = UseServiceAsync());
 
     private static string GlyphOf(ExploreTab tab) => tab switch
     {

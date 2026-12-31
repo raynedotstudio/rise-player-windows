@@ -42,8 +42,19 @@
                 <FontIcon Glyph="&#xE734;" />
             </controls:SettingsCard.HeaderIcon>
             <ComboBox MinWidth="180" playerctl:Setting.Key="Streaming.FirstService">
+                <ComboBoxItem x:Uid="Settings_FirstService_Automatic" Tag="Automatic" />
                 <ComboBoxItem Content="Apple Music" Tag="AppleMusic" />
                 <ComboBoxItem Content="Spotify" Tag="Spotify" />
+            </ComboBox>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_ExploreWith">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon FontFamily="{StaticResource RiseIcons}" Glyph="&#xE000;" />
+            </controls:SettingsCard.HeaderIcon>
+            <ComboBox MinWidth="180" playerctl:Setting.Key="Streaming.Explore">
+                <ComboBoxItem Content="Apple Music" Tag="AppleMusic" />
+                <ComboBoxItem Content="Spotify" Tag="Spotify" />
+                <ComboBoxItem x:Uid="Settings_ExploreWith_Together" Tag="Together" />
             </ComboBox>
         </controls:SettingsCard>
 

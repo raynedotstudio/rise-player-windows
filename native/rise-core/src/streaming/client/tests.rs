@@ -310,7 +310,7 @@ fn a_sign_in_saved_by_a_released_version_still_works() {
 
     let both = [Provider::AppleMusic, Provider::Spotify];
     assert_eq!(stage.client.signed_in_providers(), both);
-    stage.client.put_first(Provider::Spotify);
+    stage.client.put_first(Some(Provider::Spotify));
     assert_eq!(
         stage.client.signed_in_providers(),
         [Provider::Spotify, Provider::AppleMusic]
@@ -840,6 +840,28 @@ fn a_shelf_that_is_refused_only_leaves_a_gap() {
     assert_eq!(feed.sections[0].items[0].kind, ItemKind::Playlist);
     assert_eq!(feed.notice, None);
     assert!(stage.client.has_signed_in(Provider::AppleMusic));
+}
+
+#[test]
+fn a_page_of_both_services_says_which_part_is_missing() {
+    let stage = Stage::apple();
+    stage.client.sign_in(spotify_session());
+    let mine = json!({ "data": [{ "id": "p.1", "type": "library-playlists",
+        "attributes": { "name": "Mine" } }] });
+    stage
+        .reply("spotify.com", 401, "")
+        .reply("me/recent/played?limit=10", 200, mine);
+    let feed = run!(stage, |client| async move {
+        client
+            .home(Provider::AppleMusic, Tab::Together, "", "gb", &titles())
+            .await
+    })
+    .expect("feed");
+    assert_eq!(feed.provider, Provider::Spotify);
+    assert_eq!(feed.notice, Some(Notice::PartMissing));
+    assert_eq!(feed.sections.len(), 1);
+    let subtitle = feed.sections[0].subtitle.as_deref();
+    assert!(subtitle.is_some_and(|text| text.contains("Apple Music")));
 }
 
 #[test]

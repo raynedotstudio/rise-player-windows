@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::catalog::SearchCategory;
 use super::net::{Request, Response};
 use super::{now_ms, Client, KnownSong, Problem, Resolution, TrackDetails};
 use crate::files;
@@ -14,9 +15,10 @@ use crate::playback::gathering::AT_ONCE;
 use crate::playback::opening::is_collection_link;
 use crate::playback::upcoming::tries;
 use crate::streaming::apple::link::{self, Link, LinkKind};
+use crate::streaming::apple::matcher;
 use crate::streaming::cache::TrackKey;
 use crate::streaming::links::{is_apple_music_url, try_parse_spotify_url, SpotifyLinkKind};
-use crate::streaming::model::{Provider, Track};
+use crate::streaming::model::{Item, Provider, Track};
 use crate::streaming::resolve::{self, ResponseKind, StreamPlan};
 use crate::streaming::video_match;
 use crate::streaming::youtube::{self, Album, Entry, VideoInfo};
@@ -149,6 +151,18 @@ pub struct Expanded {
     pub left_out: Option<LeftOut>,
 }
 
+/// The service a song is from, and the path that plays it there. `None` for anything else, as a
+/// station or an episode, which only its own service has.
+fn own_path(track: &Track) -> Option<(Provider, String)> {
+    if let Some(id) = track.spotify_id.as_deref() {
+        let path = spotify::is_id(id).then(|| spotify::playable_uri(id))??;
+        return Some((Provider::Spotify, path));
+    }
+    let id = track.apple_music_id.as_deref();
+    let id = id.filter(|id| link::is_song_id(id))?;
+    Some((Provider::AppleMusic, link::queue_path(id)?))
+}
+
 fn preview_of(track: &Track) -> Option<String> {
     track
         .preview_url
@@ -196,7 +210,8 @@ impl Client {
     /// A path that plays a song or video in full where that can be had, or else its preview clip;
     /// `None` when nothing does. A song in the listener's own library plays from there, and a video
     /// from its official upload: no service's song player shows one. A song plays in its service's
-    /// own player for a signed-in listener, unless Spotify has said that it cannot here.
+    /// own player for a signed-in listener, unless Spotify has said that it cannot here, or on the
+    /// service they want to stream with when that has it.
     /// Anything else plays from its upload on YouTube Music.
     pub async fn playable(self: &Arc<Self>, track: Track) -> Option<String> {
         if track.library_path.is_some() {
@@ -205,6 +220,9 @@ impl Client {
         if track.is_video {
             return self.find_video(&track).await.or_else(|| preview_of(&track));
         }
+        if let Some(path) = self.on_wanted_service(&track).await {
+            return Some(path);
+        }
         if let Some(path) = track.spotify_id.as_deref().and_then(spotify::playable_uri) {
             if self.spotify_plays() && self.has_signed_in(Provider::Spotify) {
                 lock(&self.service_tracks).insert(path.clone(), track);
@@ -212,6 +230,39 @@ impl Client {
             }
         }
         self.playable_beyond_spotify(track).await
+    }
+
+    /// The path of the same recording on the service the listener wants to stream with. `None` when
+    /// that is the song's own, does not have it or cannot be asked.
+    async fn on_wanted_service(self: &Arc<Self>, track: &Track) -> Option<String> {
+        let wanted = (*lock(&self.first_service))?;
+        let (provider, own) = own_path(track).filter(|(provider, _)| *provider != wanted)?;
+        if wanted == Provider::Spotify && !self.spotify_plays() {
+            return None;
+        }
+        let session = self.usable(wanted)?;
+        let (client, song) = (Arc::clone(self), track.clone());
+        let found = self.on_other_service.get(own.clone(), || async move {
+            let term = matcher::search_term(&song.title, &song.artist);
+            let songs = client.search_page(&session, &term, SearchCategory::Songs, 0);
+            let songs = songs
+                .await?
+                .map(|results| results.songs)
+                .unwrap_or_default();
+            let songs: Vec<Track> = songs.iter().map(Item::to_track).collect();
+            let same = matcher::find_recording(&song, songs.iter());
+            Ok(same.and_then(own_path).map(|(_, path)| path))
+        });
+        let path = found.await.unwrap_or_else(|error| {
+            let (from, to) = (provider.name(), wanted.name());
+            self.net.log(format!(
+                "A song of {from} was not looked for on {to}: {error}"
+            ));
+            None
+        })?;
+        lock(&self.service_tracks).insert(path.clone(), track.clone());
+        lock(&self.own_paths).insert(path.clone(), own);
+        Some(path)
     }
 
     /// Notes what a song is called, for the path that plays it.
@@ -310,6 +361,16 @@ impl Client {
                     ..Track::default()
                 })
         })?;
+        // One that was to play on the other service still has its own, which is tried once.
+        let own = lock(&self.own_paths).remove(path);
+        if let Some(own) = own {
+            let provider = own_path(&track).map(|(provider, _)| provider);
+            let plays = provider != Some(Provider::Spotify) || self.spotify_plays();
+            if plays && provider.is_some_and(|provider| self.has_signed_in(provider)) {
+                lock(&self.service_tracks).insert(own.clone(), track);
+                return Some(own);
+            }
+        }
         if link::song_id_of(path).is_some() {
             self.playable_beyond_services(&track).await
         } else {

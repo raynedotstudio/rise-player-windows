@@ -14,6 +14,16 @@ pub enum Provider {
     Spotify,
 }
 
+impl Provider {
+    /// What it calls itself, in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AppleMusic => "Apple Music",
+            Self::Spotify => "Spotify",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemKind {

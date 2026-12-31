@@ -76,6 +76,23 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
+    public async Task SearchStart_OffersTheGenresOfTheLibrary()
+    {
+        var mediaFolder = Path.Combine(_root, "media");
+        var song = Path.Combine(mediaFolder, "song.mp3");
+        WriteMp3(song);
+        File.WriteAllBytes(song, [.. "ID3\x03\0\0\0\0\0\x0FTCON\0\0\0\x05\0\0\0Jazz"u8, .. File.ReadAllBytes(song)]);
+        var indexer = CreateIndexer();
+        await indexer.RefreshAsync([mediaFolder]);
+
+        using var catalog = indexer.OpenCatalog([]);
+        var start = catalog.SearchStart([], day: 1);
+        Assert.AreEqual("Jazz", start.Genres.Single().Name);
+        Assert.AreEqual(1, start.Genres[0].SongCount);
+        Assert.AreEqual(0, start.Added.Length);
+    }
+
+    [TestMethod]
     public async Task RefreshFileAsync_ShowsAnEditAndRaisesIndexChangedOnce()
     {
         var mediaFolder = Path.Combine(_root, "media");

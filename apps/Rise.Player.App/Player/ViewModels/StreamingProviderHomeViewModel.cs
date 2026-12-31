@@ -23,14 +23,13 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     private DateTime? loadedAt;
 
     internal StreamingProviderHomeViewModel(
-        StreamingProvider provider,
         ExploreTab tab,
         string chip,
         Action<StreamingHomeItem> onPlayItem,
         Action<LibraryHubEntry> onOpenAlbum,
         Action<StreamingHomeItem> onOpenPlaylist)
     {
-        Provider = provider;
+        Provider = tab == ExploreTab.Home ? StreamingProvider.Spotify : StreamingProvider.AppleMusic;
         this.tab = tab;
         this.chip = chip;
         this.onPlayItem = onPlayItem;
@@ -38,8 +37,9 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
         this.onOpenPlaylist = onOpenPlaylist;
     }
 
+    /// <summary>The service whose tab it is.</summary>
     public StreamingProvider Provider { get; }
-    public string ProviderTitle => Provider == StreamingProvider.AppleMusic ? "Apple Music" : "Spotify";
+    public string ProviderTitle => tab == ExploreTab.Together ? "Explore" : StreamingProviderNames.Of(Provider);
 
     public ObservableCollection<StreamingSectionViewModel> Sections { get; } = new();
 
@@ -125,8 +125,8 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
             var builtSections = await Task.Run(() => BuildSections(feed.Sections), cts.Token);
             if (cts.IsCancellationRequested) return;
 
-            // A page that came back empty is tried again on the next visit.
-            loadedAt = builtSections.Count > 0 ? DateTime.UtcNow : null;
+            // A page that came back empty, or without one of the services, is tried again on the next visit.
+            loadedAt = builtSections.Count > 0 && feed.Notice != StreamingNotice.PartMissing ? DateTime.UtcNow : null;
             ApplyFeed(feed, builtSections);
         }
         catch (OperationCanceledException)
@@ -185,7 +185,12 @@ public sealed partial class StreamingProviderHomeViewModel : ObservableObject
     private void ApplyFeed(StreamingHomeFeed feed, IReadOnlyList<StreamingSectionViewModel> builtSections)
     {
         Chips = feed.Chips;
-        StatusNotice = feed.Notice is { } notice ? TextOf(notice) : placeNotice;
+        StatusNotice = feed.Notice switch
+        {
+            StreamingNotice.PartMissing => Strings.Format("Explore_PartMissing", StreamingProviderNames.Of(feed.Provider)),
+            { } notice => TextOf(notice),
+            null => placeNotice,
+        };
 
         Sections.Clear();
         foreach (var section in builtSections)

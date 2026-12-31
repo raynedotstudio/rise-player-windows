@@ -120,6 +120,7 @@ public sealed partial class ContentHubView : UserControl
         ApplyLook();
         Look.Current.PropertyChanged += OnLookChanged;
         PlayerSettingsStore.Instance.Changed += OnSettingChanged;
+        ExploreSource.Changed += OnExploreSourceChanged;
         ShowStartPage();
         playerViewModel.Run(playerViewModel.EnsureLibraryIndexAsync);
         // Something may already be playing when the hub is first opened.
@@ -195,6 +196,13 @@ public sealed partial class ContentHubView : UserControl
         var iconsOnly = PlayerSettingsStore.Instance.Choice(SettingKey.HubPane) == "Icons";
         HubNav.PaneDisplayMode = iconsOnly ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Auto;
         if (iconsOnly) HubNav.IsPaneOpen = false;
+    }
+
+    // The icon of Explore is that of the service it shows.
+    private void OnExploreSourceChanged()
+    {
+        if (FindSidebarItem("explore") is { } item) item.Icon = SidebarIcons.Create("explore");
+        if (titleIconId == "explore") ShowTitleIcon();
     }
 
     private void OnSettingChanged(string key)
@@ -303,6 +311,7 @@ public sealed partial class ContentHubView : UserControl
         SongRowControl.AlbumRequested -= OnShowAlbumRequested;
         Look.Current.PropertyChanged -= OnLookChanged;
         PlayerSettingsStore.Instance.Changed -= OnSettingChanged;
+        ExploreSource.Changed -= OnExploreSourceChanged;
         profile?.Close();
         linkCts?.Cancel();
         linkCts?.Dispose();
@@ -411,8 +420,7 @@ public sealed partial class ContentHubView : UserControl
     private void RebuildSidebar()
     {
         layout = HubSidebarStore.LoadLayout();
-        // Items that were taken out are still told how the menu shows, and can fail at it. This is also called several
-        // times as the app starts.
+        // This is called several times as the app starts.
         var described = DescribeSidebar();
         if (described == shownSidebar)
         {
@@ -451,17 +459,33 @@ public sealed partial class ContentHubView : UserControl
         if (fallback != null) HubNav.SelectedItem = fallback;
     }
 
+    // The items that stay are kept, and with them what is selected and folded open.
+    private readonly Rise.App.Player.Controls.MenuParts sidebarParts = new();
+
     private void BuildSidebarItems()
     {
-        HubNav.MenuItems.Clear();
         sidebarPlaylists.Clear();
         sidebarDevices.Clear();
         sidebarGroups.Clear();
-        AddEntries(HubNav.MenuItems, layout);
+        var items = new List<object>();
+        AddEntries(items, layout);
+        sidebarParts.Fill(HubNav.MenuItems, items);
+        sidebarParts.Apply();
     }
 
+    // The menu of an item says where it can still be moved to, so it is always made again.
+    private NavigationViewItem TakeItem(string tag, string look, out bool isChanged)
+    {
+        var item = sidebarParts.Take<NavigationViewItem>(tag, $"{look}|{SidebarIcons.AreColourful}", out isChanged);
+        item.Tag = tag;
+        return item;
+    }
+
+    private NavigationViewItemSeparator TakeSeparator(string before) =>
+        sidebarParts.Take<NavigationViewItemSeparator>("line:" + before, "", out _);
+
     // A group with nothing to show is left out, so the one for devices is only there while something is plugged in.
-    private void AddEntries(IList<object> to, List<SidebarEntry> entries)
+    private void AddEntries(List<object> to, List<SidebarEntry> entries)
     {
         var isAfterGroup = false;
         foreach (var entry in entries.Where(entry => entry.Visible))
@@ -471,8 +495,13 @@ public sealed partial class ContentHubView : UserControl
                 var inside = new List<object>();
                 AddEntries(inside, group.Items);
                 if (inside.Count == 0) continue;
-                if (to.Count > 0) to.Add(new NavigationViewItemSeparator());
-                if (group.ShowHeader) to.Add(new NavigationViewItemHeader { Content = SidebarPage.TitleOf(entry) });
+                if (to.Count > 0) to.Add(TakeSeparator(entry.Id));
+                if (group.ShowHeader)
+                {
+                    var header = sidebarParts.Take<NavigationViewItemHeader>("header:" + entry.Id, "", out _);
+                    header.Content = SidebarPage.TitleOf(entry);
+                    to.Add(header);
+                }
                 foreach (var item in inside) to.Add(item);
                 isAfterGroup = true;
                 continue;
@@ -481,7 +510,7 @@ public sealed partial class ContentHubView : UserControl
             List<NavigationViewItem> items = entry.Group is null ? ItemsFor(entry.Id) : CreateGroup(entry) is { } folding ? [folding] : [];
             if (items.Count == 0) continue;
             // Otherwise what follows a group would look like a part of it.
-            if (isAfterGroup) to.Add(new NavigationViewItemSeparator());
+            if (isAfterGroup) to.Add(TakeSeparator(entry.Id));
             isAfterGroup = false;
             foreach (var item in items) to.Add(item);
         }
@@ -521,17 +550,19 @@ public sealed partial class ContentHubView : UserControl
     // Null while there is nothing in it to show.
     private NavigationViewItem? CreateGroup(SidebarEntry entry)
     {
-        var group = new NavigationViewItem
+        var inside = new List<object>();
+        AddEntries(inside, entry.Group!.Items);
+        if (inside.Count == 0) return null;
+        var title = SidebarPage.TitleOf(entry);
+        var group = TakeItem(entry.Id, title, out var isChanged);
+        if (isChanged)
         {
-            Content = SidebarPage.TitleOf(entry),
-            Tag = entry.Id,
-            Icon = SidebarIcons.Create(entry.Id),
-            SelectsOnInvoked = false,
-            ContextFlyout = BuildItemMenu(entry),
-        };
-        AddEntries(group.MenuItems, entry.Group!.Items);
-        if (group.MenuItems.Count == 0) return null;
-        group.IsExpanded = entry.Group.Expanded;
+            group.Content = title;
+            group.Icon = SidebarIcons.Create(entry.Id);
+            group.SelectsOnInvoked = false;
+        }
+        group.ContextFlyout = BuildItemMenu(entry);
+        sidebarParts.Fill(group.MenuItems, inside, () => group.IsExpanded = entry.Group.Expanded);
         sidebarGroups.Add(group);
         return group;
     }
@@ -552,50 +583,57 @@ public sealed partial class ContentHubView : UserControl
     private readonly Dictionary<string, SidebarDevice> sidebarDevices = new();
     private const string DeviceTagPrefix = "device:";
 
-    private void AddPlaylistChildren(NavigationViewItem playlistsItem)
+    private void AddPlaylistChildren(NavigationViewItem playlistsItem, bool isNew)
     {
-        if (!PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane)) return;
-        playlistsItem.MenuItems.Add(new NavigationViewItem
+        var inside = new List<object>();
+        if (PlayerSettingsStore.Instance.IsOn(SettingKey.HubPlaylistsInPane))
         {
-            Content = Strings.Get("Playlists_NewTitle.Text"),
-            Tag = AddPlaylistTag,
-            SelectsOnInvoked = false,
-            Icon = SidebarIcons.Create(SidebarIcons.Add),
-        });
+            var add = TakeItem(AddPlaylistTag, "", out var isChanged);
+            if (isChanged)
+            {
+                add.Content = Strings.Get("Playlists_NewTitle.Text");
+                add.SelectsOnInvoked = false;
+                add.Icon = SidebarIcons.Create(SidebarIcons.Add);
+            }
+            inside.Add(add);
+            if (viewModel.SavedPlaylists.Count > 0) inside.Add(TakeSeparator(PlaylistTagPrefix));
+        }
 
-        if (viewModel.SavedPlaylists.Count > 0)
-        {
-            playlistsItem.MenuItems.Add(new NavigationViewItemSeparator());
+        // What was in it before is taken out when nothing is to be.
+        var isOpened = isNew || playlistsItem.MenuItems.Count == 0;
+        if (inside.Count > 0)
             foreach (var playlist in viewModel.SavedPlaylists)
             {
                 var tag = PlaylistTagPrefix + playlist.FilePath;
-                sidebarPlaylists[tag] = playlist;
-                playlistsItem.MenuItems.Add(new NavigationViewItem
+                // The same file can be listed twice, and an item can be in the menu once.
+                if (!sidebarPlaylists.TryAdd(tag, playlist)) continue;
+                var icon = PlaylistStore.Instance.IsFavourites(playlist) ? SidebarIcons.Favourites : "playlists";
+                var item = TakeItem(tag, $"{playlist.Name}|{icon}", out var isChanged);
+                if (isChanged)
                 {
-                    Content = playlist.Name,
-                    Tag = tag,
-                    Icon = SidebarIcons.Create(PlaylistStore.Instance.IsFavourites(playlist) ? SidebarIcons.Favourites : "playlists"),
-                });
+                    item.Content = playlist.Name;
+                    item.Icon = SidebarIcons.Create(icon);
+                }
+                inside.Add(item);
             }
-        }
-
-        playlistsItem.IsExpanded = true;
+        sidebarParts.Fill(playlistsItem.MenuItems, inside, () => { if (isOpened && inside.Count > 0) playlistsItem.IsExpanded = true; });
     }
 
     private NavigationViewItem CreateItem(string id)
     {
         var entry = SidebarLayout.Find(layout, id)!;
-        var item = new NavigationViewItem
+        var title = id == "dvd" ? Strings.Get(viewModel.HasBluRay ? "ContentHub_BluRay.Content" : "ContentHub_Dvd.Content") : SidebarPage.TitleOf(entry);
+        var item = TakeItem(id, title, out var isChanged);
+        if (isChanged)
         {
-            Content = id == "dvd" ? Strings.Get(viewModel.HasBluRay ? "ContentHub_BluRay.Content" : "ContentHub_Dvd.Content") : SidebarPage.TitleOf(entry),
-            Tag = id,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Icon = SidebarIcons.Create(id),
-            ContextFlyout = BuildItemMenu(entry),
+            item.Content = title;
+            item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            item.Icon = SidebarIcons.Create(id);
             // A video disc opens in the player and has no page of its own.
-            SelectsOnInvoked = id != "dvd",
-        };
-        if (id == "playlists") AddPlaylistChildren(item);
+            item.SelectsOnInvoked = id != "dvd";
+        }
+        item.ContextFlyout = BuildItemMenu(entry);
+        if (id == "playlists") AddPlaylistChildren(item, isChanged);
         return item;
     }
 
@@ -603,26 +641,30 @@ public sealed partial class ContentHubView : UserControl
     {
         var tag = DeviceTagPrefix + device.Id;
         sidebarDevices[tag] = device;
+        var item = TakeItem(tag, device.ToString(), out var isChanged);
+        if (!isChanged) return item;
 
         var row = CreateSidebarActionRow(
             device.Name,
-            "\uF847",
+            Icons.Eject,
             Strings.Get("Devices_Eject"),
-            async () => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject", JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload)));
+            Eject);
 
         var icon = !string.IsNullOrWhiteSpace(device.IconPath) && System.IO.File.Exists(device.IconPath)
             ? new ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(device.IconPath)) }
             : SidebarIcons.Create(SidebarIcons.Device, glyph: device.Glyph);
 
-        return new NavigationViewItem
-        {
-            Content = row,
-            Tag = tag,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Icon = icon,
-            ContextFlyout = new MenuFlyout { Items = { CustomiseItem() } },
-        };
+        item.Content = row;
+        item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        item.Icon = icon;
+        item.ContextFlyout = new MenuFlyout { Items = { EjectItem(Eject), new MenuFlyoutSeparator(), CustomiseItem() } };
+        return item;
+
+        async void Eject() => await ExtensionRegistry.Invoke(ExtensionRegistry.DevicesExtensionId, "devices.eject",
+            JsonSerializer.SerializeToElement(new IdPayload(device.Id), AppJsonContext.Default.IdPayload));
     }
+
+    private static MenuFlyoutItem EjectItem(Action eject) => MenuItem(Strings.Get("Devices_Eject"), Icons.Eject, true, eject);
 
     private static Grid CreateSidebarActionRow(string title, string glyph, string tooltip, Action onClick)
     {
@@ -671,6 +713,11 @@ public sealed partial class ContentHubView : UserControl
         var last = siblings.Count - 1;
 
         var flyout = new MenuFlyout();
+        if (id is "cd" or "dvd")
+        {
+            flyout.Items.Add(EjectItem(() => viewModel.Run(() => viewModel.EjectDiscAsync(isVideo: id == "dvd"))));
+            flyout.Items.Add(new MenuFlyoutSeparator());
+        }
         flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveTop.Text"), "\uE898", index > 0, () => EditSidebar(id, SidebarEdit.Top)));
         flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveUp.Text"), "\uE70E", index > 0, () => EditSidebar(id, SidebarEdit.Up)));
         flyout.Items.Add(MenuItem(Strings.Get("SidebarMenu_MoveDown.Text"), "\uE70D", index < last, () => EditSidebar(id, SidebarEdit.Down)));
@@ -1199,7 +1246,7 @@ public sealed partial class ContentHubView : UserControl
         details.ShowAlbumRequested += OnShowAlbumRequested;
         details.TintRequested += (_, color) => SetArtistTint(color, details.IsTinted);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
-        if (scrollToInfo) details.ScrollToArtistInfoOnLoad();
+        if (scrollToInfo) details.ShowArtistInfoOnLoad();
         ShowHubContent(details, pushCurrent: true);
     }
 

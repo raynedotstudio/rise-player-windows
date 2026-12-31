@@ -95,6 +95,16 @@ public sealed record HubFilter
 /// <param name="Decades">The latest first.</param>
 public sealed record FilterChoices(string[] Genres, uint[] Decades, bool HasRatings);
 
+/// <summary>A genre to look around in.</summary>
+/// <param name="Sample">A song of it whose cover stands for it.</param>
+public sealed record StartGenre(string Name, int SongCount, HubEntry Sample);
+
+/// <summary>What the search page offers from the library before anything is searched for.</summary>
+/// <param name="Genres">Those with the most songs, the largest first.</param>
+/// <param name="Added">The albums that came last, the latest first; none in a small library.</param>
+/// <param name="Artists">Some that were not played lately. They, like the albums, are others every day.</param>
+public sealed record SearchStart(StartGenre[] Genres, HubEntry[] Added, HubEntry[] Artists, HubEntry[] Albums);
+
 /// <summary>The matches in one section, as positions into that section's unsorted <see cref="RiseHubCatalog.Entries"/>.</summary>
 public sealed record HubSearchSection(LibraryHubKind Kind, int[] Entries);
 
@@ -194,6 +204,13 @@ public sealed class RiseHubCatalog : IDisposable
     public FilterChoices FilterChoices(LibraryHubKind kind) =>
         Ask("filterChoices", new RiseArguments().Add("kind", Wire(kind)), RiseJsonContext.Default.FilterChoices)!;
 
+    /// <summary>What to offer before anything is searched for.</summary>
+    /// <param name="recent">The paths of what was played lately, which is not suggested again.</param>
+    /// <param name="day">Counts the days.</param>
+    public SearchStart SearchStart(IEnumerable<string> recent, int day) =>
+        Ask("searchStart", new RiseArguments().Add("request", new SearchStartRequestDto(recent.ToArray(), day), RiseJsonContext.Default.SearchStartRequestDto),
+            RiseJsonContext.Default.SearchStart)!;
+
     private static RiseArguments Songs(IEnumerable<string> paths) =>
         new RiseArguments().Add("songs", paths.ToArray(), RiseJsonContext.Default.StringArray);
 
@@ -260,5 +277,7 @@ internal sealed record HubEntriesRequestDto(
     HubScopeDto? Scope);
 
 internal sealed record HubSearchRequestDto(string Query, string Filter, string Sort, bool Descending);
+
+internal sealed record SearchStartRequestDto(string[] Recent, int Day);
 
 internal sealed record HubSearchSectionDto(string Kind, int[] Entries);

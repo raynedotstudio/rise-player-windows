@@ -65,7 +65,7 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
         ItemList.ItemTemplate = (DataTemplate)Resources[isPlaylist ? "PlaylistSongRowTemplate" : "AlbumSongRowTemplate"];
         ArtistButton.Visibility = isPlaylist ? Visibility.Collapsed : Visibility.Visible;
 
-        StickyBar.Attach(Hero, TitleView, TitleText, CommandBar, AlbumArtFrame, ArtistButton, DescriptionText, StatsText, RipStatusPanel);
+        StickyBar.Attach(Hero, TitleView, TitleText, CommandBar, AlbumArtFrame, logo: null, ArtistButton, DescriptionText, StatsText, RipStatusPanel);
 
         ApplyDefaultTextColor();
         HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();

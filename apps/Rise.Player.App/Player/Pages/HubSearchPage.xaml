@@ -3,8 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Rise.App.Player"
+    xmlns:animations="using:CommunityToolkit.WinUI.Animations"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    xmlns:playerctl="using:Rise.App.Player.Controls"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
 
@@ -12,33 +12,48 @@
         <DataTemplate x:Key="SearchSongRowTemplate" x:DataType="local:LibraryHubEntry">
             <local:SongRowControl Entry="{x:Bind}" ShowArt="True" />
         </DataTemplate>
+        <animations:ImplicitAnimationSet x:Key="FadeIn">
+            <animations:OpacityAnimation From="0" To="1" Duration="0:0:0.150" />
+        </animations:ImplicitAnimationSet>
     </UserControl.Resources>
 
-    <Grid RowSpacing="16" Margin="0,8,0,0">
+    <Grid RowSpacing="12" Margin="0,8,0,0">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <AutoSuggestBox
-            x:Name="SearchBox"
-            Grid.Row="0"
-            x:Uid="Search_Box"
-            Style="{StaticResource PillSearchBoxStyle}"
-            QueryIcon="Find"
-            TextChanged="OnSearchTextChanged"
-            QuerySubmitted="OnSearchQuerySubmitted"
-            HorizontalAlignment="Stretch" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="720" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox
+                x:Name="SearchBox"
+                x:Uid="Search_Box"
+                MinHeight="44"
+                VerticalContentAlignment="Center"
+                CornerRadius="22"
+                FontSize="16"
+                Style="{StaticResource PillSearchBoxStyle}"
+                QueryIcon="Find"
+                TextChanged="OnSearchTextChanged"
+                QuerySubmitted="OnSearchQuerySubmitted"
+                PreviewKeyDown="OnSearchKeyDown"
+                HorizontalAlignment="Stretch" />
+        </Grid>
 
-        <playerctl:WrapPanel x:Name="FilterBar" Grid.Row="1" HorizontalSpacing="8" VerticalSpacing="8" Visibility="Collapsed" Opacity="0">
-            <playerctl:WrapPanel.RenderTransform>
+        <Grid x:Name="FilterBar" Grid.Row="1" ColumnSpacing="8" Visibility="Collapsed" Opacity="0">
+            <Grid.RenderTransform>
                 <TranslateTransform Y="-16" />
-            </playerctl:WrapPanel.RenderTransform>
-            <controls:TokenView
-                x:Name="FilterTokens"
-                SelectionMode="Single">
+            </Grid.RenderTransform>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- Scrolls sideways where it does not fit. -->
+            <controls:TokenView x:Name="FilterTokens" x:Uid="Search_Filters" SelectionMode="Single">
                 <controls:TokenView.ItemTemplate>
                     <DataTemplate x:DataType="local:SearchFilterToken">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -52,48 +67,81 @@
                     </DataTemplate>
                 </controls:TokenView.ItemTemplate>
             </controls:TokenView>
-            <DropDownButton x:Name="SortButton" Background="Transparent" BorderBrush="Transparent">
+            <!-- What comes first with every kind on the page is what matches best, so there is nothing to sort. -->
+            <DropDownButton x:Name="SortButton" Grid.Column="1" VerticalAlignment="Center" Background="Transparent" BorderBrush="Transparent" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE8CB;" FontSize="16" />
-                    <TextBlock>
+                    <TextBlock x:Name="SortLabel">
                         <Run x:Uid="Hub_SortBy" />
                         <Run x:Name="SortByText" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </TextBlock>
                 </StackPanel>
             </DropDownButton>
-        </playerctl:WrapPanel>
+        </Grid>
 
-        <!-- Shown while the streaming service's catalogue is still being searched; the library's results are already in. -->
-        <ProgressBar x:Name="OnlineProgress" x:Uid="Search_OnlineProgress" Grid.Row="2" IsIndeterminate="True" Visibility="Collapsed" />
+        <!-- Shown while the streaming service's catalogue is still being searched; the library's results are already in.
+             Between the rows, so that the results do not move as it comes and goes. -->
+        <ProgressBar x:Name="OnlineProgress" x:Uid="Search_OnlineProgress" Grid.Row="1" Margin="0,0,0,-8" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Collapsed" />
 
-        <local:ContentUnavailableView
-            x:Name="StartView"
-            Grid.Row="3"
-            x:Uid="Search_Start"
-            IsOpen="True">
-            <local:ContentUnavailableView.Content>
-                <FontIcon Glyph="&#xE721;" FontSize="72" />
-            </local:ContentUnavailableView.Content>
-        </local:ContentUnavailableView>
-
-        <local:ContentUnavailableView
-            x:Name="NoResultsView"
-            Grid.Row="3"
-            x:Uid="Search_Empty"
-            IsOpen="False">
-            <local:ContentUnavailableView.Content>
-                <FontIcon Glyph="&#xE721;" FontSize="72" />
-            </local:ContentUnavailableView.Content>
-        </local:ContentUnavailableView>
-
+        <!-- Named so that ScrollEdge finds it. -->
         <ScrollViewer
             x:Name="ResultsHost"
-            Grid.Row="3"
-            Margin="-52,0,-52,0"
-            Padding="52,0"
-            Visibility="Collapsed"
+            Grid.Row="2"
             ScrollViewer.IsVerticalScrollChainingEnabled="False">
-            <StackPanel x:Name="ResultsSections" Spacing="28" Padding="0,0,0,24" />
+            <!-- Its sides are the margins of the hub (HubMargins). -->
+            <Grid x:Name="PageContent" Padding="0,4,0,24">
+                <Border x:Name="StartHost" animations:Implicit.ShowAnimations="{StaticResource FadeIn}" />
+                <StackPanel x:Name="Results" Spacing="20" Visibility="Collapsed" SizeChanged="OnResultsSizeChanged" animations:Implicit.ShowAnimations="{StaticResource FadeIn}">
+                    <Grid x:Name="GenreHeader" ColumnSpacing="12" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Uid="Search_LeaveGenre" Width="36" Height="36" Padding="0" CornerRadius="18" Background="Transparent" BorderBrush="Transparent" Click="OnLeaveGenreClick">
+                            <FontIcon Glyph="&#xE72B;" FontSize="14" />
+                        </Button>
+                        <TextBlock x:Name="GenreTitle" Grid.Column="1" VerticalAlignment="Center" Style="{ThemeResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" AutomationProperties.HeadingLevel="Level1" />
+                        <Button Grid.Column="2" Style="{StaticResource AccentButtonStyle}" Click="OnShuffleGenreClick">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE8B1;" FontSize="16" />
+                                <TextBlock x:Uid="Hub_Shuffle" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Side by side where there is room, and otherwise one above the other. -->
+                    <Grid x:Name="TopRow" ColumnSpacing="24" RowSpacing="20" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition x:Name="SongsColumn" Width="3*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="TopSection" Spacing="12">
+                            <TextBlock x:Uid="Search_Top" Margin="0,5,0,0" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                            <local:SearchTopCard x:Name="TopCard" RightTapped="OnTopRightTapped" />
+                        </StackPanel>
+                        <Border x:Name="TopSongs" Grid.Column="1" />
+                    </Grid>
+
+                    <StackPanel x:Name="ResultsSections" Spacing="16" />
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
+
+        <local:ContentUnavailableView x:Name="StartView" Grid.Row="2" x:Uid="Search_Start" IsOpen="False">
+            <local:ContentUnavailableView.Content>
+                <FontIcon Glyph="&#xE721;" FontSize="72" />
+            </local:ContentUnavailableView.Content>
+        </local:ContentUnavailableView>
+
+        <local:ContentUnavailableView x:Name="NoResultsView" Grid.Row="2" x:Uid="Search_Empty" IsOpen="False">
+            <local:ContentUnavailableView.Content>
+                <FontIcon Glyph="&#xE721;" FontSize="72" />
+            </local:ContentUnavailableView.Content>
+        </local:ContentUnavailableView>
     </Grid>
 </UserControl>

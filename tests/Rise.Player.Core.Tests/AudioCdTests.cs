@@ -12,6 +12,7 @@ public sealed class AudioCdTests
     {
         var error = Assert.ThrowsExactly<RiseCoreException>(() => CdContents.Read("Drive"));
         Assert.AreEqual("Drive is not a drive", error.Message);
+        Assert.ThrowsExactly<RiseCoreException>(() => InsertedDiscs.Eject("Drive"));
     }
 
     [TestMethod]

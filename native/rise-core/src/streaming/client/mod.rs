@@ -59,7 +59,7 @@ pub use direct::{DirectEvent, DirectOrder, DirectSong};
 pub use entry_songs::{Entry, EntrySongs, NoSongs};
 pub use extensions::Offered;
 pub use fused::{FusedSongs, LibraryStatus};
-pub use home::{is_fresh, service_to_show, ConcertsPage, Feed, HomeTitles, Notice, Tab};
+pub use home::{is_fresh, services_to_show, ConcertsPage, Feed, HomeTitles, Notice, Tab};
 pub use library::{CoverAnswer, LikedSongs};
 pub use lyrics::LyricsQuestion;
 pub use net::{Priority, Request, Response, Shell};
@@ -238,6 +238,10 @@ pub struct Client {
     direct: direct::Direct,
     signing_in: Mutex<sign_in::SignIn>,
     first_service: Mutex<Option<Provider>>,
+    /// The songs of one service on the other, by the path on their own.
+    on_other_service: Cache<String>,
+    /// The paths on their own service of the songs that play on the other.
+    own_paths: Mutex<HashMap<String, String>>,
     folder: PathBuf,
     cache_folder: PathBuf,
 }
@@ -315,6 +319,9 @@ impl Client {
             direct: direct::Direct::default(),
             signing_in: Mutex::default(),
             first_service: Mutex::default(),
+            // A long playlist looks for every one of its songs.
+            on_other_service: Lookups::new(4096),
+            own_paths: Mutex::default(),
             folder,
             cache_folder,
         })
@@ -368,10 +375,12 @@ impl Client {
         self.signed_in_providers().first().copied()
     }
 
-    /// Says which service comes first where several have the same thing, or only one can be shown.
-    pub fn put_first(&self, provider: Provider) {
-        let before = lock(&self.first_service).replace(provider);
-        if before != Some(provider) && self.signed_in_providers().len() > 1 {
+    /// Says which service to stream with: it comes first where several have the same thing, or only
+    /// one can be shown, and it plays the songs of the others that it has too. With `None` every song
+    /// plays on its own service.
+    pub fn put_first(&self, provider: Option<Provider>) {
+        let before = std::mem::replace(&mut *lock(&self.first_service), provider);
+        if before != provider && self.signed_in_providers().len() > 1 {
             self.shell().library_changed();
         }
     }

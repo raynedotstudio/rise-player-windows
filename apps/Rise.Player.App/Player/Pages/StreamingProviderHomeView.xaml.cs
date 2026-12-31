@@ -7,6 +7,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Rise.App.Player.Controls;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
@@ -94,19 +95,8 @@ public sealed partial class StreamingProviderHomeView : UserControl
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        ReachEdges();
+        HubMargins.Reach(this, PageScroll, PageContent);
         ShowMore();
-    }
-
-    // The page scrolls over the hub's margins too, so that its shelves are not cut off before the edge of the window.
-    private void ReachEdges()
-    {
-        DependencyObject? around = this;
-        while (around is not null and not Grid { Name: "HubContentHost" }) around = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(around);
-        var side = around is Grid host ? host.Padding.Left : 0;
-        if (PageContent.Padding.Left == side) return;
-        PageContent.Padding = new Thickness(side, 0, side, 0);
-        PageScroll.Margin = new Thickness(-side, 0, -side, 0);
     }
 
     /// <summary>Makes the next few cards when the page is short of them, then waits for them to be laid out.</summary>

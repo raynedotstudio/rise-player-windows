@@ -151,10 +151,12 @@ public static class SettingKey
     public const string AppPerformance = "App.Performance";
     public const string LibraryReadingNotice = "Library.ReadingNotice";
     public const string StreamingFirstService = "Streaming.FirstService";
+    public const string StreamingExplore = "Streaming.Explore";
     public const string StreamingConcertCity = "Streaming.ConcertCity";
     public const string PrivacyShowRecentMedia = "Privacy.ShowRecentMedia";
     public const string PrivacyRecentCount = "Privacy.RecentCount";
     public const string PrivacyPlaybackPositionHistory = "Privacy.PlaybackPositionHistory";
+    public const string SearchRecent = "Search.Recent";
     public const string InternetArtistArt = "Internet.ArtistArt";
     public const string InternetArtistInfo = "Internet.ArtistInfo";
     public const string InternetAlbumInfo = "Internet.AlbumInfo";

@@ -28,6 +28,7 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     // The hero image moves at a fraction of the scroll speed to give a parallax effect.
     private const double ParallaxFactor = 0.8;
     private const double HeroHeight = 240;
+    private static readonly TimeSpan PageSlide = TimeSpan.FromMilliseconds(400);
     // Below this width the latest release goes above the top songs instead of beside them.
     private const double WideHighlightsWidth = 800;
     // A longer song list scrolls by itself, so only the rows in view are built.
@@ -71,7 +72,7 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     public event EventHandler<Windows.UI.Color>? TintRequested;
     public event EventHandler<ElementTheme>? AppThemeRequested;
 
-    private bool scrollToInfoOnLoad;
+    private bool showInfoOnLoad;
     private List<LibraryHubEntry> relatedArtists = new();
 
     // The artist on the streaming service the page was opened from, when it was opened from one of that service's
@@ -193,7 +194,6 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         viewModel.Run(() => LoadArtistInfoAsync(token));
         viewModel.Run(() => LoadConcertsAsync(token));
         viewModel.Run(() => LoadStationAsync(token));
-        if (scrollToInfoOnLoad) ScrollToArtistInfo();
     }
 
     // Runs each time the page is shown: starts loading the service's side of the page, and carries on with the song
@@ -296,6 +296,11 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         var bio = await ArtistCardArtwork.LoadBioAsync(artistName, AppleMusicId, ct);
         ArtistInfoText.Blocks.Clear();
         ArtistInfoText.Blocks.Add(BioParser.ToParagraph(bio ?? Strings.Get("Hub_Artist_NoBio.Text")));
+        if (!showInfoOnLoad) return;
+        showInfoOnLoad = false;
+        // It stays where it opens, which should not be where the page is while it slides in.
+        await Task.Delay(PageSlide, ct);
+        ShowArtistInfo();
     }
 
     private IReadOnlyList<ConcertRow> concerts = [];
@@ -327,14 +332,15 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         if (e.ClickedItem is ConcertRow concert) ConcertOpened?.Invoke(this, concert.ToItem(artistName));
     }
 
-    // Called before the page is shown, so the info flyout opens once the layout exists.
-    public void ScrollToArtistInfoOnLoad() => scrollToInfoOnLoad = true;
+    // Called before the page is shown, for the right-click menu. The info opens once it is there.
+    public void ShowArtistInfoOnLoad() => showInfoOnLoad = true;
 
-    // Opens the artist info flyout from the Info button. Used by the Info button and the right-click menu.
-    public void ScrollToArtistInfo()
+    private void ShowArtistInfo()
     {
-        if (!HeroInfoButton.IsLoaded || FlyoutBase.GetAttachedFlyout(HeroInfoButton) is null) return;
-        FlyoutBase.ShowAttachedFlyout(HeroInfoButton);
+        if (!IsLoaded || ArtistInfoFlyout.IsOpen) return;
+        // An artist with nothing in the library has no buttons, and scrolled down they are in the header.
+        FrameworkElement at = StickyBar.IsHitTestVisible ? StickyBar : HeroInfoButton.ActualWidth > 0 ? HeroInfoButton : ArtistLogo.ActualWidth > 0 ? ArtistLogo : ArtistNameView;
+        ArtistInfoFlyout.ShowAt(at);
     }
 
     // The genre this artist's files are most often tagged with, or null when none are tagged.
@@ -589,8 +595,6 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         Grid.SetColumn(TopSongsSection, hasRelease && isWide ? 1 : 0);
         Grid.SetColumnSpan(TopSongsSection, hasRelease && isWide ? 1 : 2);
     }
-
-    private void OnInfoClick(object sender, RoutedEventArgs e) => ScrollToArtistInfo();
 
     private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e) => ShowMenu(e, LibraryHubKind.Songs, SongsList);
 

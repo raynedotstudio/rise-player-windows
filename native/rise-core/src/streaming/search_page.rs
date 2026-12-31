@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use super::client::SearchCategory;
 use super::model::Provider;
+use crate::library::search::normalize_for_search;
 
 /// How many of each kind are listed while every kind is. Its own filter lists them all.
-const OVERVIEW_ROWS: usize = 8;
+/// As many songs as are as tall as the top result beside them.
+const OVERVIEW_ROWS: usize = 4;
 const OVERVIEW_CARDS: usize = 12;
 
 const ORDER: [SearchCategory; 5] = [
@@ -192,10 +194,80 @@ pub fn sections(filter: SearchCategory, library: &[Matches], online: &[Matches])
     first.chain(rest).flatten().collect()
 }
 
+/// Something that was found and could be shown above all else.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub category: SearchCategory,
+    pub is_online: bool,
+    pub title: String,
+}
+
+/// Which of these is most likely what was meant: the one whose name is nearest to the query. Of
+/// equals it is the library's, so that it does not change as the service answers, and then an artist
+/// before an album before a song. The candidates come in the order they are listed.
+pub fn top(query: &str, candidates: &[Candidate]) -> Option<usize> {
+    let query = normalize_for_search(query);
+    let nearness = |title: &str| {
+        let title = normalize_for_search(title);
+        match title.strip_prefix(&query) {
+            _ if query.is_empty() => 3,
+            Some("") => 0,
+            Some(rest) if rest.starts_with(' ') => 1,
+            Some(_) => 2,
+            None => 3,
+        }
+    };
+    let rank = |kind| match kind {
+        SearchCategory::Artists => 0,
+        SearchCategory::Albums => 1,
+        SearchCategory::Playlists => 2,
+        _ => 3,
+    };
+    let key = |(_, it): &(usize, &Candidate)| {
+        let near = nearness(&it.title);
+        // What matches in some other way is as well matched by its place in the list.
+        let kind = if near < 3 { rank(it.category) } else { 0 };
+        (near, it.is_online, kind)
+    };
+    let best = candidates.iter().enumerate().min_by_key(key);
+    best.map(|(at, _)| at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::SearchCategory::{Albums, All, Artists, Playlists, Songs};
     use super::*;
+
+    #[test]
+    fn the_top_result_is_the_nearest_name() {
+        let of = |category, is_online, title: &str| Candidate {
+            category,
+            is_online,
+            title: title.into(),
+        };
+        let mine = of(Songs, false, "Queen of the Night");
+        let song = of(Songs, false, "queen");
+        let band = of(Artists, true, "Queen");
+        let best = |query, of: &[&Candidate]| {
+            top(query, &of.iter().map(|&it| it.clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(best("Qu\u{e9}en", &[&mine, &band]), Some(1));
+        assert_eq!(best("queen", &[&song, &band]), Some(0));
+        assert_eq!(
+            best("queen", &[&song, &of(Artists, false, "Queen")]),
+            Some(1)
+        );
+        assert_eq!(
+            best("que", &[&of(Songs, false, "Que Sera"), &band]),
+            Some(0)
+        );
+        assert_eq!(
+            best("night", &[&mine, &of(Artists, false, "Late night")]),
+            Some(0)
+        );
+        assert_eq!(best("queen", &[]), None);
+    }
 
     const APPLE: Option<Provider> = Some(Provider::AppleMusic);
 
@@ -257,8 +329,8 @@ mod tests {
             listed(All),
             [
                 (Albums, false, 12, true),
-                (Songs, false, 8, false),
-                (Songs, true, 8, true),
+                (Songs, false, 4, true),
+                (Songs, true, 4, true),
                 (Playlists, true, 1, false),
             ]
         );

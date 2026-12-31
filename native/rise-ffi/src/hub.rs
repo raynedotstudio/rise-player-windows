@@ -9,7 +9,7 @@ use std::ffi::c_char;
 use std::sync::{Arc, Mutex};
 
 use rise_core::library::hub::{self, read_sidecar_lyrics};
-use rise_core::library::{HubCatalog, HubKind, HubScope, SearchRequest, SortField};
+use rise_core::library::{start, HubCatalog, HubKind, HubScope, SearchRequest, SortField};
 use serde::Deserialize;
 
 use crate::abi::{
@@ -229,6 +229,9 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         )),
         // What there is to filter a section by: `genres`, `decades` and `hasRatings`.
         "filterChoices" => json_buffer(&catalog.filter_choices(a.get("kind")?)),
+        // What the search page offers before anything is searched for: `genres`, `added`, `artists` and
+        // `albums`. `recent` are the paths of what was played lately, and `day` counts the days.
+        "searchStart" => json_buffer(&start::start(catalog, &a.get("request")?)),
         _ => Err(FfiError::invalid(format!("there is no method `{method}`"))),
     }
 }

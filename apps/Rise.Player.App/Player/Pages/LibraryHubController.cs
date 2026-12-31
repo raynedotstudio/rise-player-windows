@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Controls;
+using Rise.App.Player.Helpers;
 using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.Library;
@@ -521,6 +522,7 @@ public sealed class LibraryHubController
 
     // However small, a picture takes the room of about this many pixels besides its own.
     private const long PixelsBesides = 8192;
+    private const double GroupHeaderHeight = 44;
 
     private static long PixelsOf(int width)
     {
@@ -638,6 +640,13 @@ public sealed class LibraryHubController
     {
         if (e.IsSourceZoomedInView || e.DestinationItem.Item is not LibraryHubGroup group || group.Count == 0) return;
         zoomedIn.ScrollIntoView(group[0]);
+        // Below where the page turns blurred, together with the group's header.
+        zoomedIn.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (zoomedIn.ContainerFromItem(group[0]) is not UIElement first || VisualTreeHelpers.FindDescendant<ScrollViewer>(zoomedIn) is not { } scroller) return;
+            var hidden = ScrollEdge.Soft + GroupHeaderHeight - first.TransformToVisual(zoomedIn).TransformPoint(default).Y;
+            if (hidden > 0) scroller.ChangeView(null, scroller.VerticalOffset - hidden, null, true);
+        });
     }
 
     // Several changes often come together, and building a large library's page takes long enough to feel, so they are

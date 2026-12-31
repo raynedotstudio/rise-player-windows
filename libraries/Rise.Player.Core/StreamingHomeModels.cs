@@ -186,7 +186,9 @@ public enum StreamingNotice
     /// <summary>The service has nothing for this listener yet, so the page shows what everyone sees.</summary>
     NothingPersonal,
     LibraryEmpty,
-    Unavailable
+    Unavailable,
+    /// <summary>The page of both services lacks the part of the feed's provider, which could not be read.</summary>
+    PartMissing
 }
 
 /// <summary>Names for shelves that a service does not name.</summary>

@@ -265,7 +265,7 @@ fn the_libraries_of_two_services_are_there_at_once() {
     assert!(stage.folder.join("spotify-library.json").exists());
 
     stage.library_changes();
-    stage.client.put_first(Provider::Spotify);
+    stage.client.put_first(Some(Provider::Spotify));
     assert_eq!(stage.client.fused_providers()[0], Provider::Spotify);
     assert_eq!(stage.library_changes(), 1);
     // The songs of the other stay.

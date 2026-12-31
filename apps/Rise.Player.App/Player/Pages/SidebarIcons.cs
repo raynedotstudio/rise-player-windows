@@ -33,8 +33,35 @@ internal static class SidebarIcons
     internal static IconElement Create(string id, double size, bool isColourful, string? glyph = null)
     {
         // Adding a playlist is something to do, not somewhere to go, so its icon stays plain.
-        if (isColourful && id != Add) return new ImageIcon { Source = PictureOf(PictureNameOf(id), Math.Max(size, SidebarSize)), Width = size, Height = size };
+        if (isColourful && id != Add) return Picture(id == "explore" ? ExplorePicture : PictureNameOf(id), size);
         return new FontIcon { Glyph = glyph ?? GlyphOf(id), FontFamily = FontOf(id), FontSize = size };
+    }
+
+    /// <summary>The picture for the Explore page: that of the service it shows, or its own while it shows all of them.</summary>
+    internal static string ExplorePicture => ExploreSource.Shown is [var only]
+        ? only == StreamingProvider.Spotify ? "explore-spotify" : AppleExplore
+        : "explore";
+
+    // Apple Music's is black or white, so there is one for each theme.
+    private const string AppleExplore = "explore-apple-music";
+
+    private static ImageIcon Picture(string name, double size)
+    {
+        var pixels = Math.Max(size, SidebarSize);
+        var icon = new ImageIcon { Width = size, Height = size };
+        if (name != AppleExplore)
+        {
+            icon.Source = PictureOf(name, pixels);
+            return icon;
+        }
+        // The theme is that of where the icon is put, which can differ from the app's.
+        Follow(icon);
+        icon.Loaded += (sender, _) => Follow((ImageIcon)sender);
+        icon.ActualThemeChanged += (sender, _) => Follow((ImageIcon)sender);
+        return icon;
+
+        void Follow(ImageIcon shown) =>
+            shown.Source = PictureOf(AppleExplore + (shown.ActualTheme == ElementTheme.Dark ? "-dark" : "-light"), pixels);
     }
 
     private static SvgImageSource PictureOf(string name, double size)

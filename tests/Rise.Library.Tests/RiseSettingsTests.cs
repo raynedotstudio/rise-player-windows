@@ -115,4 +115,19 @@ public sealed class RiseSettingsTests
         settings.RecentClear("C:\\song.mp3");
         Assert.AreEqual(0, settings.Recent().Length);
     }
+
+    [TestMethod]
+    public void RecentSearches_AreKeptNewestFirstAndOnce()
+    {
+        using var settings = RiseSettings.Open(FilePath, out _);
+        settings.RecordSearch("jazz");
+        settings.RecordSearch(" Björk ");
+        settings.RecordSearch("JAZZ");
+        settings.RecordSearch("a");
+        CollectionAssert.AreEqual(new[] { "JAZZ", "Björk" }, settings.RecentSearches());
+        settings.ForgetSearch("JAZZ");
+        CollectionAssert.AreEqual(new[] { "Björk" }, settings.RecentSearches());
+        settings.ForgetSearch(null);
+        Assert.AreEqual(0, settings.RecentSearches().Length);
+    }
 }

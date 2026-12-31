@@ -25,7 +25,10 @@
             <!-- Only with more than one service to switch between. -->
             <DropDownButton x:Name="ServiceButton" x:Uid="Explore_Service" VerticalAlignment="Center" Padding="8,4" Visibility="{x:Bind ViewModel.SwitcherVisibility, Mode=OneWay}">
                 <DropDownButton.Content>
-                    <Image Width="20" Height="20" Source="{x:Bind playerctl:ServiceIcons.LogoSource(ViewModel.Logo), Mode=OneWay}" />
+                    <Grid>
+                        <Image Width="20" Height="20" Source="{x:Bind playerctl:ServiceIcons.LogoSource(ViewModel.Logo), Mode=OneWay}" Visibility="{x:Bind ViewModel.LogoVisibility, Mode=OneWay}" />
+                        <FontIcon FontFamily="{StaticResource RiseIcons}" FontSize="20" Glyph="&#xE000;" Visibility="{x:Bind ViewModel.TogetherVisibility, Mode=OneWay}" />
+                    </Grid>
                 </DropDownButton.Content>
                 <DropDownButton.Flyout>
                     <MenuFlyout x:Name="ServiceMenu" Placement="BottomEdgeAlignedLeft" Opening="OnServiceMenuOpening" />

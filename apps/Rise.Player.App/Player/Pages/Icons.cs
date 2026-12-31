@@ -16,6 +16,7 @@ public static class Icons
     public const string Queue = "\uE8FD";
     public const string PlayNext = "\uF5EB";
     public const string Info = "\uE946";
+    public const string Eject = "\uF847";
     public const string Artist = "\uE77B";
     public const string Album = "\uE93C";
     public const string Playlist = "\uE93F";

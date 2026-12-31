@@ -192,6 +192,13 @@ pub fn opened_with(argument: &str) -> Option<String> {
     formats::is_media_file(given).then(|| given.to_owned())
 }
 
+/// Opens a drive to take its disc out. What plays from it has to be closed first.
+pub fn eject(name: &str) -> CoreResult<()> {
+    let device =
+        source::drive_name(name).ok_or_else(|| refused(format!("{name} is not a drive")))?;
+    sys::eject(&device)
+}
+
 /// What is in a drive: `None` when it has no disc, or is no drive.
 pub fn disc_in(name: &str) -> Option<DiscKind> {
     let device = source::drive_name(name)?;
@@ -531,6 +538,7 @@ mod tests {
     #[test]
     fn what_is_no_drive_is_refused() {
         assert!(Drive::open("Drive").is_err());
+        assert!(eject("Drive").is_err());
         assert!(TrackStream::open("cdda://?device=E:").is_err());
     }
 }

@@ -10,7 +10,7 @@ use rise_core::cd::{short_toc, SECTOR_BYTES};
 use rise_core::CoreResult;
 
 use crate::refused;
-use crate::unix::{folder_of, open_device};
+use crate::unix::{folder_of, open_device, run};
 
 const FORMAT_FULL_TOC: u8 = 2;
 const FORMAT_CD_TEXT: u8 = 5;
@@ -112,6 +112,12 @@ impl Drive {
             sent >= 0 && request.length as usize == buffer.len()
         })
     }
+}
+
+pub fn eject(device: &str) -> CoreResult<()> {
+    let done = run("diskutil", &["eject", device]);
+    done.map(drop)
+        .ok_or_else(|| refused("The disc is still in use."))
 }
 
 /// The disks that are CDs, as `/dev/disk4`. A drive with nothing in it has none.

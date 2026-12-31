@@ -10,7 +10,7 @@ use rise_core::cd::SECTOR_BYTES;
 use rise_core::CoreResult;
 
 use crate::refused;
-use crate::unix::{folder_of, open_device};
+use crate::unix::{folder_of, open_device, run};
 
 const FORMAT_TOC: u8 = 0;
 const FORMAT_CD_TEXT: u8 = 5;
@@ -138,6 +138,20 @@ fn read_cd(first: i32, count: u32) -> [u8; 12] {
     let [a, b, c, d] = first.to_be_bytes();
     let [_, e, f, g] = count.to_be_bytes();
     [0xBE, 0, a, b, c, d, e, f, g, WHOLE_SECTORS, 0, 0]
+}
+
+pub fn eject(device: &str) -> CoreResult<()> {
+    const CDROMEJECT: libc::Ioctl = 0x5309;
+    // It stays in while its files can be read. If that does not end, the drive says so.
+    if folder(device).is_some() {
+        run("udisksctl", &["unmount", "--block-device", device]);
+    }
+    let drive = Drive::open(device)?;
+    // SAFETY: the drive is open, and this takes nothing else.
+    if unsafe { libc::ioctl(drive.0.as_raw_fd(), CDROMEJECT) } < 0 {
+        return Err(refused(io::Error::last_os_error().to_string()));
+    }
+    Ok(())
 }
 
 /// The drives for discs, as `/dev/sr0`.

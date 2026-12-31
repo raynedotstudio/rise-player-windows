@@ -1,5 +1,6 @@
 //! What the tabs of the Explore page show.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -38,18 +39,19 @@ pub enum Tab {
     Concerts,
     /// Spotify's Home, whole or narrowed to one of its chips.
     Home,
+    /// The Homes of both services, as one page.
+    Together,
 }
 
 impl Tab {
-    /// The tabs of the service signed in to; none without one. What the listener has saved is among
-    /// their own music, so it has no tab.
-    pub fn of(signed_in: Option<Provider>) -> &'static [Self] {
-        match signed_in {
-            Some(Provider::AppleMusic) => {
-                &[Self::ListenNow, Self::New, Self::Radio, Self::Concerts]
-            }
-            Some(Provider::Spotify) => &[Self::Home],
-            None => &[],
+    /// The tabs of the services shown; none without one. What the listener has saved is among their
+    /// own music, so it has no tab.
+    pub fn of(shown: &[Provider]) -> &'static [Self] {
+        match shown {
+            [] => &[],
+            [Provider::AppleMusic] => &[Self::ListenNow, Self::New, Self::Radio, Self::Concerts],
+            [Provider::Spotify] => &[Self::Home],
+            _ => &[Self::Together, Self::New, Self::Radio, Self::Concerts],
         }
     }
 }
@@ -70,6 +72,8 @@ pub enum Notice {
     NothingPersonal,
     LibraryEmpty,
     Unavailable,
+    /// The page of both services lacks the part of the feed's `provider`, which could not be read.
+    PartMissing,
 }
 
 /// Services change their shelves through the day; coming back sooner than this shows what is there.
@@ -81,11 +85,68 @@ pub fn is_fresh(age_ms: Option<i64>) -> bool {
     age_ms.is_some_and(|age| age < FRESH_FOR_MS)
 }
 
-/// The service to show among those signed in to, the one wanted first in front: the one that shows,
-/// for as long as the listener is signed in to it.
-pub fn service_to_show(shown: Option<Provider>, signed_in: &[Provider]) -> Option<Provider> {
-    let shown = shown.filter(|shown| signed_in.contains(shown));
-    shown.or_else(|| signed_in.first().copied())
+/// The services the Explore page shows, of those signed in to: the one chosen, or all of them when
+/// `chosen` is `None`. One that is chosen but not signed in to leaves the first of the others.
+pub fn services_to_show(chosen: Option<Provider>, signed_in: &[Provider]) -> Vec<Provider> {
+    match chosen {
+        None => signed_in.to_vec(),
+        Some(chosen) if signed_in.contains(&chosen) => vec![chosen],
+        Some(_) => signed_in.iter().take(1).copied().collect(),
+    }
+}
+
+/// Says under a shelf's title which service it is from.
+fn say_service(section: &mut Section, provider: Provider) {
+    let name = provider.name();
+    let subtitle = section.subtitle.as_deref().and_then(filled);
+    section.subtitle = Some(match subtitle {
+        Some(subtitle) if subtitle.contains(name) => subtitle.to_owned(),
+        Some(subtitle) => format!("{name} · {subtitle}"),
+        None => name.to_owned(),
+    });
+}
+
+/// One of the first, one of the second, and so on, with what is left of the longer at the end.
+fn in_turn<T>(first: Vec<T>, second: Vec<T>) -> Vec<T> {
+    let mut second = second.into_iter();
+    let mut all = Vec::with_capacity(first.len() + second.len());
+    for one in first {
+        all.push(one);
+        all.extend(second.next());
+    }
+    all.extend(second);
+    all
+}
+
+/// The shelves of two services as one page, taking turns. Shelves both have, as "Recently played",
+/// become one, with what is on both in it once.
+fn mixed(first: (Provider, Vec<Section>), second: (Provider, Vec<Section>)) -> Vec<Section> {
+    let ((provider, mut shelves), (other, others)) = (first, second);
+    for shelf in &mut shelves {
+        say_service(shelf, provider);
+    }
+    let mut rest = Vec::new();
+    for mut shelf in others {
+        let same = shelves
+            .iter_mut()
+            .find(|known| known.layout == shelf.layout && is_same_name(&known.title, &shelf.title));
+        let Some(same) = same else {
+            say_service(&mut shelf, other);
+            rest.push(shelf);
+            continue;
+        };
+        same.subtitle = Some(format!("{} · {}", provider.name(), other.name()));
+        same.items = in_turn(std::mem::take(&mut same.items), shelf.items);
+        let mut seen = HashSet::new();
+        same.items.retain(|item| {
+            seen.insert((
+                item.kind as u8,
+                case_key(item.title.trim()),
+                case_key(item.subtitle.trim()),
+            ))
+        });
+    }
+    in_turn(shelves, rest)
 }
 
 /// The Concerts tab.
@@ -190,6 +251,85 @@ impl Client {
     /// longer accepts is signed out of. `country` is the computer's, for a listener who is not signed
     /// in.
     pub async fn home(
+        self: &Arc<Self>,
+        provider: Provider,
+        tab: Tab,
+        chip: &str,
+        country: &str,
+        titles: &HomeTitles,
+    ) -> Result<Feed, Failure> {
+        if tab == Tab::Together {
+            return self.home_together(country, titles).await;
+        }
+        self.home_of(provider, tab, chip, country, titles).await
+    }
+
+    /// The Homes of both services as one page. While only one of them can be read, that is the page.
+    async fn home_together(
+        self: &Arc<Self>,
+        country: &str,
+        titles: &HomeTitles,
+    ) -> Result<Feed, Failure> {
+        let (apple, spotify) = (Provider::AppleMusic, Provider::Spotify);
+        let (of_apple, of_spotify) = both(
+            self.home_of(apple, Tab::ListenNow, "", country, titles),
+            self.home_of(spotify, Tab::Home, "", country, titles),
+        )
+        .await;
+        let mut read = Vec::new();
+        let mut chips = Vec::new();
+        let mut missing = None;
+        let mut failure = None;
+        for (provider, feed) in [(apple, of_apple), (spotify, of_spotify)] {
+            match feed {
+                // What stands in for a page that asks for a sign-in is not the listener's.
+                Ok(feed)
+                    if matches!(feed.notice, Some(Notice::SignIn | Notice::SessionExpired)) =>
+                {
+                    missing = Some(provider);
+                }
+                Ok(feed) => {
+                    chips.extend(feed.chips);
+                    read.push((provider, feed.sections));
+                }
+                Err(error) => {
+                    self.net
+                        .log(format!("Explore lacks {}: {error}", provider.name()));
+                    missing = Some(provider);
+                    failure = Some(error);
+                }
+            }
+        }
+        // The one the listener wants first starts.
+        if self.signed_in_provider() == Some(spotify) {
+            read.reverse();
+        }
+        let mut read = read.into_iter();
+        let sections = match (read.next(), read.next(), failure) {
+            (Some(first), Some(second), _) => mixed(first, second),
+            (Some(only), None, _) => mixed(only, (apple, Vec::new())),
+            (None, _, Some(failure)) => return Err(failure),
+            (None, ..) => Vec::new(),
+        };
+        let nothing = if missing.is_some() {
+            Notice::Unavailable
+        } else {
+            Notice::LibraryEmpty
+        };
+        Ok(Feed {
+            provider: missing.unwrap_or(apple),
+            notice: if sections.is_empty() {
+                Some(nothing)
+            } else {
+                missing.map(|_| Notice::PartMissing)
+            },
+            sections,
+            is_personalized: true,
+            chips,
+        })
+    }
+
+    async fn home_of(
         self: &Arc<Self>,
         provider: Provider,
         tab: Tab,
@@ -842,9 +982,60 @@ mod tests {
     fn a_service_shows_for_as_long_as_it_is_signed_in_to() {
         use Provider::{AppleMusic, Spotify};
         let both = [Spotify, AppleMusic];
-        assert_eq!(service_to_show(Some(AppleMusic), &both), Some(AppleMusic));
-        assert_eq!(service_to_show(Some(AppleMusic), &[Spotify]), Some(Spotify));
-        assert_eq!(service_to_show(None, &both), Some(Spotify));
-        assert_eq!(service_to_show(Some(Spotify), &[]), None);
+        assert_eq!(services_to_show(Some(AppleMusic), &both), [AppleMusic]);
+        assert_eq!(services_to_show(Some(AppleMusic), &[Spotify]), [Spotify]);
+        assert_eq!(services_to_show(None, &both), both);
+        assert!(services_to_show(Some(Spotify), &[]).is_empty());
+        assert_eq!(Tab::of(&[Spotify]), [Tab::Home]);
+        assert_eq!(Tab::of(&both)[0], Tab::Together);
+        assert!(Tab::of(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_shelves_of_two_services_take_turns_and_same_ones_join() {
+        use Provider::{AppleMusic, Spotify};
+        let item = |title: &str, provider| Item {
+            id: title.into(),
+            title: title.into(),
+            subtitle: "Band".into(),
+            artwork_url: None,
+            external_url: None,
+            preview_url: None,
+            duration: 0,
+            track_count: 0,
+            year: 0,
+            kind: ItemKind::Album,
+            provider,
+            album: String::new(),
+        };
+        let shelf = |title: &str, subtitle: &str, items: &[&str], provider| {
+            let items = items.iter().map(|title| item(title, provider)).collect();
+            section(title, subtitle, HorizontalCards, items, Medium)
+        };
+        let apple = vec![
+            shelf("Top Picks", "Made for you", &["1"], AppleMusic),
+            shelf("Recently Played", "", &["A", "B", "C"], AppleMusic),
+            shelf("Stations", "On Apple Music", &["2"], AppleMusic),
+        ];
+        let spotify = vec![
+            shelf("Recently played", "", &["b", "D"], Spotify),
+            shelf("Mixes", "", &["3"], Spotify),
+        ];
+        let all = mixed((AppleMusic, apple), (Spotify, spotify));
+        let seen: Vec<_> = all
+            .iter()
+            .map(|shelf| (&*shelf.title, shelf.subtitle.as_deref().unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("Top Picks", "Apple Music · Made for you"),
+                ("Mixes", "Spotify"),
+                ("Recently Played", "Apple Music · Spotify"),
+                ("Stations", "On Apple Music"),
+            ]
+        );
+        let joined: Vec<_> = all[2].items.iter().map(|item| &*item.title).collect();
+        assert_eq!(joined, ["A", "b", "D", "C"]);
     }
 }

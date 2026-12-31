@@ -21,7 +21,8 @@ namespace Rise.App.Player.ViewModels;
 // streaming service's whole catalogue is searched as well (CatalogSearchViewModel), and joins them when it answers.
 internal sealed partial class LibrarySearchViewModel : ObservableObject, IDisposable
 {
-    private const int DebounceMilliseconds = 250;
+    // Short, as the search does not hold up the typing.
+    private const int DebounceMilliseconds = 120;
 
     private static readonly SearchCategory[] CategoryOrder =
         [SearchCategory.Songs, SearchCategory.Albums, SearchCategory.Artists, SearchCategory.Videos, SearchCategory.Playlists];
@@ -31,12 +32,28 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     private readonly DispatcherQueueTimer searchTimer;
     private readonly CatalogSearchViewModel online;
     private RiseHubCatalog? catalog;
-    private IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>> entries = new Dictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>>();
+    private Task<IReadOnlyDictionary<LibraryHubKind, IReadOnlyList<LibraryHubEntry>>> entries = null!;
+    // What the library had for the last search, which the service's results join.
+    private LibraryResults library = new([], []);
+    private int searchNumber;
     private readonly ConcurrentDictionary<string, string> extensionLyrics = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? lyricsIndexCts;
 
     [ObservableProperty]
     public partial string Query { get; set; } = string.Empty;
+
+    /// <summary>The genre that is looked around in while nothing is typed.</summary>
+    [ObservableProperty]
+    public partial string? Genre { get; private set; }
+
+    /// <summary>Whether there is anything to show results of.</summary>
+    public bool IsSearching => Genre is not null || !string.IsNullOrWhiteSpace(Query);
+
+    /// <summary>What is most likely meant, of <see cref="Sections"/>; null while there is no saying.</summary>
+    public (SearchSection Section, LibraryHubEntry Entry)? Top { get; private set; }
+
+    /// <summary>Raised when the library has other songs, or shows others.</summary>
+    public event Action? LibraryChanged;
 
     [ObservableProperty]
     public partial SearchCategory Filter { get; set; } = SearchCategory.All;
@@ -76,7 +93,19 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         RebuildSnapshot();
     }
 
-    partial void OnQueryChanged(string value) => RestartSearch();
+    partial void OnQueryChanged(string value)
+    {
+        if (value.Length > 0) Genre = null;
+        RestartSearch();
+    }
+
+    /// <summary>Shows what the library has of a genre, or nothing for null.</summary>
+    public void Browse(string? genre)
+    {
+        Query = string.Empty;
+        Genre = genre;
+        SearchNow();
+    }
 
     // Only typing is waited out: a choice is made once, and its results are expected at once.
     partial void OnFilterChanged(SearchCategory value) => SearchNow();
@@ -98,6 +127,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         if (disposed) return;
         RebuildSnapshot();
         ApplySearch();
+        LibraryChanged?.Invoke();
     });
 
     // The rows are built once per catalog, not per keystroke. A catalog that has been replaced since
@@ -114,7 +144,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     private void RebuildSnapshot(RiseHubCatalog? latest)
     {
         catalog = latest;
-        entries = LibrarySearch.BuildEntries(latest);
+        entries = Task.Run(() => LibrarySearch.BuildEntries(latest));
         StartLyricsIndexing(latest);
     }
 
@@ -184,27 +214,66 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
     private void ApplySearch()
     {
         host.Run(() => online.SearchAsync(Query, Filter));
+        host.Run(SearchLibraryAsync);
+    }
+
+    private sealed record LibraryResults(
+        IReadOnlyList<(SearchCategory Category, IReadOnlyList<LibraryHubEntry> Entries)> Sections, IReadOnlyList<SearchCategory> Available);
+
+    // Away from the window, so that typing stays smooth however large the library is.
+    private async Task SearchLibraryAsync()
+    {
+        var number = ++searchNumber;
+        var current = CurrentCatalog();
+        var (rows, query, genre, filter, sort, descending) = (entries, Query, Genre, Filter, SortField, Descending);
+        LibraryResults found;
+        try
+        {
+            found = await Task.Run(async () =>
+            {
+                if (genre is null)
+                    return new LibraryResults(LibrarySearch.Search(current, await rows.ConfigureAwait(false), query, filter, sort, descending),
+                        [.. LibrarySearch.AvailableCategories(current, query)]);
+                var all = LibrarySearch.OfGenre(current, genre, SearchCategory.All, sort, descending);
+                return new LibraryResults([.. all.Where(section => filter == SearchCategory.All || section.Category == filter)],
+                    [.. all.Select(section => section.Category)]);
+            });
+        }
+        // The library was replaced meanwhile, which searches it again.
+        catch (ObjectDisposedException) { return; }
+        if (disposed || number != searchNumber) return;
+        library = found;
         ShowResults();
     }
 
     private void ShowResults()
     {
-        var current = CurrentCatalog();
-        var library = LibrarySearch.Search(current, entries, Query, Filter, SortField, Descending);
-        var owned = library.ToDictionary(section => section.Category, section => section.Entries);
+        var owned = library.Sections.ToDictionary(section => section.Category, section => section.Entries);
         var found = CategoryOrder.ToDictionary(category => category,
             category => SearchResultMatcher.Except(online.ResultsFor(category), owned.GetValueOrDefault(category, []), category));
-        Sections = [.. SearchPage.Sections(Filter,
-                library.Select(section => new SearchMatches(section.Category, section.Entries.Count)),
+        SearchSection[] sections = [.. SearchPage.Sections(Filter,
+                library.Sections.Select(section => new SearchMatches(section.Category, section.Entries.Count)),
                 found.Select(kind => new SearchMatches(kind.Key, kind.Value.Count)))
             .Select(section => new SearchSection(section.Category, section.IsOnline ? online.Provider : null,
                 [.. (section.IsOnline ? found : owned)[section.Category].Take(section.Take)], section.HasMore))];
+        Top = Genre is null && Filter == SearchCategory.All ? TopOf(sections) : null;
+        Sections = sections;
 
-        var available = LibrarySearch.AvailableCategories(current, Query)
+        var available = library.Available
             .Concat(CategoryOrder.Where(category => online.ResultsFor(category).Count > 0))
             .ToHashSet();
         if (available.Count > 0) available.Add(SearchCategory.All);
         AvailableFilters = available;
+    }
+
+    // The first few of each kind are the nearest it has.
+    private const int CandidatesOfEach = 4;
+
+    private (SearchSection Section, LibraryHubEntry Entry)? TopOf(IEnumerable<SearchSection> sections)
+    {
+        var candidates = sections.SelectMany(section => section.Entries.Take(CandidatesOfEach).Select(entry => (section, entry))).ToArray();
+        var top = SearchPage.Top(Query, candidates.Select(it => new SearchCandidate(it.section.Category, it.section.Provider is not null, it.entry.Title)));
+        return top is { } at ? candidates[at] : null;
     }
 
     // Runs the search at once, without waiting for the debounce. Used when the page opens with a query.

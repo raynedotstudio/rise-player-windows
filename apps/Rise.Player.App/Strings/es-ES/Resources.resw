@@ -2308,6 +2308,12 @@ Canción de {1}</value>
   <data name="Devices_Kind_MediaPlayer" xml:space="preserve">
     <value>Reproductor multimedia</value>
   </data>
+  <data name="Disc_EjectFailed" xml:space="preserve">
+    <value>No se pudo expulsar el disco: {0}</value>
+  </data>
+  <data name="Disc_EjectRipping" xml:space="preserve">
+    <value>El CD aún se está copiando. Expúlsalo cuando termine.</value>
+  </data>
   <data name="Devices_Eject" xml:space="preserve">
     <value>Expulsar</value>
   </data>
@@ -3918,10 +3924,10 @@ Canción de {1}</value>
     <value>Cerrar sesión</value>
   </data>
   <data name="Settings_FirstService.Header" xml:space="preserve">
-    <value>Servicio preferido</value>
+    <value>Reproducir con</value>
   </data>
   <data name="Settings_FirstService.Description" xml:space="preserve">
-    <value>Para las búsquedas y las canciones que están en ambos</value>
+    <value>Reproduce las canciones desde este servicio cuando las tiene, y busca primero en él</value>
   </data>
   <data name="Explore_Tab_All" xml:space="preserve">
     <value>Todo</value>
@@ -4601,5 +4607,77 @@ Se conservan tus carpetas, listas, cuentas, historial y extensiones.</value>
   </data>
   <data name="Sidebar_ColourfulIcons" xml:space="preserve">
     <value>Iconos a color</value>
+  </data>
+  <data name="Settings_FirstService_Automatic.Content" xml:space="preserve">
+    <value>El servicio de cada canción</value>
+  </data>
+  <data name="Settings_ExploreWith.Header" xml:space="preserve">
+    <value>Página Explorar</value>
+  </data>
+  <data name="Settings_ExploreWith.Description" xml:space="preserve">
+    <value>Lo que muestra al abrir Rise</value>
+  </data>
+  <data name="Settings_ExploreWith_Together.Content" xml:space="preserve">
+    <value>Todo junto</value>
+  </data>
+  <data name="Explore_Together" xml:space="preserve">
+    <value>Todo junto</value>
+  </data>
+  <data name="Explore_PartMissing" xml:space="preserve">
+    <value>No se ha podido cargar {0}, así que falta su parte. Comprueba tu conexión y actualiza.</value>
+  </data>
+  <data name="Search_Recent.Text" xml:space="preserve">
+    <value>Búsquedas recientes</value>
+  </data>
+  <data name="Search_ClearRecent.Content" xml:space="preserve">
+    <value>Borrar</value>
+  </data>
+  <data name="Search_Forget" xml:space="preserve">
+    <value>Quitar {0} de las búsquedas recientes</value>
+  </data>
+  <data name="Search_PlayedLately" xml:space="preserve">
+    <value>Reproducido recientemente</value>
+  </data>
+  <data name="Search_Browse.Text" xml:space="preserve">
+    <value>Explorar por género</value>
+  </data>
+  <data name="Search_Artists" xml:space="preserve">
+    <value>Artistas para hoy</value>
+  </data>
+  <data name="Search_Added" xml:space="preserve">
+    <value>Añadido recientemente</value>
+  </data>
+  <data name="Search_Albums" xml:space="preserve">
+    <value>Redescubre tus álbumes</value>
+  </data>
+  <data name="Search_From" xml:space="preserve">
+    <value>De {0}</value>
+  </data>
+  <data name="Search_Top.Text" xml:space="preserve">
+    <value>Mejor resultado</value>
+  </data>
+  <data name="Search_Kind_Song" xml:space="preserve">
+    <value>Canción</value>
+  </data>
+  <data name="Search_Kind_Album" xml:space="preserve">
+    <value>Álbum</value>
+  </data>
+  <data name="Search_Kind_Artist" xml:space="preserve">
+    <value>Artista</value>
+  </data>
+  <data name="Search_Kind_Video" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="Search_Kind_Playlist" xml:space="preserve">
+    <value>Lista de reproducción</value>
+  </data>
+  <data name="Search_Filters.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tipos de resultados</value>
+  </data>
+  <data name="Search_LeaveGenre.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Volver a la búsqueda</value>
+  </data>
+  <data name="Search_LeaveGenre.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Volver a la búsqueda</value>
   </data>
 </root>

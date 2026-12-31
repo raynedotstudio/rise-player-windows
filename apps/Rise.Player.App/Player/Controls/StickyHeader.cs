@@ -30,32 +30,39 @@ public sealed partial class StickyHeader : Grid
 {
     /// <summary>How far down the window the page goes on behind this, before and after it is shown.</summary>
     internal const double EdgeBefore = 60;
-    internal const double EdgeAfter = 108;
+    internal const double EdgeAfter = 108 + ScrollEdge.Soft;
 
     // As on the other pages: the title starts this far down the window, and this is where the middle of its text is.
     private const double Top = 56;
     private const double Middle = 24;
     private const double TitleSize = 32;
     private const double CoverSize = 36;
+    private const double LogoWidth = 240;
     private const double CapitalHeight = 0.7;
     private const double LeastTitleWidth = 72;
     private const double LeastTravel = 40;
 
-    // How much of the way each takes. The sideways moves are done first, so that the title comes down beside the buttons
-    // and not through them.
-    private const double AcrossBy = 0.85;
-    private const double DownFrom = 0.45;
+    // Up or down, all go straight to their place as the page is scrolled. The sideways moves are done before that, so that
+    // the buttons come up beside the title and not through it.
+    private const double AcrossBy = 0.65;
+    // The lines under the title have faded away after this much, before they are up to it.
+    private const double OthersRoom = 28;
+    // By then, the buttons that do not come along have.
+    private const double LeftOutBy = 0.5;
+    // How much further the page is scrolled while what only the bar has fades in.
+    private const double FadeInRoom = 24;
     private const string Part = "Clamp(-scroll.Translation.Y / travel, 0, 1)";
-    private const string AcrossPart = $"Clamp({Part} / 0.85, 0, 1)";
-    private const string DownPart = $"Clamp(({Part} - 0.45) / 0.55, 0, 1)";
+    private const string AcrossPart = $"Clamp({Part} / 0.65, 0, 1)";
     private const string Across = $"({AcrossPart} * {AcrossPart} * (3 - 2 * {AcrossPart}))";
-    private const string Down = $"({DownPart} * {DownPart} * (3 - 2 * {DownPart}))";
     private const string IsAtEnd = "(-scroll.Translation.Y >= travel - 0.5)";
 
     private readonly Border coverHost = new() { Width = CoverSize, Height = CoverSize, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly TextBlock title = new() { FontSize = TitleSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Image logo = new() { MaxHeight = CoverSize, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly CommandRow commands = new() { IsPacked = true, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly List<Control> buttons = [];
+    private readonly List<(ContentControl From, Control Copy)> buttons = [];
+    // Those of the page that are not where the bar has them: on a second line, or in its menu.
+    private readonly HashSet<ContentControl> leftOut = [];
     private readonly CompositionPropertySet edge;
     private readonly TranslateTransform buttonsMove = new();
 
@@ -64,6 +71,7 @@ public sealed partial class StickyHeader : Grid
     private TextBlock pageTitle = null!;
     private Panel pageButtons = null!;
     private Border? cover;
+    private Image? pageLogo;
     private UIElement[] others = [];
     private ScrollViewer? scroller;
     private CompositionVisualSurface? surface;
@@ -82,9 +90,11 @@ public sealed partial class StickyHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         SetColumn(title, 1);
+        SetColumn(logo, 1);
         SetColumn(commands, 2);
         Children.Add(coverHost);
         Children.Add(title);
+        Children.Add(logo);
         Children.Add(commands);
         var visual = ElementCompositionPreview.GetElementVisual(this);
         visual.Opacity = 0;
@@ -92,6 +102,7 @@ public sealed partial class StickyHeader : Grid
         edge.InsertScalar("Y", (float)(EdgeBefore - EdgeAfter));
         SizeChanged += (_, _) => AskToPlace();
         title.SizeChanged += (_, _) => AskToPlace();
+        logo.SizeChanged += (_, _) => AskToPlace();
         commands.WidthsChanged += AskToPlace;
     }
 
@@ -100,19 +111,23 @@ public sealed partial class StickyHeader : Grid
 
     /// <param name="hero">What scrolls away at the top of the page, down to the bottom of its cover and buttons.</param>
     /// <param name="titleView">What holds the title and makes it fit.</param>
+    /// <param name="logo">What the page can show instead of the title.</param>
     /// <param name="others">What fades away as the rest moves.</param>
-    internal void Attach(FrameworkElement hero, FrameworkElement titleView, TextBlock pageTitle, Panel pageButtons, Border? cover, params UIElement[] others)
+    internal void Attach(FrameworkElement hero, FrameworkElement titleView, TextBlock pageTitle, Panel pageButtons, Border? cover, Image? logo, params UIElement[] others)
     {
         (this.hero, this.titleView, this.pageTitle, this.pageButtons, this.cover, this.others) = (hero, titleView, pageTitle, pageButtons, cover, others);
+        pageLogo = logo;
         title.Foreground = pageTitle.Foreground;
         title.Text = pageTitle.Text;
         pageTitle.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => title.Text = pageTitle.Text);
         pageButtons.RenderTransform = buttonsMove;
         CopyButtons();
-        foreach (var part in new FrameworkElement?[] { hero, titleView, pageButtons, cover })
+        foreach (var part in new FrameworkElement?[] { hero, titleView, pageButtons, cover, logo })
             if (part is not null) part.SizeChanged += (_, _) => AskToPlace();
         pageButtons.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => AskToPlace());
         cover?.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => AskToPlace());
+        logo?.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => AskToPlace());
+        logo?.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) => AskToPlace());
     }
 
     /// <summary>Follows the page's scroller, which a list only has once it is shown.</summary>
@@ -132,7 +147,7 @@ public sealed partial class StickyHeader : Grid
         foreach (var from in pageButtons.Children.OfType<ContentControl>())
         {
             var copy = CopyOf(from);
-            buttons.Add(copy);
+            buttons.Add((from, copy));
             // The row hides what does not fit by itself, apart from what the page hides.
             if (from is SplitButton or Button && commands.Children.Count == 1 && !HasFlyout(from)) first.Children.Add(copy);
             else commands.Children.Add(new Grid { Children = { copy } });
@@ -220,9 +235,16 @@ public sealed partial class StickyHeader : Grid
         var hasCover = cover is { Visibility: Visibility.Visible, ActualWidth: > 0 };
         coverHost.Visibility = hasCover ? Visibility.Visible : Visibility.Collapsed;
         var coverWidth = hasCover ? CoverSize + coverHost.Margin.Right : 0;
+        var hasLogo = pageLogo is { Visibility: Visibility.Visible, ActualWidth: > 0 };
+        logo.Source = hasLogo ? pageLogo!.Source : null;
+        logo.Visibility = hasLogo ? Visibility.Visible : Visibility.Collapsed;
+        title.Visibility = hasLogo ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(logo, title.Text);
         title.MaxWidth = Math.Max(LeastTitleWidth, ActualWidth - coverWidth - commands.Margin.Left - commands.LeastWidth);
+        logo.MaxWidth = Math.Min(LogoWidth, title.MaxWidth);
         title.Margin = new Thickness(0, Middle - MiddleOf(title), 0, -Height);
         UpdateLayout();
+        commands.Fit();
 
         // From here on in the page, whose top is that of the window.
         travel = Math.Max(LeastTravel, OffsetOf(hero).Y + hero.ActualHeight - (Top + Middle + CoverSize / 2));
@@ -250,11 +272,21 @@ public sealed partial class StickyHeader : Grid
         ElementCompositionPreview.GetElementVisual(this).StartAnimation(nameof(Visual.Opacity), Make($"{IsAtEnd} ? 1 : 0"));
         edge.StartAnimation("Y", Make("-room * (1 - Clamp((-scroll.Translation.Y - travel) / room, 0, 1))", ("room", EdgeAfter - EdgeBefore)));
 
-        if (fit > 0)
+        if (hasLogo)
+        {
+            var at = OffsetOf(pageLogo!);
+            var half = pageLogo!.ActualHeight / 2;
+            pageLogo.CenterPoint = new Vector3(0, (float)half, 0);
+            Start(pageLogo, "Scale", Make($"Vector3(1 + (size - 1) * {Across}, 1 + (size - 1) * {Across}, 1)", ("size", logo.ActualWidth / pageLogo.ActualWidth)));
+            Start(pageLogo, "Translation", Make($"Vector3(x * {Across}, y * {Part}, 0)",
+                ("x", fromLeft + coverWidth - at.X), ("y", Top + Middle - (at.Y + half - travel))));
+            Start(pageLogo, "Opacity", Make($"{IsAtEnd} ? 0 : 1"));
+        }
+        else if (fit > 0)
         {
             titleView.CenterPoint = new Vector3(0, (float)middle, 0);
             Start(titleView, "Scale", Make($"Vector3(1 + (size - 1) * {Across}, 1 + (size - 1) * {Across}, 1)", ("size", TitleSize / (pageTitle.FontSize * fit))));
-            Start(titleView, "Translation", Make($"Vector3(x * {Across}, y * {Down}, 0)",
+            Start(titleView, "Translation", Make($"Vector3(x * {Across}, y * {Part}, 0)",
                 ("x", fromLeft + coverWidth - titleAt.X), ("y", Top + Middle - (titleAt.Y + middle - travel))));
             Start(titleView, "Opacity", Make($"{IsAtEnd} ? 0 : 1"));
         }
@@ -265,13 +297,31 @@ public sealed partial class StickyHeader : Grid
             Start(cover, "Opacity", Make($"{IsAtEnd} ? 0 : 1"));
             ShowCover(cover);
         }
-        foreach (var other in others) Start(other, "Opacity", Make($"shown * (1 - Clamp({Part} * 2, 0, 1))", ("shown", other.Opacity)));
+        foreach (var other in others) Start(other, "Opacity", Make("shown * (1 - Clamp(-scroll.Translation.Y / room, 0, 1))", ("shown", other.Opacity), ("room", OthersRoom)));
         Start(pageButtons, "Opacity", Make($"{IsAtEnd} ? 0 : 1"));
 
         var buttonsAt = OffsetOf(pageButtons);
         buttonsBy = fromLeft + OffsetIn(commands, this).X - buttonsAt.X;
-        buttonsDownBy = Top + Middle - (buttonsAt.Y + pageButtons.ActualHeight / 2 - travel);
+        // They can be on several lines, of which the first is the one that stays.
+        var line = buttons.Select(button => button.From).FirstOrDefault(from => from.Visibility == Visibility.Visible);
+        var (lineTop, lineHeight) = line is null ? (0, pageButtons.ActualHeight) : (line.ActualOffset.Y, line.ActualHeight);
+        buttonsDownBy = Top + Middle - (buttonsAt.Y + lineTop + lineHeight / 2 - travel);
+
+        leftOut.Clear();
+        foreach (var (from, copy) in buttons)
+        {
+            var isInMenu = copy.Parent is Grid { Visibility: Visibility.Collapsed };
+            var isLeftOut = isInMenu || from.ActualOffset.Y > lineTop + 1;
+            if (isLeftOut) leftOut.Add(from);
+            Start(from, "Opacity", Make($"1 - gone * Clamp({Part} / by, 0, 1)", ("gone", isLeftOut ? 1 : 0), ("by", LeftOutBy)));
+            FadeIn(copy, isLeftOut);
+        }
+        // The button itself is faded by its row.
+        if (commands.More.Content is UIElement icon) FadeIn(icon, true);
         Update();
+
+        void FadeIn(UIElement element, bool isNew) =>
+            Start(element, "Opacity", Make("1 - added * (1 - Clamp((-scroll.Translation.Y - travel) / room, 0, 1))", ("added", isNew ? 1 : 0), ("room", FadeInRoom)));
     }
 
     // The same picture as the page's own, with whatever is on it: motion art, or the covers of a playlist.
@@ -304,8 +354,9 @@ public sealed partial class StickyHeader : Grid
         if (scroller is null || travel <= 0) return;
         var part = Math.Clamp(scroller.VerticalOffset / travel, 0, 1);
         buttonsMove.X = buttonsBy * Ease(part / AcrossBy);
-        buttonsMove.Y = buttonsDownBy * Ease((part - DownFrom) / (1 - DownFrom));
-        foreach (var other in others) other.IsHitTestVisible = part < 0.4;
+        buttonsMove.Y = buttonsDownBy * part;
+        foreach (var other in others) other.IsHitTestVisible = scroller.VerticalOffset < OthersRoom;
+        foreach (var (from, _) in buttons) from.IsHitTestVisible = part < LeftOutBy || !leftOut.Contains(from);
 
         var now = scroller.VerticalOffset >= travel - 0.5;
         if (now == isShown) return;
@@ -325,7 +376,8 @@ public sealed partial class StickyHeader : Grid
     {
         var view = value ? AccessibilityView.Content : AccessibilityView.Raw;
         AutomationProperties.SetAccessibilityView(title, view);
-        foreach (var button in buttons.Append(commands.More))
+        AutomationProperties.SetAccessibilityView(logo, view);
+        foreach (var button in buttons.Select(button => button.Copy).Append(commands.More))
         {
             button.IsTabStop = value;
             AutomationProperties.SetAccessibilityView(button, view);

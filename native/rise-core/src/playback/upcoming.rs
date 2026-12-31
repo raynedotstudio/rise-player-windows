@@ -9,7 +9,7 @@ use super::conductor::Engine;
 use super::queue::Removal;
 use super::session::{preload_index, track_end_action};
 use super::{PlaybackQueue, RepeatMode, TrackEndAction};
-use crate::media::source::{is, kinds_of};
+use crate::media::source::{disc_of, drive_name, is, kinds_of};
 use crate::text::same_ignoring_case;
 
 /// How the queue moves on.
@@ -106,7 +106,11 @@ impl PlaybackQueue {
     /// Takes out what is on a drive that is about to be ejected. `Everything` when the current
     /// track is on it: then the player has to let go of it, and the queue is as it was.
     pub fn drop_under(&mut self, root: &str) -> Removal {
-        let is_gone = |path: &str| is_under(path, root);
+        let drive = drive_name(root);
+        let is_gone = |path: &str| {
+            let is_disc = drive.is_some() && kinds_of(path) & is::DISC != 0;
+            is_under(path, root) || (is_disc && disc_of(path).device == drive)
+        };
         if self.is_empty() || !self.files().iter().any(|path| is_gone(path)) {
             return Removal::Nothing;
         }
@@ -240,6 +244,21 @@ mod tests {
         assert!(alone.fill_from_folder("c", folder, true));
         assert_eq!((alone.index(), alone.shuffle_order().len()), (2, 4));
         assert_eq!(alone.shuffle_order()[0], 2);
+    }
+
+    #[test]
+    fn an_ejected_disc_takes_its_tracks_along() {
+        let paths = [
+            "cdda://?device=E:&track=1",
+            r"C:\b",
+            "cdda://?device=F:&track=1",
+        ];
+        let mut list = queue(&paths, 1);
+        assert_eq!(list.drop_under("E:"), Removal::Removed);
+        assert_eq!((list.len(), list.index()), (2, 0));
+        assert_eq!(list.drop_under("E:"), Removal::Nothing);
+        let mut film = queue(&["dvd://?device=E:"], 0);
+        assert_eq!(film.drop_under(r"e:\"), Removal::Everything);
     }
 
     #[test]

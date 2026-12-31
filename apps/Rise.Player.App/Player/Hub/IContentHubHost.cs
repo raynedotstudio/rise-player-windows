@@ -89,6 +89,7 @@ public interface IContentHubHost : INotifyPropertyChanged
     Task MovePlaylistEntryAsync(SavedPlaylist playlist, int index, int offset);
     Task RemovePlaylistEntryAsync(SavedPlaylist playlist, int index);
     Task RefreshDiscAvailabilityAsync();
+    Task EjectDiscAsync(bool isVideo);
     void ShowStatusNotice(string message, string? glyph = null);
     void Run(Func<Task> action);
 }

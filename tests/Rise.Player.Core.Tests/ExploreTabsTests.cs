@@ -12,5 +12,9 @@ public class ExploreTabsTests
         Assert.AreEqual(first, ExploreTabs.For(provider)[0]);
 
     [TestMethod]
-    public void For_SignedOut_HasNoTabs() => Assert.AreEqual(0, ExploreTabs.For(null).Count);
+    public void For_BothServices_StartsWithOnePage() =>
+        Assert.AreEqual(ExploreTab.Together, ExploreTabs.For(StreamingProvider.Spotify, StreamingProvider.AppleMusic)[0]);
+
+    [TestMethod]
+    public void For_SignedOut_HasNoTabs() => Assert.AreEqual(0, ExploreTabs.For().Count);
 }

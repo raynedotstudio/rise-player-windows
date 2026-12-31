@@ -134,7 +134,7 @@ public sealed partial class CommandRow : Panel
     }
 
     // The last ones go into the menu first.
-    private void Fit()
+    internal void Fit()
     {
         if (ActualWidth <= 0 || Children.FirstOrDefault() is not { } first) return;
         var ends = Ends.ToArray();

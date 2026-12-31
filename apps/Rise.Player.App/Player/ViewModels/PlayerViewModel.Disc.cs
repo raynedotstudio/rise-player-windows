@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Rise.App.Player.Services;
 using Rise.Library.Native;
 
 namespace Rise.App.Player;
@@ -24,6 +26,34 @@ public sealed partial class PlayerViewModel
 
     /// <summary>What is open is the disc in the drive.</summary>
     public bool IsInsertedVideoDiscOpen => HasMedia && insertedVideoDisc is not null && Properties?.Path == insertedVideoDisc;
+
+    /// <summary>Lets go of the audio CD, or of the video disc, and opens its drive.</summary>
+    public async Task EjectDiscAsync(bool isVideo)
+    {
+        if (disposed) return;
+        if (!isVideo && isRipping)
+        {
+            ShowStatusNotice(Strings.Get("Disc_EjectRipping"));
+            return;
+        }
+        try
+        {
+            var discs = await Task.Run(InsertedDiscs.Find);
+            var drive = !isVideo ? discs.AudioCd : discs.Video is { } video ? DiscAddress.Read(video).Device : null;
+            if (drive is not null)
+            {
+                await ClosePathsUnderRootAsync(drive);
+                await Task.Run(() => InsertedDiscs.Eject(drive));
+            }
+            if (isVideo) HasDvd = HasBluRay = false;
+            else HasAudioCd = false;
+        }
+        catch (RiseCoreException error)
+        {
+            ShowStatusNotice(Strings.Format("Disc_EjectFailed", error.Message));
+        }
+        await RefreshDiscAvailabilityAsync();
+    }
 
     // The menu, the film and each extra have their own length, chapters and tracks.
     private void RefreshDisc()

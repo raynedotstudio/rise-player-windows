@@ -1,6 +1,7 @@
 using System;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -32,6 +33,8 @@ public sealed partial class MediaStripSection : UserControl
     private const double EdgeTolerance = 2;
     // The room around the first and last card, which keeps their hover background whole.
     private const double CardRoom = 12;
+    // From the side of a card to its picture, which is what lines up with the heading.
+    private const double CardInset = 4;
     // A page's own margin is never wider than this. Further off than that there is something else beside the strip.
     private const double WidestMargin = 72;
     private const double ArrowInset = 8;
@@ -105,6 +108,28 @@ public sealed partial class MediaStripSection : UserControl
         set => SetValue(TextBrushProperty, value);
     }
 
+    /// <summary>What a button beside the title says; there is none without it.</summary>
+    internal string? ActionText
+    {
+        get => ActionButton.Content as string;
+        set
+        {
+            ActionButton.Content = value;
+            ActionButton.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetName(ActionButton, $"{value}, {Title}");
+        }
+    }
+
+    internal event Action? ActionRequested;
+
+    /// <summary>Raised as a card is opened.</summary>
+    internal event Action? CardOpened;
+
+    /// <summary>Readies a card that is not a service's as it comes into view, and starts loading its picture.</summary>
+    internal Action<LibraryHubEntry>? Prepare { get; set; }
+
+    private void OnActionClick(object sender, RoutedEventArgs e) => ActionRequested?.Invoke();
+
     /// <summary>How far along the strip is scrolled.</summary>
     internal double Place
     {
@@ -114,11 +139,16 @@ public sealed partial class MediaStripSection : UserControl
 
     private void OnStripItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is LibraryHubEntry entry) entry.OpenCommand?.Execute(null);
+        if (e.ClickedItem is not LibraryHubEntry entry) return;
+        CardOpened?.Invoke();
+        entry.OpenCommand?.Execute(null);
     }
 
-    private void OnStripContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
-        StreamingCardFactory.PrepareCard(args);
+    private void OnStripContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (Prepare is not { } prepare) StreamingCardFactory.PrepareCard(args);
+        else if (LibraryHubController.PrepareCard(args) && args.Item is LibraryHubEntry entry) prepare(entry);
+    }
 
     private static void OnSubtitleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((MediaStripSection)d).SubtitleText.Visibility = string.IsNullOrWhiteSpace(e.NewValue as string) ? Visibility.Collapsed : Visibility.Visible;
@@ -174,7 +204,7 @@ public sealed partial class MediaStripSection : UserControl
         var left = MarginOf(at);
         var right = MarginOf(page.ActualWidth - at - ActualWidth);
         Strip.Margin = new Thickness(-CardRoom - left, 0, -CardRoom - right, 0);
-        Strip.Padding = new Thickness(CardRoom + left, 0, CardRoom + right, 4);
+        Strip.Padding = new Thickness(CardRoom - CardInset + left, 0, CardRoom - CardInset + right, 4);
         BackButton.Margin = new Thickness(ArrowInset - left, 0, 0, 0);
         ForwardButton.Margin = new Thickness(0, 0, ArrowInset - right, 0);
 

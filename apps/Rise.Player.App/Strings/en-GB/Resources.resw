@@ -2318,6 +2318,12 @@ Song by {1}</value>
   <data name="Devices_Kind_MediaPlayer" xml:space="preserve">
     <value>Media player</value>
   </data>
+  <data name="Disc_EjectFailed" xml:space="preserve">
+    <value>The disc could not be ejected: {0}</value>
+  </data>
+  <data name="Disc_EjectRipping" xml:space="preserve">
+    <value>The CD is still being ripped. Eject it once that is done.</value>
+  </data>
   <data name="Devices_Eject" xml:space="preserve">
     <value>Eject</value>
   </data>
@@ -3928,10 +3934,10 @@ Song by {1}</value>
     <value>Sign out</value>
   </data>
   <data name="Settings_FirstService.Header" xml:space="preserve">
-    <value>Preferred service</value>
+    <value>Stream with</value>
   </data>
   <data name="Settings_FirstService.Description" xml:space="preserve">
-    <value>Used for search, and for songs on both</value>
+    <value>Plays songs from this service when it has them, and searches it first</value>
   </data>
   <data name="Explore_Tab_All" xml:space="preserve">
     <value>All</value>
@@ -4602,5 +4608,77 @@ Your library folders, playlists, accounts, history and extensions are kept.</val
   </data>
   <data name="Sidebar_ColourfulIcons" xml:space="preserve">
     <value>Colourful icons</value>
+  </data>
+  <data name="Settings_FirstService_Automatic.Content" xml:space="preserve">
+    <value>Each song's own service</value>
+  </data>
+  <data name="Settings_ExploreWith.Header" xml:space="preserve">
+    <value>Explore page</value>
+  </data>
+  <data name="Settings_ExploreWith.Description" xml:space="preserve">
+    <value>What it shows when you open Rise</value>
+  </data>
+  <data name="Settings_ExploreWith_Together.Content" xml:space="preserve">
+    <value>Everything together</value>
+  </data>
+  <data name="Explore_Together" xml:space="preserve">
+    <value>Everything together</value>
+  </data>
+  <data name="Explore_PartMissing" xml:space="preserve">
+    <value>{0} couldn't be loaded, so its part is missing. Check your connection, then refresh.</value>
+  </data>
+  <data name="Search_Recent.Text" xml:space="preserve">
+    <value>Recent searches</value>
+  </data>
+  <data name="Search_ClearRecent.Content" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Search_Forget" xml:space="preserve">
+    <value>Remove {0} from recent searches</value>
+  </data>
+  <data name="Search_PlayedLately" xml:space="preserve">
+    <value>Recently played</value>
+  </data>
+  <data name="Search_Browse.Text" xml:space="preserve">
+    <value>Browse by genre</value>
+  </data>
+  <data name="Search_Artists" xml:space="preserve">
+    <value>Artists for today</value>
+  </data>
+  <data name="Search_Added" xml:space="preserve">
+    <value>Recently added</value>
+  </data>
+  <data name="Search_Albums" xml:space="preserve">
+    <value>Rediscover your albums</value>
+  </data>
+  <data name="Search_From" xml:space="preserve">
+    <value>From {0}</value>
+  </data>
+  <data name="Search_Top.Text" xml:space="preserve">
+    <value>Top result</value>
+  </data>
+  <data name="Search_Kind_Song" xml:space="preserve">
+    <value>Song</value>
+  </data>
+  <data name="Search_Kind_Album" xml:space="preserve">
+    <value>Album</value>
+  </data>
+  <data name="Search_Kind_Artist" xml:space="preserve">
+    <value>Artist</value>
+  </data>
+  <data name="Search_Kind_Video" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="Search_Kind_Playlist" xml:space="preserve">
+    <value>Playlist</value>
+  </data>
+  <data name="Search_Filters.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Kinds of results</value>
+  </data>
+  <data name="Search_LeaveGenre.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Back to search</value>
+  </data>
+  <data name="Search_LeaveGenre.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Back to search</value>
   </data>
 </root>

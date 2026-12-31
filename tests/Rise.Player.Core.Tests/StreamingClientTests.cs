@@ -292,8 +292,15 @@ public sealed class StreamingClientTests
         Assert.IsTrue(page.Look("band", null, SearchCategory.All) is { IsNew: true, Ask: null });
 
         var sections = SearchPage.Sections(SearchCategory.All, [new(SearchCategory.Songs, 9)], [new(SearchCategory.Albums, 1)]);
-        CollectionAssert.AreEqual(new SearchSectionPlan[] { new(SearchCategory.Songs, false, 8, true), new(SearchCategory.Albums, true, 1, false) }, sections);
+        CollectionAssert.AreEqual(new SearchSectionPlan[] { new(SearchCategory.Songs, false, 4, true), new(SearchCategory.Albums, true, 1, false) }, sections);
         CollectionAssert.AreEqual(Array.Empty<string>(), CoreFiles.NewLibraryFolders([], ["", @"Z:\nowhere"]));
+    }
+
+    [TestMethod]
+    public void SearchPage_PutsTheNearestNameAtTheTop()
+    {
+        Assert.IsNull(SearchPage.Top("band", []));
+        Assert.AreEqual(1, SearchPage.Top("the band", [new(SearchCategory.Songs, false, "Song by the band"), new(SearchCategory.Artists, true, "The Band")]));
     }
 
     [TestMethod]

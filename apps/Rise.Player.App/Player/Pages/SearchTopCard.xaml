@@ -1,0 +1,32 @@
+<UserControl
+    x:Class="Rise.App.Player.SearchTopCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:playerctl="using:Rise.App.Player.Controls"
+    xmlns:local="using:Rise.App.Player">
+
+    <Grid>
+        <Button x:Name="OpenButton" Height="212" Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Click="OnOpenClick">
+            <Grid Padding="20" RowSpacing="14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border x:Name="Art" Width="104" Height="104" HorizontalAlignment="Left" CornerRadius="8" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1">
+                    <Grid>
+                        <FontIcon Glyph="{x:Bind Glyph, Mode=OneWay}" FontSize="40" Opacity="0.6" Visibility="{x:Bind Entry.Card.PlaceholderVisibility, Mode=OneWay}" />
+                        <Image Source="{x:Bind Entry.Card.Cover, Mode=OneWay}" Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Row="1" Margin="0,0,56,0" VerticalAlignment="Bottom">
+                    <TextBlock Text="{x:Bind Entry.Title, Mode=OneWay}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="Details" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Grid>
+        </Button>
+        <!-- Beside the other and not in it, so that each is reached and read out by itself. -->
+        <Button x:Name="PlayButton" x:Uid="MediaRow_Play" Width="48" Height="48" Margin="20" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="24" Style="{ThemeResource AccentButtonStyle}" Click="OnPlayClick">
+            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE768;" FontSize="18" />
+        </Button>
+    </Grid>
+</UserControl>

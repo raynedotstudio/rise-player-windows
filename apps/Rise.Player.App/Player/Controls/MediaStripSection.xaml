@@ -32,7 +32,14 @@
 
     <StackPanel Spacing="10">
         <StackPanel Spacing="2">
-            <TextBlock x:Name="TitleText" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TitleText" Text="{x:Bind Title, Mode=OneWay}" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                <HyperlinkButton x:Name="ActionButton" Grid.Column="1" Padding="8,4" VerticalAlignment="Center" Visibility="Collapsed" Click="OnActionClick" />
+            </Grid>
             <TextBlock x:Name="SubtitleText" Text="{x:Bind Subtitle, Mode=OneWay}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
         </StackPanel>
         <Grid>
@@ -61,7 +68,7 @@
                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
                 ScrollViewer.IsVerticalScrollChainingEnabled="True"
                 Margin="-12,0"
-                Padding="12,0,12,4" />
+                Padding="8,0,8,4" />
             <Button
                 x:Name="BackButton"
                 x:Uid="MediaStrip_Back"
@@ -94,7 +101,7 @@
                 x:Name="Pager"
                 Grid.Row="1"
                 HorizontalAlignment="Center"
-                Margin="0,6,0,0"
+                Margin="0,-4,0,0"
                 Visibility="Collapsed"
                 SelectedIndexChanged="OnPagerSelectedIndexChanged" />
         </Grid>

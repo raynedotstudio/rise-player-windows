@@ -8,6 +8,7 @@ pub mod hub;
 mod index;
 pub mod search;
 pub mod service;
+pub mod start;
 
 pub(crate) use artists::ArtistNames;
 pub(crate) use copies::song_id;

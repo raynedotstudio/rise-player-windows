@@ -18,6 +18,9 @@ public sealed record SearchMatches(SearchCategory Category, int Count);
 /// <param name="Take">How many of them are listed.</param>
 public sealed record SearchSectionPlan(SearchCategory Category, bool IsOnline, int Take, bool HasMore);
 
+/// <summary>Something that was found and could be shown above all else.</summary>
+public sealed record SearchCandidate(SearchCategory Category, bool IsOnline, string Title);
+
 /// <summary>What a search page asks a streaming service as the listener types and chooses, and which results it lists.</summary>
 public sealed class SearchPage : IDisposable
 {
@@ -44,6 +47,10 @@ public sealed class SearchPage : IDisposable
     public static SearchSectionPlan[] Sections(SearchCategory filter, IEnumerable<SearchMatches> library, IEnumerable<SearchMatches> online) =>
         Ask("search.sections", With("filter", filter, Json.SearchCategory).Add("library", library.ToArray(), Json.SearchMatchesArray)
             .Add("online", online.ToArray(), Json.SearchMatchesArray), Json.SearchSectionPlanArray)!;
+
+    /// <summary>The place of the candidate whose name is nearest to the query; null when there are none. They come in the order they are listed.</summary>
+    public static int? Top(string query, IEnumerable<SearchCandidate> candidates) =>
+        Ask("search.top", With("query", query).Add("candidates", candidates.ToArray(), Json.SearchCandidateArray), Json.NullableInt32);
 
     public void Dispose() => client.CloseSearchPage(page);
 }

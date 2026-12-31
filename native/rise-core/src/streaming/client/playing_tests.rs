@@ -155,6 +155,56 @@ fn a_song_plays_from_the_best_place_there_is() {
 }
 
 #[test]
+fn a_song_plays_on_the_service_to_stream_with_when_that_has_it() {
+    const SPOTIFY: &str = "spotify:track:0123456789012345678901";
+    const APPLE: &str = "applemusic://song/7";
+    let stage = Stage::apple();
+    stage.client.sign_in(super::tests::spotify_session());
+    let found = |name: &str, ms: i64| {
+        json!({ "results": { "songs": { "data": [{ "id": "7", "type": "songs", "attributes": {
+            "name": name, "artistName": "Band", "albumName": "Record", "durationInMillis": ms,
+            "playParams": { "id": "7", "kind": "song" }
+        } }] } } })
+    };
+    stage
+        .reply("search?", 200, found("Another", 200_000))
+        .reply("term=Song", 200, found("Song", 201_000));
+    let from_spotify = |title: &str, id: &str| Track {
+        title: title.into(),
+        spotify_id: Some(id.into()),
+        ..song()
+    };
+    let plays = |track: Track| run!(stage, |client| client.playable(track));
+
+    let track = from_spotify("Song", "0123456789012345678901");
+    assert_eq!(plays(track.clone()).as_deref(), Some(SPOTIFY));
+    assert_eq!(stage.asked("search?"), 0);
+
+    stage.client.put_first(Some(Provider::AppleMusic));
+    for _ in 0..2 {
+        assert_eq!(plays(track.clone()).as_deref(), Some(APPLE));
+    }
+    assert_eq!(stage.asked("search?"), 1);
+    // Its own service is left when the other one cannot play it after all.
+    let next = run!(stage, |client| client.fallback(APPLE, None));
+    assert_eq!(next.as_deref(), Some(SPOTIFY));
+
+    let rare = from_spotify("Rare", "1123456789012345678901");
+    let own = "spotify:track:1123456789012345678901";
+    assert_eq!(plays(rare).as_deref(), Some(own));
+    let asked = stage.asked("search?");
+    let episode = from_spotify("Song", "episode:0123456789012345678901");
+    let own = "spotify:episode:0123456789012345678901";
+    assert_eq!(plays(episode).as_deref(), Some(own));
+    let on_apple = Track {
+        apple_music_id: Some("9".into()),
+        ..song()
+    };
+    assert_eq!(plays(on_apple).as_deref(), Some("applemusic://song/9"));
+    assert_eq!(stage.asked("search?"), asked);
+}
+
+#[test]
 fn a_list_starts_with_the_first_song_that_plays() {
     let stage = Stage::new();
     let clip = Track {

@@ -32,7 +32,7 @@ use rise_core::playback::{
 use rise_core::settings::area::Area;
 use rise_core::settings::{changed, performance, search, shortcuts, sidebar, spec, start_page};
 use rise_core::streaming::apple::{itunes, link};
-use rise_core::streaming::client::{is_fresh, service_to_show, Tab};
+use rise_core::streaming::client::{is_fresh, services_to_show, Tab};
 use rise_core::streaming::{albums, cards, covers, discography, item_ref, quality, search_page};
 use rise_core::transport::TransportLayout;
 use rise_core::visualiser::catalogue;
@@ -270,9 +270,10 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "browser.arguments" => json_buffer(&web::arguments()),
 
         // Any service.
-        "streaming.exploreTabs" => json_buffer(&Tab::of(a.get("signedIn")?)),
-        "streaming.serviceToShow" => json_buffer(&service_to_show(
-            a.get("shown")?,
+        "streaming.exploreTabs" => json_buffer(&Tab::of(&a.get::<Vec<_>>("shown")?)),
+        // `chosen` is null for all of them.
+        "streaming.servicesToShow" => json_buffer(&services_to_show(
+            a.get("chosen")?,
             &a.get::<Vec<_>>("signedIn")?,
         )),
         // How long ago a page was read, in `ageMs`; null when it was not.
@@ -317,6 +318,11 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
             &a.get::<Vec<_>>("albums")?,
         )),
 
+        // The place of the best of the `candidates` for the `query`; null when there are none.
+        "search.top" => json_buffer(&search_page::top(
+            a.text("query")?,
+            &a.get::<Vec<_>>("candidates")?,
+        )),
         "search.sections" => json_buffer(&search_page::sections(
             a.get("filter")?,
             &a.get::<Vec<_>>("library")?,
@@ -587,6 +593,8 @@ fn dispatch(method: &str, args: &Args, body: &[u8]) -> FfiResult<RiseBuffer> {
         "cd.read" => json_buffer(&rise_system::cd::read(a.text("device")?)?),
         // The address that plays the video disc in a folder. `null` when there is none.
         "cd.inFolder" => json_buffer(&rise_system::cd::video_address(Path::new(a.text("path")?))),
+        // Opens a drive to take its disc out.
+        "cd.eject" => json_buffer(&rise_system::cd::eject(a.text("device")?)?),
         // The discs that can be played. This can wait for a drive.
         "cd.inserted" => json_buffer(&rise_system::cd::inserted()),
         // Where libmpv is, for what is not given it: looping videos, except on Windows.

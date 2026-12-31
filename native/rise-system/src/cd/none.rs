@@ -25,6 +25,10 @@ impl Drive {
     }
 }
 
+pub fn eject(_device: &str) -> CoreResult<()> {
+    Err(CoreError::Unsupported("discs on this system".into()))
+}
+
 pub fn drives() -> Vec<String> {
     Vec::new()
 }

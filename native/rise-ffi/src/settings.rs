@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use rise_core::playback::taste::{NamedSong, Suggestions};
 use rise_core::playback::{RecentItem, ResumeStart};
 use rise_core::settings::shortcuts::Shortcuts;
-use rise_core::settings::{views, Opened, Store};
+use rise_core::settings::{searches, views, Opened, Store};
 use serde_json::Value;
 
 use crate::abi::{
@@ -502,6 +502,13 @@ pub unsafe extern "C" fn rise_settings_call(
             "shortcuts.useCustom" => json_buffer(&shortcuts.use_custom(a.get("isCustom")?)?),
             "shortcuts.resetAll" => json_buffer(&shortcuts.reset_all()?),
             "shortcuts.reset" => json_buffer(&shortcuts.reset(&text("id")?)?),
+            // What was searched for lately, newest first. Without a `search`, all are forgotten.
+            "searches.recent" => json_buffer(&searches::recent(&settings.0)),
+            "searches.record" => json_buffer(&searches::record(&settings.0, &text("search")?)?),
+            "searches.forget" => {
+                let search = a.get::<Option<String>>("search")?;
+                json_buffer(&searches::forget(&settings.0, search.as_deref())?)
+            }
             // How a page of the library was last shown; null when that is not known.
             "views.chosen" => json_buffer(&views::chosen(&settings.0, &text("name")?)),
             "views.choose" => json_buffer(&views::choose(

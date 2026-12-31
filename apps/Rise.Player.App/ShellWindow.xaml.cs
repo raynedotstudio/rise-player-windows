@@ -59,6 +59,7 @@ public sealed partial class ShellWindow : Window
             streaming, streamingPlayback);
         SongRowControl.Considered += song => { if (song.Paths.Count > 0) ViewModel.PrepareFirst(song.Paths[0]); };
         StreamingSessionStore.Start();
+        ExploreSource.Start(new UiDispatcher(DispatcherQueue));
         StreamingLibraryStore.StatusChanged += OnStreamingLibraryStatusChanged;
         StreamingLibraryStore.Start(new UiDispatcher(DispatcherQueue));
         FavouritesStore.Start(new UiDispatcher(DispatcherQueue));

@@ -260,6 +260,7 @@ const PAGES: [(Page, &[&str], &[Group]); 7] = [
     (
         Page::Streaming,
         &[
+            "Streaming.Explore",
             "Streaming.FirstService",
             "Player.Stream.Enabled",
             "Player.Stream.Quality",

@@ -86,6 +86,8 @@ pub(super) const SHORTCUTS: &str = "Player.Shortcuts";
 pub(super) const SHORTCUT_PRESET: &str = "Player.ShortcutPreset";
 /// The sections and items of the sidebar, as [`sidebar`](super::sidebar) writes them.
 pub const SIDEBAR_LAYOUT: &str = "Player.SidebarLayout";
+/// What was searched for lately, as [`searches`](super::searches) keeps it.
+pub(super) const RECENT_SEARCHES: &str = "Search.Recent";
 /// The most resume positions kept; the oldest are dropped first.
 pub const MAX_RESUME_POSITIONS: usize = 200;
 
@@ -457,9 +459,15 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Library.ReadingNotice", Spec::Bool(true)),
+    // What to stream with. Automatic is the service each song is from.
     (
         "Streaming.FirstService",
-        choice("AppleMusic", &["AppleMusic", "Spotify"]),
+        choice("Automatic", &["Automatic", "AppleMusic", "Spotify"]),
+    ),
+    // What the Explore page shows at first.
+    (
+        "Streaming.Explore",
+        choice("AppleMusic", &["AppleMusic", "Spotify", "Together"]),
     ),
     // The city whose concerts are shown, as `gb:Glasgow`; empty for wherever the computer is.
     ("Streaming.ConcertCity", Spec::Text("")),
@@ -472,6 +480,14 @@ static SPECS: &[(&str, Spec)] = &[
         },
     ),
     ("Privacy.PlaybackPositionHistory", Spec::Bool(true)),
+    (
+        RECENT_SEARCHES,
+        Spec::List {
+            separator: '\n',
+            max: 10,
+            fallback: None,
+        },
+    ),
     ("Internet.ArtistArt", Spec::Bool(true)),
     ("Internet.ArtistInfo", Spec::Bool(true)),
     ("Internet.AlbumInfo", Spec::Bool(true)),

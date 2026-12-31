@@ -165,7 +165,7 @@ public sealed class StreamingClient : IDisposable
     /// Says which service comes before the others: a song that several have is shown and played from it, and it is the
     /// one that is searched. A file on this computer still comes first.
     /// </summary>
-    public void PutFirst(StreamingProvider provider) => Do("putFirst", Of(provider));
+    public void PutFirst(StreamingProvider? provider) => Do("putFirst", With("provider", provider, Json.NullableStreamingProvider));
 
     public void SignIn(StreamingSession session) => Do("signIn", With("session", session, Json.StreamingSession));
 

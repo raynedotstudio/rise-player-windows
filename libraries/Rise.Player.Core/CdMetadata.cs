@@ -31,6 +31,10 @@ public sealed record InsertedDiscs(string? AudioCd, string? Video, bool HasDrive
     /// <summary>Looks in all drives, which can wait for a disc to spin up.</summary>
     public static InsertedDiscs Find() => Ask("cd.inserted", new RiseArguments(), Json.InsertedDiscs)!;
 
+    /// <summary>Opens a drive to take its disc out. What plays from it has to be closed first.</summary>
+    /// <exception cref="RiseCoreException">The drive did not open.</exception>
+    public static void Eject(string drive) => Ask("cd.eject", With("device", drive), Json.String);
+
     /// <summary>
     /// Waits for a disc to be put in, and gives what <see cref="Video"/> or <see cref="AudioCd"/> would. Null when it is cancelled.
     /// </summary>

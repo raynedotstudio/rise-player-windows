@@ -16,6 +16,9 @@ use crate::win::{control, explain, open_device};
 const GENERIC_READ: u32 = 0x8000_0000;
 const IOCTL_CDROM_RAW_READ: u32 = 0x0002_403E;
 const IOCTL_CDROM_READ_TOC_EX: u32 = 0x0002_4054;
+const IOCTL_STORAGE_EJECT_MEDIA: u32 = 0x002D_4808;
+const FSCTL_LOCK_VOLUME: u32 = 0x0009_0018;
+const FSCTL_DISMOUNT_VOLUME: u32 = 0x0009_0020;
 /// The first byte of a table of contents request.
 const FORMAT_TOC: u8 = 0;
 const FORMAT_CD_TEXT: u8 = 5;
@@ -74,6 +77,18 @@ impl Drive {
             read.is_ok_and(|length| length == buffer.len())
         })
     }
+}
+
+pub fn eject(device: &str) -> CoreResult<()> {
+    let drive = Drive::open(device)?;
+    // So that other apps let go of its files. Nothing is written to a disc, so one that does not
+    // is no reason to keep it in.
+    if control(&drive.0, FSCTL_LOCK_VOLUME, &[], &mut []).is_ok() {
+        let _ = control(&drive.0, FSCTL_DISMOUNT_VOLUME, &[], &mut []);
+    }
+    control(&drive.0, IOCTL_STORAGE_EJECT_MEDIA, &[], &mut [])
+        .map(drop)
+        .map_err(|error| refused(explain(&error)))
 }
 
 /// The drives for discs, as `D:`.

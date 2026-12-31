@@ -5,6 +5,7 @@ pub mod area;
 pub mod changed;
 pub mod performance;
 pub mod search;
+pub mod searches;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod spec;
