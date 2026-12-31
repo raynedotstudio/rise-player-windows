@@ -1,0 +1,35 @@
+<UserControl x:Class="Rise.App.Player.SettingsOnScreenPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:playerctl="using:Rise.App.Player.Controls">
+
+    <StackPanel Spacing="2" HorizontalAlignment="Stretch">
+        <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionWhilePlaying" />
+        <controls:SettingsCard x:Uid="Settings_Group_NowPlaying" playerctl:SettingsGroupCard.Opens="NowPlaying">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xEC4F;" />
+            </controls:SettingsCard.HeaderIcon>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_Group_Visualiser" playerctl:SettingsGroupCard.Opens="Visualiser">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xEDA8;" />
+            </controls:SettingsCard.HeaderIcon>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_CustomiseControls" playerctl:SettingsGroupCard.Opens="Controls">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xE90B;" />
+            </controls:SettingsCard.HeaderIcon>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_Group_Lyrics" playerctl:SettingsGroupCard.Opens="Lyrics">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xF12E;" />
+            </controls:SettingsCard.HeaderIcon>
+        </controls:SettingsCard>
+        <controls:SettingsCard x:Uid="Settings_Group_PopOut" playerctl:SettingsGroupCard.Opens="PopOut">
+            <controls:SettingsCard.HeaderIcon>
+                <FontIcon Glyph="&#xEE49;" />
+            </controls:SettingsCard.HeaderIcon>
+        </controls:SettingsCard>
+    </StackPanel>
+</UserControl>

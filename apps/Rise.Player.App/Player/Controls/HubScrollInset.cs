@@ -17,9 +17,25 @@ internal static class HubScrollInset
         typeof(HubScrollInset),
         new PropertyMetadata(0d));
 
+    private static readonly DependencyProperty WantedInsetProperty = DependencyProperty.RegisterAttached(
+        "WantedInset",
+        typeof(double),
+        typeof(HubScrollInset),
+        new PropertyMetadata(0d));
+
+    /// <summary>For a page that shows its items in another list or view now.</summary>
+    internal static void Again(FrameworkElement page) => Apply(page, (double)page.GetValue(WantedInsetProperty));
+
     internal static void Apply(object? page, double bottomInset)
     {
         if (page is not DependencyObject root) return;
+        root.SetValue(WantedInsetProperty, bottomInset);
+        if (FindDescendant<CoverFlowView>(root, static _ => true) is { } flow)
+        {
+            flow.BottomInset = bottomInset;
+            // It can have another page in it, whose list is not this page's.
+            if (flow.Visibility == Visibility.Visible) return;
+        }
 
         var target = FindScrollTarget(root);
         if (target is null)

@@ -9,7 +9,7 @@ using Windows.Storage.Streams;
 
 namespace Rise.App.Player.Services;
 
-/// <summary>Pictures of the artist that plays: a photo from Apple Music, and more of them from Spotify while it is signed in.</summary>
+/// <summary>Pictures of the artists that play: a photo from Apple Music, and more of them from Spotify while it is signed in.</summary>
 internal static class ArtistPictures
 {
     private static readonly string[] Joins = [", ", " & ", " feat. ", " ft. ", " featuring ", " with ", " x "];
@@ -23,10 +23,28 @@ internal static class ArtistPictures
         return null;
     }
 
-    /// <summary>All there are of the artist, or none while pictures from the internet are turned off.</summary>
-    internal static async Task<Uri[]> AllAsync(string? artist)
+    /// <summary>
+    /// All there are of these artists, by turns so that each is seen as often as the others. None while pictures from the
+    /// internet are turned off.
+    /// </summary>
+    internal static async Task<Uri[]> AllAsync(IEnumerable<string> artists)
     {
-        if (string.IsNullOrWhiteSpace(artist) || !PlayerSettingsStore.Instance.InternetArtistArt) return [];
+        if (!PlayerSettingsStore.Instance.InternetArtistArt) return [];
+        var asked = artists.Select(OfAsync).ToArray();
+        // When one fails, the others still have theirs.
+        try { await Task.WhenAll(asked); }
+        catch (Exception ex) when (asked.Any(one => one is { IsCompletedSuccessfully: true, Result.Length: > 0 }))
+        {
+            AppLog.Append("visualiser.log", $"Not every artist has pictures: {ex.Message}");
+        }
+        var galleries = asked.Where(one => one is { IsCompletedSuccessfully: true, Result.Length: > 0 }).Select(one => one.Result).ToArray();
+        if (galleries.Length == 0) return [];
+        // Those with fewer start over.
+        return [.. Enumerable.Range(0, galleries.Max(gallery => gallery.Length)).SelectMany(i => galleries.Select(gallery => gallery[i % gallery.Length]))];
+    }
+
+    private static async Task<Uri[]> OfAsync(string artist)
+    {
         if (Known.TryGetValue(artist, out var known)) return known;
         var photo = PhotoAsync(artist);
         Uri[] gallery = [];

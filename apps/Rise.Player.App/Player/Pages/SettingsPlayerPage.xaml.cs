@@ -4,7 +4,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-/// <summary>The player: what it shows, how it is controlled, and what plays next.</summary>
+/// <summary>How the player is controlled, and what plays next.</summary>
 public sealed partial class SettingsPlayerPage : UserControl
 {
     public SettingsPlayerPage()

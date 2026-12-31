@@ -28,13 +28,12 @@ pub enum Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
+    /// Every other page together.
+    All,
     General,
-    Appearance,
+    Playback,
     Library,
-    Streaming,
-    Player,
-    Sound,
-    Video,
+    Personalise,
     Extensions,
     About,
 }
@@ -213,7 +212,7 @@ const GROUPS: [(Group, &[&str]); 14] = [
 ];
 
 /// What is on a page itself, and the groups its cards open.
-const PAGES: [(Page, &[&str], &[Group]); 7] = [
+const PAGES: [(Page, &[&str], &[Group]); 4] = [
     (
         Page::General,
         &[
@@ -232,7 +231,46 @@ const PAGES: [(Page, &[&str], &[Group]); 7] = [
         &[Group::Notifications],
     ),
     (
-        Page::Appearance,
+        Page::Playback,
+        &[
+            "Player.Stream.SmartQueue",
+            "Player.QueueFolder",
+            "Player.AudioDevice",
+            "Player.Crossfade.Enabled",
+            "Player.Crossfade.Seconds",
+            "Player.SmartVolume",
+            "Player.Volume.BoostPercent",
+            "Player.Video.AutoResize",
+            "Player.Video.Fill",
+            "Player.Video.Hardware",
+            "Player.DiscStart",
+            "Player.Tracks.PreferredAudio",
+            "Player.Tracks.PreferredSubtitles",
+            "Player.Subtitles.EmbedExternal",
+            "Player.VideoClick",
+            "Player.VideoDoubleClick",
+            "Look.ActionSymbols",
+            "Player.Stream.Enabled",
+            "Player.Stream.Quality",
+            "Player.Stream.BrowserCookies",
+        ],
+        &[Group::Shortcuts, Group::Behaviour, Group::Subtitles],
+    ),
+    (
+        Page::Library,
+        &[
+            "Cd.Rip.Format",
+            "Cd.Rip.Bitrate",
+            "Amm.ShowContextMenu",
+            "Amm.ShowProperties",
+            "Amm.ShowConvert",
+            "Streaming.Explore",
+            "Streaming.FirstService",
+        ],
+        &[Group::OnlineInfo, Group::Storage],
+    ),
+    (
+        Page::Personalise,
         &[
             "App.Theme",
             "Player.AdaptiveAppTheme",
@@ -244,69 +282,16 @@ const PAGES: [(Page, &[&str], &[Group]); 7] = [
             "App.Font",
             "Look.Animations",
         ],
-        &[Group::Colours, Group::Sidebar],
-    ),
-    (
-        Page::Library,
         &[
-            "Cd.Rip.Format",
-            "Cd.Rip.Bitrate",
-            "Amm.ShowContextMenu",
-            "Amm.ShowProperties",
-            "Amm.ShowConvert",
-        ],
-        &[Group::LibraryLook, Group::OnlineInfo, Group::Storage],
-    ),
-    (
-        Page::Streaming,
-        &[
-            "Streaming.Explore",
-            "Streaming.FirstService",
-            "Player.Stream.Enabled",
-            "Player.Stream.Quality",
-            "Player.Stream.BrowserCookies",
-        ],
-        &[],
-    ),
-    (
-        Page::Player,
-        &["Player.Stream.SmartQueue", "Player.QueueFolder"],
-        &[
+            Group::Colours,
+            Group::Sidebar,
+            Group::LibraryLook,
             Group::NowPlaying,
             Group::Visualiser,
             Group::Controls,
             Group::Lyrics,
             Group::PopOut,
-            Group::Shortcuts,
-            Group::Behaviour,
         ],
-    ),
-    (
-        Page::Sound,
-        &[
-            "Player.AudioDevice",
-            "Player.Crossfade.Enabled",
-            "Player.Crossfade.Seconds",
-            "Player.SmartVolume",
-            "Player.Volume.BoostPercent",
-        ],
-        &[],
-    ),
-    (
-        Page::Video,
-        &[
-            "Player.Video.AutoResize",
-            "Player.Video.Fill",
-            "Player.Video.Hardware",
-            "Player.DiscStart",
-            "Player.Tracks.PreferredAudio",
-            "Player.Tracks.PreferredSubtitles",
-            "Player.Subtitles.EmbedExternal",
-            "Player.VideoClick",
-            "Player.VideoDoubleClick",
-            "Look.ActionSymbols",
-        ],
-        &[Group::Subtitles],
     ),
 ];
 
@@ -333,7 +318,7 @@ impl Area {
         let (_, keys, groups) = PAGES.iter().find(|(known, ..)| *known == page)?;
         let mut area = Self {
             keys: keys.to_vec(),
-            has_sound: page == Page::Sound,
+            has_sound: page == Page::Playback,
             ..Self::default()
         };
         groups.iter().for_each(|group| area.add(*group));
@@ -380,12 +365,16 @@ mod tests {
 
     #[test]
     fn a_page_takes_its_groups_with_it() {
-        let player = Area::of_page(Page::Player).unwrap();
-        assert!(player.has_lyrics && !player.has_sound);
+        let look = Area::of_page(Page::Personalise).unwrap();
+        assert!(look.has_lyrics && !look.has_sound);
         for key in Area::of_group(Group::PopOut).keys {
-            assert!(player.keys.contains(&key));
+            assert!(look.keys.contains(&key));
         }
-        assert!(Area::of_page(Page::Sound).unwrap().has_sound);
-        assert_eq!(Area::of_page(Page::About), None);
+        let playback = Area::of_page(Page::Playback).unwrap();
+        assert!(playback.has_sound && !playback.has_lyrics);
+        // Everything has a card of its own for putting back.
+        for page in [Page::All, Page::Extensions, Page::About] {
+            assert_eq!(Area::of_page(page), None);
+        }
     }
 }

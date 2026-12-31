@@ -27,7 +27,9 @@ public sealed partial class SettingsView : UserControl, IHubPage
     // Each page is made when it is first needed. Making them all together held the app up whenever settings opened.
     private SettingsGeneralPage? generalPage;
     private SettingsStreamingPage? streamingPage;
+    private SettingsOnlinePage? onlinePage;
     private SettingsPlayerPage? playerPage;
+    private SettingsOnScreenPage? onScreenPage;
     private SettingsSoundPage? soundPage;
     private SettingsVideoPage? videoPage;
     private SettingsAppearancePage? appearancePage;
@@ -36,7 +38,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsAboutPage? aboutPage;
     // The settings that open in dialogs. They are kept, as the pages are.
     private readonly Dictionary<SettingsGroup, UserControl> groups = [];
-    private readonly StackPanel shownParts = new() { Spacing = 24 };
+    private readonly StackPanel shownParts = new() { Spacing = 2 };
     private bool isReady;
 
     public PlayerViewModel ViewModel { get; }
@@ -62,6 +64,9 @@ public sealed partial class SettingsView : UserControl, IHubPage
         // It takes its theme from where it is shown: over a video the sidebar is dark whatever the theme of the app.
         settings.ThemeChanged += onThemeChanged;
         SettingsTokenView.ItemsSource = segments;
+        SettingsScroll.ViewChanged += (_, _) => ShowMoreWhenNear();
+        SettingsScroll.SizeChanged += (_, _) => ShowMoreWhenNear();
+        shownParts.SizeChanged += (_, _) => ShowMoreWhenNear();
 
         ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
         Unloaded += (_, _) => ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
@@ -77,7 +82,12 @@ public sealed partial class SettingsView : UserControl, IHubPage
         new SettingsGeneralPage { ViewModel = ViewModel, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
 
     private SettingsStreamingPage StreamingPage => streamingPage ??= Ready(
-        new SettingsStreamingPage { Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+        new SettingsStreamingPage(), (_, _) => { }, page => page.SyncFromState());
+
+    private SettingsOnlinePage OnlinePage => onlinePage ??= Ready(
+        new SettingsOnlinePage { Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+
+    private SettingsOnScreenPage OnScreenPage => onScreenPage ??= new SettingsOnScreenPage();
 
     private SettingsPlayerPage PlayerSettings => playerPage ??= new SettingsPlayerPage { ViewModel = ViewModel, Settings = settings };
 
@@ -211,6 +221,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     {
         generalPage?.SyncFromState();
         streamingPage?.SyncFromState();
+        onlinePage?.SyncFromState();
         soundPage?.SyncFromState();
         videoPage?.SyncFromState();
         appearancePage?.SyncFromState();
@@ -235,14 +246,14 @@ public sealed partial class SettingsView : UserControl, IHubPage
 
     // The tabs scroll where there is no room for them all, and a setting found by search can be on any of them.
     private void ShowSelectedTab() =>
-        (SettingsTokenView.ContainerFromItem(SettingsTokenView.SelectedItem) as UIElement)?.StartBringIntoView();
-
-    // Opens the Library segment with the library locations expander expanded, so folders can be added there.
+        (SettingsTokenView.ContainerFromItem(SettingsTokenView.SelectedItem) as UIElement)?.StartBringIntoView(
+            // In the middle, clear of the arrows at the ends.
+            new BringIntoViewOptions { AnimationDesired = true, HorizontalAlignmentRatio = 0.5 });
 
     // Opens the Library segment with the CD ripping options expander expanded.
     public void ShowCdRippingOptions() => OpenAt(SettingsPage.Library, () => LibraryPage.ExpandCdRipping());
 
-    public void ShowLyricsSettings() => OpenAt(SettingsPage.Player, () => OpenGroup(SettingsGroup.Lyrics));
+    public void ShowLyricsSettings() => OpenAt(SettingsPage.Personalise, () => OpenGroup(SettingsGroup.Lyrics));
 
     // The tabs go back to the first one when their template is applied, so on settings that have only just been made that
     // has to happen before a tab is chosen, and it can only happen once they are on the page.
@@ -282,9 +293,14 @@ public sealed partial class SettingsView : UserControl, IHubPage
         shownPage = page;
 
         shownParts.Children.Clear();
-        foreach (var part in PartsOf(page)) shownParts.Children.Add(part);
-        // Its list is read afresh each time it is shown.
-        if (page == SettingsPage.Extensions) ExtensionsPage.Refresh();
+        partsToShow = PartsOf(page).GetEnumerator();
+        // All settings opens with its first page, and the others follow as they are scrolled to.
+        if (page == SettingsPage.All)
+        {
+            for (var i = 0; i < 2; i++) ShowNextPart();
+            ShowMoreWhenNear();
+        }
+        else while (ShowNextPart()) { }
         SettingsFrame.Content = shownParts;
         SettingsScroll.ChangeView(null, 0, null, disableAnimation: true);
         SlidePageUp(shownParts);
@@ -293,18 +309,66 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsPage? shownPage;
 
     // What a tab holds, from the top down.
-    private UserControl[] PartsOf(SettingsPage page) => page switch
+    private IEnumerable<FrameworkElement> PartsOf(SettingsPage page) => page switch
     {
+        SettingsPage.All => AllParts(),
         SettingsPage.General => [GeneralPage, ResetPart(page)],
-        SettingsPage.Appearance => [AppearancePage, ResetPart(page)],
-        SettingsPage.Library => [LibraryPage, ResetPart(page)],
-        SettingsPage.Streaming => [StreamingPage, ResetPart(page)],
-        SettingsPage.Player => [PlayerSettings, ResetPart(page)],
-        SettingsPage.Sound => [SoundPage, ResetPart(page)],
-        SettingsPage.Video => [VideoPage, ResetPart(page)],
+        SettingsPage.Playback => [PlayerSettings, SoundPage, VideoPage, OnlinePage, ResetPart(page)],
+        SettingsPage.Library => [LibraryPage, StreamingPage, ResetPart(page)],
+        SettingsPage.Personalise => [AppearancePage, OnScreenPage, ResetPart(page)],
         SettingsPage.Extensions => [ExtensionsPage],
         _ => [AboutPage, ResetPart(page)],
     };
+
+    // Every page under its name, with one place at the end to put them all back.
+    private IEnumerable<FrameworkElement> AllParts()
+    {
+        foreach (var segment in segments.Where(segment => segment.Page != SettingsPage.All))
+        {
+            var name = new TextBlock
+            {
+                Text = segment.Label,
+                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+                Margin = new Thickness(0, segment.Page == SettingsPage.General ? 20 : 56, 0, -6),
+            };
+            AutomationProperties.SetHeadingLevel(name, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
+            yield return name;
+            foreach (var part in PartsOf(segment.Page).Where(part => part is not SettingsResetPart)) yield return part;
+        }
+        yield return ResetPart(SettingsPage.All);
+    }
+
+    // The parts of the shown page that are not on it yet.
+    private IEnumerator<FrameworkElement>? partsToShow;
+
+    private bool ShowNextPart()
+    {
+        if (partsToShow?.MoveNext() != true) return false;
+        var part = partsToShow.Current;
+        shownParts.Children.Add(part);
+        // Its list is read afresh each time it is shown.
+        if (part is SettingsExtensionsPage list) list.Refresh();
+        return true;
+    }
+
+    // How close to the end of what is there, in heights of the view, the next part of All settings is added.
+    private const double NearEnd = 0.75;
+    private bool isAddingSoon;
+
+    // Some pages take much memory, for the fonts or the sound devices they list, and may never be scrolled to. They are
+    // added one at a time, so the app can draw and answer in between.
+    private void ShowMoreWhenNear()
+    {
+        if (isAddingSoon || shownPage != SettingsPage.All) return;
+        isAddingSoon = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            isAddingSoon = false;
+            // Another page may have been chosen meanwhile. With no height yet, its size changing brings this back.
+            if (shownPage != SettingsPage.All || SettingsScroll.ViewportHeight <= 0) return;
+            if (SettingsScroll.ScrollableHeight - SettingsScroll.VerticalOffset > SettingsScroll.ViewportHeight * NearEnd) return;
+            if (ShowNextPart()) ShowMoreWhenNear();
+        });
+    }
 
     private readonly Dictionary<SettingsPage, SettingsResetPart> resetParts = [];
 
@@ -338,13 +402,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
 
     private readonly SettingsSegment[] segments =
     {
+        new(SettingsPage.All, "\uE71D", "Settings_Segment_All.Content"),
         new(SettingsPage.General, "\uE713", "Settings_Segment_General.Content"),
-        new(SettingsPage.Appearance, "\uE771", "Settings_Segment_Appearance.Content"),
+        new(SettingsPage.Playback, "\uE768", "Settings_Segment_Playback.Content"),
         new(SettingsPage.Library, "\uEA69", "Settings_Segment_Library.Content"),
-        new(SettingsPage.Streaming, "\uE774", "Settings_Segment_Streaming.Content"),
-        new(SettingsPage.Player, "\uE768", "Settings_Segment_Player.Content"),
-        new(SettingsPage.Sound, "\uE767", "Settings_Segment_Sound.Content"),
-        new(SettingsPage.Video, "\uE8B2", "Settings_Segment_Video.Content"),
+        new(SettingsPage.Personalise, "\uE771", "Settings_Segment_Personalise.Content"),
         new(SettingsPage.Extensions, "\uEA86", "Settings_Segment_Extensions.Content"),
         new(SettingsPage.About, "\uE946", "Settings_AboutCommand.Label"),
     };
@@ -427,9 +489,9 @@ public sealed partial class SettingsView : UserControl, IHubPage
     private SettingsSearchIndex BuildSearchIndex()
     {
         var index = new SettingsSearchIndex();
-        foreach (var segment in segments)
+        foreach (var segment in segments.Where(segment => segment.Page != SettingsPage.All))
         {
-            foreach (var part in PartsOf(segment.Page)) index.AddPage(segment.Page, segment.Label, segment.Glyph, part);
+            foreach (var part in PartsOf(segment.Page).OfType<UserControl>()) index.AddPage(segment.Page, segment.Label, segment.Glyph, part);
             foreach (var place in SettingsGroupPlace.All.Where(place => place.Page == segment.Page))
                 index.AddPage(segment.Page, $"{segment.Label} › {place.Title}", place.Glyph, PartOf(place.Group), place.Group);
         }

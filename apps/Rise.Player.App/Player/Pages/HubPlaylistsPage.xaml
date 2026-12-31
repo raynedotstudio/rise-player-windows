@@ -51,9 +51,15 @@
                     </StackPanel>
                 </DropDownButton>
             </Grid>
+            <Grid>
+                <DropDownButton x:Name="ViewButton" x:Uid="Hub_ViewButton" Background="Transparent" BorderBrush="Transparent" Visibility="Collapsed">
+                    <FontIcon Glyph="&#xE7B3;" FontSize="16" />
+                </DropDownButton>
+            </Grid>
             <controls:Segmented x:Name="CardStyleSwitch" SelectedIndex="0" SelectionChanged="OnCardStyleChanged">
                 <controls:SegmentedItem Content="&#xF0E2;" FontFamily="{StaticResource MediaPlayerIcons}" x:Uid="Hub_CardStyle_Vertical" />
                 <controls:SegmentedItem Content="&#xF232;" FontFamily="Segoe Fluent Icons" x:Uid="Hub_CardStyle_Horizontal" />
+                <controls:SegmentedItem Content="" ContentTemplate="{StaticResource CoverFlowIconTemplate}" x:Uid="Hub_CardStyle_CoverFlow" />
             </controls:Segmented>
         </playerctl:CommandRow>
 

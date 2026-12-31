@@ -54,6 +54,13 @@ public sealed class LibraryHubController
     private ContentUnavailableView? noMatches;
     private IReadOnlyList<LibraryHubEntry> entries = Array.Empty<LibraryHubEntry>();
 
+    // The entries as they are shown, which is by group when there are any, and where each group begins.
+    private IReadOnlyList<LibraryHubEntry> ordered = [];
+    private IReadOnlyList<(int First, string Name)> groupStarts = [];
+    private object? cardSource;
+    private CardLayouts? layouts;
+    private bool isInPlace;
+
     public IReadOnlyList<LibraryHubEntry> Entries => entries;
     public bool IsEmpty => isEmpty;
 
@@ -118,6 +125,15 @@ public sealed class LibraryHubController
         StreamingLibraryStore.Changed -= OnIndexChanged;
         LibrarySourceFilterStore.Changed -= OnIndexChanged;
         filter?.Close();
+    }
+
+    /// <summary>Has the page show its entries as Cover Flow while the user wants that.</summary>
+    internal CardLayouts AttachLayouts(UserControl owner, Func<CoverFlowItems> how)
+    {
+        layouts = new CardLayouts(owner, zoom, zoomedIn, how);
+        layouts.Show(cardSource, ordered, groupStarts);
+        layouts.IsShown = zoom.Visibility == Visibility.Visible;
+        return layouts;
     }
 
     /// <summary>Gives <paramref name="button"/> the menu that filters the page. What it shows when nothing is left joins <paramref name="page"/>.</summary>
@@ -343,7 +359,11 @@ public sealed class LibraryHubController
     {
         if (list is null || list.ContainerFromItem(item) is not DependencyObject container) return;
         var artElement = FindAlbumArtElement(container);
-        if (artElement is null) return;
+        if (artElement is not null) PrepareAlbumArt(artElement);
+    }
+
+    internal static void PrepareAlbumArt(UIElement artElement)
+    {
         var anim = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView()
             .PrepareToAnimate(AlbumArtAnimationKey, artElement);
         anim.Configuration = new Microsoft.UI.Xaml.Media.Animation.GravityConnectedAnimationConfiguration();
@@ -377,13 +397,17 @@ public sealed class LibraryHubController
             anim?.Cancel();
             return false;
         }
-        var artElement = FindAlbumArtElement(container);
-        if (artElement is null)
-        {
-            anim.Cancel();
-            return false;
-        }
-        return anim.TryStart(artElement);
+        return TryStart(anim, FindAlbumArtElement(container));
+    }
+
+    internal static bool TryStartBackAlbumArt(UIElement? artElement) =>
+        TryStart(Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().GetAnimation(AlbumArtBackAnimationKey), artElement);
+
+    private static bool TryStart(Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation? anim, UIElement? artElement)
+    {
+        if (artElement is not null) return anim?.TryStart(artElement) == true;
+        anim?.Cancel();
+        return false;
     }
 
     internal static void CancelBackAlbumArt() =>
@@ -602,19 +626,35 @@ public sealed class LibraryHubController
         {
             var (groups, letters) = LibraryGroups.Build(entries, by, kind, groupsDescend);
             var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
-            zoomedIn.ItemsSource = source.View;
+            cardSource = source.View;
+            (ordered, groupStarts) = InGroups(groups);
             zoomedOut.ItemsSource = letters ?? groups;
         }
         else
         {
-            zoomedIn.ItemsSource = entries;
+            cardSource = entries;
+            (ordered, groupStarts) = (entries, []);
             zoomedOut.ItemsSource = null;
         }
 
+        if (layouts is null) zoomedIn.ItemsSource = cardSource;
         if (sortByText is not null) sortByText.Text = SortLabelFor(sortField);
         filter?.Sync();
         UpdateLayout();
         EntriesRefreshed?.Invoke(this, EventArgs.Empty);
+        // Only now, as the page has to say first how its cards look.
+        layouts?.Show(cardSource, ordered, groupStarts, isInPlace);
+    }
+
+    private static (IReadOnlyList<LibraryHubEntry> Entries, IReadOnlyList<(int First, string Name)> Starts) InGroups(IEnumerable<LibraryHubGroup> groups)
+    {
+        var (all, starts) = (new List<LibraryHubEntry>(), new List<(int First, string Name)>());
+        foreach (var group in groups.Where(group => group.Count > 0))
+        {
+            starts.Add((all.Count, group.Key));
+            all.AddRange(group);
+        }
+        return (all, starts);
     }
 
     // Header text uses the same name as the menu item for the page, falling back to a readable default.
@@ -666,7 +706,12 @@ public sealed class LibraryHubController
         if (!ReferenceEquals(viewModel.LibraryIndexer.Items, shownItems)) OnIndexChanged(sender, e);
     }
 
-    private void RefreshInPlace() => RestingList.KeepPlace(zoomedIn, Refresh);
+    private void RefreshInPlace()
+    {
+        isInPlace = true;
+        try { RestingList.KeepPlace(zoomedIn, Refresh); }
+        finally { isInPlace = false; }
+    }
 
     private void OnIndexingStarted(object? sender, EventArgs e) =>
         zoomedIn.DispatcherQueue.TryEnqueue(() => ShowIndexingState(true));
@@ -692,7 +737,8 @@ public sealed class LibraryHubController
         var empty = nothing && !isFilteredOut;
         if (noMatches is not null) noMatches.IsOpen = isFilteredOut;
         commandBar.Visibility = !isIndexing && !empty ? Visibility.Visible : Visibility.Collapsed;
-        zoom.Visibility = nothing ? Visibility.Collapsed : Visibility.Visible;
+        if (layouts is not null) layouts.IsShown = !nothing;
+        else zoom.Visibility = (!nothing).ToVisibility();
         if (header is not null) header.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         if (emptyView is not null) emptyView.IsOpen = empty;
         if (isEmpty != empty)

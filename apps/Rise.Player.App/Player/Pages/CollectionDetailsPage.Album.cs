@@ -101,7 +101,7 @@ public sealed partial class CollectionDetailsPage
 
         var cover = await AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
         if (!IsLoaded || !ReferenceEquals(Album, album) || cover is null || (AlbumArtImage.Source as BitmapImage)?.UriSource == cover) return;
-        AlbumArtFrame.Visibility = Visibility.Visible;
+        AlbumArtFrame.Visibility = (!isUnderCovers).ToVisibility();
         ShowCoverImage(cover);
         ShowHeroImage(cover);
         // Motion art stays on top of the new cover.
@@ -186,12 +186,12 @@ public sealed partial class CollectionDetailsPage
         var album = ShownAlbum;
         // Optical discs already carry their cover from the lookup, so they skip the Apple animated art request.
         var appleMusicUrl = AppleMusicUrl(album);
-        var mediaTask = isDisc
+        var mediaTask = isDisc || isUnderCovers
             ? Task.FromResult<ArtistHeroMedia?>(null)
             : ArtistCardArtwork.LoadAlbumHeroMediaAsync(album.Title, album.Artist, settings, appleMusicUrl, cancellationToken: ct);
         var coverTask = AlbumCardArtwork.LoadAsync(album, settings.CacheAlbumArt);
         // Spotify's Canvas, for any album Spotify also has, is the hero's video when there is one.
-        var canvasTask = isDisc || !settings.InternetArtistArt || !settings.AnimatedArt
+        var canvasTask = isDisc || isUnderCovers || !settings.InternetArtistArt || !settings.AnimatedArt
             ? Task.FromResult<Uri?>(null)
             : FindCanvasSafeAsync(album, ct);
 

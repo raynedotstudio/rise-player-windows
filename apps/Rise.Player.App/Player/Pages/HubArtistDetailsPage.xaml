@@ -75,7 +75,7 @@
         <ScrollViewer x:Name="PageScroll" ViewChanged="OnPageScrollChanged">
             <StackPanel x:Name="Sections" Spacing="16">
                 <Grid x:Name="Hero" MinHeight="240">
-                    <StackPanel VerticalAlignment="Bottom" Margin="56,56,56,0" Spacing="12">
+                    <StackPanel x:Name="HeroInfoPanel" VerticalAlignment="Bottom" Margin="56,56,56,0" Spacing="12">
                     <Image x:Name="ArtistLogo" MaxHeight="84" MaxWidth="480" HorizontalAlignment="Left" Stretch="Uniform" Visibility="Collapsed" />
                     <Viewbox x:Name="ArtistNameView" HorizontalAlignment="Left" StretchDirection="DownOnly">
                         <TextBlock x:Name="ArtistName" Style="{ThemeResource DisplayTextBlockStyle}" TextWrapping="NoWrap" Foreground="{StaticResource TextBrush}" />

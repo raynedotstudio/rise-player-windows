@@ -78,7 +78,7 @@ public sealed partial class PlaylistGroup(string key, IEnumerable<PlaylistCard> 
     public string Key { get; } = key;
 }
 
-public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHubPage
+public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHubPage, IHubScrolls
 {
     private readonly IContentHubHost viewModel;
     private IReadOnlyList<PlaylistCard> savedCards = [];
@@ -93,12 +93,21 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
     private RadioMenuFlyoutItem? groupDescendingItem;
     private readonly Dictionary<LibraryGrouping, RadioMenuFlyoutItem> groupItems = new();
     private readonly ContentUnavailableView noMatches;
+    private readonly CardLayouts layouts;
+
+    /// <summary>Makes the page of a playlist, to be shown below Cover Flow.</summary>
+    internal Func<PlaylistCard, UserControl?>? PageOf { get; set; }
+
     private bool isEmpty = true;
     private RadioMenuFlyoutItem? ascendingSortItem;
     private RadioMenuFlyoutItem? descendingSortItem;
 
     public bool IsLibraryEmpty => isEmpty;
     public event EventHandler? EmptyStateChanged;
+
+    // For whatever follows the page's scrolling, which another view does elsewhere or not at all.
+    public event EventHandler? ScrollerChanged;
+    bool IHubScrolls.IsCoverFlow => layouts.IsFlow;
 
     public HubPlaylistsPage(IContentHubHost viewModel)
     {
@@ -115,6 +124,18 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         noMatches = LibraryFilterMenu.AddNoMatchesView((Grid)Content, 2, ClearFilter);
         SortByText.Text = Strings.Get(sortDescending ? "Hub_Sort_Descending" : "Hub_Sort_Ascending");
         HubViews.RestoreLayout(CardStyleSwitch, "Playlists");
+        layouts = new CardLayouts(this, PlaylistGrid, PlaylistGrid, () => new CoverFlowItems(
+            (DataTemplate)Application.Current.Resources["CoverFlowPlaylistTemplate"], (DataTemplate)Application.Current.Resources["CoverFlowPlaylistCaptionTemplate"], 1,
+            _ => Task.CompletedTask,
+            item => Open((PlaylistCard)item),
+            item => Play((PlaylistCard)item),
+            (item, anchor, point) => ShowMenu((PlaylistCard)item, anchor, point),
+            item => PageOf?.Invoke((PlaylistCard)item)));
+        var viewMenu = new PageMenu();
+        ViewButton.Flyout = viewMenu;
+        layouts.AddPageOption(viewMenu, "Playlists");
+        layouts.Changed += (_, _) => ScrollerChanged?.Invoke(this, EventArgs.Empty);
+        UseLayout(HubViews.LayoutOf("Playlists"));
         viewModel.SavedPlaylistsChanged += OnSavedPlaylistsChanged;
         Loaded += (_, _) =>
         {
@@ -193,19 +214,23 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         var shown = all.ToArray();
         var favourites = Enumerable.Range(0, shown.Length).Where(at => shown[at].IsFavourites).ToArray();
         var cards = LibraryPages.ByName(shown.Select(card => card.Name), sortDescending, favourites).Select(at => shown[at]).ToArray();
-        PlaylistGrid.ItemsSource = Grouping switch
+        var groups = Grouping switch
         {
-            LibraryGrouping.Title => Grouped(cards, LibraryPages.GroupByTitle([.. cards.Select(card => card.Name)], groupsDescend).Groups, key => key.GetString()!),
-            LibraryGrouping.Source => Grouped(cards, LibraryPages.Group([.. cards.Select(card => (long)card.Source)], CoreCall.NameOf(Grouping), LibraryHubKind.Songs, groupsDescend),
+            LibraryGrouping.Title => InGroups(cards, LibraryPages.GroupByTitle([.. cards.Select(card => card.Name)], groupsDescend).Groups, key => key.GetString()!),
+            LibraryGrouping.Source => InGroups(cards, LibraryPages.Group([.. cards.Select(card => (long)card.Source)], CoreCall.NameOf(Grouping), LibraryHubKind.Songs, groupsDescend),
                 key => LibraryGroups.SourceKey((LibraryItemSource)key.GetInt32())),
-            _ => cards,
+            _ => null,
         };
+        var starts = new List<(int First, string Name)>();
+        foreach (var group in groups ?? []) starts.Add((starts.Count == 0 ? 0 : starts[^1].First + groups![starts.Count - 1].Count, group.Key));
+        layouts.Show(groups is null ? cards : new CollectionViewSource { IsSourceGrouped = true, Source = groups }.View,
+            groups is null ? cards : groups.SelectMany(group => group).ToArray(), starts, keepPlace: true);
         var isFilteredOut = cards.Length == 0 && savedCards.Count + streamedCards.Count > 0;
         noMatches.IsOpen = isFilteredOut;
         if (cards.Length == 0 && awaitingStreamed) return;
         var empty = cards.Length == 0 && !isFilteredOut;
         CommandBar.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        PlaylistGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        layouts.IsShown = cards.Length > 0;
         EmptyView.IsOpen = empty;
         if (isEmpty != empty)
         {
@@ -214,11 +239,8 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
         }
     }
 
-    private static object Grouped(PlaylistCard[] cards, RowGroup[] groups, Func<JsonElement, string> name) => new CollectionViewSource
-    {
-        IsSourceGrouped = true,
-        Source = groups.Select(group => new PlaylistGroup(name(group.Key), group.Rows.Select(row => cards[row]))).ToList(),
-    }.View;
+    private static List<PlaylistGroup> InGroups(PlaylistCard[] cards, RowGroup[] groups, Func<JsonElement, string> name) =>
+        groups.Select(group => new PlaylistGroup(name(group.Key), group.Rows.Select(row => cards[row]))).Where(group => group.Count > 0).ToList();
 
     // The library pages' own source filter. It can only leave out playlists while a service has some.
     private LibrarySourceFilter Source => streamedCards.Count == 0 ? LibrarySourceFilter.All : LibrarySourceFilterStore.Effective;
@@ -240,12 +262,18 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
     private void OnNewPlaylistClick(object sender, RoutedEventArgs e) =>
         viewModel.Run(() => NewPlaylistDialog.CreateAsync(XamlRoot, viewModel));
 
-    // The segmented control raises SelectionChanged while it loads, so ignore calls before the grid exists.
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (PlaylistGrid is null) return;
-        PlaylistGrid.ItemTemplate = (DataTemplate)Application.Current.Resources[CardStyleSwitch.SelectedIndex == 1 ? "SharedHorizontalPlaylistCardTemplate" : "SharedPlaylistCardTemplate"];
-        HubViews.KeepLayout(CardStyleSwitch, "Playlists");
+        if (HubViews.KeepLayout(CardStyleSwitch, "Playlists") is { } layout) UseLayout(layout);
+    }
+
+    private void UseLayout(CardLayout layout)
+    {
+        if (layout != CardLayout.CoverFlow)
+            PlaylistGrid.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalPlaylistCardTemplate" : "SharedPlaylistCardTemplate"];
+        layouts.Use(layout);
+        // All there is to choose is about Cover Flow.
+        ViewButton.Visibility = layouts.IsFlow.ToVisibility();
     }
 
     private MenuFlyout BuildSortMenu()
@@ -309,19 +337,34 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
 
     private void OnPlaylistClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not PlaylistCard card) return;
+        if (e.ClickedItem is PlaylistCard card) Open(card);
+    }
+
+    private void Open(PlaylistCard card)
+    {
         if (card.Playlist is { } saved) PlaylistOpened?.Invoke(this, saved);
         else if (card.Streamed is { } streamed) StreamingPlaylistOpened?.Invoke(this, streamed);
     }
 
-    // Remove only forgets the reference. The playlist file stays on disk.
     private void OnPlaylistRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (FindCard(e.OriginalSource) is not { } card) return;
+        if (card.Entry is not null) e.Handled = true;
+        ShowMenu(card, PlaylistGrid, e.GetPosition(PlaylistGrid));
+    }
+
+    private void Play(PlaylistCard card)
+    {
+        if (card.Playlist is { } saved) viewModel.Run(() => PlayAsync(saved));
+        else card.Entry?.PlayCommand?.Execute(null);
+    }
+
+    // Remove only forgets the reference. The playlist file stays on disk.
+    private void ShowMenu(PlaylistCard card, UIElement anchor, Windows.Foundation.Point position)
+    {
         if (card.Entry is { Paths.Count: > 0 } streamed && StreamingCardFactory.MenuTargetFor(streamed) is { } target)
         {
-            e.Handled = true;
-            LibraryContextMenu.ShowEntry(streamed, PlaylistGrid, e.GetPosition(PlaylistGrid), target.Kind, viewModel, target.Limit, showAlbum: null, showArtist: null);
+            LibraryContextMenu.ShowEntry(streamed, anchor, position, target.Kind, viewModel, target.Limit, showAlbum: null, showArtist: null);
             return;
         }
         if (card.Playlist is not { } playlist) return;
@@ -341,7 +384,7 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
             flyout.Items.Add(new MenuFlyoutSeparator());
             flyout.Items.Add(Item(Strings.Get("Menu_RemovePlaylist.Text"), Icons.Delete, () => viewModel.RemoveSavedPlaylist(playlist)));
         }
-        flyout.ShowAt(PlaylistGrid, new FlyoutShowOptions { Position = e.GetPosition(PlaylistGrid) });
+        flyout.ShowAt(anchor, new FlyoutShowOptions { Position = position });
     }
 
     private async Task ChangeCoverAsync(SavedPlaylist playlist)

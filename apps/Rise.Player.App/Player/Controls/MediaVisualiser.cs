@@ -16,8 +16,8 @@ using Windows.UI;
 namespace Rise.App.Player.Controls;
 
 /// <summary>
-/// The visualisers that are not drawn: photos of the artist, which drift slowly and fade into each other, or the looping
-/// video Spotify has for the song. An artist without photos gets the song's blurred cover.
+/// The visualisers that are not drawn: photos of the artists, which drift slowly and fade into each other, or the looping
+/// video Spotify has for the song. Artists without photos get the song's blurred cover.
 /// </summary>
 public sealed partial class MediaVisualiser : Grid
 {
@@ -123,13 +123,16 @@ public sealed partial class MediaVisualiser : Grid
             PlayCanvas(video);
             return;
         }
-        // The photos go on from one song of the artist to the next.
-        if (song.Artist.Equals(shownFor)) return;
-        shownFor = song.Artist;
+        // Without the library, a credit is left as it is.
+        var artists = string.IsNullOrWhiteSpace(song.Artist) ? [] : player.HubCatalog?.ArtistsOf(song.Title, song.Artist) ?? [song.Artist];
+        // The photos go on from one song to the next by the same artists.
+        var names = string.Join('\n', artists);
+        if (names.Equals(shownFor)) return;
+        shownFor = names;
         var asked = ++request;
         try
         {
-            var found = await ArtistPictures.AllAsync(song.Artist);
+            var found = await ArtistPictures.AllAsync(artists);
             if (asked != request) return;
             StopCanvas();
             ShowPhotos(found);

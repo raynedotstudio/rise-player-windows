@@ -38,8 +38,8 @@ public static class LibraryContextMenu
 
     // For an entry the caller already holds (a streaming card or song row). limit narrows what its media allows,
     // for items that can only be played and shared, such as an artist or a radio station.
-    internal static void ShowEntry(LibraryHubEntry entry, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, MediaActions limit, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist) =>
-        Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent: null, limit)
+    internal static void ShowEntry(LibraryHubEntry entry, UIElement anchor, Point position, LibraryHubKind kind, IContentHubHost viewModel, MediaActions limit, Action<LibraryHubEntry>? showAlbum, Action<LibraryHubEntry>? showArtist, Action? removeFromRecent = null) =>
+        Build(entry, kind, viewModel, showAlbum, showArtist, anchor.XamlRoot, removeFromRecent, limit)
             .ShowAt(anchor, new FlyoutShowOptions { Position = position });
 
     // For the streaming service's card or song row under the pointer, on any page that shows them. What its menu

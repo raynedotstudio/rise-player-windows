@@ -38,6 +38,9 @@ public sealed class LibraryCardState : INotifyPropertyChanged
     // For x:Load, so a card does not build the lines the View menu has turned off. A rating alone is dozens of controls.
     public static bool IsShown(Visibility visibility) => visibility == Visibility.Visible;
 
+    // A picture that is see-through, as covers at the edge of a page can be, would show what stands in for it.
+    public static Visibility IsMissing(ImageSource? picture) => (picture is null).ToVisibility();
+
     // An icon keeps what it was drawn from for as long as it has a glyph, seen or not.
     public static string GlyphIn(Visibility visibility, string glyph) => visibility == Visibility.Visible ? glyph : "";
 

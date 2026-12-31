@@ -24,7 +24,7 @@ public sealed partial class SettingsResetPart : UserControl
         AutomationProperties.SetName(PageButton, (string)PageCard.Header);
         PageCard.Visibility = SettingsArea.IsOn(page).ToVisibility();
         // One place for everything is enough on the pages, and About is where it is often looked for.
-        AllCard.Visibility = (page is SettingsPage.General or SettingsPage.About).ToVisibility();
+        AllCard.Visibility = (page is SettingsPage.All or SettingsPage.General or SettingsPage.About).ToVisibility();
     }
 
     private void OnPageClick(object sender, RoutedEventArgs e) => _ = ErrorDialog.Guard(XamlRoot, async () =>

@@ -39,13 +39,13 @@ internal sealed record SettingsGroupPlace(SettingsGroup Group, SettingsPage Page
     internal static readonly SettingsGroupPlace[] All =
     [
         new(SettingsGroup.Notifications, SettingsPage.General, "\uEA8F"),
-        new(SettingsGroup.Colours, SettingsPage.Appearance, "\uE8B9"),
-        new(SettingsGroup.LibraryLook, SettingsPage.Library, "\uE8FD"),
-        new(SettingsGroup.NowPlaying, SettingsPage.Player, "\uEC4F"),
-        new(SettingsGroup.Visualiser, SettingsPage.Player, "\uEDA8"),
-        new(SettingsGroup.PopOut, SettingsPage.Player, "\uEE49"),
-        new(SettingsGroup.Lyrics, SettingsPage.Player, "\uF12E"),
-        new(SettingsGroup.Behaviour, SettingsPage.Player, "\uE962"),
+        new(SettingsGroup.Colours, SettingsPage.Personalise, "\uE8B9"),
+        new(SettingsGroup.LibraryLook, SettingsPage.Personalise, "\uE8FD"),
+        new(SettingsGroup.NowPlaying, SettingsPage.Personalise, "\uEC4F"),
+        new(SettingsGroup.Visualiser, SettingsPage.Personalise, "\uEDA8"),
+        new(SettingsGroup.PopOut, SettingsPage.Personalise, "\uEE49"),
+        new(SettingsGroup.Lyrics, SettingsPage.Personalise, "\uF12E"),
+        new(SettingsGroup.Behaviour, SettingsPage.Playback, "\uE962"),
         new(SettingsGroup.OnlineInfo, SettingsPage.Library, "\uE77B"),
         new(SettingsGroup.Storage, SettingsPage.Library, "\uEDA2"),
     ];

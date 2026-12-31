@@ -22,7 +22,7 @@ internal enum ButtonsBesideTitle
 
 /// <summary>
 /// Moves the buttons at the top of a hub page up beside the title, when the user wants them there and the two fit.
-/// Otherwise they stay below it, where the page has them.
+/// Otherwise they stay below it, where the page has them. Those of Cover Flow are always beside it when they fit.
 /// </summary>
 internal sealed class TitleRow
 {
@@ -53,6 +53,7 @@ internal sealed class TitleRow
     private Control? scroller;
     private ButtonsBesideTitle when;
     private bool isScrolled;
+    private bool wasCoverFlow;
     private long visibilityToken;
     private bool isMoveAsked;
 
@@ -103,11 +104,16 @@ internal sealed class TitleRow
                 if (buttons is CommandRow row) row.WidthsChanged += OnWidthsChanged;
                 next.Loaded += OnLoaded;
                 if (next is IHubScrolls scrolls) scrolls.ScrollerChanged += OnScrollerChanged;
+                wasCoverFlow = IsCoverFlow;
+                // Where they were when the page was left, so that it does not jump as it comes back.
+                isScrolled = buttons.Margin.Left > 0;
                 FindScroller();
             }
         }
         Place();
     }
+
+    private bool IsCoverFlow => shown is IHubScrolls { IsCoverFlow: true };
 
     private void Leave()
     {
@@ -146,13 +152,21 @@ internal sealed class TitleRow
 
     private void OnLoaded(object sender, RoutedEventArgs e) => FindScroller();
 
-    private void OnScrollerChanged(object? sender, EventArgs e) => FindScroller();
+    private void OnScrollerChanged(object? sender, EventArgs e)
+    {
+        var isCoverFlow = IsCoverFlow;
+        var isOther = isCoverFlow != wasCoverFlow;
+        wasCoverFlow = isCoverFlow;
+        if (isCoverFlow && isOther) Place(isMoving: true);
+        // The cards may be scrolled to what was in the middle, and then the buttons stay where they are.
+        FindScroller(isMoving: isOther);
+    }
 
     // This is raised while the buttons are measured, when nothing can be moved.
     private void OnWidthsChanged() => header.DispatcherQueue.TryEnqueue(() => Place());
 
     // The lists have their scrollers only once they have been laid out.
-    private void FindScroller() => header.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+    private void FindScroller(bool isMoving = false) => header.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
         if (shown is not { IsLoaded: true }) return;
         var found = ScrollEdge.ScrollerOf(shown);
@@ -164,9 +178,9 @@ internal sealed class TitleRow
             else if (scroller is ScrollView view) view.ViewChanged += OnViewChanged;
         }
         // A page that is gone back to may still be scrolled down. Its buttons are where they were then.
-        if (IsScrolledNow == isScrolled) return;
-        isScrolled = !isScrolled;
-        Place();
+        var wasScrolled = isScrolled;
+        isScrolled = IsScrolledNow;
+        if (isMoving || isScrolled != wasScrolled) Place(isMoving);
     });
 
     private void OnViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => Update();
@@ -208,7 +222,7 @@ internal sealed class TitleRow
     {
         if (buttons is null || page is null || page.ActualWidth <= 0) return;
         var start = header.ActualWidth + Gap;
-        var isWanted = when == ButtonsBesideTitle.Always || when == ButtonsBesideTitle.Automatic && isScrolled;
+        var isWanted = IsCoverFlow || when == ButtonsBesideTitle.Always || when == ButtonsBesideTitle.Automatic && isScrolled;
         // Without them, as while the library is being read, the rest of the page would end up behind the title.
         var isShown = buttons.Visibility == Visibility.Visible && buttons.ActualHeight > 0;
         var isBeside = isWanted && isShown && header.ActualWidth > 0 &&

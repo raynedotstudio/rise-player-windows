@@ -665,6 +665,18 @@ impl HubCatalog {
         most_named(credits.iter().flat_map(|credit| self.names.split(credit)))
     }
 
+    /// Every artist of a song, in order: those in its credit, and then the guests only its title names.
+    pub fn artists_of<'a>(&self, title: &'a str, credit: &'a str) -> Vec<&'a str> {
+        let mut artists = self.names.split(credit);
+        let titled = guests_in_title(title).map(|guests| self.names.split(guests));
+        for name in titled.unwrap_or_default() {
+            if !artists.iter().any(|n| fold_case(n) == fold_case(name)) {
+                artists.push(name);
+            }
+        }
+        artists
+    }
+
     /// The artists who appear on an album by `album_artist` without it being theirs, in the order of
     /// [`Self::artists_in`]. A song names its guests in its credit, its title, or both.
     pub fn featured_on(
@@ -677,13 +689,7 @@ impl HubCatalog {
         own.extend(self.names.split(album_artist).into_iter().map(fold_case));
         let songs = titles.iter().zip(credits);
         most_named(songs.flat_map(|(title, credit)| {
-            let mut guests = self.names.split(credit);
-            let titled = guests_in_title(title).map(|guests| self.names.split(guests));
-            for name in titled.unwrap_or_default() {
-                if !guests.iter().any(|n| fold_case(n) == fold_case(name)) {
-                    guests.push(name);
-                }
-            }
+            let mut guests = self.artists_of(title, credit);
             guests.retain(|name| !own.contains(&fold_case(name)));
             guests
         }))
@@ -1370,6 +1376,37 @@ mod tests {
         assert!(catalog
             .featured_on("Kit & Dua", &["One".into()], &["Dua".into()])
             .is_empty());
+    }
+
+    #[test]
+    fn a_song_is_by_its_artists_and_its_guests() {
+        let catalog = HubCatalog::new(library(), &[]);
+        for (title, credit, expected) in [
+            (
+                "California Gurls",
+                "Katy Perry feat. Snoop Dogg",
+                vec!["Katy Perry", "Snoop Dogg"],
+            ),
+            (
+                "California Gurls (feat. Snoop Dogg)",
+                "Katy Perry",
+                vec!["Katy Perry", "Snoop Dogg"],
+            ),
+            // Named in both, a guest counts once.
+            (
+                "California Gurls (feat. Snoop Dogg)",
+                "Katy Perry & snoop dogg",
+                vec!["Katy Perry", "snoop dogg"],
+            ),
+            (
+                "September",
+                "Earth, Wind & Fire",
+                vec!["Earth, Wind & Fire"],
+            ),
+            ("Untitled", "", vec![]),
+        ] {
+            assert_eq!(catalog.artists_of(title, credit), expected, "{title}");
+        }
     }
 
     #[test]

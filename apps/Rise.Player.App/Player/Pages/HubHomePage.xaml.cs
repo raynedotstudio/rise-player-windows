@@ -17,7 +17,7 @@ using Rise.App.Player.ViewModels;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubHomePage : UserControl
+public sealed partial class HubHomePage : UserControl, IHubScrolls
 {
     private enum RecentSort
     {
@@ -26,7 +26,12 @@ public sealed partial class HubHomePage : UserControl
         Artist,
     }
 
+    // For whatever follows the page's scrolling, which another view does elsewhere or not at all.
+    public event EventHandler? ScrollerChanged;
+    bool IHubScrolls.IsCoverFlow => layouts.IsFlow;
+
     private readonly IContentHubHost viewModel;
+    private readonly CardLayouts layouts;
     private readonly IPlayerSettings settings;
     private readonly List<LibraryHubEntry> cards = new();
     private readonly HashSet<LibraryHubEntry> videoCards = new();
@@ -48,11 +53,27 @@ public sealed partial class HubHomePage : UserControl
         this.viewModel = viewModel;
         this.settings = settings;
         InitializeComponent();
-        RecentList.ItemsSource = shownCards;
         OpenSplitButton.Flyout = BuildOpenMenu();
         SortButton.Flyout = BuildSortMenu();
         ViewButton.Flyout = BuildViewMenu();
         HubViews.RestoreLayout(CardStyleSwitch, "Home");
+        layouts = new CardLayouts(this, RecentList, RecentList, () => new CoverFlowItems(
+            (DataTemplate)Application.Current.Resources["CoverFlowMusicTemplate"], (DataTemplate)Application.Current.Resources["CoverFlowMusicCaptionTemplate"], 1,
+            item => LoadCoverAsync((LibraryHubEntry)item),
+            item => ((LibraryHubEntry)item).OpenCommand?.Execute(null),
+            item => ((LibraryHubEntry)item).PlayCommand?.Execute(null),
+            (item, anchor, point) =>
+            {
+                var entry = (LibraryHubEntry)item;
+                LibraryContextMenu.ShowEntry(entry, anchor, point, KindOf(entry), viewModel, MediaActions.All,
+                    album => ShowAlbumRequested?.Invoke(this, album), artist => ShowArtistRequested?.Invoke(this, artist), RemoveRecent(entry));
+            }))
+        {
+            Size = cardSize,
+        };
+        layouts.Changed += (_, _) => ScrollerChanged?.Invoke(this, EventArgs.Empty);
+        layouts.Show(shownCards, [], []);
+        UseLayout(HubViews.LayoutOf("Home"));
         // The page is kept and shown again, so it listens each time it comes back.
         Loaded += (_, _) =>
         {
@@ -121,7 +142,10 @@ public sealed partial class HubHomePage : UserControl
             RecentSort.Artist => LibraryPages.ByName(cards, card => card.Artist),
             _ => cards,
         };
-        Show(ordered.ToArray());
+        var wanted = ordered.ToArray();
+        Show(wanted);
+        layouts.Show(shownCards, wanted, [], keepPlace: true);
+        layouts.IsShown = wanted.Length > 0;
         SortByText.Text = SortLabel(sortField);
     }
 
@@ -235,7 +259,7 @@ public sealed partial class HubHomePage : UserControl
         var flyout = new PageMenu();
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Home.Art", showArt = value), ApplyAllCards, () => showTitle));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Home.Title", showTitle = value), ApplyAllCards, () => showArt));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Home.Size", cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Home.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
         return flyout;
     }
 
@@ -246,10 +270,14 @@ public sealed partial class HubHomePage : UserControl
 
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (RecentList is null) return;
-        var horizontal = CardStyleSwitch.SelectedIndex == 1;
-        RecentList.ItemTemplate = (DataTemplate)Application.Current.Resources[horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
-        HubViews.KeepLayout(CardStyleSwitch, "Home");
+        if (HubViews.KeepLayout(CardStyleSwitch, "Home") is { } layout) UseLayout(layout);
+    }
+
+    private void UseLayout(CardLayout layout)
+    {
+        if (layout != CardLayout.CoverFlow)
+            RecentList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
+        layouts.Use(layout);
     }
 
     private void OnOpenClick(SplitButton sender, SplitButtonClickEventArgs args) => viewModel.OpenFilesCommand.Execute(null);
@@ -268,12 +296,14 @@ public sealed partial class HubHomePage : UserControl
     private void OnRecentRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (e.OriginalSource is not FrameworkElement { DataContext: LibraryHubEntry entry }) return;
-        var kind = videoCards.Contains(entry) ? LibraryHubKind.Videos : LibraryHubKind.Songs;
-        var recentItem = viewModel.RecentlyPlayed.FirstOrDefault(item => item.Path == entry.Paths[0]);
-        Action? removeRecent = recentItem is null ? null : () => viewModel.RemoveRecentlyPlayed(recentItem);
-        LibraryContextMenu.Show(e, RecentList, kind, viewModel,
+        LibraryContextMenu.Show(e, RecentList, KindOf(entry), viewModel,
             showAlbum: item => ShowAlbumRequested?.Invoke(this, item),
             showArtist: item => ShowArtistRequested?.Invoke(this, item),
-            removeRecent);
+            RemoveRecent(entry));
     }
+
+    private LibraryHubKind KindOf(LibraryHubEntry entry) => videoCards.Contains(entry) ? LibraryHubKind.Videos : LibraryHubKind.Songs;
+
+    private Action? RemoveRecent(LibraryHubEntry entry) =>
+        viewModel.RecentlyPlayed.FirstOrDefault(item => item.Path == entry.Paths[0]) is { } recent ? () => viewModel.RemoveRecentlyPlayed(recent) : null;
 }

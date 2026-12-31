@@ -1214,6 +1214,7 @@ public sealed partial class ContentHubView : UserControl
     {
         var page = new HubArtistsPage(viewModel, hubSettings);
         page.ArtistOpened += (_, entry) => OpenArtistPage(entry.Title);
+        page.PageOf = entry => CreateArtistPage(entry.Title, isUnderCovers: true);
         page.ArtistInfoRequested += (_, name) => OpenArtistPage(name, scrollToInfo: true);
         return page;
     }
@@ -1238,16 +1239,24 @@ public sealed partial class ContentHubView : UserControl
     // serviceArtist is the artist on the streaming service the request came from, when it came from one.
     private void OpenArtistPage(string artistName, bool scrollToInfo = false, StreamingArtistRef? serviceArtist = null)
     {
-        var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items, serviceArtist);
+        var details = CreateArtistPage(artistName, serviceArtist);
+        if (scrollToInfo) details.ShowArtistInfoOnLoad();
+        ShowHubContent(details, pushCurrent: true);
+    }
+
+    // Below Cover Flow the page is only part of one, so the window does not take its colour.
+    private HubArtistDetailsPage CreateArtistPage(string artistName, StreamingArtistRef? serviceArtist = null, bool isUnderCovers = false)
+    {
+        var details = new HubArtistDetailsPage(viewModel, hubSettings, artistName, viewModel.LibraryIndexer.Items, serviceArtist, isUnderCovers);
         details.ConcertOpened += (_, concert) => OpenConcertPage(concert);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
         details.PlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
         details.ShowAlbumRequested += OnShowAlbumRequested;
+        if (isUnderCovers) return details;
         details.TintRequested += (_, color) => SetArtistTint(color, details.IsTinted);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
-        if (scrollToInfo) details.ShowArtistInfoOnLoad();
-        ShowHubContent(details, pushCurrent: true);
+        return details;
     }
 
     private void OpenConcertPage(StreamingHomeItem concert)
@@ -1295,6 +1304,10 @@ public sealed partial class ContentHubView : UserControl
         var page = new HubPlaylistsPage(viewModel);
         page.PlaylistOpened += (_, playlist) => OpenPlaylistPage(playlist);
         page.StreamingPlaylistOpened += (_, playlist) => OpenStreamingPlaylistPage(playlist);
+        page.PageOf = card =>
+            card.Playlist is { } saved ? WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, saved), isUnderCovers: true)
+            : card.Streamed is { } streamed ? WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, streamed), isUnderCovers: true)
+            : null;
         return page;
     }
 
@@ -1307,12 +1320,17 @@ public sealed partial class ContentHubView : UserControl
 
     // Every album, playlist and disc page is wired here, so each one's links open and each tints the window from
     // its covers.
-    private CollectionDetailsPage WireCollectionPage(CollectionDetailsPage details)
+    private CollectionDetailsPage WireCollectionPage(CollectionDetailsPage details, bool isUnderCovers = false)
     {
         details.AlbumOpened += (_, album) => OpenAlbumPage(album);
         details.ArtistOpened += (_, name) => OpenArtistPage(name);
         details.ShowAlbumRequested += OnShowAlbumRequested;
         details.ShowArtistRequested += OnShowArtistRequested;
+        if (isUnderCovers)
+        {
+            details.ShowUnderCovers();
+            return details;
+        }
         details.TintRequested += (_, color) => SetArtistTint(color, details.IsTinted);
         details.AppThemeRequested += (_, theme) => OnAdaptiveAppThemeRequested(theme);
         return details;
@@ -1321,6 +1339,7 @@ public sealed partial class ContentHubView : UserControl
     private HubAlbumsPage CreateAlbumsPage()
     {
         var page = new HubAlbumsPage(viewModel, hubSettings);
+        page.PageOf = album => WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album), isUnderCovers: true);
         page.AlbumOpened += (_, album) => OpenAlbumPage(album);
         page.ShowArtistRequested += OnShowArtistRequested;
         return page;

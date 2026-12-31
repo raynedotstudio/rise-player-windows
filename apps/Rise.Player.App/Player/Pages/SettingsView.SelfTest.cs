@@ -31,7 +31,7 @@ public sealed partial class SettingsView
         var p = AppearancePage;
         var np = (SettingsVisualiserGroup)PartOf(SettingsGroup.Visualiser);
         var pb = SoundPage;
-        ShowPage(SettingsPage.Appearance);
+        ShowPage(SettingsPage.Personalise);
         try
         {
             ComboBoxTagHelper.SelectByTag(p.ThemeCombo, "Light");
@@ -79,8 +79,7 @@ public sealed partial class SettingsView
                 lib.AmmShowConvertToggle.IsOn = origAmm.ShowConvert;
             }
 
-            await ResetAsync(SettingsArea.Of(SettingsPage.Appearance));
-            await ResetAsync(SettingsArea.Of(SettingsPage.Player));
+            await ResetAsync(SettingsArea.Of(SettingsPage.Personalise));
             await Task.Delay(450);
             Check("ResetSettings",
                 preferences.Theme == ElementTheme.Default &&

@@ -981,6 +981,24 @@
   <data name="Hub_CardStyle_Horizontal.ToolTipService.ToolTip" xml:space="preserve">
     <value>Mosaicos horizontales</value>
   </data>
+  <data name="Hub_CardStyle_CoverFlow.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Cover Flow</value>
+  </data>
+  <data name="Hub_CardStyle_Vertical.AutomationProperties.Name" xml:space="preserve">
+    <value>Mosaicos verticales</value>
+  </data>
+  <data name="Hub_CardStyle_Horizontal.AutomationProperties.Name" xml:space="preserve">
+    <value>Mosaicos horizontales</value>
+  </data>
+  <data name="Hub_CardStyle_CoverFlow.AutomationProperties.Name" xml:space="preserve">
+    <value>Cover Flow</value>
+  </data>
+  <data name="Hub_Toggle_FlowPage" xml:space="preserve">
+    <value>Página debajo de las portadas</value>
+  </data>
+  <data name="CoverFlow_Place" xml:space="preserve">
+    <value>{0}, {1} de {2}</value>
+  </data>
   <data name="Menu_Play.Text" xml:space="preserve">
     <value>Reproducir</value>
   </data>
@@ -2210,7 +2228,7 @@ Canción de {1}</value>
     <value>Apple Music, Spotify, YouTube y otros enlaces</value>
   </data>
   <data name="Vm_Streaming_Disabled.Text" xml:space="preserve">
-    <value>Streaming is turned off. Turn it on in Settings, Library.</value>
+    <value>La reproducción desde Internet está desactivada. Actívala en Configuración, Reproducción.</value>
   </data>
   <data name="Cd_UnknownArtist.Text" xml:space="preserve">
     <value>Artista desconocido</value>
@@ -3454,7 +3472,7 @@ Canción de {1}</value>
     <value>Botones junto al título de la página</value>
   </data>
   <data name="Settings_ButtonsBesideTitle.Description" xml:space="preserve">
-    <value>Automático mueve Reproducción aleatoria, Reproducir todo, Ordenar y los demás junto al título al desplazarse hacia abajo.</value>
+    <value>Automático mueve Reproducción aleatoria, Reproducir todo, Ordenar y los demás junto al título al desplazarse hacia abajo. En Cover Flow siempre están ahí.</value>
   </data>
   <data name="Settings_ButtonsBesideTitle_Automatic.Content" xml:space="preserve">
     <value>Automático</value>
@@ -4019,8 +4037,14 @@ Canción de {1}</value>
   <data name="Subtitles_Preview.Text" xml:space="preserve">
     <value>Vista previa</value>
   </data>
-  <data name="Settings_Segment_Appearance.Content" xml:space="preserve">
-    <value>Apariencia</value>
+  <data name="Settings_Segment_All.Content" xml:space="preserve">
+    <value>Toda la configuración</value>
+  </data>
+  <data name="Settings_Segment_Playback.Content" xml:space="preserve">
+    <value>Reproducción</value>
+  </data>
+  <data name="Settings_Segment_Personalise.Content" xml:space="preserve">
+    <value>Personalización</value>
   </data>
   <data name="Settings_Segment_Extensions.Content" xml:space="preserve">
     <value>Extensiones</value>
@@ -4032,7 +4056,7 @@ Canción de {1}</value>
     <value>Tema</value>
   </data>
   <data name="Settings_SectionWhilePlaying.Text" xml:space="preserve">
-    <value>En pantalla</value>
+    <value>Reproductor</value>
   </data>
   <data name="Settings_SectionQueue.Text" xml:space="preserve">
     <value>Cola</value>
@@ -4173,7 +4197,10 @@ Canción de {1}</value>
     <value>Velocidad y pausa</value>
   </data>
   <data name="Settings_Part_Picture.Text" xml:space="preserve">
-    <value>Imagen</value>
+    <value>Vídeo</value>
+  </data>
+  <data name="Settings_SectionVideoControls.Text" xml:space="preserve">
+    <value>Controles de vídeo</value>
   </data>
   <data name="Settings_Part_Languages.Text" xml:space="preserve">
     <value>Idiomas y subtítulos</value>
@@ -4254,18 +4281,6 @@ Se conservan tus carpetas, listas, cuentas, historial y extensiones.</value>
   <data name="About_BuiltWith.Description" xml:space="preserve">
     <value>Los proyectos que hacen posible Rise Player</value>
   </data>
-  <data name="Settings_Segment_Streaming.Content" xml:space="preserve">
-    <value>Streaming</value>
-  </data>
-  <data name="Settings_Segment_Player.Content" xml:space="preserve">
-    <value>Reproductor</value>
-  </data>
-  <data name="Settings_Segment_Sound.Content" xml:space="preserve">
-    <value>Sonido</value>
-  </data>
-  <data name="Settings_Segment_Video.Content" xml:space="preserve">
-    <value>Vídeo</value>
-  </data>
   <data name="Settings_SectionInterface.Text" xml:space="preserve">
     <value>Interfaz</value>
   </data>
@@ -4276,10 +4291,10 @@ Se conservan tus carpetas, listas, cuentas, historial y extensiones.</value>
     <value>Reproducción en línea</value>
   </data>
   <data name="Settings_SectionOutput.Text" xml:space="preserve">
-    <value>Salida y volumen</value>
+    <value>Sonido</value>
   </data>
   <data name="Settings_SectionEffects.Text" xml:space="preserve">
-    <value>Efectos</value>
+    <value>Efectos de sonido</value>
   </data>
   <data name="Concert_Tickets.Text" xml:space="preserve">
     <value>Comprar entradas</value>

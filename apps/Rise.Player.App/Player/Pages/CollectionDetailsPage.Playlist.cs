@@ -96,7 +96,7 @@ public sealed partial class CollectionDetailsPage
         ShowPlaylistCover(playlist);
         ShowPlaylistArtists(ct);
         // The user's own cover is never replaced by animated art borrowed from an album.
-        var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
+        var animatedArt = string.IsNullOrWhiteSpace(playlist.CoverPath) && !isUnderCovers ? FindAlbumAnimatedArtAsync(ct) : NoAnimatedArt();
         await LoadPlaylistHeroAsync(animatedArt, PlaylistCover, colourSource: null, ct);
     }
 
@@ -126,7 +126,7 @@ public sealed partial class CollectionDetailsPage
         if (streamingPlaylist?.ExternalUrl is not { } url) return;
         var cover = LoadStreamingPlaylistDetailsAsync(streamingPlaylist, url, ct);
         // Apple Music gives some playlists their own animated art, on the playlist's page.
-        var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url)
+        var animatedArt = AppleMusicLinkParser.IsAppleMusicUrl(url) && !isUnderCovers
             ? ArtistCardArtwork.LoadAlbumHeroMediaAsync(albumTitle: "", artistName: "", settings, url, cancellationToken: ct)
             : NoAnimatedArt();
 
@@ -237,6 +237,8 @@ public sealed partial class CollectionDetailsPage
     // from the playlist's own artwork (colourSource) when it has one, not from the songs' covers behind the hero.
     private async Task LoadPlaylistHeroAsync(Task<ArtistHeroMedia?> animatedArt, UIElement still, Uri? colourSource, CancellationToken ct)
     {
+        // All of it is for the picture at the top and the colour made from that.
+        if (isUnderCovers) return;
         var sources = tracks.Select(CoverSource.From).ToArray();
         var maxCovers = MaxHeroGridSide * MaxHeroGridSide;
         var covers = await Task.Run(() => CoverCollage.FindCoversAsync(sources, maxCovers, settings.CacheAlbumArt, ct), ct);

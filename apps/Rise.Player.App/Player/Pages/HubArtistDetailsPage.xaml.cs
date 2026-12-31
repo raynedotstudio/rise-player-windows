@@ -52,6 +52,8 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     private readonly Task<ArtistHeroMedia?> heroMedia;
     private bool allSongsShown;
     private readonly PageMotionArt motion;
+    // Below Cover Flow, whose cover and caption already show the artist, there is only the rest of the page.
+    private readonly bool isUnderCovers;
 
     // Raised when a related artist is clicked, so the hub can open that artist's page.
     public event EventHandler<string>? ArtistOpened;
@@ -84,8 +86,9 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     // What the streaming service has for the artist. Stays empty while the libraries are not fused.
     internal ArtistCatalogViewModel Catalog { get; }
 
-    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IReadOnlyList<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null)
+    internal HubArtistDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string artistName, IReadOnlyList<IndexedMediaItem> libraryItems, StreamingArtistRef? serviceArtist = null, bool isUnderCovers = false)
     {
+        this.isUnderCovers = isUnderCovers;
         // Set before the page's bindings are.
         Catalog = new ArtistCatalogViewModel(viewModel, artistName, serviceArtist,
             openAlbum: album => AlbumOpened?.Invoke(this, album),
@@ -102,11 +105,20 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         };
         // Asked for before the page is built and shown, so the answers are here, or nearly, by the time it is.
         if (PlayerSettingsStore.Instance.StreamingEnabled) Catalog.Prefetch();
-        heroMedia = ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
+        heroMedia = isUnderCovers ? Task.FromResult<ArtistHeroMedia?>(null) : ArtistCardArtwork.LoadHeroMediaAsync(artistName, AppleMusicId, settings, CancellationToken.None);
         ArtistName.Text = artistName;
         StickyBar.Attach(Hero, ArtistNameView, ArtistName, CommandBar, cover: null, ArtistLogo, StatsText);
-        StickyBar.Follow(PageScroll);
-        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        if (isUnderCovers)
+        {
+            StickyBar.Visibility = ArtistNameView.Visibility = Visibility.Collapsed;
+            Hero.MinHeight = 0;
+            HeroInfoPanel.Margin = new Thickness(56, 20, 56, 0);
+        }
+        else
+        {
+            StickyBar.Follow(PageScroll);
+        }
+        ShowHeaderArt();
         ShowLibrary(libraryItems);
         ContentSwitch.SelectionChanged += OnContentSwitchChanged;
         SectionReveal.Attach(Sections);
@@ -187,7 +199,7 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         loadCts?.Dispose();
         loadCts = new CancellationTokenSource();
         var token = loadCts.Token;
-        viewModel.Run(LoadHeroAsync);
+        if (!isUnderCovers) viewModel.Run(LoadHeroAsync);
         viewModel.Run(LoadHeroLogoAsync);
         viewModel.Run(LoadAlbumCoversAsync);
         viewModel.Run(() => LoadRelatedArtistsAsync(token));
@@ -531,9 +543,11 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     /// <summary>Whether the page takes its colour from the artist's photo.</summary>
     internal bool IsTinted => Look.Current.ArtistTint;
 
+    private void ShowHeaderArt() => HeroMedia.Visibility = (Look.Current.HeaderArt && !isUnderCovers).ToVisibility();
+
     private void ApplyPageLook()
     {
-        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        ShowHeaderArt();
         RestoreWindowThemeAndTint();
     }
 
@@ -547,6 +561,7 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
     // The logo stands in for the name text, so the name is only hidden once a logo has loaded.
     private async Task LoadHeroLogoAsync()
     {
+        if (isUnderCovers) return;
         var logo = await ArtistCardArtwork.LoadAsync(artistName, ApplePicture.Logo, settings, RequestPriority.Page, AppleMusicId);
         if (logo is null) return;
 

@@ -12,34 +12,6 @@
             </TransitionCollection>
         </StackPanel.ChildrenTransitions>
         <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionWhilePlaying" />
-            <controls:SettingsCard x:Uid="Settings_Group_NowPlaying" playerctl:SettingsGroupCard.Opens="NowPlaying">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEC4F;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_Visualiser" playerctl:SettingsGroupCard.Opens="Visualiser">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEDA8;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_CustomiseControls" playerctl:SettingsGroupCard.Opens="Controls">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE90B;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_Lyrics" playerctl:SettingsGroupCard.Opens="Lyrics">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xF12E;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-            <controls:SettingsCard x:Uid="Settings_Group_PopOut" playerctl:SettingsGroupCard.Opens="PopOut">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xEE49;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
-        </StackPanel>
-        <StackPanel Spacing="2">
             <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionControls" />
             <controls:SettingsCard x:Uid="Settings_Shortcuts" playerctl:SettingsGroupCard.Opens="Shortcuts">
                 <controls:SettingsCard.HeaderIcon>

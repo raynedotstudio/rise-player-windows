@@ -11,15 +11,19 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPage
+public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPage, IHubScrolls
 {
+    // For whatever follows the page's scrolling, which another view does elsewhere or not at all.
+    public event EventHandler? ScrollerChanged;
+    bool IHubScrolls.IsCoverFlow => layouts.IsFlow;
+
     private readonly LibraryHubController hub;
+    private readonly CardLayouts layouts;
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private bool showThumbnail = HubViews.IsOn("Videos.Thumbnail", true);
     private bool showTitle = HubViews.IsOn("Videos.Title", true);
     private bool showDuration = HubViews.IsOn("Videos.Duration", true);
-    private bool horizontalCards;
     private LibraryCardSize cardSize = HubViews.Get("Videos.Size", LibraryCardSize.Small);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
@@ -53,7 +57,16 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPag
             (Strings.Get("Hub_Sort_Length"), LibrarySortField.Length));
         ViewButton.Flyout = BuildViewMenu();
         HubViews.RestoreLayout(CardStyleSwitch, "Videos");
+        layouts = hub.AttachLayouts(this, () => new CoverFlowItems(
+            (DataTemplate)Application.Current.Resources["CoverFlowVideoTemplate"], (DataTemplate)Application.Current.Resources["CoverFlowVideoCaptionTemplate"], 16 / 9d,
+            item => ((LibraryHubEntry)item).Card.ArtLoaded ? Task.CompletedTask : LoadThumbnailAsync((LibraryHubEntry)item),
+            item => hub.PlayEntry((LibraryHubEntry)item),
+            item => hub.PlayEntry((LibraryHubEntry)item),
+            (item, anchor, point) => LibraryContextMenu.ShowEntry((LibraryHubEntry)item, anchor, point, LibraryHubKind.Videos, viewModel, MediaActions.All, null, null)));
+        layouts.Size = cardSize;
+        layouts.Changed += (_, _) => ScrollerChanged?.Invoke(this, EventArgs.Empty);
         ApplyAllCards();
+        UseLayout(HubViews.LayoutOf("Videos"));
         hub.EntriesRefreshed += (_, _) => ApplyAllCards();
         ZoomedInList.ContainerContentChanging += OnVideoContainerContentChanging;
     }
@@ -64,21 +77,20 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPag
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Thumbnail"), showThumbnail, value => HubViews.Set("Videos.Thumbnail", showThumbnail = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Videos.Title", showTitle = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Duration"), showDuration, value => HubViews.Set("Videos.Duration", showDuration = value), ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Videos.Size", cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Videos.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
         return flyout;
-    }
-
-    private void SetHorizontalCards(bool value)
-    {
-        horizontalCards = value;
-        ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[value ? "SharedHorizontalVideoCardTemplate" : "SharedWideVideoCardTemplate"];
     }
 
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ZoomedInList is null || CardStyleSwitch is null) return;
-        SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
-        HubViews.KeepLayout(CardStyleSwitch, "Videos");
+        if (HubViews.KeepLayout(CardStyleSwitch, "Videos") is { } layout) UseLayout(layout);
+    }
+
+    private void UseLayout(CardLayout layout)
+    {
+        if (layout != CardLayout.CoverFlow)
+            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalVideoCardTemplate" : "SharedWideVideoCardTemplate"];
+        layouts.Use(layout);
     }
 
     private void ApplyAllCards()

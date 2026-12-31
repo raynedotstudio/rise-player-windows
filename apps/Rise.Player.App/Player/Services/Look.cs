@@ -34,6 +34,7 @@ public sealed class Look : INotifyPropertyChanged
     public bool Animations { get; private set; }
     public CornerRadius CoverCorners { get; private set; }
     public CornerRadius ArtistCorners { get; private set; }
+    public bool ArtistsAreRound { get; private set; }
     public CornerRadius RowCoverCorners { get; private set; }
     /// <summary>For the cover at the top of an album's or playlist's page.</summary>
     public CornerRadius PageCoverCorners { get; private set; }
@@ -84,7 +85,8 @@ public sealed class Look : INotifyPropertyChanged
         PageCoverCorners = new CornerRadius(corners switch { "Square" => 0, "Round" => 14, "Rounder" => 24, _ => 8 });
         PlayingCorners = corners switch { "Square" => 0, "Round" => 18, "Rounder" => 32, _ => 10 };
         RowCoverCorners = new CornerRadius(corners == "Square" ? 0 : 8);
-        ArtistCorners = store.Choice(SettingKey.LookArtistShape) == "Square" ? CoverCorners : new CornerRadius(Circle);
+        ArtistsAreRound = store.Choice(SettingKey.LookArtistShape) != "Square";
+        ArtistCorners = ArtistsAreRound ? new CornerRadius(Circle) : CoverCorners;
         RowHeight = store.Choice(SettingKey.LookRowHeight) switch { "Compact" => 36, "Roomy" => 60, _ => null };
         ShadeRows = store.IsOn(SettingKey.LookShadeRows);
         RowCovers = store.IsOn(SettingKey.LookRowCovers);

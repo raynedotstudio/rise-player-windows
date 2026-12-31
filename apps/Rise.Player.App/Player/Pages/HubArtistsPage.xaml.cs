@@ -16,7 +16,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPage
+public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPage, IHubScrolls
 {
     // Raised when an artist card is clicked or its play button is pressed; the host opens the artist page.
     public event EventHandler<LibraryHubEntry>? ArtistOpened;
@@ -24,7 +24,15 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
     // Raised by the right-click menu's Artist info item, so the hub opens that artist scrolled to its info section.
     public event EventHandler<string>? ArtistInfoRequested;
 
+    // For whatever follows the page's scrolling, which another view does elsewhere or not at all.
+    public event EventHandler? ScrollerChanged;
+    bool IHubScrolls.IsCoverFlow => layouts.IsFlow;
+
+    /// <summary>Makes the page of an artist, to be shown below Cover Flow.</summary>
+    internal Func<LibraryHubEntry, UserControl>? PageOf { get; set; }
+
     private readonly LibraryHubController hub;
+    private readonly CardLayouts layouts;
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private CancellationTokenSource? loadCts;
@@ -32,7 +40,6 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
     private bool showLogo = HubViews.IsOn("Artists.Logo", false);
     private bool showTitle = HubViews.IsOn("Artists.Title", true);
     private bool showTrackCount = HubViews.IsOn("Artists.TrackCount", true);
-    private bool horizontalCards;
     private LibraryCardSize cardSize = HubViews.Get("Artists.Size", LibraryCardSize.Medium);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
@@ -77,7 +84,23 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
             (Strings.Get("Hub_Sort_NumberOfTracks"), LibrarySortField.TrackCount));
         ViewButton.Flyout = BuildViewMenu();
         HubViews.RestoreLayout(CardStyleSwitch, "Artists");
+        layouts = hub.AttachLayouts(this, () => new CoverFlowItems(
+            (DataTemplate)Application.Current.Resources["CoverFlowArtistTemplate"], (DataTemplate)Application.Current.Resources["CoverFlowArtistCaptionTemplate"], 1,
+            async item =>
+            {
+                if (((LibraryHubEntry)item).Card.ArtLoaded) return;
+                loadCts ??= new CancellationTokenSource();
+                await LoadArtistArtAsync((LibraryHubEntry)item, loadCts.Token);
+            },
+            item => ArtistOpened?.Invoke(this, (LibraryHubEntry)item),
+            item => hub.PlayEntry((LibraryHubEntry)item),
+            (item, anchor, point) => LibraryContextMenu.ShowEntry((LibraryHubEntry)item, anchor, point, LibraryHubKind.Artists, viewModel, MediaActions.All, null, artist => ArtistInfoRequested?.Invoke(this, artist.Title)),
+            item => PageOf?.Invoke((LibraryHubEntry)item), () => Look.Current.ArtistsAreRound));
+        layouts.Size = cardSize;
+        layouts.AddPageOption((PageMenu)ViewButton.Flyout, "Artists");
+        layouts.Changed += (_, _) => ScrollerChanged?.Invoke(this, EventArgs.Empty);
         ApplyAllCards();
+        UseLayout(HubViews.LayoutOf("Artists"));
     }
 
     private MenuFlyout BuildViewMenu()
@@ -93,7 +116,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
         flyout.Items.Add(new MenuFlyoutSeparator());
         var tracks = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => HubViews.Set("Artists.TrackCount", showTrackCount = value), ApplyAllCards);
         flyout.Items.Add(tracks);
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Artists.Size", cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Artists.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
 
         return flyout;
     }
@@ -105,19 +128,16 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
         if (showLogo) ReloadArtistArt();
     }
 
-    private void SetHorizontalCards(bool value)
-    {
-        if (horizontalCards == value && ZoomedInList.ItemTemplate is not null) return;
-        horizontalCards = value;
-        ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[value ? "SharedHorizontalArtistCardTemplate" : "SharedArtistCardTemplate"];
-    }
-
-    // The segmented control raises SelectionChanged while it is loading, so ignore calls before the list exists.
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ZoomedInList is null) return;
-        SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
-        HubViews.KeepLayout(CardStyleSwitch, "Artists");
+        if (HubViews.KeepLayout(CardStyleSwitch, "Artists") is { } layout) UseLayout(layout);
+    }
+
+    private void UseLayout(CardLayout layout)
+    {
+        if (layout != CardLayout.CoverFlow)
+            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalArtistCardTemplate" : "SharedArtistCardTemplate"];
+        layouts.Use(layout);
     }
 
     private void ApplyAllCards()
@@ -179,6 +199,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
                     entry.Card.ArtLoaded = false;
                     ApplyCardState(entry);
                 }
+                layouts.RefreshPictures();
                 return;
             }
 

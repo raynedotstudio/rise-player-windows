@@ -72,7 +72,7 @@
             </controls:SettingsCard>
         </StackPanel>
         <StackPanel Spacing="2">
-            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionControls" />
+            <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}" x:Uid="Settings_SectionVideoControls" />
             <controls:SettingsCard x:Uid="Settings_VideoClick">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE962;" />

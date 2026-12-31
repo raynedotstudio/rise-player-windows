@@ -71,6 +71,11 @@
                     <FontIcon Glyph="&#xE8A0;" />
                 </controls:SettingsCard.HeaderIcon>
             </controls:SettingsCard>
+            <controls:SettingsCard x:Uid="Settings_Group_LibraryLook" playerctl:SettingsGroupCard.Opens="LibraryLook">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8FD;" />
+                </controls:SettingsCard.HeaderIcon>
+            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_TitleIcon">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE8A1;" />

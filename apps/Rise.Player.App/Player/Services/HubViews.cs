@@ -16,10 +16,14 @@ internal static class HubViews
     internal static void Set<T>(string name, T value) where T : notnull =>
         PlayerSettingsStore.ChooseView(name, Convert.ToString(value, CultureInfo.InvariantCulture)!);
 
-    /// <summary>Puts the cards of <paramref name="page"/> back in rows, if that is how they were left.</summary>
+    /// <summary>How the cards of <paramref name="page"/> were left.</summary>
+    internal static CardLayout LayoutOf(string page) =>
+        IsOn(page + ".Flow", false) ? CardLayout.CoverFlow : IsOn(page + ".Rows", false) ? CardLayout.Horizontal : CardLayout.Vertical;
+
+    /// <summary>Has the switch show how the cards of <paramref name="page"/> were left. The page shows them so by itself.</summary>
     internal static void RestoreLayout(Segmented layouts, string page)
     {
-        var inRows = IsOn(page + ".Rows", false);
+        var layout = LayoutOf(page);
         layouts.Loaded += OnLoaded;
 
         // The control picks its first item by itself while it loads, so it is only told, and listened to, after that.
@@ -28,15 +32,20 @@ internal static class HubViews
             layouts.Loaded -= OnLoaded;
             layouts.DispatcherQueue.TryEnqueue(() =>
             {
-                if (inRows) layouts.SelectedIndex = 1;
+                layouts.SelectedIndex = (int)layout;
                 layouts.Tag = IsReady;
             });
         }
     }
 
-    internal static void KeepLayout(Segmented layouts, string page)
+    /// <summary>What the user has just chosen for <paramref name="page"/>, or null when the switch changed by itself.</summary>
+    internal static CardLayout? KeepLayout(Segmented layouts, string page)
     {
-        if (layouts.Tag is IsReady && layouts.IsLoaded && layouts.SelectedIndex >= 0) Set(page + ".Rows", layouts.SelectedIndex == 1);
+        if (layouts.Tag is not IsReady || !layouts.IsLoaded || layouts.SelectedIndex < 0) return null;
+        var layout = (CardLayout)layouts.SelectedIndex;
+        Set(page + ".Rows", layout == CardLayout.Horizontal);
+        Set(page + ".Flow", layout == CardLayout.CoverFlow);
+        return layout;
     }
 
     private const string IsReady = "ready";

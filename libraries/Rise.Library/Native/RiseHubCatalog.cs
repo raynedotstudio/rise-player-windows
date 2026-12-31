@@ -164,6 +164,13 @@ public sealed class RiseHubCatalog : IDisposable
     }
 
     /// <summary>
+    /// Every artist of a song, in order: those its credit names, and guests that only its title does. The song need not be
+    /// in the library.
+    /// </summary>
+    public string[] ArtistsOf(string title, string credit) =>
+        Ask("artistsOf", new RiseArguments().Add("title", title).Add("credit", credit), RiseJsonContext.Default.StringArray) ?? [];
+
+    /// <summary>
     /// The artists who appear on an album by <paramref name="albumArtist"/> without it being theirs, the most credited
     /// first. A guest is named by a song's artist or in its title, such as "Hall of Fame (feat. will.i.am)".
     /// </summary>

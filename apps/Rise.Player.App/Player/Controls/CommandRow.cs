@@ -281,7 +281,9 @@ public sealed partial class CommandRow : Panel
                 Text = ToolTipService.GetToolTip(option) as string ?? AutomationProperties.GetName(option),
                 GroupName = "CommandRowChoice",
                 IsChecked = choice.SelectedIndex == i,
-                Icon = option.Content is string glyph ? new FontIcon { Glyph = glyph, FontFamily = option.FontFamily } : null,
+                // One that is drawn is made anew by its template.
+                Icon = option.ContentTemplate?.LoadContent() as IconElement
+                    ?? (option.Content is string { Length: > 0 } glyph ? new FontIcon { Glyph = glyph, FontFamily = option.FontFamily } : null),
             };
             item.Click += (_, _) => choice.SelectedIndex = index;
             menu.Items.Add(item);

@@ -46,7 +46,7 @@ internal static class CardCovers
             .Select(container => (container, list.ItemFromContainer(container) as LibraryHubEntry))
             .Where(card => card.Item2 is not null).ToArray()!;
 
-    private static void LetGo(LibraryCardState card)
+    internal static void LetGo(LibraryCardState card)
     {
         if (card.Cover is null || card.Picture is null) return;
         card.Cover = null;

@@ -48,6 +48,7 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
     private Windows.UI.Color? sourceColor;
     private CancellationTokenSource? loadCts;
     private readonly PageMotionArt motion;
+    private bool isUnderCovers;
 
     private CollectionDetailsPage(IContentHubHost viewModel, IPlayerSettings settings, string title, bool isPlaylist)
     {
@@ -68,7 +69,7 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
         StickyBar.Attach(Hero, TitleView, TitleText, CommandBar, AlbumArtFrame, logo: null, ArtistButton, DescriptionText, StatsText, RipStatusPanel);
 
         ApplyDefaultTextColor();
-        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        ShowHeaderArt();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         Hero.SizeChanged += (_, e) =>
@@ -129,7 +130,7 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
         {
             LibraryHubController.TrackPageTheme(this, settings, OnPageThemeChanged, OnAdaptiveSettingChanged, ApplyPageLook);
             ApplyDefaultTextColor();
-            LibraryHubController.StartAlbumArt(AlbumArtFrame);
+            if (!isUnderCovers) LibraryHubController.StartAlbumArt(AlbumArtFrame);
         }
         else if (!reloadOnEveryVisit && !LoadWasCutShort)
         {
@@ -330,14 +331,31 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
     private void OnAdaptiveSettingChanged(bool enabled) => ApplyPageColours();
 
     /// <summary>Whether the page takes its colour from its artwork.</summary>
-    internal bool IsTinted => isPlaylist ? Look.Current.PlaylistTint : Look.Current.AlbumTint;
+    internal bool IsTinted => !isUnderCovers && (isPlaylist ? Look.Current.PlaylistTint : Look.Current.AlbumTint);
 
     // The artwork at the top fades into the page's colour, so a page without one only has the still picture there.
     private bool HasHeaderVideo => IsTinted && Look.Current.HeaderArt;
 
+    private void ShowHeaderArt() => HeroMedia.Visibility = (Look.Current.HeaderArt && !isUnderCovers).ToVisibility();
+
+    /// <summary>
+    /// Has the page start with its buttons and without a colour of its own. For below Cover Flow, whose cover and caption
+    /// already show what it is of. Called before the page is shown.
+    /// </summary>
+    internal void ShowUnderCovers()
+    {
+        isUnderCovers = true;
+        StickyBar.Visibility = AlbumArtFrame.Visibility = TitleView.Visibility = ArtistButton.Visibility = Visibility.Collapsed;
+        Hero.MinHeight = 0;
+        HeroContent.ColumnSpacing = 0;
+        HeroContent.Margin = new Thickness(56, 20, 56, 0);
+        TracksSection.Margin = new Thickness(56, 8, 56, 12);
+        ShowHeaderArt();
+    }
+
     private void ApplyPageLook()
     {
-        HeroMedia.Visibility = Look.Current.HeaderArt.ToVisibility();
+        ShowHeaderArt();
         RestoreWindowThemeAndTint();
     }
 
@@ -389,11 +407,15 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
     }
 
     // Plays motion art on the cover. The still picture stays underneath until the first frame is ready.
-    private void StartCoverVideo(Uri video, UIElement still) => motion.Play(video, AlbumArtVideo, isShown =>
+    private void StartCoverVideo(Uri video, UIElement still)
     {
-        AlbumArtVideo.Visibility = isShown.ToVisibility();
-        still.Visibility = (!isShown).ToVisibility();
-    });
+        if (isUnderCovers) return;
+        motion.Play(video, AlbumArtVideo, isShown =>
+        {
+            AlbumArtVideo.Visibility = isShown.ToVisibility();
+            still.Visibility = (!isShown).ToVisibility();
+        });
+    }
 
     // Plays motion art behind the hero, from the same decoder as the cover when it is the same video.
     private void StartHeroVideo(Uri video) => motion.Play(video, HeroVideo, isShown =>
@@ -414,7 +436,7 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
         if (pageScroll is not null || VisualTreeHelpers.FindDescendant<ScrollViewer>(ItemList) is not { } scroll) return;
         pageScroll = scroll;
         scroll.ViewChanged += OnPageScrollChanged;
-        StickyBar.Follow(scroll);
+        if (!isUnderCovers) StickyBar.Follow(scroll);
     }
 
     // Pauses the header video while the hero is off screen, so decoding does not compete with scrolling.

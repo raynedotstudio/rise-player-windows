@@ -105,6 +105,8 @@ public interface IHubEmptyAware
 internal interface IHubScrolls
 {
     event EventHandler? ScrollerChanged;
+    /// <summary>Whether it shows Cover Flow, which does not scroll and can use all the height there is.</summary>
+    bool IsCoverFlow => false;
 }
 
 /// <summary>A sidebar page that is made again when it is next opened, rather than kept.</summary>

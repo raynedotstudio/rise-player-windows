@@ -215,6 +215,8 @@ fn ask(catalog: &HubCatalog, method: &str, a: &Args) -> FfiResult<RiseBuffer> {
         "leadArtist" => {
             json_buffer(&catalog.lead_artist(&a.get::<Vec<_>>("songs")?, a.text("credit")?))
         }
+        // Of one song, with the guests in its title.
+        "artistsOf" => json_buffer(&catalog.artists_of(a.text("title")?, a.text("credit")?)),
         // `titles` and `credits` have an entry for each song of the album.
         "featuredOn" => json_buffer(&catalog.featured_on(
             a.text("albumArtist")?,

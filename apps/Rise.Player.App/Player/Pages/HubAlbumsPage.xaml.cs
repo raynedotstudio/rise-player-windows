@@ -16,7 +16,7 @@ using Rise.App.Player.Services;
 
 namespace Rise.App.Player;
 
-public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPage
+public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPage, IHubScrolls
 {
     // Raised when an album card is clicked; the host opens the album page.
     public event EventHandler<LibraryHubEntry>? AlbumOpened;
@@ -24,7 +24,15 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
     // Raised by the album menu's Show artist item, with the album the menu was opened on.
     public event EventHandler<LibraryHubEntry>? ShowArtistRequested;
 
+    // For whatever follows the page's scrolling, which another view does elsewhere or not at all.
+    public event EventHandler? ScrollerChanged;
+    bool IHubScrolls.IsCoverFlow => layouts.IsFlow;
+
+    /// <summary>Makes the page of an album, to be shown below Cover Flow.</summary>
+    internal Func<LibraryHubEntry, UserControl>? PageOf { get; set; }
+
     private readonly LibraryHubController hub;
+    private readonly CardLayouts layouts;
     private readonly IContentHubHost viewModel;
     private readonly IPlayerSettings settings;
     private CancellationTokenSource? loadCts;
@@ -34,7 +42,6 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
     private bool showRuntime = HubViews.IsOn("Albums.Runtime", false);
     private bool showYear = HubViews.IsOn("Albums.Year", false);
     private bool showRating = HubViews.IsOn("Albums.Rating", false);
-    private bool horizontalCards;
     private LibraryCardSize cardSize = HubViews.Get("Albums.Size", LibraryCardSize.Medium);
 
     public bool IsLibraryEmpty => hub.IsEmpty;
@@ -73,7 +80,22 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
             (Strings.Get("Hub_Sort_DateAdded"), LibrarySortField.Created));
         ViewButton.Flyout = BuildViewMenu();
         HubViews.RestoreLayout(CardStyleSwitch, "Albums");
+        layouts = hub.AttachLayouts(this, () => new CoverFlowItems(
+            (DataTemplate)Application.Current.Resources["CoverFlowMusicTemplate"], (DataTemplate)Application.Current.Resources["CoverFlowMusicCaptionTemplate"], 1,
+            async item =>
+            {
+                loadCts ??= new CancellationTokenSource();
+                await LoadAlbumCoverAsync((LibraryHubEntry)item, loadCts.Token);
+            },
+            item => OpenAlbum((LibraryHubEntry)item, layouts!.CoverOf(item)),
+            item => hub.PlayEntry((LibraryHubEntry)item),
+            (item, anchor, point) => LibraryContextMenu.ShowEntry((LibraryHubEntry)item, anchor, point, LibraryHubKind.Albums, viewModel, MediaActions.All, null, album => ShowArtistRequested?.Invoke(this, album)),
+            item => PageOf?.Invoke((LibraryHubEntry)item)));
+        layouts.Size = cardSize;
+        layouts.AddPageOption((PageMenu)ViewButton.Flyout, "Albums");
+        layouts.Changed += (_, _) => ScrollerChanged?.Invoke(this, EventArgs.Empty);
         ApplyAllCards();
+        UseLayout(HubViews.LayoutOf("Albums"));
     }
 
     private MenuFlyout BuildViewMenu()
@@ -89,23 +111,20 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Runtime"), showRuntime, value => HubViews.Set("Albums.Runtime", showRuntime = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ReleaseYear"), showYear, value => HubViews.Set("Albums.Year", showYear = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Rating"), showRating, value => HubViews.Set("Albums.Rating", showRating = value), ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Albums.Size", cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Albums.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
         return flyout;
     }
 
-    // Switches the album card layout. Horizontal cards are a row with art on the left and details beside it.
-    private void SetHorizontalCards(bool value)
-    {
-        horizontalCards = value;
-        ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[value ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
-    }
-
-    // The segmented control raises SelectionChanged while it is loading, so ignore calls before the list exists.
     private void OnCardStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ZoomedInList is null) return;
-        SetHorizontalCards(CardStyleSwitch.SelectedIndex == 1);
-        HubViews.KeepLayout(CardStyleSwitch, "Albums");
+        if (HubViews.KeepLayout(CardStyleSwitch, "Albums") is { } layout) UseLayout(layout);
+    }
+
+    private void UseLayout(CardLayout layout)
+    {
+        if (layout != CardLayout.CoverFlow)
+            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
+        layouts.Use(layout);
     }
 
     private void ApplyAllCards()
@@ -178,8 +197,20 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
 
     private void OnAddFolderClick(object sender, RoutedEventArgs e) => viewModel.AddFolderCommand.Execute(null);
 
-    internal bool TryStartBackAlbumArt(LibraryHubEntry album) =>
-        LibraryHubController.TryStartBackAlbumArt(ZoomedInList, album);
+    internal bool TryStartBackAlbumArt(LibraryHubEntry album)
+    {
+        if (!layouts.IsFlow) return LibraryHubController.TryStartBackAlbumArt(ZoomedInList, album);
+        layouts.GoTo(album);
+        if (!LibraryHubController.TryStartBackAlbumArt(layouts.CoverOf(album))) return false;
+        layouts.AwaitCover();
+        return true;
+    }
+
+    private void OpenAlbum(LibraryHubEntry entry, UIElement? cover)
+    {
+        if (cover is not null) LibraryHubController.PrepareAlbumArt(cover);
+        AlbumOpened?.Invoke(this, entry);
+    }
 
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {

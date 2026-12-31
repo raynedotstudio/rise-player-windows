@@ -52,11 +52,6 @@
                     </Button>
                 </controls:SettingsExpander.Content>
             </controls:SettingsExpander>
-            <controls:SettingsCard x:Uid="Settings_Group_LibraryLook" playerctl:SettingsGroupCard.Opens="LibraryLook">
-                <controls:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE8FD;" />
-                </controls:SettingsCard.HeaderIcon>
-            </controls:SettingsCard>
             <controls:SettingsCard x:Uid="Settings_Group_OnlineInfo" playerctl:SettingsGroupCard.Opens="OnlineInfo">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE77B;" />
