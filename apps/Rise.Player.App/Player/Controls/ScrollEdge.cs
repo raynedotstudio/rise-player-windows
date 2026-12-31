@@ -152,9 +152,12 @@ internal sealed class ScrollEdge
     private void FindScroller() => page?.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
         if (page is not { IsLoaded: true }) return;
+        // A page with tabs can have another scroller for each. Cover Flow has none, and its page keeps that of the list.
+        var found = ScrollerOf(page);
+        if (scroller is not null && !ReferenceEquals(found, scroller) && (found is not null || !scroller.IsLoaded)) LeaveScroller();
         if (scroller is null)
         {
-            scroller = ScrollerOf(page);
+            scroller = found;
             if (scroller is null) return;
             if (scroller is ScrollViewer viewer) viewer.ViewChanged += OnViewChanged;
             else if (scroller is ScrollView view)
@@ -537,13 +540,20 @@ internal sealed class ScrollEdge
 
     private void Leave()
     {
-        resting.Stop();
         if (page is not null)
         {
             page.Loaded -= OnPageLoaded;
             page.SizeChanged -= OnPageSizeChanged;
             if (page is IHubScrolls scrolls) scrolls.ScrollerChanged -= OnScrollerChanged;
         }
+        LeaveScroller();
+        page = null;
+    }
+
+    private void LeaveScroller()
+    {
+        resting.Stop();
+        settled.Stop();
         if (scroller is not null)
         {
             if (scroller is ScrollViewer viewer) viewer.ViewChanged -= OnViewChanged;
@@ -564,6 +574,6 @@ internal sealed class ScrollEdge
         picture?.Children.RemoveAll();
         surface?.Dispose();
         drawn.Clear();
-        (page, host, scroller, content, zoom, picture, surface, arriving, isShown) = (null, null, null, null, null, null, null, null, false);
+        (host, scroller, content, zoom, picture, surface, arriving, isShown) = (null, null, null, null, null, null, null, false);
     }
 }

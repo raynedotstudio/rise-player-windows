@@ -10,7 +10,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="HeaderRow" ColumnSpacing="12" SizeChanged="OnHeaderSizeChanged">
+        <Grid x:Name="TabRow" ColumnSpacing="12" SizeChanged="OnHeaderSizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

@@ -125,6 +125,13 @@ public sealed partial class CoverFlow : UserControl
     private double lastDragged;
     private long lastDrag;
 
+    // Where the covers come from while they arrive from another view of the page, and since when they do.
+    private IReadOnlyDictionary<object, Rect>? comingFrom;
+    private UIElement? comingOn;
+    private long arriveStart;
+    private Point arriveAt;
+    private double arrived = 1;
+
     private bool isResting = true;
     private SpriteVisual? mirror;
     private CompositionVisualSurface? mirrored;
@@ -203,6 +210,7 @@ public sealed partial class CoverFlow : UserControl
     /// <summary>Shows other items, starting with the one at <paramref name="first"/>.</summary>
     internal void Show(IReadOnlyList<object> newItems, IReadOnlyList<(int First, string Name)> newGroups, int first)
     {
+        StopArriving();
         Clear();
         (items, groups) = (newItems, newGroups);
         wanted = at = Math.Clamp(first, 0, Math.Max(0, items.Count - 1));
@@ -213,6 +221,63 @@ public sealed partial class CoverFlow : UserControl
         Bar.Visibility = (items.Count > 1).ToVisibility();
         GroupLine.Visibility = (groups.Count > 0).ToVisibility();
         Place();
+    }
+
+    /// <summary>Has the covers come from where they were in another view, given as places on an element around this.</summary>
+    internal void ArriveFrom(IReadOnlyDictionary<object, Rect> places, UIElement on)
+    {
+        StopArriving();
+        (comingFrom, comingOn, arriveStart, arrived) = (places, on, 0, 0);
+        CompositionTarget.Rendering += OnArriving;
+        FadeRest();
+        Draw();
+    }
+
+    /// <summary>Where the covers are on an element around this.</summary>
+    internal Dictionary<object, Rect> PlacesOn(UIElement on)
+    {
+        var places = new Dictionary<object, Rect>(ReferenceEqualityComparer.Instance);
+        if (isResting || !IsLoaded) return places;
+        var start = TransformToVisual(on).TransformPoint(default);
+        foreach (var slot in shown.Values)
+        {
+            if (slot.Item is null || slot.Visual.Opacity <= 0) continue;
+            var place = PlaceOf(slot.Index - at);
+            var ((left, leftScale), (right, rightScale)) = (place.Edge(-coverWidth / 2), place.Edge(coverWidth / 2));
+            var height = coverHeight * (leftScale + rightScale) / 2;
+            places[slot.Item] = new Rect(start.X + left, start.Y + floor - height, Math.Max(1, right - left), height);
+        }
+        return places;
+    }
+
+    private void OnArriving(object? sender, object e)
+    {
+        if (isResting || coverWidth <= 0 || !IsLoaded) return;
+        // It begins with the first frame that has the covers.
+        if (arriveStart == 0)
+        {
+            arriveStart = Stopwatch.GetTimestamp();
+            arriveAt = TransformToVisual(comingOn).TransformPoint(default);
+        }
+        arrived = CoverMoves.Ease(Stopwatch.GetElapsedTime(arriveStart) / CoverMoves.Time);
+        if (arrived >= 1) StopArriving();
+        FadeRest();
+        Draw();
+    }
+
+    private void StopArriving()
+    {
+        if (comingFrom is null) return;
+        CompositionTarget.Rendering -= OnArriving;
+        (comingFrom, comingOn, arrived) = (null, null, 1);
+        FadeRest();
+    }
+
+    // What is not a cover comes in while they arrive.
+    private void FadeRest()
+    {
+        Caption.Opacity = Bar.Opacity = GroupLine.Opacity = arrived;
+        if (mirror is not null) mirror.Opacity = (float)arrived;
     }
 
     /// <summary>Has the item with this number in the middle at once.</summary>
@@ -284,6 +349,7 @@ public sealed partial class CoverFlow : UserControl
     {
         if (IsLoaded && Visibility == Visibility.Visible && !RestingList.IsCovered(this)) return;
         isResting = true;
+        StopArriving();
         StopMoving();
         Clear();
         Stage.Children.Clear();
@@ -443,7 +509,7 @@ public sealed partial class CoverFlow : UserControl
         Draw();
     }
 
-    private bool IsStill => !isMoving && !isDragged && at == Math.Round(at);
+    private bool IsStill => !isMoving && !isDragged && comingFrom is null && at == Math.Round(at);
 
     private void Draw()
     {
@@ -475,10 +541,25 @@ public sealed partial class CoverFlow : UserControl
     private void Turn(Slot slot, double off)
     {
         var place = PlaceOf(off);
-        slot.Visual.TransformMatrix = place.Matrix(coverWidth, coverHeight, floor);
+        var matrix = place.Matrix(coverWidth, coverHeight, floor);
+        var isNew = false;
+        if (comingFrom is not null)
+        {
+            isNew = !comingFrom.TryGetValue(slot.Item!, out var before);
+            if (!isNew)
+            {
+                var from = Matrix4x4.CreateScale((float)(before.Width / coverWidth), (float)(before.Height / coverHeight), 1) *
+                    Matrix4x4.CreateTranslation((float)(before.X - arriveAt.X), (float)(before.Y - arriveAt.Y), 0);
+                matrix = Matrix4x4.Lerp(from, matrix, (float)arrived);
+            }
+        }
+        slot.Visual.TransformMatrix = matrix;
         // The outermost come and go here, rather than all at once.
         var edge = Math.Min(place.Middle, ActualWidth - place.Middle) / (coverWidth * NextGap * 2);
-        slot.Visual.Opacity = (float)Math.Clamp(edge + 0.5, 0, 1);
+        var opacity = Math.Clamp(edge + 0.5, 0, 1);
+        // One that was seen before stays so, and goes where it can hardly be seen.
+        if (comingFrom is not null) opacity = isNew ? opacity * arrived : 1 + (opacity - 1) * arrived;
+        slot.Visual.Opacity = (float)opacity;
     }
 
     private readonly record struct CoverPlace(double Middle, double Sine, double Cosine, double Depth, double Eye)

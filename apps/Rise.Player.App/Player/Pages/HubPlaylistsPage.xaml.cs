@@ -269,9 +269,12 @@ public sealed partial class HubPlaylistsPage : UserControl, IHubEmptyAware, IHub
 
     private void UseLayout(CardLayout layout)
     {
-        if (layout != CardLayout.CoverFlow)
-            PlaylistGrid.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalPlaylistCardTemplate" : "SharedPlaylistCardTemplate"];
-        layouts.Use(layout);
+        layouts.Use(layout, layout switch
+        {
+            CardLayout.Vertical => "SharedPlaylistCardTemplate",
+            CardLayout.Horizontal => "SharedHorizontalPlaylistCardTemplate",
+            _ => null,
+        });
         // All there is to choose is about Cover Flow.
         ViewButton.Visibility = layouts.IsFlow.ToVisibility();
     }

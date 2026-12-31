@@ -47,7 +47,10 @@ public sealed partial class ContentHubView : UserControl
     private ElementTheme userTheme = ElementTheme.Default;
     private ElementTheme requestedArtworkTheme = ElementTheme.Default;
     private bool adaptiveThemeRequested;
-    private readonly Stack<UserControl> hubBackStack = new();
+    // A page as it was shown, with what the title and the sidebar said then.
+    private sealed record ShownPage(UserControl Page, string? SidebarTag, string Title, string IconId, string? Glyph, bool HidesTitle);
+    private ShownPage? shownPage;
+    private readonly Stack<ShownPage> hubBackStack = new();
     private readonly HubMediaBar hubMediaBar;
     private readonly MediaSidebar sidebar;
     private readonly HubLinkResolver links;
@@ -865,7 +868,8 @@ public sealed partial class ContentHubView : UserControl
         if (HubStart.IsPage(tag)) PlayerSettingsStore.Instance.Put(SettingKey.HubLastPage, tag);
 
         ShowTitle(item.Content?.ToString(), tag);
-        hubBackStack.Clear();
+        // Settings are only visited. Back returns from them to the page before, and to them from the page after.
+        if (tag != "settings" && !IsSettingsShown) hubBackStack.Clear();
 
         if (sidebarPlaylists.TryGetValue(tag, out var playlist))
         {
@@ -973,6 +977,10 @@ public sealed partial class ContentHubView : UserControl
             case "dvd" when viewModel.IsInsertedVideoDiscOpen:
                 NowPlayingRequested?.Invoke(this, EventArgs.Empty);
                 break;
+            // Another page can be open over the settings, with the sidebar still on them.
+            case "settings" when shownSidebarTag == "settings" && !IsSettingsShown:
+                ShowSettings();
+                break;
             case "dvd":
                 viewModel.OpenDvdCommand.Execute(null);
                 break;
@@ -1000,10 +1008,13 @@ public sealed partial class ContentHubView : UserControl
     {
         // Only an album's cover flies back to the album it was opened from.
         var outgoingAlbum = HubFrame.Content is CollectionDetailsPage { Album: not null } albumPage ? albumPage : null;
-        if (!hubBackStack.TryPop(out var target)) return;
+        if (!hubBackStack.TryPop(out var shown)) return;
+        var target = shown.Page;
         if (outgoingAlbum is not null && target is HubAlbumsPage or HubArtistDetailsPage or CollectionDetailsPage)
             LibraryHubController.PrepareBackAlbumArt(outgoingAlbum.AlbumArtElement);
-        ShowHubContent(target, pushCurrent: false, forward: false, backConnectedAlbum: outgoingAlbum?.Album);
+        if (shown.SidebarTag != shownSidebarTag) SelectWithoutOpening(shown.SidebarTag);
+        ShowTitle(shown.Title, shown.IconId, shown.Glyph);
+        ShowHubContent(target, pushCurrent: false, forward: false, hideHubTitle: shown.HidesTitle, backConnectedAlbum: outgoingAlbum?.Album);
     }
 
     private void GoHome()
@@ -1190,7 +1201,6 @@ public sealed partial class ContentHubView : UserControl
             HubNav.SelectedItem = settingsItem;
             return;
         }
-        hubBackStack.Clear();
         ShowSettings();
     }
 
@@ -1198,17 +1208,13 @@ public sealed partial class ContentHubView : UserControl
 
     private void ShowSettingsPage()
     {
-        SetEmptyAwareContent(null);
-        hubTitleAllowed = true;
         ShowTitle(Strings.Get("Settings_Title.Text"), SidebarIcons.Settings);
         settingsView ??= CreateSettings();
-        HubFrame.Content = settingsView;
-        ShowArea(homeVisible: false);
-        HubHeader.Visibility = Visibility.Visible;
-        UpdateBackButton();
-        ApplyCurrentPageBottomInset(CurrentMediaBarInset());
-        PlayPageTransition(settingsView, forward: true);
+        // A device's page may be closed once it is left.
+        ReplaceHubContent(settingsView, pushCurrent: !IsDevicePageShown, forward: true, hideHubTitle: false, backConnectedAlbum: null);
     }
+
+    private bool IsSettingsShown => HubFrame.Visibility == Visibility.Visible && HubFrame.Content is SettingsView;
 
     private HubArtistsPage CreateArtistsPage()
     {
@@ -1385,7 +1391,7 @@ public sealed partial class ContentHubView : UserControl
         var details = WireCollectionPage(new CollectionDetailsPage(viewModel, hubSettings, album, tracks, disc));
         details.RipSettingsRequested += (_, _) =>
         {
-            ShowSettings();
+            NavigateToSidebarSettings();
             settingsView?.ShowCdRippingOptions();
         };
         ShowHubContent(details);
@@ -1446,9 +1452,10 @@ public sealed partial class ContentHubView : UserControl
     {
         // Home is shown outside HubFrame, so a page opened from Home pushes nothing and Back returns to Home
         // instead of whatever HubFrame last showed.
-        if (pushCurrent && HubFrame.Visibility == Visibility.Visible &&
-            HubFrame.Content is UserControl current && !ReferenceEquals(current, content))
+        if ((pushCurrent || forward && IsSettingsShown) && HubFrame.Visibility == Visibility.Visible &&
+            shownPage is { } current && ReferenceEquals(HubFrame.Content, current.Page) && !ReferenceEquals(current.Page, content))
             hubBackStack.Push(current);
+        shownPage = new(content, shownSidebarTag, HubTitle.Text, titleIconId, titleGlyph, hideHubTitle);
         HubFrame.Content = content;
         if (content is not (HubArtistDetailsPage or HubConcertPage)) ClearArtistTint();
         if (content is not (HubArtistDetailsPage or CollectionDetailsPage or HubConcertPage)) ClearAdaptiveTheme();
@@ -1535,7 +1542,11 @@ public sealed partial class ContentHubView : UserControl
         }
         // Home covers the last page without closing it. A device's page is its extension's to close.
         if (HomeContent.Visibility == Visibility.Visible && !IsDevicePageShown &&
-            !(HubFrame.Content is UserControl covered && recentPages.Contains(covered))) HubFrame.Content = null;
+            !(HubFrame.Content is UserControl covered && recentPages.Contains(covered)))
+        {
+            HubFrame.Content = null;
+            shownPage = null;
+        }
         Close(ref hubSongsPage);
         Close(ref hubAlbumsPage);
         Close(ref hubArtistsPage);
@@ -1546,7 +1557,7 @@ public sealed partial class ContentHubView : UserControl
         MemoryTrimmer.TrimSoon();
 
         bool IsInUse(UserControl page) => 
-            ReferenceEquals(HubFrame.Content, page) || hubBackStack.Contains(page) || recentPages.Contains(page);
+            ReferenceEquals(HubFrame.Content, page) || hubBackStack.Any(shown => ReferenceEquals(shown.Page, page)) || recentPages.Contains(page);
 
         void Close<T>(ref T? page) where T : UserControl, IHubPage
         {

@@ -103,6 +103,11 @@ public sealed partial class HubExplorePage : UserControl, IHubEmptyAware, IHubSc
         }
         feedViews.Add(view);
         KeepViews(KeptViews);
+        if (!IsLoaded) return;
+        // What follows the scrolling, and the room for the media bar, go to the scroller of this tab. It has none before it
+        // is laid out.
+        FeedHost.UpdateLayout();
+        HubScrollInset.Again(this);
         ScrollerChanged?.Invoke(this, EventArgs.Empty);
     }
 

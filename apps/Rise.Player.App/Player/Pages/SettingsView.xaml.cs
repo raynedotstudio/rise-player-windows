@@ -68,8 +68,16 @@ public sealed partial class SettingsView : UserControl, IHubPage
         SettingsScroll.SizeChanged += (_, _) => ShowMoreWhenNear();
         shownParts.SizeChanged += (_, _) => ShowMoreWhenNear();
 
-        ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
-        Unloaded += (_, _) => ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
+        // These settings are kept, and shown again when they are gone back to.
+        var wasShown = false;
+        Loaded += (_, _) =>
+        {
+            ViewModel.ExtensionsReloaded -= OnExtensionsReloaded;
+            ViewModel.ExtensionsReloaded += OnExtensionsReloaded;
+            if (wasShown) OnExtensionsReloaded();
+            wasShown = true;
+        };
+        Unloaded += (_, _) => { if (!IsLoaded) ViewModel.ExtensionsReloaded -= OnExtensionsReloaded; };
 
         isReady = true;
         SettingsTokenView.SelectedItem = segments[0];
@@ -433,7 +441,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
             && SettingsTokenView.ContainerFromIndex(segments.Length - 1) is FrameworkElement { ActualWidth: > 0 } last)
             tokensWidth = last.TransformToVisual(panel).TransformPoint(default).X + last.ActualWidth;
 
-        searchIsButton = HeaderRow.ActualWidth < tokensWidth + HeaderRow.ColumnSpacing + SearchBoxWidth;
+        searchIsButton = TabRow.ActualWidth < tokensWidth + TabRow.ColumnSpacing + SearchBoxWidth;
         if (!searchIsButton) searchIsOpen = false;
         ShowSearch();
     }

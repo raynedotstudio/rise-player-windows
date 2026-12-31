@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
@@ -49,6 +51,8 @@ internal sealed class TitleRow
     private readonly CompositionPropertySet moving;
     private UserControl? shown;
     private FrameworkElement? buttons;
+    // What of the buttons moves along with the title.
+    private readonly List<UIElement> movingButtons = [];
     private Grid? page;
     private Control? scroller;
     private ButtonsBesideTitle when;
@@ -122,7 +126,8 @@ internal sealed class TitleRow
         (isScrolled, isMoveAsked) = (false, false);
         StandStill();
         if (page is not null) Release(page);
-        if (FirstButtons is { } first) Release(first);
+        foreach (var part in movingButtons) Release(part);
+        movingButtons.Clear();
         if (page is not null) page.SizeChanged -= OnPageSizeChanged;
         if (buttons is not null)
         {
@@ -246,13 +251,25 @@ internal sealed class TitleRow
         if (isMoving && Motion.IsOn) Move((float)(left - margin.Left), (float)(before - pageMargin.Top), isBeside);
     }
 
-    private UIElement? FirstButtons => buttons is CommandRow { Children: { Count: > 0 } children } ? children[0] : buttons;
+    // Those at the end of the row stay where they are.
+    private IEnumerable<UIElement> StartButtons => buttons switch
+    {
+        CommandRow { Children: { Count: > 0 } children } => [children[0]],
+        Grid { ColumnDefinitions.Count: > 1 } row => row.Children.OfType<FrameworkElement>().Where(part => Grid.GetColumn(part) < row.ColumnDefinitions.Count - 1),
+        { } other => [other],
+        _ => [],
+    };
 
     // The page is in its new place already. It is drawn from where it was, and moves from there. That may be on the way
     // back from a move that had not ended yet.
     private void Move(float x, float y, bool isUp)
     {
-        if (FirstButtons is { } first) Bind(first, "Vector3(moving.X, 0, 0)");
+        foreach (var part in StartButtons)
+        {
+            if (movingButtons.Contains(part)) continue;
+            movingButtons.Add(part);
+            Bind(part, "Vector3(moving.X, 0, 0)");
+        }
         Start("X", x, isUp ? Ahead : Behind);
         Start("Y", y, isUp ? Behind : Ahead);
 

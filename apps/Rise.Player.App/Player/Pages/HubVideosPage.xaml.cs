@@ -77,7 +77,7 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPag
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Thumbnail"), showThumbnail, value => HubViews.Set("Videos.Thumbnail", showThumbnail = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Videos.Title", showTitle = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Duration"), showDuration, value => HubViews.Set("Videos.Duration", showDuration = value), ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Videos.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => layouts.Resize(value, () => { HubViews.Set("Videos.Size", cardSize = value); ApplyAllCards(); }));
         return flyout;
     }
 
@@ -88,9 +88,12 @@ public sealed partial class HubVideosPage : UserControl, IHubEmptyAware, IHubPag
 
     private void UseLayout(CardLayout layout)
     {
-        if (layout != CardLayout.CoverFlow)
-            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalVideoCardTemplate" : "SharedWideVideoCardTemplate"];
-        layouts.Use(layout);
+        layouts.Use(layout, layout switch
+        {
+            CardLayout.Vertical => "SharedWideVideoCardTemplate",
+            CardLayout.Horizontal => "SharedHorizontalVideoCardTemplate",
+            _ => null,
+        });
     }
 
     private void ApplyAllCards()

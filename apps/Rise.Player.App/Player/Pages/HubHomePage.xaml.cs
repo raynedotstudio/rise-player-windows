@@ -259,7 +259,7 @@ public sealed partial class HubHomePage : UserControl, IHubScrolls
         var flyout = new PageMenu();
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_AlbumArt"), showArt, value => HubViews.Set("Home.Art", showArt = value), ApplyAllCards, () => showTitle));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Title"), showTitle, value => HubViews.Set("Home.Title", showTitle = value), ApplyAllCards, () => showArt));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Home.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => layouts.Resize(value, () => { HubViews.Set("Home.Size", cardSize = value); ApplyAllCards(); }));
         return flyout;
     }
 
@@ -275,9 +275,12 @@ public sealed partial class HubHomePage : UserControl, IHubScrolls
 
     private void UseLayout(CardLayout layout)
     {
-        if (layout != CardLayout.CoverFlow)
-            RecentList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
-        layouts.Use(layout);
+        layouts.Use(layout, layout switch
+        {
+            CardLayout.Vertical => "SharedAlbumCardTemplate",
+            CardLayout.Horizontal => "SharedHorizontalAlbumCardTemplate",
+            _ => null,
+        });
     }
 
     private void OnOpenClick(SplitButton sender, SplitButtonClickEventArgs args) => viewModel.OpenFilesCommand.Execute(null);

@@ -116,7 +116,7 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
         flyout.Items.Add(new MenuFlyoutSeparator());
         var tracks = LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_NumberOfTracks"), showTrackCount, value => HubViews.Set("Artists.TrackCount", showTrackCount = value), ApplyAllCards);
         flyout.Items.Add(tracks);
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Artists.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => layouts.Resize(value, () => { HubViews.Set("Artists.Size", cardSize = value); ApplyAllCards(); }));
 
         return flyout;
     }
@@ -135,9 +135,12 @@ public sealed partial class HubArtistsPage : UserControl, IHubEmptyAware, IHubPa
 
     private void UseLayout(CardLayout layout)
     {
-        if (layout != CardLayout.CoverFlow)
-            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalArtistCardTemplate" : "SharedArtistCardTemplate"];
-        layouts.Use(layout);
+        layouts.Use(layout, layout switch
+        {
+            CardLayout.Vertical => "SharedArtistCardTemplate",
+            CardLayout.Horizontal => "SharedHorizontalArtistCardTemplate",
+            _ => null,
+        });
     }
 
     private void ApplyAllCards()

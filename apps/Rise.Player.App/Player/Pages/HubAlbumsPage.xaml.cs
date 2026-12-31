@@ -111,7 +111,7 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Runtime"), showRuntime, value => HubViews.Set("Albums.Runtime", showRuntime = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_ReleaseYear"), showYear, value => HubViews.Set("Albums.Year", showYear = value), ApplyAllCards));
         flyout.Items.Add(LibraryHubController.CreateDetailToggle(Strings.Get("Hub_Toggle_Rating"), showRating, value => HubViews.Set("Albums.Rating", showRating = value), ApplyAllCards));
-        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => { HubViews.Set("Albums.Size", layouts.Size = cardSize = value); ApplyAllCards(); });
+        LibraryHubController.AddCardSizeOptions(flyout, () => cardSize, value => layouts.Resize(value, () => { HubViews.Set("Albums.Size", cardSize = value); ApplyAllCards(); }));
         return flyout;
     }
 
@@ -122,9 +122,12 @@ public sealed partial class HubAlbumsPage : UserControl, IHubEmptyAware, IHubPag
 
     private void UseLayout(CardLayout layout)
     {
-        if (layout != CardLayout.CoverFlow)
-            ZoomedInList.ItemTemplate = (DataTemplate)Application.Current.Resources[layout == CardLayout.Horizontal ? "SharedHorizontalAlbumCardTemplate" : "SharedAlbumCardTemplate"];
-        layouts.Use(layout);
+        layouts.Use(layout, layout switch
+        {
+            CardLayout.Vertical => "SharedAlbumCardTemplate",
+            CardLayout.Horizontal => "SharedHorizontalAlbumCardTemplate",
+            _ => null,
+        });
     }
 
     private void ApplyAllCards()

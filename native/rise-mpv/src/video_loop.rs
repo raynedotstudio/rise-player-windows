@@ -17,6 +17,8 @@ const MOST_PIXELS: u32 = 4096 * 4096;
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How often it is asked whether the video is over while no frame comes.
 const LOOK_AGAIN_AFTER: Duration = Duration::from_millis(20);
+/// mpv gives a frame that is not taken within 200 ms up as shown, and does not tell of it again.
+const GIVEN_UP_AFTER: Duration = Duration::from_millis(300);
 
 static LIBRARY: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -73,6 +75,8 @@ pub struct VideoLoop {
     renderer: Renderer,
     size: (u32, u32),
     has_started: bool,
+    /// When the last frame was due.
+    last: i64,
     // After what draws is gone, mpv is destroyed, and then what it reads.
     mpv: Mpv,
     _file: Option<Box<Arc<[u8]>>>,
@@ -151,6 +155,7 @@ impl VideoLoop {
             renderer: Renderer::in_memory(&mpv, Arc::default())?,
             size: (0, 0),
             has_started: false,
+            last: 0,
             mpv,
             _file: file,
         };
@@ -186,27 +191,47 @@ impl VideoLoop {
     /// Draws the next frame into `pixels` as tightly packed opaque BGRA, and gives when it is due,
     /// in milliseconds from the start. After the last frame comes the first again.
     pub fn next(&mut self, pixels: &mut [u8]) -> Result<i64, MpvError> {
-        let until = Instant::now() + PATIENCE;
+        let mut asked_at = Instant::now();
+        let until = asked_at + PATIENCE;
         let mut is_asked = !self.has_started;
+        let mut goes_back = false;
         while Instant::now() < until {
             if !is_asked {
-                self.ask_for_next()?;
+                goes_back = self.ask_for_next()?;
                 is_asked = true;
+                asked_at = Instant::now();
             }
             if self.wait_for_frame() {
                 // mpv may have the frame it is at drawn once more before it goes on.
                 let is_new = self.renderer.is_new_frame();
                 self.renderer.draw_into(pixels, self.size)?;
                 if is_new {
-                    self.has_started = true;
-                    return Ok(self.time());
+                    return Ok(self.shown());
                 }
+            } else if asked_at.elapsed() > GIVEN_UP_AFTER && self.has_missed_frame() {
+                // It is still the one that is drawn.
+                self.renderer.draw_into(pixels, self.size)?;
+                return Ok(self.shown());
             }
-            if self.has_started && self.is_over() {
+            // The step was past the last frame. While it goes back it may still say that it is over, and
+            // going back twice would show the first frame twice.
+            if self.has_started && !goes_back && self.is_over() {
                 is_asked = false;
             }
         }
         Err(failed("the video has no more frames"))
+    }
+
+    fn shown(&mut self) -> i64 {
+        self.has_started = true;
+        self.last = self.time();
+        self.last
+    }
+
+    /// Whether mpv has come to rest at a frame that was never taken.
+    fn has_missed_frame(&self) -> bool {
+        let is_at_rest = self.mpv.is_set("pause") && !self.mpv.is_set("seeking");
+        is_at_rest && (!self.has_started || self.time() != self.last)
     }
 
     fn time(&self) -> i64 {
@@ -218,12 +243,15 @@ impl VideoLoop {
         self.mpv.is_set("eof-reached")
     }
 
-    fn ask_for_next(&self) -> Result<(), MpvError> {
-        if self.is_over() {
-            self.mpv.command(&["seek", "0", "absolute+exact"])
+    /// Gives whether that is the first frame again.
+    fn ask_for_next(&self) -> Result<bool, MpvError> {
+        let is_over = self.is_over();
+        if is_over {
+            self.mpv.command(&["seek", "0", "absolute+exact"])?;
         } else {
-            self.mpv.command(&["frame-step"])
+            self.mpv.command(&["frame-step"])?;
         }
+        Ok(is_over)
     }
 
     /// Whether there is a new frame now, after a short wait.
@@ -273,6 +301,21 @@ mod tests {
             assert_eq!(round(), first);
         }
         assert!(video.next(&mut [0; 16]).is_err());
+    }
+
+    /// mpv waits a fifth of a second for a frame to be taken.
+    #[test]
+    fn a_video_may_wait_before_it_is_played() {
+        let Some(library) = crate::stream::tests::library() else {
+            return;
+        };
+        let film = include_bytes!("../tests/five-greys.mp4");
+        let mut video = VideoLoop::open_with(&library, film).expect("a video");
+        std::thread::sleep(Duration::from_millis(500));
+        let mut pixels = vec![0xFF; 64 * 48 * 4];
+        assert_eq!(video.next(&mut pixels).expect("a frame"), 0);
+        assert!(pixels[0] < 0x40, "the first is the darkest: {}", pixels[0]);
+        assert_eq!(video.next(&mut pixels).expect("a frame"), 100);
     }
 
     #[test]
