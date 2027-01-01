@@ -175,8 +175,14 @@ jobs:
     - name: Run .NET tests
       if: env.CONFIGURATION == 'Debug'
       run: |
-        dotnet test tests/Rise.Library.Tests
-        dotnet test tests/Rise.Player.Core.Tests
+        $failed = $false
+        foreach ($tests in 'tests/Rise.Library.Tests', 'tests/Rise.Player.Core.Tests')
+        {
+          # Says which tests failed, and not only how many.
+          dotnet test $tests -p:TestingPlatformShowTestsFailure=true
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+        }
+        if ($failed) { exit 1 }
 
     - name: Check that the core can use the libraries for Apple devices
       if: env.CONFIGURATION == 'Debug'

@@ -20,7 +20,8 @@ public sealed class AppFoldersTests
         // The tests have no package, so these are what the app would have without one.
         Assert.AreEqual(here.Data, here.State);
         Assert.AreEqual(here.Data, here.Shared);
-        Assert.AreEqual(Path.Combine(Path.GetTempPath(), "RiseMediaPlayer"), here.Cache);
+        // Windows can give the temporary folder by its short name, such as RUNNER~1, which GetFullPath writes out.
+        Assert.AreEqual(Path.Combine(Path.GetTempPath(), "RiseMediaPlayer"), Path.GetFullPath(here.Cache));
         Assert.AreEqual(here.Cache, here.Passing);
     }
 
