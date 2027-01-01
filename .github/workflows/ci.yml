@@ -62,8 +62,8 @@ jobs:
     - name: Install XamlStyler.Console
       run: 'dotnet tool install --global XamlStyler.Console'
 
+    # Most of the app was not written with XAML Styler, so this only points files out. It does not fail.
     - name: Check XAML formatting
-      id: check-step
       run: |
         $changedFiles = (git diff --diff-filter=d --name-only HEAD~1) -split "\n" | Where-Object {$_ -like "*.xaml"}
         foreach ($file in $changedFiles)
@@ -71,19 +71,42 @@ jobs:
           xstyler -p -l None -f $file
           if ($LASTEXITCODE -ne 0)
           {
-            echo "::error file=$file::Format check failed"
+            echo "::warning file=$file::This file does not match XAML Styler's formatting"
           }
         }
-      continue-on-error: true
-    
-    - name: Fail if necessary
-      if: steps.check-step.outcome == 'failure'
-      run: exit 1
+        exit 0
+
+  access:
+    name: Check access to the extensions
+
+    if: github.repository_owner == 'raynedotstudio'
+
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.key.outputs.build }}
+
+    steps:
+
+    # GitHub does not give secrets to pull requests from forks, so the app cannot be built for those.
+    - name: Look for the key
+      id: key
+      env:
+        HAS_KEY: ${{ secrets.RISE_EXTENSIONS_KEY != '' }}
+      run: |
+        if [ "$HAS_KEY" = true ]; then
+          echo "build=true" >> "$GITHUB_OUTPUT"
+        elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          echo "::notice::The app is not built here, as this pull request cannot read rise-player-extensions."
+        else
+          echo "::error::The secret RISE_EXTENSIONS_KEY is missing. It is a deploy key that can read rise-player-extensions."
+          exit 1
+        fi
 
   build:
     name: Build
 
-    if: github.repository_owner == 'raynedotstudio'
+    needs: access
+    if: needs.access.outputs.build == 'true'
 
     runs-on: windows-latest
     strategy:
@@ -115,23 +138,21 @@ jobs:
           exit 1
         }
         "commit=$commit" >> $env:GITHUB_OUTPUT
-    # While the core is private, this needs a token that can read it, as the secret RISE_CORE_TOKEN.
     - name: Checkout the core
       uses: actions/checkout@v4
       with:
         repository: raynedotstudio/rise-player-core
         ref: ${{ steps.core.outputs.commit }}
         path: rise-player-core
-        token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
 
     # The extensions have a repository of their own too, which the solution expects beside this one. Checkout only writes
-    # inside the workspace, so it is moved. While it is private, the token has to be able to read it as well.
+    # inside the workspace, so it is moved. It is private, so this needs a deploy key that can read it, as the secret RISE_EXTENSIONS_KEY.
     - name: Checkout the extensions
       uses: actions/checkout@v4
       with:
         repository: raynedotstudio/rise-player-extensions
         path: rise-player-extensions
-        token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
+        ssh-key: ${{ secrets.RISE_EXTENSIONS_KEY }}
     - name: Put the extensions beside the app
       shell: pwsh
       run: |
