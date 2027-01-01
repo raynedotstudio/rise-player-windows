@@ -35,6 +35,9 @@ public sealed partial class CoverFlowView : Grid
     private UserControl? shownPage;
     private double bottomInset;
     private bool wantsPage;
+    // The share of the page that the covers have, and what it was before they were given another size.
+    private double share;
+    private double shareBefore;
 
     internal CoverFlowView(CoverFlowItems how, LibraryCardSize size)
     {
@@ -55,6 +58,7 @@ public sealed partial class CoverFlowView : Grid
         // The covers go up to the edges of the window, and the page with them.
         Flow.Loaded += (_, _) => below.Margin = Flow.Margin;
         Flow.MiddleChanged += OnMiddleChanged;
+        Flow.Growing += Divide;
         Flow.Rested += ClearPage;
     }
 
@@ -76,6 +80,7 @@ public sealed partial class CoverFlowView : Grid
         get => Flow.Size;
         set
         {
+            shareBefore = share;
             Flow.Size = value;
             Divide();
         }
@@ -103,7 +108,8 @@ public sealed partial class CoverFlowView : Grid
         Flow.BottomInset = show ? 0 : bottomInset;
         if (show)
         {
-            var share = Flow.Size switch { LibraryCardSize.Small => 0.42, LibraryCardSize.Medium => 0.5, _ => 0.6 };
+            share = Flow.Size switch { LibraryCardSize.Small => 0.42, LibraryCardSize.Medium => 0.5, _ => 0.6 };
+            if (Flow.Grown < 1 && shareBefore > 0) share = shareBefore + (share - shareBefore) * Flow.Grown;
             coverRow.Height = new GridLength(Math.Round(Math.Min(room * share, room - LeastPage)));
             pageRow.Height = new GridLength(1, GridUnitType.Star);
         }

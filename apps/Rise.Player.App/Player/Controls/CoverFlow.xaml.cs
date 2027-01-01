@@ -132,6 +132,10 @@ public sealed partial class CoverFlow : UserControl
     private Point arriveAt;
     private double arrived = 1;
 
+    // How tall the middle cover was before it was given another size, and how far it is on its way to that.
+    private double growsFrom;
+    private long growStart;
+
     private bool isResting = true;
     private SpriteVisual? mirror;
     private CompositionVisualSurface? mirrored;
@@ -183,10 +187,24 @@ public sealed partial class CoverFlow : UserControl
         set
         {
             if (size == value) return;
+            var canGrow = Motion.IsOn && !isResting && IsLoaded && coverHeight > 0 && comingFrom is null;
+            StopGrowing();
             size = value;
+            if (canGrow)
+            {
+                (growsFrom, growStart, Grown) = (coverHeight, Stopwatch.GetTimestamp(), 0);
+                CompositionTarget.Rendering += OnGrowing;
+            }
             Place();
+            if (!canGrow) SharpenAll();
         }
     }
+
+    /// <summary>How far the covers are on their way to their new size, from 0 to 1.</summary>
+    internal double Grown { get; private set; } = 1;
+
+    /// <summary>Raised before each step of that.</summary>
+    internal event Action? Growing;
 
     /// <summary>The item in the middle, or the one on its way there.</summary>
     internal object? Current => Chosen is var index && index >= 0 ? items[index] : null;
@@ -211,6 +229,7 @@ public sealed partial class CoverFlow : UserControl
     internal void Show(IReadOnlyList<object> newItems, IReadOnlyList<(int First, string Name)> newGroups, int first)
     {
         StopArriving();
+        StopGrowing();
         Clear();
         (items, groups) = (newItems, newGroups);
         wanted = at = Math.Clamp(first, 0, Math.Max(0, items.Count - 1));
@@ -271,6 +290,22 @@ public sealed partial class CoverFlow : UserControl
         CompositionTarget.Rendering -= OnArriving;
         (comingFrom, comingOn, arrived) = (null, null, 1);
         FadeRest();
+    }
+
+    private void OnGrowing(object? sender, object e)
+    {
+        Grown = isResting || !IsLoaded ? 1 : CoverMoves.Ease(Stopwatch.GetElapsedTime(growStart) / CoverMoves.Time);
+        var isDone = Grown >= 1;
+        if (isDone) StopGrowing();
+        Growing?.Invoke();
+        Place();
+        if (isDone) SharpenAll();
+    }
+
+    private void StopGrowing()
+    {
+        CompositionTarget.Rendering -= OnGrowing;
+        Grown = 1;
     }
 
     // What is not a cover comes in while they arrive.
@@ -394,8 +429,10 @@ public sealed partial class CoverFlow : UserControl
         // A wide picture is as large as a square one when it covers about as much of the page.
         coverHeight = Math.Min(most / Math.Sqrt(how.Aspect), Math.Min((room - rows) / (1 + MirrorShare), ActualWidth * WidestShare / how.Aspect));
         coverHeight = Math.Round(Math.Max(LeastHeight, coverHeight));
-        coverWidth = Math.Round(coverHeight * how.Aspect);
-        var top = Math.Round(Math.Max(0, (room - rows - coverHeight * (1 + MirrorShare)) * 0.4) + above);
+        // Whole pixels would have it shake on its way.
+        if (Grown < 1) coverHeight = growsFrom + (coverHeight - growsFrom) * Grown;
+        coverWidth = Whole(coverHeight * how.Aspect);
+        var top = Whole(Math.Max(0, (room - rows - coverHeight * (1 + MirrorShare)) * 0.4) + above);
         floor = top + coverHeight;
         aside = (int)Math.Ceiling(Math.Max(0, ActualWidth / 2 + coverWidth * NextGap - coverWidth * FirstGap) / (coverWidth * NextGap)) + 1;
 
@@ -403,7 +440,7 @@ public sealed partial class CoverFlow : UserControl
         foreach (var slot in shown.Values) Fit(slot);
         foreach (var slot in spare) Fit(slot);
 
-        var left = Math.Round((ActualWidth - coverWidth) / 2);
+        var left = Whole((ActualWidth - coverWidth) / 2);
         Middle.Margin = new Thickness(left, top, 0, 0);
         (Middle.Width, Middle.Height, Middle.CornerRadius) = (coverWidth, coverHeight, Corners);
         var playMargin = IsRound ? Math.Round(coverWidth * CircleCorner) : PlayMargin;
@@ -418,6 +455,8 @@ public sealed partial class CoverFlow : UserControl
         PlaceMirror();
         if (!isResting) Draw();
     }
+
+    private double Whole(double length) => Grown < 1 ? length : Math.Round(length);
 
     private void Fit(Slot slot) =>
         (slot.Root.Width, slot.Root.Height, slot.Root.CornerRadius) = (coverWidth, coverHeight, Corners);
@@ -509,7 +548,7 @@ public sealed partial class CoverFlow : UserControl
         Draw();
     }
 
-    private bool IsStill => !isMoving && !isDragged && comingFrom is null && at == Math.Round(at);
+    private bool IsStill => !isMoving && !isDragged && comingFrom is null && Grown >= 1 && at == Math.Round(at);
 
     private void Draw()
     {
@@ -588,7 +627,7 @@ public sealed partial class CoverFlow : UserControl
         var near = Math.Min(Math.Abs(off), 1);
         var side = Math.Sign(off);
         var middle = ActualWidth / 2 + side * coverWidth * (near * FirstGap + Math.Max(0, Math.Abs(off) - 1) * NextGap);
-        if (off == 0) middle = Math.Round((ActualWidth - coverWidth) / 2) + coverWidth / 2;
+        if (off == 0) middle = Whole((ActualWidth - coverWidth) / 2) + coverWidth / 2;
         // The outer edge of a cover is the one nearer to the user.
         var angle = side * near * Turned;
         return new CoverPlace(middle, Math.Sin(angle), Math.Cos(angle), -near * coverWidth * Behind, coverWidth * EyeDistance);
@@ -673,6 +712,12 @@ public sealed partial class CoverFlow : UserControl
     {
         var isNear = Math.Abs(slot.Index - current) <= 1;
         slot.Sharp.Source = isNear && PictureOf(slot.Item) is { } picture ? LibraryHubController.ToBitmap(picture, SharpWidth) : null;
+    }
+
+    private void SharpenAll()
+    {
+        foreach (var slot in shown.Values) Sharpen(slot);
+        ShowMiddle();
     }
 
     private void ShowMiddle()
