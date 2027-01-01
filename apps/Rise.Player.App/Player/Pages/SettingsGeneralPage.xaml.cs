@@ -20,6 +20,8 @@ public sealed partial class SettingsGeneralPage : UserControl
 
     public PlayerViewModel ViewModel { get; set; } = null!;
 
+    internal SettingsViewModel Settings { get; set; } = null!;
+
     internal IPlayerSettings Preferences { get; set; } = null!;
 
     internal void SetInitializing(bool value) => initializing = value;
@@ -32,6 +34,7 @@ public sealed partial class SettingsGeneralPage : UserControl
             StartInContentHubToggle.IsOn = Preferences.StartInContentHub;
             // Shows what was picked for this PC when nothing has been chosen.
             ComboBoxTagHelper.SelectByTag(PerformanceCombo, PerformancePlan.Current.Name, selectFirstWhenMissing: true);
+            ComboBoxTagHelper.SelectByTag(LanguageCombo, Settings.Language);
             ShowRecentToggle.IsOn = Preferences.ShowRecentMedia;
             PositionHistoryToggle.IsOn = Preferences.PlaybackPositionHistory;
             AutoResumeToggle.IsOn = ResumeStore.AutoResume;
@@ -53,6 +56,12 @@ public sealed partial class SettingsGeneralPage : UserControl
     {
         if (initializing || PerformanceCombo.SelectedItem is not ComboBoxItem { Tag: string choice }) return;
         PlayerSettingsStore.Instance.Put(SettingKey.AppPerformance, choice);
+    }
+
+    private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (initializing || LanguageCombo.SelectedItem is not ComboBoxItem { Tag: string tag, Content: string name }) return;
+        Settings.SetLanguage(tag, name);
     }
 
     private void OnOpenDefaultAppsClick(object sender, RoutedEventArgs e) =>

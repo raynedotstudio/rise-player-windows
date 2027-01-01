@@ -531,6 +531,12 @@
   <data name="Settings_ResetConfirm.CloseButtonText" xml:space="preserve">
     <value>Cancel</value>
   </data>
+  <data name="Settings_Language.Header" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Settings_Language.Description" xml:space="preserve">
+    <value>Changes after a restart</value>
+  </data>
   <data name="Settings_Language_RestartBar.Title" xml:space="preserve">
     <value>Language changed to {0}</value>
   </data>

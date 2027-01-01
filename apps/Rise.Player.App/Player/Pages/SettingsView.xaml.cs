@@ -87,7 +87,7 @@ public sealed partial class SettingsView : UserControl, IHubPage
     void IHubPage.Close() => libraryPage?.Close();
 
     private SettingsGeneralPage GeneralPage => generalPage ??= Ready(
-        new SettingsGeneralPage { ViewModel = ViewModel, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
+        new SettingsGeneralPage { ViewModel = ViewModel, Settings = settings, Preferences = preferences }, (page, busy) => page.SetInitializing(busy), page => page.SyncFromState());
 
     private SettingsStreamingPage StreamingPage => streamingPage ??= Ready(
         new SettingsStreamingPage(), (_, _) => { }, page => page.SyncFromState());

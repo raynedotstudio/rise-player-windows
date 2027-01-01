@@ -11,6 +11,9 @@ namespace Rise.App.Player.Services;
 /// <summary>The songs in the favourites playlist, kept at hand so that menus and filters need not read its file.</summary>
 internal static class FavouritesStore
 {
+    // Favourites_Name in each language the app comes in.
+    private static readonly string[] OwnNames = ["Favourites", "Favorites", "Favoritos"];
+
     private static IUiDispatcher? dispatcher;
     private static CancellationTokenSource? following;
     private static volatile IReadOnlySet<string> paths = new HashSet<string>();
@@ -29,7 +32,9 @@ internal static class FavouritesStore
         {
             try
             {
-                PlaylistStore.Instance.Favourites(name);
+                var favourites = PlaylistStore.Instance.Favourites(name);
+                // It keeps the name it was made with, so it follows the app's language unless the listener named it.
+                if (favourites.Name != name && OwnNames.Contains(favourites.Name)) PlaylistStore.Instance.Rename(favourites, name);
                 Reload();
             }
             catch (Exception ex)
