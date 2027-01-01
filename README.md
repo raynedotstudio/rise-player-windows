@@ -1,18 +1,18 @@
 <div align="center">
-    <img src="https://github.com/raynedotstudio/github-resources/blob/main/branding/rise/icon_player_windows.png"
+    <img src="https://github.com/raynedotstudio/github-resources/raw/main/branding/rise/icon_player_windows.png"
         title="Rise Player" alt="Rise Player logo" width="128" />
     <h1>Rise Player for Windows</h1>
     <p>
         <b>Brings all your media to a whole new level. The preview is out now!</b>
     </p>
-    <img src="https://github.com/raynedotstudio/github-resources/blob/main/branding/rise/screenshot_banner_beta2.png"
+    <img src="https://github.com/raynedotstudio/github-resources/raw/main/branding/rise/screenshot_banner_beta2.png"
         title="Rise Player" alt="Rise Player showing a music library" width="864" />
     <br/><br/>
     <a href="https://github.com/raynedotstudio/rise-player-windows/releases/latest">
         <picture>
-            <source media="(prefers-color-scheme: light)" srcset="https://github.com/raynedotstudio/github-resources/blob/main/general/github_light.svg">
-            <source media="(prefers-color-scheme: dark)" srcset="https://github.com/raynedotstudio/github-resources/blob/main/general/github_dark.svg">
-            <img src="https://github.com/raynedotstudio/github-resources/blob/main/general/github_dark.svg" alt="Get it from GitHub" width="200"/>
+            <source media="(prefers-color-scheme: light)" srcset="https://github.com/raynedotstudio/github-resources/raw/main/general/github_light.svg">
+            <source media="(prefers-color-scheme: dark)" srcset="https://github.com/raynedotstudio/github-resources/raw/main/general/github_dark.svg">
+            <img src="https://github.com/raynedotstudio/github-resources/raw/main/general/github_dark.svg" alt="Get it from GitHub" width="200"/>
         </picture>
     </a>
     <br/><br/>
