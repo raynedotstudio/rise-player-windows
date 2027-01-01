@@ -106,7 +106,6 @@ public sealed partial class CollectionDetailsPage
         ShowHeroImage(cover);
         // Motion art stays on top of the new cover.
         if (AlbumArtVideo.Visibility == Visibility.Visible) AlbumArtImage.Visibility = Visibility.Collapsed;
-        if (HeroVideo.Visibility == Visibility.Visible) HeroImage.Visibility = Visibility.Collapsed;
     }
 
     private static LibraryHubEntry[] BuildLibraryTracks(RiseHubCatalog? catalog, LibraryHubEntry album) =>

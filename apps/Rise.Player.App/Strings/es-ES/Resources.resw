@@ -3424,7 +3424,7 @@ Canción de {1}</value>
     <value>Uso de memoria</value>
   </data>
   <data name="Settings_Performance.Description" xml:space="preserve">
-    <value>Bajo también desactiva las carátulas animadas. Alto abre las páginas más rápido</value>
+    <value>Alto abre las páginas más rápido</value>
   </data>
   <data name="Settings_Performance_Aggressive.Content" xml:space="preserve">
     <value>Bajo</value>

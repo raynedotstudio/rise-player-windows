@@ -68,7 +68,7 @@ public sealed partial class HubConcertPage
         if (photo is null && Uri.TryCreate(concert?.ArtworkUrl ?? item.ArtworkUrl, UriKind.Absolute, out var picture)) photo = picture;
         if (photo is not null && IsLoaded)
         {
-            HeroImage.Source = LibraryHubController.ToBitmap(photo);
+            HeroImage.Source = LibraryHubController.ToLargeBitmap(photo);
             HeroImage.Visibility = Visibility.Visible;
             FadeInHero();
         }

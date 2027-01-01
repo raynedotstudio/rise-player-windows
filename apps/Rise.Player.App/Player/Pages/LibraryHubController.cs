@@ -553,6 +553,15 @@ public sealed class LibraryHubController
     [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetDpiForWindow(IntPtr window);
 
+    // Artists' photos are kept this large.
+    private const int LargePixels = 1050;
+
+    /// <summary>
+    /// A picture that fills the top of a page, with all the detail there is. It is not kept once its page is gone, as one
+    /// takes the room of dozens of covers.
+    /// </summary>
+    internal static BitmapImage ToLargeBitmap(Uri uri) => new(CoverSizes.Fit(uri, LargePixels));
+
     public static BitmapImage ToBitmap(Uri uri, int decodeWidth = 320)
     {
         var key = (uri.AbsoluteUri, decodeWidth);

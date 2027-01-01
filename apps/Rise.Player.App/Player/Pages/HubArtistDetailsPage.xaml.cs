@@ -475,7 +475,7 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
         var photo = await ArtistCardArtwork.LoadAsync(artistName, ApplePicture.Photo, settings, RequestPriority.Page, AppleMusicId);
         if (photo is not null && IsLoaded)
         {
-            HeroImage.Source = LibraryHubController.ToBitmap(photo);
+            HeroImage.Source = LibraryHubController.ToLargeBitmap(photo);
             HeroImage.Visibility = Visibility.Visible;
             FadeInHero();
         }

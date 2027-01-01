@@ -14,7 +14,6 @@ public class PerformanceSettingsTests
         var aggressive = PerformanceSettings.For("Aggressive");
         Assert.AreEqual("Aggressive", aggressive.Name);
         Assert.AreEqual(TimeSpan.FromSeconds(6), aggressive.PageCloseDelay);
-        Assert.IsFalse(aggressive.PlaysMotionArt);
         Assert.AreEqual(24_000_000, PerformanceSettings.For("Maximum").CoverPixelsKept);
         // One of the three, by the memory of this computer.
         Assert.AreNotEqual("Auto", PerformanceSettings.For("Auto").Name);

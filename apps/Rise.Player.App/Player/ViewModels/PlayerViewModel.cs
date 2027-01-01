@@ -1356,8 +1356,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         Uri? found = null;
         try
         {
-            if (PerformancePlan.Current.PlaysMotionArt &&
-                await StreamingShell.Client.SongCanvasAsync(song.Title, song.Artist, song.Path) is { } url) found = new Uri(url);
+            if (await StreamingShell.Client.SongCanvasAsync(song.Title, song.Artist, song.Path) is { } url) found = new Uri(url);
         }
         catch (Exception ex)
         {

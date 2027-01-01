@@ -3424,7 +3424,7 @@ Song by {1}</value>
     <value>Memory use</value>
   </data>
   <data name="Settings_Performance.Description" xml:space="preserve">
-    <value>Low also turns off animated covers. High opens pages faster</value>
+    <value>High opens pages faster</value>
   </data>
   <data name="Settings_Performance_Aggressive.Content" xml:space="preserve">
     <value>Low</value>

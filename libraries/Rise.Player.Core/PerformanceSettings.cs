@@ -8,7 +8,7 @@ namespace Rise.App.Player;
 /// </summary>
 public sealed record PerformanceSettings(
     string Name, bool ClosesPages, int PagesKept, int PageCloseDelayMs, bool RestsLists, int ListRestDelayMs,
-    long CoverPixelsKept, bool OffersPages, bool TrimsFullyInFront, bool PlaysMotionArt)
+    long CoverPixelsKept, bool OffersPages, bool TrimsFullyInFront)
 {
     /// <summary>How long a page that was left stays open.</summary>
     public TimeSpan PageCloseDelay => TimeSpan.FromMilliseconds(PageCloseDelayMs);

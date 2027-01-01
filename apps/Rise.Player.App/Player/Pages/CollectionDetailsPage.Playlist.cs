@@ -267,6 +267,7 @@ public sealed partial class CollectionDetailsPage
             ShowHeroImage(covers[0]);
             return;
         }
+        heroCover = null;
         heroCovers = covers;
         heroGridColumns = 0;
         LayoutHeroCollage();

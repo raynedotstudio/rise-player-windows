@@ -276,10 +276,29 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
         AlbumArtPlaceholder.Visibility = Visibility.Collapsed;
     }
 
-    private void ShowHeroImage(Uri cover)
+    // The cover that is or will be behind the title.
+    private Uri? heroCover;
+
+    private void ShowHeroImage(Uri cover) => viewModel.Run(() => ShowHeroImageAsync(cover));
+
+    // A video is sharp enough for its size, but a cover is not, so it is blurred.
+    private async Task ShowHeroImageAsync(Uri cover)
     {
-        HeroImage.Source = LibraryHubController.ToBitmap(cover);
-        HeroImage.Visibility = Visibility.Visible;
+        heroCover = cover;
+        ImageSource picture;
+        try
+        {
+            picture = await BlurredPicture.LoadAsync(cover);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Append("render.log", $"A cover could not be blurred: {ex.Message}");
+            picture = LibraryHubController.ToBitmap(cover);
+        }
+        if (heroCover != cover) return;
+        HeroImage.Source = picture;
+        // Motion art stays on top of a new cover.
+        HeroImage.Visibility = (HeroVideo.Visibility != Visibility.Visible).ToVisibility();
         StopHeroCollageAnimation();
         HeroCollage.Visibility = Visibility.Collapsed;
         FadeInElement(HeroMedia);
