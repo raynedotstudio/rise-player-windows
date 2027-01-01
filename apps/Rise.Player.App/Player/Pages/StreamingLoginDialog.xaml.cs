@@ -10,6 +10,7 @@ using Microsoft.Web.WebView2.Core;
 using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 using Rise.App.Player.ViewModels;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -44,7 +45,7 @@ public sealed partial class StreamingLoginDialog : ContentDialog
 
         pollTimer = DispatcherQueue.CreateTimer();
         pollTimer.Interval = TimeSpan.FromMilliseconds(1000);
-        pollTimer.Tick += async (_, _) => await LookAsync();
+        pollTimer.OnTick(this, static async dialog => await dialog.LookAsync());
 
         Loaded += OnLoaded;
         Closed += OnClosed;

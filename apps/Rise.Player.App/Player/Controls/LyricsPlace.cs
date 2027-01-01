@@ -30,11 +30,11 @@ internal sealed class LyricsPlace
         this.panel = panel;
         settled = panel.DispatcherQueue.CreateTimer();
         settled.Interval = Between;
-        settled.Tick += (_, _) =>
+        settled.OnTick(this, static place =>
         {
-            PlaceAgain();
-            if (++placed >= Times) settled.Stop();
-        };
+            place.PlaceAgain();
+            if (++place.placed >= Times) place.settled.Stop();
+        });
         // The panel has its own handler from when it was made, so this one comes after it.
         panel.Loaded += (_, _) => OnLoaded();
     }

@@ -79,7 +79,7 @@ public sealed partial class BeatGlow : UserControl
         tint.SizeChanged += (_, _) => Reshape();
         timer = DispatcherQueue.CreateTimer();
         timer.Interval = Step;
-        timer.Tick += (_, _) => OnStep();
+        timer.OnTick(this, static glow => glow.OnStep());
         tint.RegisterPropertyChangedCallback(Border.BorderBrushProperty, (_, _) => WatchAccent());
         Loaded += (_, _) =>
         {

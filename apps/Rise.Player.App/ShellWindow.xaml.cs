@@ -1076,7 +1076,7 @@ public sealed partial class ShellWindow : Window
 
     private void OnControlsRevealedChanged(object? sender, System.EventArgs args) => UpdateTitleBarVisibility();
 
-    // Windows refuses a height while the title bar is its own, as it is in full screen and for a moment on the way out.
+    // Windows refuses a height while the title bar is its own.
     private void SetTitleBarHeight(TitleBarHeightOption height)
     {
         var titleBar = AppWindow.TitleBar;
@@ -1219,7 +1219,8 @@ public sealed partial class ShellWindow : Window
         {
             windowedPresenter = AppWindow.Presenter;
             PlayerTitleBar.Window = null!;
-            ExtendsContentIntoTitleBar = false;
+            // The title bar stays Rise's own, though none is shown. With it given back to Windows, WinUI can crash when the
+            // window next changes its size.
             AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         }
         else
@@ -1227,7 +1228,6 @@ public sealed partial class ShellWindow : Window
             if (windowedPresenter != null) AppWindow.SetPresenter(windowedPresenter);
             else AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
             windowedPresenter = null;
-            ExtendsContentIntoTitleBar = true;
             SetTitleBarHeight(TitleBarHeightOption.Tall);
             PlayerTitleBar.Window = this;
         }

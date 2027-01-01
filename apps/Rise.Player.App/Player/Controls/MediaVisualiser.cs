@@ -69,7 +69,7 @@ public sealed partial class MediaVisualiser : Grid
         motion = new PageMotionArt(this);
         next = DispatcherQueue.CreateTimer();
         next.Interval = PhotoStays;
-        next.Tick += (_, _) => ShowNextPhoto();
+        next.OnTick(this, static view => view.ShowNextPhoto());
         onScreen = new OnScreenWatcher(this, Update);
     }
 

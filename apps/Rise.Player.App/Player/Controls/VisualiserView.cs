@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Extensions;
 using Rise.Library.Native;
 using Rise.App.Player.Services;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player.Controls;
 
@@ -73,7 +74,7 @@ public sealed partial class VisualiserView : SwapChainPanel, IDisposable
         release = DispatcherQueue.CreateTimer();
         release.Interval = KeptHidden;
         release.IsRepeating = false;
-        release.Tick += (_, _) => Close();
+        release.OnTick(this, static view => view.Close());
         onScreen = new OnScreenWatcher(this, Update);
         SizeChanged += (_, _) => Resize();
         CompositionScaleChanged += (_, _) => Resize();

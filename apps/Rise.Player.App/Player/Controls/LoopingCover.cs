@@ -21,15 +21,17 @@ internal sealed class LoopingCover : IDisposable
     private readonly DispatcherQueue ui = DispatcherQueue.GetForCurrentThread();
     private readonly CancellationTokenSource closing = new();
     private readonly CancellationToken closed;
+    // Made once, as each new one is wrapped for Windows, 30 times a second.
+    private readonly DispatcherQueueHandler show;
     private RiseVideoLoop? video;
     private WriteableBitmap? picture;
-    private byte[] pixels = [];
     private bool isPlaying;
 
     /// <param name="most">How many pixels the longer side of a large video is made to have.</param>
     internal LoopingCover(Uri source, int most)
     {
         closed = closing.Token;
+        show = Show;
         _ = Task.Run(() => OpenAsync(source, most));
     }
 
@@ -90,25 +92,35 @@ internal sealed class LoopingCover : IDisposable
             return;
         }
         video = opened;
-        pixels = new byte[opened.Width * opened.Height * 4];
         opened.Play(isPlaying);
     }
 
     // Comes on the thread that plays.
     private void OnHappened(string? why)
     {
-        if (why is null) ui.TryEnqueue(Show);
+        if (why is null) ui.TryEnqueue(show);
         else Fail(why);
     }
 
     private void Show()
     {
-        if (video is null || !video.Take(pixels)) return;
-        var isNew = picture is null;
-        picture ??= new WriteableBitmap(video.Width, video.Height);
-        pixels.CopyTo(0, picture.PixelBuffer, 0, pixels.Length);
-        picture.Invalidate();
-        if (isNew) Shown?.Invoke();
+        if (video is null) return;
+        var into = picture ?? new WriteableBitmap(video.Width, video.Height);
+        if (!TakeInto(into, video)) return;
+        into.Invalidate();
+        if (picture is not null) return;
+        picture = into;
+        Shown?.Invoke();
+    }
+
+    // Straight into the picture's own memory, as a frame is up to a few megabytes.
+    private static unsafe bool TakeInto(WriteableBitmap picture, RiseVideoLoop video)
+    {
+        var buffer = picture.PixelBuffer;
+        if (!WindowsRuntimeMarshal.TryGetDataUnsafe(buffer, out var data)) return false;
+        var isTaken = video.Take(new Span<byte>((void*)data, (int)buffer.Length));
+        GC.KeepAlive(buffer);
+        return isTaken;
     }
 
     private void Fail(string why) => ui.TryEnqueue(() =>

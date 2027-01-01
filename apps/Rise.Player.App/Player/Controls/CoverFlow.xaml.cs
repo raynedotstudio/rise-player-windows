@@ -149,10 +149,10 @@ public sealed partial class CoverFlow : UserControl
         wheelRest = DispatcherQueue.CreateTimer();
         wheelRest.IsRepeating = false;
         wheelRest.Interval = WheelRest;
-        wheelRest.Tick += (_, _) => GoTo(Math.Round(wanted));
+        wheelRest.OnTick(this, static flow => flow.GoTo(Math.Round(flow.wanted)));
         rest = DispatcherQueue.CreateTimer();
         rest.IsRepeating = false;
-        rest.Tick += (_, _) => Rest();
+        rest.OnTick(this, static flow => flow.Rest());
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;

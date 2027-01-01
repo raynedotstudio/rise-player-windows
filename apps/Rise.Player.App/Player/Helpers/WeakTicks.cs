@@ -20,4 +20,17 @@ internal static class WeakTicks
             else sender.Stop();
         };
     }
+
+    /// <summary>Has a timer call <paramref name="tick"/> once, and then let go of all it refers to.</summary>
+    internal static void Once(this DispatcherQueueTimer timer, Action tick)
+    {
+        timer.IsRepeating = false;
+        timer.Tick += OnTicked;
+
+        void OnTicked(DispatcherQueueTimer sender, object args)
+        {
+            sender.Tick -= OnTicked;
+            tick();
+        }
+    }
 }

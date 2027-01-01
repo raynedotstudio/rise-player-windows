@@ -8,6 +8,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Rise.Library.Native;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -64,7 +65,7 @@ public partial class MpvVideoView : UserControl, IDisposable
         presenter.CompositionScaleChanged += (_, _) => FitScreen();
         pictures = DispatcherQueue.CreateTimer();
         pictures.Interval = TimeSpan.FromMilliseconds(33);
-        pictures.Tick += (_, _) => ShowPicture();
+        pictures.OnTick(this, static view => view.ShowPicture());
         onScreen = new OnScreenWatcher(this, UpdateShown);
     }
 

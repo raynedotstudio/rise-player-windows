@@ -210,7 +210,8 @@ public sealed partial class CollectionDetailsPage : UserControl, Rise.App.Player
     {
         tracks = entries;
         // The play button on each row starts the song the same way a click on the row does.
-        foreach (var track in tracks) track.PlayCommand = new RelayCommand(() => PlaySong(track));
+        Action<LibraryHubEntry> play = PlaySong;
+        foreach (var track in tracks) track.PlaysWith(play);
         if (savedPlaylist is null) ItemList.ItemsSource = tracks;
         else ShowMovableTracks();
         ShowPlaylistEmpty(isPlaylist && tracks.Length == 0);

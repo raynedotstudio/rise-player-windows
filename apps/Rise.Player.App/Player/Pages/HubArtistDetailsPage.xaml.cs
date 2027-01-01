@@ -173,7 +173,8 @@ public sealed partial class HubArtistDetailsPage : UserControl, Rise.App.Player.
             .ToList();
         displayedSongs = albumGroups.SelectMany(g => g).ToList();
         // The play button on each row starts the song the same way a click on the row does.
-        foreach (var song in displayedSongs) song.PlayCommand = new RelayCommand(() => PlaySong(song));
+        Action<LibraryHubEntry> play = PlaySong;
+        foreach (var song in displayedSongs) song.PlaysWith(play);
         SongsList.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = albumGroups }.View;
         StatsText.Text = LibraryHubRules.StatsText(songs.Count, albums.Count, MainGenre(), TimeSpan.FromTicks(songs.Sum(s => s.Duration.Ticks)));
         // Artists without songs in the library get no discography section, stats or command bar.

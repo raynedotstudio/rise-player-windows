@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Rise.App.Player.Extensions;
+using Rise.App.Player.Helpers;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
 using Windows.ApplicationModel;
@@ -87,14 +88,14 @@ public sealed partial class SettingsAboutPage : UserControl
 
         // A tick for a moment, so it is clear something happened.
         CopyIcon.Glyph = "\uE73E";
-        copiedTimer ??= DispatcherQueue.CreateTimer();
-        copiedTimer.Interval = TimeSpan.FromSeconds(1.5);
-        copiedTimer.IsRepeating = false;
-        copiedTimer.Tick -= OnCopiedShown;
-        copiedTimer.Tick += OnCopiedShown;
+        if (copiedTimer is null)
+        {
+            copiedTimer = DispatcherQueue.CreateTimer();
+            copiedTimer.Interval = TimeSpan.FromSeconds(1.5);
+            copiedTimer.IsRepeating = false;
+            copiedTimer.OnTick(this, static page => page.CopyIcon.Glyph = "\uE8C8");
+        }
         copiedTimer.Start();
     }
-
-    private void OnCopiedShown(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => CopyIcon.Glyph = "\uE8C8";
 
 }

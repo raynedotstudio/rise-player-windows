@@ -71,7 +71,7 @@ internal static class MemoryTrimmer
         }
         else
         {
-            TrimFully();
+            TrimFully(isInFront);
         }
         PerfLog.Measure("memory trim", started);
         if (Interlocked.Exchange(ref isWantedAgain, 0) != 0) TrimSoon();
@@ -85,17 +85,19 @@ internal static class MemoryTrimmer
 
     private static void TrimWhenAway()
     {
-        if (!RiseDesktop.Use.IsInFront && Interlocked.Exchange(ref owesFullTrim, 0) != 0) TrimFully();
+        if (!RiseDesktop.Use.IsInFront && Interlocked.Exchange(ref owesFullTrim, 0) != 0) TrimFully(isInFront: false);
     }
 
-    private static void TrimFully()
+    private static void TrimFully(bool isInFront)
     {
-        Volatile.Write(ref owesFullTrim, 0);
         // Large pictures leave gaps between them that .NET otherwise keeps.
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         // Windows keeps freed blocks of its own heaps, where the controls are, to hand out again.
         RiseDesktop.GiveBackHeaps();
         // Most of what the app has read and written so far is not needed again: what starting up used, and pages now closed.
-        if (PerformancePlan.Current.OffersPages) RiseDesktop.GiveBackPages();
+        // What is on screen is needed, though, and fetching it again made the next page or scroll stutter. So this part
+        // always waits for another app to come to the front.
+        Volatile.Write(ref owesFullTrim, isInFront ? 1 : 0);
+        if (!isInFront && PerformancePlan.Current.OffersPages) RiseDesktop.GiveBackPages();
     }
 }

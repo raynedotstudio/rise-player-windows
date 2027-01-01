@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Rise.App.Player.Extensions;
 using Rise.App.Player.Services;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -53,7 +54,7 @@ public sealed partial class VisualiserPicker : UserControl
         searchDelay = DispatcherQueue.CreateTimer();
         searchDelay.Interval = TimeSpan.FromMilliseconds(250);
         searchDelay.IsRepeating = false;
-        searchDelay.Tick += (_, _) => ShowOnline();
+        searchDelay.OnTick(this, static picker => picker.ShowOnline());
         Loaded += (_, _) =>
         {
             ViewModel.PropertyChanged += OnPlayerChanged;

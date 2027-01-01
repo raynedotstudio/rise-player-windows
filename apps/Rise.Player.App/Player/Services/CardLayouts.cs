@@ -328,7 +328,8 @@ internal sealed class CardLayouts(UserControl page, FrameworkElement list, ListV
     {
         framesAtRest = IsAtAnchor() ? framesAtRest + 1 : 0;
         if (framesAtRest == 1) Reveal();
-        if (--framesLeft <= 0 || framesAtRest >= RestFrames) StopSettling();
+        if (framesLeft == 1 || framesAtRest >= RestFrames) StopSettling();
+        else framesLeft--;
     }
 
     private void StopSettling()

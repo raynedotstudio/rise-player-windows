@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Rise.App.Player.ViewModels;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player;
 
@@ -27,10 +28,10 @@ internal sealed class TransportHoldGesture
         this.direction = direction;
         holdTimer = button.DispatcherQueue.CreateTimer();
         holdTimer.Interval = HoldDelay;
-        holdTimer.Tick += OnHoldTick;
+        holdTimer.OnTick(this, static gesture => gesture.OnHeld());
         repeatTimer = button.DispatcherQueue.CreateTimer();
         repeatTimer.Interval = RepeatDelay;
-        repeatTimer.Tick += (_, _) => Seek();
+        repeatTimer.OnTick(this, static gesture => gesture.Seek());
 
         button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
         button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => StopTimers()), true);
@@ -56,9 +57,9 @@ internal sealed class TransportHoldGesture
         holdTimer.Start();
     }
 
-    private void OnHoldTick(DispatcherQueueTimer sender, object args)
+    private void OnHeld()
     {
-        sender.Stop();
+        holdTimer.Stop();
         holdTriggered = true;
         Seek();
         repeatTimer.Start();

@@ -553,15 +553,14 @@ public sealed partial class SettingsView : UserControl, IHubPage
         var settled = DispatcherQueue.CreateTimer();
         searchTimer = settled;
         settled.Interval = TimeSpan.FromMilliseconds(320);
-        settled.IsRepeating = false;
-        settled.Tick += (_, _) =>
+        settled.Once(() =>
         {
             if (!ReferenceEquals(searchTimer, settled)) return;
             // The tabs may not have been made yet when this one was chosen.
             ShowSelectedTab();
             element.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true, VerticalAlignmentRatio = ratio });
             then?.Invoke();
-        };
+        });
         settled.Start();
     }
 
@@ -579,12 +578,11 @@ public sealed partial class SettingsView : UserControl, IHubPage
         var done = card.DispatcherQueue.CreateTimer();
         pickOutTimer = done;
         done.Interval = TimeSpan.FromSeconds(1.8);
-        done.IsRepeating = false;
-        done.Tick += (_, _) =>
+        done.Once(() =>
         {
             card.ClearValue(Control.BorderBrushProperty);
             card.ClearValue(Control.BorderThicknessProperty);
-        };
+        });
         done.Start();
     }
 

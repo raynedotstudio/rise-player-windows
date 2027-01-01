@@ -122,7 +122,7 @@ public sealed partial class VisualiserPicker
             glideEnds = DispatcherQueue.CreateTimer();
             glideEnds.Interval = GlideTime + TimeSpan.FromMilliseconds(80);
             glideEnds.IsRepeating = false;
-            glideEnds.Tick += (_, _) => SetGlide(null);
+            glideEnds.OnTick(this, static picker => picker.SetGlide(null));
         }
         glideEnds.Stop();
         glideEnds.Start();

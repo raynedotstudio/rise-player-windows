@@ -13,6 +13,7 @@ using Rise.App.Player.Hub;
 using Rise.App.Player.Services;
 using Rise.Library;
 using Rise.Library.Native;
+using Rise.App.Player.Helpers;
 
 namespace Rise.App.Player.ViewModels;
 
@@ -85,7 +86,7 @@ internal sealed partial class LibrarySearchViewModel : ObservableObject, IDispos
         searchTimer = dispatcher.CreateTimer();
         searchTimer.Interval = TimeSpan.FromMilliseconds(DebounceMilliseconds);
         searchTimer.IsRepeating = false;
-        searchTimer.Tick += (_, _) => ApplySearch();
+        searchTimer.OnTick(this, static search => search.ApplySearch());
 
         host.LibraryIndexer.IndexChanged += OnLibraryChanged;
         LibraryHiddenStore.Changed += OnLibraryChanged;

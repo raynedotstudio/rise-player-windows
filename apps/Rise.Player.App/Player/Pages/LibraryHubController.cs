@@ -275,11 +275,7 @@ public sealed class LibraryHubController
     }
 
     // Gives each entry the play and open commands its page needs. Existing commands are kept.
-    public static void AttachCommands(LibraryHubEntry entry, Action<LibraryHubEntry> play, Action<LibraryHubEntry> open)
-    {
-        entry.PlayCommand ??= new RelayCommand(() => play(entry));
-        entry.OpenCommand ??= new RelayCommand(() => open(entry));
-    }
+    public static void AttachCommands(LibraryHubEntry entry, Action<LibraryHubEntry> play, Action<LibraryHubEntry> open) => entry.Attach(play, open);
 
     public void PlayAll() => viewModel.Run(() => viewModel.OpenAsync(entries.SelectMany(e => e.Paths).ToArray(), scanFolder: false));
 
@@ -663,7 +659,8 @@ public sealed class LibraryHubController
         isOutOfDate = false;
         shownItems = viewModel.LibraryIndexer.Items;
         entries = LibraryHubEntries.Build(viewModel.HubCatalog, kind, sortField, descending, filter?.Scope);
-        foreach (var entry in entries) entry.PlayCommand = new RelayCommand(() => PlayEntry(entry));
+        Action<LibraryHubEntry> play = PlayEntry;
+        foreach (var entry in entries) entry.PlaysWith(play);
 
         var by = Grouping;
         zoom.CanChangeViews = by != LibraryGrouping.None;

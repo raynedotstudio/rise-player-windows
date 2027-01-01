@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using Rise.App.Player.Helpers;
 using Point = Windows.Foundation.Point;
 using VirtualKey = Windows.System.VirtualKey;
 using Path = Microsoft.UI.Xaml.Shapes.Path;
@@ -42,7 +43,7 @@ public sealed partial class WelcomeIntro : UserControl
         InitializeComponent();
         watch = DispatcherQueue.CreateTimer();
         watch.Interval = TimeSpan.FromMilliseconds(100);
-        watch.Tick += (_, _) => BeginWhenSeen();
+        watch.OnTick(this, static intro => intro.BeginWhenSeen());
         // The first slivers of colour are as tall as the triangle, without the round corners it has on the left.
         var clip = ElementCompositionPreview.GetElementVisual(Logo).Compositor.CreateRectangleClip(11.5f, 0, 240, 240,
             new(27, 27), default, default, new(27, 27));

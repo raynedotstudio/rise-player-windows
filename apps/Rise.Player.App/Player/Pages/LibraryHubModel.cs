@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
 using Rise.Library;
 using Rise.Library.Native;
 
@@ -66,8 +67,35 @@ public sealed class LibraryHubEntry
     public LibraryCardState Card => field ??= new();
 
     // Set by the hosting page. Play starts the entry; Open navigates to its details page.
-    public ICommand? PlayCommand { get; set; }
-    public ICommand? OpenCommand { get; set; }
+    public ICommand? PlayCommand
+    {
+        get => field ??= CommandFor(plays);
+        set;
+    }
+
+    public ICommand? OpenCommand
+    {
+        get => field ??= CommandFor(opens);
+        set;
+    }
+
+    // What a page does with any of its entries. The commands are made from these when first asked for, as a library has
+    // thousands of entries and few are ever played or opened.
+    private Action<LibraryHubEntry>? plays;
+    private Action<LibraryHubEntry>? opens;
+
+    /// <summary>Has the entry play this way, in place of any way it had.</summary>
+    internal void PlaysWith(Action<LibraryHubEntry> play) => (PlayCommand, plays) = (null, play);
+
+    /// <summary>Gives the entry what it does when played and opened, where it has nothing yet.</summary>
+    internal void Attach(Action<LibraryHubEntry> play, Action<LibraryHubEntry> open)
+    {
+        plays ??= play;
+        opens ??= open;
+    }
+
+    private RelayCommand? CommandFor(Action<LibraryHubEntry>? action) => action is null ? null : new(() => action(this));
+
     // Only in a list the user can reorder. Its parameter is how many places to move by, -1 being up.
     public ICommand? MoveCommand { get; set; }
 

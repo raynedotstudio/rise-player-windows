@@ -53,7 +53,7 @@ public sealed partial class CoverFlowView : Grid
         stay = DispatcherQueue.CreateTimer();
         stay.IsRepeating = false;
         stay.Interval = StayTime;
-        stay.Tick += (_, _) => ShowPage();
+        stay.OnTick(this, static view => view.ShowPage());
         SizeChanged += (_, _) => Divide();
         // The covers go up to the edges of the window, and the page with them.
         Flow.Loaded += (_, _) => below.Margin = Flow.Margin;

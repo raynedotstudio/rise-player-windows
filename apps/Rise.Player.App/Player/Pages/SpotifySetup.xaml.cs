@@ -12,6 +12,7 @@ using Microsoft.Web.WebView2.Core;
 using Rise.App.Player.Controls;
 using Rise.App.Player.Services;
 using Rise.Library.Native;
+using Rise.App.Player.Helpers;
 using Launcher = Windows.System.Launcher;
 
 namespace Rise.App.Player;
@@ -46,10 +47,10 @@ public sealed partial class SpotifySetup : UserControl
 
         look = DispatcherQueue.CreateTimer();
         look.Interval = TimeSpan.FromMilliseconds(500);
-        look.Tick += (_, _) => Look();
+        look.OnTick(this, static setup => setup.Look());
         keyTimer = DispatcherQueue.CreateTimer();
         keyTimer.Interval = TimeSpan.FromMilliseconds(400);
-        keyTimer.Tick += async (_, _) => await LookAtKeyAsync();
+        keyTimer.OnTick(this, static async setup => await setup.LookAtKeyAsync());
 
         AddSteps(PairSteps, "Soloist_Pair1", "Soloist_Pair2", "Soloist_Pair3");
         Loaded += OnLoaded;

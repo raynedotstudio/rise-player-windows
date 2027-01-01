@@ -116,11 +116,11 @@ internal sealed class ScrollEdge
         settled = behindPages.DispatcherQueue.CreateTimer();
         settled.Interval = PageSlide;
         settled.IsRepeating = false;
-        settled.Tick += (_, _) => Place(isSettled: true);
+        settled.OnTick(this, static edge => edge.Place(isSettled: true));
         resting = behindPages.DispatcherQueue.CreateTimer();
         resting.Interval = PageSlide;
         resting.IsRepeating = false;
-        resting.Tick += (_, _) => HideWhenEmpty();
+        resting.OnTick(this, static edge => edge.HideWhenEmpty());
     }
 
     /// <summary>Follows the page that is now on screen, or none.</summary>
