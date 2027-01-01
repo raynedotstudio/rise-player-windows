@@ -124,6 +124,21 @@ jobs:
         path: rise-player-core
         token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
 
+    # The extensions have a repository of their own too, which the solution expects beside this one. Checkout only writes
+    # inside the workspace, so it is moved. While it is private, the token has to be able to read it as well.
+    - name: Checkout the extensions
+      uses: actions/checkout@v4
+      with:
+        repository: raynedotstudio/rise-player-extensions
+        path: rise-player-extensions
+        token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
+    - name: Put the extensions beside the app
+      shell: pwsh
+      run: |
+        $beside = Join-Path (Split-Path $env:GITHUB_WORKSPACE) 'rise-player-extensions'
+        Move-Item rise-player-extensions $beside
+        "RISE_EXTENSIONS=$beside" >> $env:GITHUB_ENV
+
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v2
     - name: Setup NuGet
@@ -145,8 +160,6 @@ jobs:
     - name: Check that the core can use the libraries for Apple devices
       if: env.CONFIGURATION == 'Debug'
       working-directory: rise-player-core
-      env:
-        RISE_WINDOWS_APP: ${{ github.workspace }}
       run: cargo test -p rise-system the_libraries_load
 
     - name: Restore NuGet

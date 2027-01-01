@@ -5,7 +5,7 @@ VisualStudioVersion = 18.12.12412.261
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "extensibility", "extensibility", "{7E988FA0-D342-8F36-D470-2EEE3C54F6A0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rise.Player.Extensions", "extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj", "{EF2CE622-D794-4662-AD62-6FEFFED20247}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Rise.Player.Extensions", "..\rise-player-extensions\extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj", "{EF2CE622-D794-4662-AD62-6FEFFED20247}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "libraries", "libraries", "{F2E35B3E-9711-EDEC-6202-DB40BDEED14A}"
 EndProject

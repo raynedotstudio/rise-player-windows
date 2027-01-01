@@ -22,6 +22,10 @@
   <PropertyGroup>
     <RiseCoreFolder Condition="'$(RiseCoreFolder)' == ''">$(MSBuildThisFileDirectory)..\rise-player-core</RiseCoreFolder>
     <RiseCoreFolder>$([MSBuild]::EnsureTrailingSlash('$(RiseCoreFolder)'))</RiseCoreFolder>
+    <!-- The extensions, and the library they and the app are built on, are in rise-player-extensions, beside this one too.
+         The solution looks for it there. -->
+    <RiseExtensionsFolder Condition="'$(RiseExtensionsFolder)' == ''">$(MSBuildThisFileDirectory)..\rise-player-extensions</RiseExtensionsFolder>
+    <RiseExtensionsFolder>$([MSBuild]::EnsureTrailingSlash('$(RiseExtensionsFolder)'))</RiseExtensionsFolder>
     <RiseCoreCommitFile>$(MSBuildThisFileDirectory)rise-player-core.commit</RiseCoreCommitFile>
   </PropertyGroup>
 </Project>

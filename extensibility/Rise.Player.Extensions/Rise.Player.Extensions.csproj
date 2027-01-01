@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-	<RootNamespace>Rise.Player.Extensions</RootNamespace>
-	<AssemblyName>Rise.Player.Extensions</AssemblyName>
-	<!-- The contract is shared by every architecture, so it must stay platform-neutral. -->
-	<PlatformTarget>AnyCPU</PlatformTarget>
-  </PropertyGroup>
-</Project>

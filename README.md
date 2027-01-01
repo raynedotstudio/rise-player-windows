@@ -84,7 +84,7 @@ You'll need Windows 10 1903 or later. If you're new here, install the certificat
 
 ## Contributing
 
-If you'd like to contribute, feel free to submit a pull request. We have a [contributing document](/docs/CONTRIBUTING.md) and [building instructions](/docs/BUILD.md) that might help you out. If you'd like to work on extensions (the API is still early!), check out our [extensions document](/docs/EXTENSIONS.md).
+If you'd like to contribute, feel free to submit a pull request. We have a [contributing document](/docs/CONTRIBUTING.md) and [building instructions](/docs/BUILD.md) that might help you out. If you'd like to work on extensions (the API is still early!), check out our [extensions document](https://github.com/raynedotstudio/rise-player-extensions/blob/main/docs/EXTENSIONS.md).
 
 You can also help [translate Rise Player on Crowdin](https://crowdin.com/project/rise-media-player), or [submit an issue](https://github.com/raynedotstudio/rise-player-windows/issues/new/choose) if you've found a bug or have an idea.
 

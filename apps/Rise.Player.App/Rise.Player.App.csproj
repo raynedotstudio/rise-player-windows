@@ -68,7 +68,7 @@
     <Content Include="BundledExtensions\*.rmpx" Condition="Exists('BundledExtensions')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj" />
+    <ProjectReference Include="$(RiseExtensionsFolder)extensibility\Rise.Player.Extensions\Rise.Player.Extensions.csproj" />
     <ProjectReference Include="..\..\libraries\Rise.Library\Rise.Library.csproj" />
     <ProjectReference Include="..\..\libraries\Rise.Player.Core\Rise.Player.Core.csproj" />
   </ItemGroup>
