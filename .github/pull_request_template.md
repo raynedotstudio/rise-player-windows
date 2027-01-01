@@ -1,28 +1,36 @@
-<!-- 
-🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨🚨
-I ACKNOWLEDGE THE FOLLOWING BEFORE PROCEEDING:
-1. PR may be deleted if it is not following the template
-2. Try not to make duplicates. Do a quick search before posting
-3. Add a clear title starting with "Feature:" or "Fix:"
--->
-
-**Resolved / Related Issues**
-
 <!--
-To prevent extra work, all changes to the RiseMP codebase must link to an approved issue marked as `Ready to build`. Please insert the issue number following the hashtag with the issue number that this Pull Request resolves.
+Thanks for contributing! Please read the contribution guide first:
+https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/CONTRIBUTING.md
+
+Start the title with "Feature:" or "Fix:", and check that nobody has opened a pull request for this already.
 -->
 
-- Closes #
+## What does this change?
 
-**Steps used to test these changes**
+<!-- Describe your change and why it's needed. -->
 
-<!--
-Stability is a top priority for Rise and all changes are required to go through testing before being merged into the repo. Please include a list of steps that you used to test this PR.
--->
+## Related issue
 
-1. Opened RiseMP ...
-2. ...
+<!-- Put the issue number after the #. If there isn't an issue yet, please open one first, as your pull request might be closed without it. -->
 
----
+Closes #
 
-<!-- Write a detailed description of your changes here -->
+## How did you test it?
+
+<!-- List the steps, so that someone else can follow them. -->
+
+1.
+2.
+
+Tested on: <!-- Your version of Windows, and whether it's x64 or ARM64. -->
+
+## Screenshots
+
+<!-- If your change is visible, add screenshots or a video from before and after. Otherwise, remove this section. -->
+
+## Checklist
+
+- [ ] I've built the app and tested this change.
+- [ ] I've followed the [contribution guide](https://github.com/raynedotstudio/rise-player-windows/blob/main/docs/CONTRIBUTING.md).
+- [ ] This only changes the interface, or I've linked the matching pull request in [rise-player-core](https://github.com/raynedotstudio/rise-player-core).
+- [ ] If this would be useful on Mac too, I've said so above.
