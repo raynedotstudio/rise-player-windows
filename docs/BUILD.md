@@ -1,6 +1,8 @@
 # Building Rise Player
 
-Rise Player for Windows is two repositories. This one has the app, its extensions and the C# that talks to the core. [rise-player-core](https://github.com/raynedotstudio/rise-player-core) has the core, which is written in Rust and shared with other platforms.
+Rise Player for Windows is two repositories. This one has the app and the C# that talks to the core. [rise-player-core](https://github.com/raynedotstudio/rise-player-core) has the core, which is written in Rust and shared with other platforms.
+
+The extensions are in [rise-player-extensions](https://github.com/raynedotstudio/rise-player-extensions). You don't need them to build the app, but some of the tests use them. To run those too, clone it into the same folder.
 
 ## What you need
 
@@ -55,7 +57,7 @@ The month is the one it comes out in, so if 27.1 isn't ready until February, it 
 
 You'll find them in:
 * `apps/Rise.Player.App/Package.appxmanifest` for the app. This one needs a `0` at the end, like `27.1.201.0`
-* `manifest.json` for each extension
+* `manifest.json` for each extension, in rise-player-extensions
 * `Cargo.toml` for the core
 
 When the app is an experimental or preview version, it's called **Rise Player Experimental** or **Rise Player Preview** and uses the icons in `Assets/Experimental` or `Assets/Preview`. You only need to change the version, as the build does the rest.

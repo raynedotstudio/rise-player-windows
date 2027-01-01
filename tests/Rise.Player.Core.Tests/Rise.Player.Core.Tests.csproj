@@ -16,8 +16,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\libraries\Rise.Player.Core\Rise.Player.Core.csproj" />
-    <ProjectReference Include="..\..\extensions\device-support\risems_ex_device_support.csproj" />
-    <ProjectReference Include="..\..\extensions\lyrics\risems_ex_lyrics.csproj" />
-    <ProjectReference Include="..\..\extensions\visualiser\risems_ex_visualiser.csproj" />
   </ItemGroup>
+
+  <!-- What the extensions and the core say to each other. Without the extensions beside this repository, the rest is still tested. -->
+  <PropertyGroup>
+    <HasExtensions Condition="Exists('$(RiseExtensionsFolder)extensions')">true</HasExtensions>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HasExtensions)' == 'true'">
+    <ProjectReference Include="$(RiseExtensionsFolder)extensions\device-support\risems_ex_device_support.csproj" />
+    <ProjectReference Include="$(RiseExtensionsFolder)extensions\lyrics\risems_ex_lyrics.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HasExtensions)' != 'true'">
+    <Compile Remove="DeviceCoreTests.cs;ExtensionJsonTests.cs" />
+  </ItemGroup>
+  <Target Name="SayWhatIsNotTested" BeforeTargets="CoreCompile" Condition="'$(HasExtensions)' != 'true'">
+    <Warning Code="RISE002" Text="The tests of the extensions are left out, as rise-player-extensions is not at $(RiseExtensionsFolder)." />
+  </Target>
 </Project>

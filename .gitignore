@@ -366,5 +366,4 @@ FodyWeavers.xsd
 LastFM.cs
 # The Rust core, where it is checked out inside this repository, as on GitHub
 /rise-player-core/
-
-extensions/device-support/dist/risems-ex-device-support.rmpx
+/rise-player-extensions/

@@ -1,5 +1,7 @@
 # Building Rise Media Player extensions
 
+**Note: The extensions have moved to [rise-player-extensions](https://github.com/raynedotstudio/rise-player-extensions), along with the [latest version of this guide](https://github.com/raynedotstudio/rise-player-extensions/blob/main/docs/EXTENSIONS.md). The folders mentioned here are in that repo.**
+
 Extensions add features to Rise Media Player. The lyrics extension in `extensions\lyrics` is a good reference project. This guide covers the project layout, the manifest, building, signing, and packaging.
 
 ## 1. Project layout

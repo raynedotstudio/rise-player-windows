@@ -24,4 +24,9 @@
     <RiseCoreFolder>$([MSBuild]::EnsureTrailingSlash('$(RiseCoreFolder)'))</RiseCoreFolder>
     <RiseCoreCommitFile>$(MSBuildThisFileDirectory)rise-player-core.commit</RiseCoreCommitFile>
   </PropertyGroup>
+  <!-- So are the extensions, in rise-player-extensions. Only the tests need them. -->
+  <PropertyGroup>
+    <RISE_EXTENSIONS Condition="'$(RISE_EXTENSIONS)' == ''">$(MSBuildThisFileDirectory)..\rise-player-extensions</RISE_EXTENSIONS>
+    <RiseExtensionsFolder>$([MSBuild]::EnsureTrailingSlash('$(RISE_EXTENSIONS)'))</RiseExtensionsFolder>
+  </PropertyGroup>
 </Project>

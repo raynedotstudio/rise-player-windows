@@ -97,6 +97,7 @@ jobs:
       SLN_CONFIG_VALUE: ${{ matrix.configuration }}|${{ matrix.platform }}
       # Where the build finds the core. On a developer's computer it is beside this repository instead.
       RiseCoreFolder: '${{ github.workspace }}\rise-player-core'
+      RISE_EXTENSIONS: '${{ github.workspace }}\rise-player-extensions'
 
     steps:
 
@@ -123,6 +124,14 @@ jobs:
         ref: ${{ steps.core.outputs.commit }}
         path: rise-player-core
         token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
+    # Only the tests use the extensions. While they are private, the same token has to be able to read them too.
+    - name: Checkout the extensions
+      if: env.CONFIGURATION == 'Debug'
+      uses: actions/checkout@v4
+      with:
+        repository: raynedotstudio/rise-player-extensions
+        path: rise-player-extensions
+        token: ${{ secrets.RISE_CORE_TOKEN || github.token }}
 
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v2
@@ -145,8 +154,6 @@ jobs:
     - name: Check that the core can use the libraries for Apple devices
       if: env.CONFIGURATION == 'Debug'
       working-directory: rise-player-core
-      env:
-        RISE_WINDOWS_APP: ${{ github.workspace }}
       run: cargo test -p rise-system the_libraries_load
 
     - name: Restore NuGet
