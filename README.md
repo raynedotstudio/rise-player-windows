@@ -37,7 +37,6 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 - The queue has been redone. You can search it, sort it, see what you've already played, undo changes and save it as a playlist.
 - Smart queue, which adds similar songs when your queue is about to run out. This needs Apple Music or Spotify.
 - Audio CDs now have their own page, with album info and artwork from MusicBrainz. You can also rip them to AAC, MP3, WMA, FLAC or ALAC.
-- Device Support, a new extension for iPods, iPhones, iPads, Zunes, phones and cameras. See storage and battery info, play music from your iPod and eject devices safely. Updating and restoring Apple devices is included too, but it's very early, so back up your device first!
 - Lyrics can be highlighted word by word, there's a new lyrics provider (lrcmux), and you can see song credits.
 - Music videos on album pages.*2
 - You can now drag a folder onto the window to add it to your library.
@@ -77,7 +76,7 @@ You'll need Windows 10 1903 or later. If you're new here, install the certificat
 - [Library and playlists](/docs/library.md)
 - [Player, queue, lyrics and subtitles](/docs/watch-and-listen.md)
 - [Streaming services and links](/docs/streaming.md)
-- [CDs and devices](/docs/cds-and-devices.md)
+- [CDs, DVDs and Blu-rays](https://rayne.studio/rise/help/discs/audio-cds/)
 - [Keyboard shortcuts](/docs/shortcuts.md)
 - [Troubleshooting](/docs/troubleshooting.md)
 - [Privacy policy](/docs/PRIVACY.md)

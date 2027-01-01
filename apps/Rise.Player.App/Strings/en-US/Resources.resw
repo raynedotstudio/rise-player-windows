@@ -2338,7 +2338,7 @@ Song by {1}</value>
     <value>Add to queue</value>
   </data>
   <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
-    <value>This song's audio is protected, so visualisers and sound effects aren't available</value>
+    <value>This song's audio is protected, so sound effects aren't available</value>
   </data>
   <data name="Settings_SmartVolume.Header" xml:space="preserve">
     <value>Even out volume</value>

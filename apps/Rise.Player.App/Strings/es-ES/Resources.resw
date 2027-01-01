@@ -2338,7 +2338,7 @@ Canción de {1}</value>
     <value>Añadir a la cola</value>
   </data>
   <data name="Menu_EffectsUnavailable.Text" xml:space="preserve">
-    <value>El audio de esta canción está protegido, así que los visualizadores y los efectos de sonido no están disponibles</value>
+    <value>El audio de esta canción está protegido, así que los efectos de sonido no están disponibles</value>
   </data>
   <data name="Settings_SmartVolume.Header" xml:space="preserve">
     <value>Igualar el volumen</value>
