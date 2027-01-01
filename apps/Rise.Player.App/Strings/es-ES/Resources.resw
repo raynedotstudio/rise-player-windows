@@ -3903,7 +3903,7 @@ Canción de {1}</value>
     <value>Toca el botón de dispositivos</value>
   </data>
   <data name="Soloist_Pair3" xml:space="preserve">
-    <value>Elige Rise Media Player</value>
+    <value>Elige Rise Player</value>
   </data>
   <data name="Soloist_StartAgain" xml:space="preserve">
     <value>Empezar de nuevo</value>

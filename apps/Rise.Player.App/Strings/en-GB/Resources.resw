@@ -3913,7 +3913,7 @@ Song by {1}</value>
     <value>Tap the devices button</value>
   </data>
   <data name="Soloist_Pair3" xml:space="preserve">
-    <value>Choose Rise Media Player</value>
+    <value>Choose Rise Player</value>
   </data>
   <data name="Soloist_StartAgain" xml:space="preserve">
     <value>Start again</value>
