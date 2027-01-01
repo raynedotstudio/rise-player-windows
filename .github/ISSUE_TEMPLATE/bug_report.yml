@@ -1,73 +1,62 @@
-name: Bug Report
-description: Create a bug report to help improve RiseMP
-# type: 'Bug' # Add back when issue types are enabled in Rise org
-title: 'Bug: '
+name: Bug report
+description: Something in Rise Player isn’t working.
+title: "Bug: "
+labels: ["bug"]
 body:
-
-  # Tip to warn of checking for existing issues
-  - type: markdown
+  - type: checkboxes
+    id: search
     attributes:
-      value: |
-        > [!TIP]
-        > Have you checked for similar issues? There's a possibility the bug you are experiencing has already been reported. Please do a thorough search before creating a new issue.
-
-  # Description
+      label: Before you start
+      options:
+        - label: I’ve searched for an existing issue and couldn’t find one.
+          required: true
   - type: textarea
+    id: description
     attributes:
-      label: Description
-      description: A clear and concise description of what the issue is.
+      label: What happened?
+      description: Tell us what went wrong, and what you expected instead. Screenshots and videos help a lot.
     validations:
       required: true
-
-  # Step To Reproduce
   - type: textarea
+    id: steps
     attributes:
-      label: Steps To Reproduce
-      description: Steps to reproduce the behavior.
+      label: Steps to reproduce
+      description: How can we make it happen? Please check that it still happens after you restart Rise Player.
       placeholder: |
         1.
         2.
         3.
     validations:
       required: true
-
-  # RiseMP Version
-  - type: input
-    id: rise_version
+  - type: dropdown
+    id: area
     attributes:
-      label: RiseMP Version
-      description: Which version of RiseMP are you using? To copy your app version, access it from Settings -> About -> Version.
-      placeholder: "e.g. 0.14.0-alpha3"
+      label: Area
+      description: Which part of Rise Player does this affect?
+      options:
+        - Installing or updating
+        - Library
+        - Playback
+        - Streaming
+        - Discs and devices
+        - Settings
+        - Extensions
+        - Something else
     validations:
       required: true
-
-  # Windows Version
-  - type: input
-    id: windows_version
-    attributes:
-      label: Windows Version
-      description: Which version of Windows are you using? Press <kbd>Win</kbd> + <kbd>Pause/Break</kbd> and copy.
-      placeholder: "e.g. 10.0.22621.1848"
-    validations:
-      required: true
-
-  # Note that the user should always upload the report rather than pasting it.
-  - type: markdown
-    attributes:
-      value: |
-        > [!IMPORTANT]
-        > Please **upload** the log file by clicking "Attach files".
-        >
-        > Feel free to remove sensitive information such as your usernames or drive names.
-
-  # Log File
   - type: textarea
+    id: version
     attributes:
-      label: Log File
-      description: |
-        Please upload the log file as an attachment
+      label: Version details
+      description: Go to **Settings > About** and select **Copy version details**, then paste them here. If you can’t, type your versions of Rise Player and Windows.
       placeholder: |
-        To upload the log, copy from crash window; Or
-        - Drag and drop them into this text area.
+        Rise Player 27.1 Preview 1 (27.1.201.0, x64)
+        Core 27.1 Preview 1
+        Windows 10.0.26100.0
     validations:
       required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: If Rise Player crashed, you can attach the crash report here. Remove anything private first, like your name in a file path.

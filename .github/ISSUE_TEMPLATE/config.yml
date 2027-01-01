@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Translation issue
-    url: https://crowdin.com/project/rise-media-player
-    about: Help improve translations on Crowdin.
-  - name: Question & Discussion
+  - name: Help
+    url: https://rayne.studio/rise/help/
+    about: Find out how to use Rise Player, or fix a common problem.
+  - name: Questions and discussion
     url: https://dsc.gg/rise-software
-    about: Post your questions and join the discussion. You can participate in chats on every channel.
+    about: Ask a question or chat with us on Discord.
+  - name: Rise Player for Mac
+    url: https://github.com/raynedotstudio/rise-player-swift/issues/new/choose
+    about: Report a bug or suggest an idea for the Mac version.
+  - name: Translations
+    url: https://crowdin.com/project/rise-media-player
+    about: Fix a translation, or translate Rise Player into your language.

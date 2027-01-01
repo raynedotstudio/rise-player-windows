@@ -1,65 +1,53 @@
-name: Feature Request
-description: This project thrives from differentiation from competing apps. Suggest an idea for RiseMP.
-title: 'Feature: '
+name: Feature request
+description: Suggest an idea for Rise Player.
+title: "Feature: "
+labels: ["enhancement"]
 body:
-
-  # Tip to warn of checking for existing issues
-  - type: markdown
+  - type: checkboxes
+    id: search
     attributes:
-      value: |
-        > [!TIP]
-        > Have you checked for similar feature requests? There's a possibility your suggestion is already being tracked. Please do a thorough search before creating a new issue.
-
-  # Description
+      label: Before you start
+      options:
+        - label: I’ve searched for an existing issue and couldn’t find one.
+          required: true
   - type: textarea
+    id: idea
     attributes:
-      label: What feature or improvement do you think would benefit RiseMP?
-      description: Please include your use case
+      label: What would you like to see?
+      description: Describe your idea and how it would work. Mockups and screenshots of other apps are welcome.
     validations:
       required: true
-
-  # Tooltip about Requirements
-  - type: markdown
-    attributes:
-      value: |
-        ---
-
-        Please include a list changes required to make this improvement. A good rule of thumb is to start your proposal with no more than 7 high-level requirements.
-
-  # Requirements
   - type: textarea
+    id: reason
     attributes:
-      label: Requirements
-      description: Describe all the requirements to make your idea happen.
-      value: |
-        - This proposal will accomplish X
-        - This proposal will accomplish Y
-        - This proposal will accomplish Z
+      label: Why would it help?
+      description: What are you trying to do, and what do you do at the moment instead?
     validations:
       required: true
-
-  # RiseMP Version
-  - type: input
-    id: rise_version
+  - type: dropdown
+    id: area
     attributes:
-      label: RiseMP Version
-      description: Which version of RiseMP are you using? To copy your app version, access it from Settings -> About -> Version.
-      placeholder: "e.g. 0.14.0-alpha3"
+      label: Area
+      description: Which part of Rise Player is this for?
+      options:
+        - Installing or updating
+        - Library
+        - Playback
+        - Streaming
+        - Discs and devices
+        - Settings
+        - Extensions
+        - Something else
     validations:
       required: true
-
-  # Windows Version
-  - type: input
-    id: windows_version
+  - type: checkboxes
+    id: platforms
     attributes:
-      label: Windows Version
-      description: Which version of Windows are you using? Press <kbd>Win</kbd> + <kbd>Pause/Break</kbd> and copy.
-      placeholder: "e.g. 10.0.22621.1848"
-    validations:
-      required: true
-
-  # Additional Comments
+      label: Platforms
+      description: Should this be in both versions of Rise Player?
+      options:
+        - label: This would be useful on Mac too.
   - type: textarea
+    id: extra
     attributes:
-      label: Comments
-      description: Additional information, comments or screenshots about the feature request.
+      label: Anything else?

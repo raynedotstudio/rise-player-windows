@@ -1,69 +1,54 @@
 name: Spec
-description: An official specification for enhancements.
-assignees: []
+description: Plan a larger change to Rise Player in detail before building it.
 title: "Spec: "
 body:
-  - type: markdown
+  - type: checkboxes
+    id: search
     attributes:
-      value: |
-        Thank you for taking the time to provide us with a detailed specification of your idea.
-
-        In a spec you will give a detailed and complete representation of the (public) APIs that are implemented as part of this change. Additionally please think about backwards compatibility, breaking changes, supported platforms and the difficulty.
+      label: Before you start
+      options:
+        - label: I’ve searched for an existing issue and couldn’t find one.
+          required: true
   - type: textarea
     id: description
     attributes:
       label: Description
-      description: Provide a concise description of the feature and the motivation for adding it. This can be a modified version from the feature request prior to this.
+      description: What is the change, and why is it needed? If it started as a feature request, link to it.
     validations:
       required: true
   - type: textarea
-    id: api-changes
+    id: design
     attributes:
-      label: API Changes
-      description: Include a complete list of all API changes, additions, subtractions as would be required by your proposal.
-      value: |
-        ## `[ class ]`
-
-        | API | Description |
-        | ------------- | ------------- |
-        | [name] | Gets or sets [description]. |
+      label: Design
+      description: How will it look and work? Mockups are welcome.
     validations:
       required: true
   - type: textarea
-    id: usage-scenarios
+    id: code
     attributes:
-      label: Usage scenarios
-      description: Give us a couple of scenarios that demonstrate how developers would consume the above APIs.
-      placeholder: |
-        # C# Example
-        ```csharp
-        var thing = new MyNewControl();
-        thing.BeAwesome = true;
-        thing.Color = Colors.Cornsilk;
-        ```
-
-        # XAML Example
-        ```xaml
-        <MyNewControl x:Name="thing" BeAwesome="true" Color="Cornsilk" />
-        ```
+      label: Code changes
+      description: Which parts need to change? List anything new or different in the core too. Examples in C# or XAML are welcome.
     validations:
       required: true
   - type: textarea
-    id: backwards-compatibility
+    id: compatibility
     attributes:
-      label: Backward Compatibility
-      description: Please describe here anything in terms of backwards compatibility. Will there be breaking changes? Do we need to update dependencies to support this? What are the minimum supported API/OS levels? And lastly, are there any platforms that can't support this and why?
-      placeholder: |
-        Minimum API levels?
-        Breaking changes?
-        Unsupported platforms?
+      label: Compatibility
+      description: Does it break anything, such as extensions or saved settings? Does it need a newer version of Windows, or a new dependency?
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      options:
+        - Windows only
+        - Windows and Mac
     validations:
-      required: false
+      required: true
   - type: dropdown
     id: difficulty
     attributes:
       label: Difficulty
-      description: What do you feel will be the difficulty of this change all things considering? No exact science, just your gut feeling.
+      description: Your best guess is fine.
       options:
         - Low
         - Medium
