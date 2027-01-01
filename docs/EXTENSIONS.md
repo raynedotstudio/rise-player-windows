@@ -26,7 +26,7 @@ Create a new folder for your extension and copy the lyrics layout as a starting 
 {
   "id": "risems-ex-lyrics",
   "name": "Lyrics",
-  "version": "0.2.1.19",
+  "version": "27.1.300",
   "apiVersion": 2,
   "entry": "risems_ex_lyrics.dll",
   "glyph": "F12E"
@@ -37,7 +37,7 @@ Create a new folder for your extension and copy the lyrics layout as a starting 
 |--------------|---------|
 | `id`         | Unique identifier. Use lowercase with hyphens. Keep it stable between versions. |
 | `name`       | Display name shown in the app. |
-| `version`    | Four-part version (`major.minor.build.revision`). Increase it for every release. |
+| `version`    | The year, month and build number, such as `27.1.300`. Increase it for every release. [Versions](BUILD.md#versions) explains the numbers. |
 | `apiVersion` | Version of the extensibility API the extension targets. `3` adds the `core.call`, `core.ask`, `core.visualiser.draw` and `core.visualiser.change` services; extensions for `2` still load. |
 | `entry`      | The DLL that contains the extension's entry point. |
 | `glyph`      | Segoe MDL2 glyph code (hex) used for the extension's icon. The lyrics extension uses `F12E`. |

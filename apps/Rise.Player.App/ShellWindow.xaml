@@ -5,8 +5,7 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:Rise.App"
     xmlns:playerctl="using:Rise.App.Player.Controls"
-    xmlns:vm="using:Rise.App.Player.ViewModels"
-    Title="Rise Player">
+    xmlns:vm="using:Rise.App.Player.ViewModels">
     <Grid x:Name="WindowLayout" KeyDown="OnKeyDown" PreviewKeyDown="OnPreviewKeyDown" AllowDrop="True" DragOver="OnFilesDragOver" DragLeave="OnFilesDragLeave" Drop="OnFilesDrop">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />

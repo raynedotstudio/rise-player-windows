@@ -17,7 +17,7 @@ internal static class ExtensionDialogs
         var confirm = new ContentDialog
         {
             Title = Strings.Get("Settings_InstallExtensionConfirm.Title"),
-            Content = Strings.Format("Settings_InstallExtensionConfirm.Content", name, version),
+            Content = Strings.Format("Settings_InstallExtensionConfirm.Content", name, RiseVersions.Shown(version)),
             PrimaryButtonText = Strings.Get("Settings_InstallExtensionConfirm.PrimaryButtonText"),
             CloseButtonText = Strings.Get("Settings_InstallExtensionConfirm.CloseButtonText"),
             DefaultButton = ContentDialogButton.Primary,

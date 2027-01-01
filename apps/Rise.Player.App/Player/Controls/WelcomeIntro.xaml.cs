@@ -52,6 +52,8 @@ public sealed partial class WelcomeIntro : UserControl
         {
             WasTakenAway = !isOver && !isSettling;
             Finish();
+            Arrive.Stop();
+            Settle.Stop();
         };
         PointerPressed += (_, _) => PassBy();
         SizeChanged += OnSizeChanged;
@@ -61,7 +63,7 @@ public sealed partial class WelcomeIntro : UserControl
     /// <summary>Raised as the logo leaves for its place, when the rest of the page can come in.</summary>
     internal event EventHandler? Settling;
 
-    /// <summary>Raised once, when it has played or was passed by.</summary>
+    /// <summary>Raised once, when it has played or was passed by. It stays as it was until it is taken out of the page.</summary>
     internal event EventHandler? Finished;
 
     /// <summary>Whether the page went away before it was played, so that it is still to be seen.</summary>
@@ -186,8 +188,6 @@ public sealed partial class WelcomeIntro : UserControl
         if (isOver) return;
         isOver = true;
         watch.Stop();
-        Arrive.Stop();
-        Settle.Stop();
         Finished?.Invoke(this, EventArgs.Empty);
     }
 

@@ -42,6 +42,26 @@ The app is always built with one commit of the core, which is saved in `rise-pla
 
 If you haven't pushed the core yet, or you're on an older commit, you'll get a warning when you build. To build an older version of the app, check out the commit in its `rise-player-core.commit` file first.
 
+## Versions
+
+Every part of Rise Player has its own version, made of the year, the month and a build number. It only changes when that part does.
+
+* `27.1.101` is **27.1 Experimental 1**, `27.1.102` is **27.1 Experimental 2**, and so on up to 199
+* `27.1.201` is **27.1 Preview 1**, `27.1.202` is **27.1 Preview 2**, and so on up to 299
+* `27.1.300` is **27.1**, the release
+* `27.1.301` is **27.1.1**, the first fix
+
+The month is the one it comes out in, so if 27.1 isn't ready until February, it becomes 27.2. Please don't go back to a lower number, as nobody would get the update.
+
+You'll find them in:
+* `apps/Rise.Player.App/Package.appxmanifest` for the app. This one needs a `0` at the end, like `27.1.201.0`
+* `manifest.json` for each extension
+* `Cargo.toml` for the core
+
+When the app is an experimental or preview version, it's called **Rise Player Experimental** or **Rise Player Preview** and uses the icons in `Assets/Experimental` or `Assets/Preview`. You only need to change the version, as the build does the rest.
+
+If you build in Debug, the About page says **Dev** and the commit instead.
+
 ## Core updates
 
 You can update the core from **Settings > Components** without installing a new version of the app. Updates come from the [rise-player-core releases](https://github.com/raynedotstudio/rise-player-core/releases) and are saved in `%LOCALAPPDATA%\Rise Media Player\Core`. The app checks that they're signed by us and that they work with your version. If Rise Player doesn't start after an update, it goes back to the core it came with.

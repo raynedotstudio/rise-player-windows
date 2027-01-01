@@ -114,7 +114,7 @@
                             <BitmapImage UriSource="ms-appx:///Assets/App/About/rise.png" DecodePixelType="Logical" DecodePixelWidth="112" />
                         </Image.Source>
                     </Image>
-                    <TextBlock x:Uid="Welcome_Title" Style="{StaticResource StepTitleStyle}" />
+                    <TextBlock Text="{x:Bind local:WelcomePage.Welcome}" Style="{StaticResource StepTitleStyle}" />
                     <Button x:Name="StartButton" x:Uid="Welcome_Start" MinWidth="200" Margin="0,32,0,8" HorizontalAlignment="Center" Style="{ThemeResource AccentButtonStyle}" Command="{x:Bind ViewModel.NextCommand}" />
                     <HyperlinkButton x:Uid="Welcome_Skip" HorizontalAlignment="Center" Command="{x:Bind ViewModel.FinishCommand}" />
                 </StackPanel>

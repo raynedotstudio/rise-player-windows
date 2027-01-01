@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +20,7 @@ public sealed partial class SettingsAboutPage : UserControl
     // Narrower than this, the buttons go below the name.
     private const double WideHeader = 560;
 
-    private readonly string version;
+    private readonly string shownVersion;
     private readonly string architecture;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? copiedTimer;
 
@@ -44,10 +45,17 @@ public sealed partial class SettingsAboutPage : UserControl
         InitializeComponent();
         var package = Package.Current;
         var number = package.Id.Version;
-        version = $"{number.Major}.{number.Minor}.{number.Build}.{number.Revision}";
-        AppName.Text = package.DisplayName;
+#if DEBUG
+        // A build that was never released. The .NET SDK puts the commit after the version.
+        var built = typeof(SettingsAboutPage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+        var commit = built[(built.IndexOf('+') + 1)..];
+        shownVersion = $"{number.Major}.{number.Minor} Dev" + (commit.Length == 40 ? $" ({commit[..7]})" : "");
+#else
+        shownVersion = RiseVersions.Shown(AppIdentity.Version);
+#endif
+        AppName.Text = AppIdentity.Name;
         architecture = package.Id.Architecture.ToString().ToUpperInvariant();
-        VersionText.Text = $"{Strings.Format("About_Version.Text", version)} ({architecture})";
+        VersionText.Text = $"{Strings.Format("About_Version.Text", shownVersion)} ({architecture})";
         // Feedback goes through the GitHub extension, which may be turned off.
         Loaded += (_, _) => FeedbackButton.Visibility = ExtensionRegistry.Handles(ExtensionRegistry.FeedbackUriRequest).ToVisibility();
     }
@@ -75,7 +83,7 @@ public sealed partial class SettingsAboutPage : UserControl
     // What a bug report needs to say, and nothing that identifies the person sending it.
     private void OnCopyDetailsClick(object sender, RoutedEventArgs e)
     {
-        _ = ShareService.CopyTextAsync($"{AppName.Text} {version} ({architecture})\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
+        _ = ShareService.CopyTextAsync($"{AppName.Text} {shownVersion} ({AppIdentity.Version}, {architecture})\nCore {RiseVersions.Shown(RiseCoreFiles.Running)}\nWindows {Environment.OSVersion.Version}\n.NET {Environment.Version}");
 
         // A tick for a moment, so it is clear something happened.
         CopyIcon.Glyph = "\uE73E";

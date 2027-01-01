@@ -17,7 +17,7 @@ public sealed class ExtensionUpdateItem
     {
         Entry = entry;
         Name = entry.Name;
-        VersionText = Strings.Format("Ui_Update_Version.Text", entry.Version);
+        VersionText = Strings.Format("Ui_Update_Version.Text", RiseVersions.Shown(entry.Version));
     }
 
     internal CatalogEntry Entry { get; }
@@ -75,7 +75,7 @@ internal sealed partial class UpdateViewModel : ObservableObject
         }
         if (release is null) return;
         AppUpdateUrl = release.PageUrl;
-        AppUpdateVersion = release.Version;
+        AppUpdateVersion = RiseVersions.Shown(release.Version);
         AppUpdateAvailable?.Invoke(this, EventArgs.Empty);
     }
 

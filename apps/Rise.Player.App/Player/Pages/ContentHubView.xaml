@@ -84,7 +84,6 @@
     Canvas.ZIndex="100"
                         VerticalAlignment="Top"
     Title="Rise Player"
-                        Subtitle="Beta"
     FontFamily="{ThemeResource ContentControlThemeFontFamily}"
     IsBackButtonVisible="True"
     IsPaneButtonVisible="True"

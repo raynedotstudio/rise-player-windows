@@ -16,7 +16,7 @@ public sealed class ExtensionListItem
     {
         Id = id;
         Name = name;
-        Version = version;
+        Version = RiseVersions.Shown(version);
         Glyph = ExtensionPackages.Glyph(glyph);
         IconPath = iconPath;
         IsInstalled = isInstalled;

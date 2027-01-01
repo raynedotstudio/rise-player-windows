@@ -51,6 +51,7 @@ public sealed partial class ShellWindow : Window
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var streaming = StreamingService.Instance;
         InitializeComponent();
+        Title = AppIdentity.Name;
         var playback = new MpvPlaybackService(streaming);
         IStreamingPlayback[] streamingPlayback =
         [
@@ -183,13 +184,12 @@ public sealed partial class ShellWindow : Window
     private void UpdateWindowTitle()
     {
         var playing = PlayerSettingsStore.Instance.IsOn(SettingKey.WindowSongInTitle) && ViewModel.HasMedia ? ViewModel.Properties : null;
-        var title = string.IsNullOrWhiteSpace(playing?.Title) ? AppName
+        var title = string.IsNullOrWhiteSpace(playing?.Title) ? AppIdentity.Name
             : string.IsNullOrWhiteSpace(playing.Artist) ? playing.Title
             : $"{playing.Title} \u2013 {playing.Artist}";
         if (Title != title) Title = title;
     }
 
-    private const string AppName = "Rise Player";
     private bool pausedByMinimising;
 
     // Starts again when the window comes back, but only what this stopped.
@@ -951,7 +951,7 @@ public sealed partial class ShellWindow : Window
 
         PlayerTitleBar.RequestedTheme = ViewModel.HasMedia && (ViewModel.Properties?.IsVideo == true || ViewModel.IsVisualising) ? ElementTheme.Dark : ElementTheme.Default;
         var video = ViewModel.HasMedia && ViewModel.Properties?.IsVideo == true;
-        PlayerTitleBar.Title = ViewModel.HasMedia ? (ViewModel.Properties?.Title ?? AppName) : AppName;
+        PlayerTitleBar.Title = ViewModel.HasMedia ? (ViewModel.Properties?.Title ?? AppIdentity.Name) : AppIdentity.Name;
         PlayerTitleBar.Background = null;
         if (video && IsWindowActiveForTimers()) captionTimer?.Start(); else captionTimer?.Stop();
         UpdateTitleBarVisibility();

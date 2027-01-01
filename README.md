@@ -3,7 +3,7 @@
         title="Rise Player" alt="Rise Player logo" width="128" />
     <h1>Rise Player for Windows</h1>
     <p>
-        <b>Brings all your media to a whole new level. Beta 3 is out now!</b>
+        <b>Brings all your media to a whole new level. The preview is out now!</b>
     </p>
     <img src="https://github.com/raynedotstudio/github-resources/blob/main/branding/rise/screenshot_banner_beta2.png"
         title="Rise Player" alt="Rise Player showing a music library" width="864" />
@@ -21,7 +21,7 @@
 
 **Rise Player** brings all of your media to a whole new level. Whether it's videos, the music stored on your devices, discs or your favourite streaming services, you'll love our player. One library for everything, with settings that are second to none.
 
-Rise Player is a reboot of the popular indie project Rise Media Player, which was shelved in mid 2023. We said streaming services were coming soon back in 2021, and in Beta 3 they're finally here! We're still in beta, so features and user interface elements may change. But as always, give your feedback and report issues as you find them! Enjoy.
+Rise Player is a reboot of the popular indie project Rise Media Player, which was shelved in mid 2023. We said streaming services were coming soon back in 2021, and in this preview they're finally here! It's still a preview, so features and user interface elements may change. But as always, give your feedback and report issues as you find them! Enjoy.
 
 ## Appearance & design
 
@@ -29,7 +29,7 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Features
 
-### What's new in Beta 3?
+### What's new in the preview?
 
 - Apple Music and Spotify support! Sign in from settings to browse, search and play from your account.*1
 - Fused library. Songs, albums and artists saved in Apple Music or Spotify can now show up alongside the files on your PC, on the same pages and in search.
@@ -64,12 +64,12 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Downloads
 
-[Download Beta 3 for Windows (x64, x86, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
+[Download the preview for Windows (x64, x86, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
 
 You'll need Windows 10 1903 or later. If you're new here, install the certificate first to **Local Machine > Trusted People**, then install the app. There are full steps in [getting started](/docs/getting-started.md) if Windows complains about it.
 
 > [!NOTE]
-> Rise Player is still in beta, so features are subject to change and bugs may occur. Extensions are at an earlier stage than the player itself and may cause crashes.
+> Rise Player is still a preview, so features are subject to change and bugs may occur. Extensions are at an earlier stage than the player itself and may cause crashes.
 
 ## Help and documentation
 

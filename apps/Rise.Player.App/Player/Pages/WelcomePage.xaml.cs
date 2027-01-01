@@ -71,10 +71,12 @@ public sealed partial class WelcomePage : UserControl
         else PlayIntro();
     }
 
+    private static string Welcome { get; } = Strings.Format("Welcome_Title", AppIdentity.Name);
+
     private void PlayIntro()
     {
         var intro = new WelcomeIntro(GreetingLogo);
-        AutomationProperties.SetName(intro, Strings.Get("Welcome_Title.Text"));
+        AutomationProperties.SetName(intro, Welcome);
         Grid.SetRowSpan(intro, 2);
         // Nothing on the page can be reached before it is seen.
         Greeting.Opacity = 0;
@@ -92,12 +94,23 @@ public sealed partial class WelcomePage : UserControl
             hasGreeted = !intro.WasTakenAway;
             Greeting.Opacity = 1;
             GreetingLogo.Opacity = 1;
-            Root.Children.Remove(intro);
+            if (intro.WasTakenAway) Root.Children.Remove(intro);
+            else FadeAway(intro);
             StepScroll.IsEnabled = true;
             // Without the outline, which would jump in as everything comes to rest.
             if (IsLoaded) StartButton.Focus(FocusState.Pointer);
         };
         Root.Children.Add(intro);
+    }
+
+    // The logo it puts together is that of a release. An experimental or preview version has its own, which shows through as this goes.
+    private void FadeAway(WelcomeIntro intro)
+    {
+        intro.IsHitTestVisible = false;
+        var fade = new Storyboard();
+        AddTo(fade, intro, "Opacity", 1, 0, 300);
+        fade.Completed += (_, _) => Root.Children.Remove(intro);
+        fade.Begin();
     }
 
     // What is under the logo rises into place, one after another.

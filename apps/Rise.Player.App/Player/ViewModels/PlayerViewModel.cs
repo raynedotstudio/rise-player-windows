@@ -2100,7 +2100,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ICo
         RaiseExtensionState();
         ReloadExtensionsAfterChangeInBackground();
         ExtensionLifecycle.RefreshShellMenuInBackground();
-        ShowExtensionNotice(Strings.Format("Vm_Installed_Extension.Text", manifest.Name, manifest.Version), manifest.Glyph, ExtensionStore.Packages.KeepIcon(manifest.Id));
+        ShowExtensionNotice(Strings.Format("Vm_Installed_Extension.Text", manifest.Name, RiseVersions.Shown(manifest.Version)), manifest.Glyph, ExtensionStore.Packages.KeepIcon(manifest.Id));
     }
 
     public bool RemoveExtension(string id, string displayName)

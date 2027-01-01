@@ -98,24 +98,24 @@ public sealed partial class CoreCards : UserControl
             : release is not null ? "Settings_Core_Update"
             : "Settings_CheckForUpdates.Header");
         CoreCard.Description = Words(now);
-        BuiltInCard.Description = Strings.Format("Settings_Core_Version", RiseCoreFiles.BuiltIn);
+        BuiltInCard.Description = Strings.Format("Settings_Core_Version", RiseVersions.Shown(RiseCoreFiles.BuiltIn));
         BuiltInCard.Visibility = (RiseCoreFiles.Running != RiseCoreFiles.BuiltIn && !NeedsRestart && !isWorking).ToVisibility();
         if (hasLooked) FrameworkElementAutomationPeer.FromElement(CoreCard)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private string Words(Stage now)
     {
-        if (NeedsRestart) return Strings.Format("Settings_Core_Restart", RiseCoreFiles.Next);
-        if (now == Stage.Installing) return Strings.Format("Settings_Core_Installing", release!.Version);
-        var version = Strings.Format("Settings_Core_Version", RiseCoreFiles.Running);
+        if (NeedsRestart) return Strings.Format("Settings_Core_Restart", RiseVersions.Shown(RiseCoreFiles.Next));
+        if (now == Stage.Installing) return Strings.Format("Settings_Core_Installing", RiseVersions.Shown(release!.Version));
+        var version = Strings.Format("Settings_Core_Version", RiseVersions.Shown(RiseCoreFiles.Running));
         var more = now switch
         {
             Stage.Checking => Strings.Get("Settings_Core_Checking"),
             Stage.Latest => Strings.Get("Settings_Core_Latest"),
             Stage.Unreachable => Strings.Get("Settings_Core_Unreachable"),
-            Stage.Available => Strings.Format("Settings_Core_Available", release!.Version),
+            Stage.Available => Strings.Format("Settings_Core_Available", RiseVersions.Shown(release!.Version)),
             Stage.NotInstalled => Strings.Get("Settings_Core_NotInstalled"),
-            _ => RiseCoreFiles.Failed is { } failed ? Strings.Format("Settings_Core_Failed", failed) : "",
+            _ => RiseCoreFiles.Failed is { } failed ? Strings.Format("Settings_Core_Failed", RiseVersions.Shown(failed)) : "",
         };
         return more.Length > 0 ? $"{version} · {more}" : version;
     }

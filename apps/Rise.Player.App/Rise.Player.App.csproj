@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <ApplicationIcon>Assets\App\App.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>Rise.App</RootNamespace>
     <AssemblyName>Rise Media Player</AssemblyName>
@@ -16,7 +15,7 @@
     <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
     <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
     <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
-    <AppxAutoIncrementPackageRevision>True</AppxAutoIncrementPackageRevision>
+    <AppxAutoIncrementPackageRevision>False</AppxAutoIncrementPackageRevision>
     <GenerateTestArtifacts>True</GenerateTestArtifacts>
     <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
     <AppxSymbolPackageEnabled>True</AppxSymbolPackageEnabled>
@@ -33,6 +32,15 @@
     <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
     <PackageCertificateThumbprint>3AD4E9E25CA1229382FAEEA8ABF9148BDB1D3FD2</PackageCertificateThumbprint>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- The version is the one in the manifest. See "Versions" in docs/BUILD.md. -->
+    <FileVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\Package.appxmanifest')), '(?&lt;=\sVersion=.)[0-9.]+').Value)</FileVersion>
+    <!-- An experimental or preview version says so in its name, and has its own icons. The first digit of the build number tells which it is. -->
+    <RiseStage Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(FileVersion)', '^\d+\.\d+\.1\d\d\.'))">Experimental</RiseStage>
+    <RiseStage Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(FileVersion)', '^\d+\.\d+\.2\d\d\.'))">Preview</RiseStage>
+    <ApplicationIcon>Assets\App\App.ico</ApplicationIcon>
+    <ApplicationIcon Condition="'$(RiseStage)' != ''">Assets\$(RiseStage)\App.ico</ApplicationIcon>
+  </PropertyGroup>
   <ItemGroup>
     <!-- Has the collector close the gaps in its heap sooner. -->
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
@@ -43,6 +51,10 @@
     <Page Include="ShellWindow.xaml;Themes\Generic.xaml;Player\Controls\ChapterProgressBar.xaml;Player\Controls\SeekBar.xaml;Player\Controls\AudioPanel.xaml;Player\Controls\PlaybackTransport.xaml;Player\Controls\ContentUnavailableView.xaml;Player\Controls\ContentUnavailableView_themeresources.xaml;Player\Controls\OpacityMaskView.xaml;Player\Controls\ExtensionCard.xaml;Player\Controls\MpvPluginCard.xaml;Player\Controls\NoticePositionSettingCard.xaml;Player\Controls\CrossfadeSettingExpander.xaml;Player\Controls\SourcePill.xaml;Player\Controls\CoverFlow.xaml;Player\Controls\DropPrompt.xaml;Player\Controls\CoreCards.xaml;Player\Controls\ServiceLogoStack.xaml;Player\Controls\WelcomeIntro.xaml;Player\Controls\MediaStripSection.xaml;Player\Pages\StandaloneHomePage.xaml;Player\Pages\MediaSidebar.xaml;Player\Pages\PlayerPage.xaml;Player\Pages\QueueView.xaml;Player\Pages\SettingsView.xaml;Player\Pages\SettingsSoundPage.xaml;Player\Pages\SettingsPlayerPage.xaml;Player\Pages\SettingsOnScreenPage.xaml;Player\Pages\SettingsOnlinePage.xaml;Player\Pages\SettingsGeneralPage.xaml;Player\Pages\SettingsStreamingPage.xaml;Player\Pages\SettingsAppearancePage.xaml;Player\Pages\SettingsNotificationsGroup.xaml;Player\Pages\SettingsColoursGroup.xaml;Player\Pages\SettingsLibraryLookGroup.xaml;Player\Pages\CustomiseSidebarDialog.xaml;Player\Pages\ProfilePanel.xaml;Player\Pages\SettingsNowPlayingGroup.xaml;Player\Pages\SettingsVisualiserGroup.xaml;Player\Pages\VisualiserPicker.xaml;Player\Pages\SettingsPopOutGroup.xaml;Player\Pages\SettingsLyricsGroup.xaml;Player\Pages\SettingsBehaviourGroup.xaml;Player\Pages\SettingsVideoPage.xaml;Player\Pages\SettingsOnlineInfoGroup.xaml;Player\Pages\SettingsStorageGroup.xaml;Player\Pages\SettingsGroupDialog.xaml;Player\Pages\SettingsResetPart.xaml;Player\Pages\CompactOverlayView.xaml;Player\Pages\CustomiseControlsDialog.xaml;Player\Pages\ShortcutsDialog.xaml;Player\Pages\SubtitlesDialog.xaml;Player\Pages\SpotifySetup.xaml;Player\Pages\NewPlaylistDialog.xaml;Player\Pages\SettingsLibraryPage.xaml;Player\Pages\SettingsAboutPage.xaml;Player\Pages\SettingsComponentsPage.xaml;Player\Pages\WelcomePage.xaml;Player\Pages\HubSongsPage.xaml;Player\Pages\HubAudioCdPage.xaml;Player\Pages\HubAlbumsPage.xaml;Player\Pages\HubArtistsPage.xaml;Player\Pages\HubArtistDetailsPage.xaml;Player\Pages\HubHomePage.xaml;Player\Pages\HubExplorePage.xaml;Player\Pages\HubConcertPage.xaml;Player\Pages\HubPlaylistsPage.xaml;Player\Pages\HubSearchPage.xaml;Player\Pages\SearchStartView.xaml;Player\Pages\SearchTopCard.xaml;Player\Pages\HubMediaBar.xaml;Player\Pages\CollectionDetailsPage.xaml;Player\Pages\HubVideosPage.xaml;Player\Pages\LibraryHubStyles.xaml;Player\Pages\SettingsSharedStyles.xaml;Player\Pages\PlayerControlStyles.xaml;Player\Pages\SongRowControl.xaml;Player\Windows\SettingsWindow.xaml;Player\Windows\AdvancedConsoleWindow.xaml;Player\Pages\ContentHubView.xaml;Player\Pages\StreamingProviderHomeView.xaml;Player\Pages\StreamingLoginDialog.xaml" />
     <Content Remove="Assets\**;Strings\**" />
     <Content Include="Assets\App\**" />
+    <!-- In the place of the same icons of a release. -->
+    <StageIcon Include="Assets\$(RiseStage)\**" Exclude="**\*.svg" Condition="'$(RiseStage)' != ''" />
+    <Content Remove="@(StageIcon->'Assets\App\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Content Include="@(StageIcon)" Link="Assets\App\%(RecursiveDir)%(Filename)%(Extension)" />
     <Content Include="Assets\Streaming\**" />
     <Content Include="Assets\Visualisers\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Amm\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -84,6 +96,19 @@
     <!-- Its native code is 41 MB, of which hardly any is used. Compiling that little while running takes no measurable time. -->
     <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
   </ItemGroup>
+  <!-- Puts the stage in the name of the app, in a copy of the manifest. -->
+  <Target Name="NameStage" BeforeTargets="_CalculateInputsForGenerateCurrentProjectAppxManifest;_GenerateCurrentProjectAppxManifest" Condition="'$(RiseStage)' != ''">
+    <PropertyGroup>
+      <StageManifest>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)Stage\Package.appxmanifest</StageManifest>
+      <StageManifestText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\Package.appxmanifest').Replace('&lt;DisplayName&gt;Rise Player&lt;', '&lt;DisplayName&gt;Rise Player $(RiseStage)&lt;').Replace('DisplayName="Rise Player"', 'DisplayName="Rise Player $(RiseStage)"'))</StageManifestText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(StageManifest)" Lines="$([MSBuild]::Escape($(StageManifestText)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <AppxManifest Remove="@(AppxManifest)" />
+      <AppxManifest Include="$(StageManifest)" />
+      <FileWrites Include="$(StageManifest)" />
+    </ItemGroup>
+  </Target>
   <!-- Parts of the runtime that never load here: what only a developer's debugger uses, the garbage collectors that have to
        be asked for by name, and QUIC, without which .NET's web requests use HTTP/2. -->
   <Target Name="LeaveOutUnusedRuntimeFiles" AfterTargets="ResolveRuntimePackAssets" Condition="'$(Configuration)' == 'Release'">
