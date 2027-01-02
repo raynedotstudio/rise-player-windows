@@ -3,10 +3,10 @@
         title="Rise Player" alt="Rise Player logo" width="128" />
     <h1>Rise Player for Windows</h1>
     <p>
-        <b>Brings all your media to a whole new level. The preview is out now!</b>
+        <b>Brings all your media to a whole new level. 27.1 Preview is out now!</b>
     </p>
-    <img src="https://github.com/raynedotstudio/github-resources/raw/main/branding/rise/screenshot_banner_beta2.png"
-        title="Rise Player" alt="Rise Player showing a music library" width="864" />
+    <img src="https://github.com/raynedotstudio/github-resources/raw/main/branding/rise/screenshot_banner_27.1_windows.png"
+        title="Rise Player" alt="Rise Player showing an album, a music library and Cover Flow" width="864" />
     <br/><br/>
     <a href="https://github.com/raynedotstudio/rise-player-windows/releases/latest">
         <picture>
@@ -29,14 +29,17 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Features
 
-### What's new in the preview?
+### What's new in 27.1 Preview?
 
 - Apple Music and Spotify support! Sign in from settings to browse, search and play from your account.*1
 - Fused library. Songs, albums and artists saved in Apple Music or Spotify can now show up alongside the files on your PC, on the same pages and in search.
 - A new Explore page with new releases, charts, radio and recommendations from your streaming service.
 - The queue has been redone. You can search it, sort it, see what you've already played, undo changes and save it as a playlist.
-- Smart queue, which adds similar songs when your queue is about to run out. This needs Apple Music or Spotify.
+- Smart queue, which adds similar songs when your queue is about to run out. It uses your streaming service, or your own library if you're offline or signed out.
 - Audio CDs now have their own page, with album info and artwork from MusicBrainz. You can also rip them to AAC, MP3, WMA, FLAC or ALAC.
+- DVDs and Blu-rays now play too, with titles and disc menus.
+- Cover Flow, favourites, and a new pop-out player.
+- Thousands more visualisers to download from settings.
 - Lyrics can be highlighted word by word, there's a new lyrics provider (lrcmux), and you can see song credits.
 - Music videos on album pages.*2
 - You can now drag a folder onto the window to add it to your library.
@@ -63,22 +66,24 @@ Rise Player is built with WinUI 3 to feel at home on Windows 11, while keeping t
 
 ## Downloads
 
-[Download the preview for Windows (x64, x86, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
+[Download 27.1 Preview for Windows (x64, ARM64)](https://github.com/raynedotstudio/rise-player-windows/releases/latest)
 
-You'll need Windows 10 1903 or later. If you're new here, install the certificate first to **Local Machine > Trusted People**, then install the app. There are full steps in [getting started](/docs/getting-started.md) if Windows complains about it.
+You'll need Windows 10 1903 or later. If you're on a 32-bit (x86) version of Windows, please stay on [Beta 2](https://github.com/raynedotstudio/rise-player-windows/releases/tag/v0.2.0.0-beta).
+
+If you're new here, install the certificate first to **Local Machine > Trusted People**, then install the app. There are full steps in [getting started](https://rayne.studio/rise/help/getting-started/install/) if Windows complains about it.
 
 > [!NOTE]
 > Rise Player is still a preview, so features are subject to change and bugs may occur. Extensions are at an earlier stage than the player itself and may cause crashes.
 
 ## Help and documentation
 
-- [Getting started](/docs/getting-started.md)
-- [Library and playlists](/docs/library.md)
-- [Player, queue, lyrics and subtitles](/docs/watch-and-listen.md)
-- [Streaming services and links](/docs/streaming.md)
+- [Getting started](https://rayne.studio/rise/help/getting-started/install/)
+- [Library and playlists](https://rayne.studio/rise/help/library/add-your-media/)
+- [Player, queue, lyrics and subtitles](https://rayne.studio/rise/help/playing/the-player/)
+- [Streaming services and links](https://rayne.studio/rise/help/streaming/accounts/)
 - [CDs, DVDs and Blu-rays](https://rayne.studio/rise/help/discs/audio-cds/)
-- [Keyboard shortcuts](/docs/shortcuts.md)
-- [Troubleshooting](/docs/troubleshooting.md)
+- [Keyboard shortcuts](https://rayne.studio/rise/help/playing/shortcuts/)
+- [Troubleshooting](https://rayne.studio/rise/help/getting-started/troubleshooting/)
 - [Privacy policy](/docs/PRIVACY.md)
 
 ## Contributing
@@ -110,9 +115,9 @@ We use the [GPL License V3](/docs/LICENSE). libmpv has [its own license](/apps/R
 
 ## Notes
 
-*1 - Apple Music needs an active subscription and Spotify needs Premium. You can only be signed in to one at a time. Rise Player is not affiliated with Apple or Spotify.
+*1 - Apple Music needs an active subscription and Spotify needs Premium. You can be signed in to both at once. Rise Player is not affiliated with Apple or Spotify.
 
-*2 - Needs [yt-dlp](/docs/streaming.md#installing-yt-dlp) to be installed. Without it, music videos from Apple Music will only play a short preview.
+*2 - Needs [yt-dlp](https://rayne.studio/rise/help/playing/links-and-streams/) to be installed. Without it, music videos from Apple Music will only play a short preview.
 
 *3 - Descriptions for playlists will only be kept on export when using the .xspf format, as the other formats don't support them.
 
