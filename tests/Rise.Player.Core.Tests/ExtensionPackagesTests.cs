@@ -54,6 +54,26 @@ public sealed class ExtensionPackagesTests
     }
 
     [TestMethod]
+    public void AnExtensionRemovedFromAnEarlierInstallComesBack()
+    {
+        var bundled = Path.GetDirectoryName(Lyrics())!;
+        packages.ForgetRemovedBefore(DateTime.UtcNow);
+        var id = packages.Install(Lyrics()).Id;
+        packages.Remove(id);
+        var marker = Path.Combine(folder, "Extensions", id + ".removed");
+        var removed = File.GetLastWriteTimeUtc(marker);
+
+        packages.ForgetRemovedBefore(removed.AddMinutes(-1));
+        packages.InstallBundled(bundled);
+        Assert.IsFalse(packages.Installed().Any(extension => extension.Id == id));
+
+        packages.ForgetRemovedBefore(removed.AddMinutes(1));
+        packages.InstallBundled(bundled);
+        Assert.IsTrue(packages.Installed().Any(extension => extension.Id == id));
+        Assert.AreEqual(0, log.Count);
+    }
+
+    [TestMethod]
     public void AnUnsignedPackageIsRefusedInWords()
     {
         Directory.CreateDirectory(folder);

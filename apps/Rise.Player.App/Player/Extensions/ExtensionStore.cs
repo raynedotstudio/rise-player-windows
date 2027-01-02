@@ -18,7 +18,13 @@ internal static class ExtensionStore
         AppFolders.Here.Local, "Rise Media Player", "Extensions"), line => AppLog.Append(LoadLogFile, line));
 
     // An extension the user removed stays removed until a newer version ships or the user installs it again.
-    internal static void InstallBundled() => Packages.InstallBundled(Path.Combine(AppContext.BaseDirectory, BundledFolderName));
+    // Windows deletes the app's own folder with the app but leaves the extensions' one. So what was removed before that
+    // folder was made was removed from an earlier install, and a new install starts with every extension.
+    internal static void InstallBundled()
+    {
+        Packages.ForgetRemovedBefore(Directory.GetCreationTimeUtc(AppFolders.Here.State));
+        Packages.InstallBundled(Path.Combine(AppContext.BaseDirectory, BundledFolderName));
+    }
 
     // Registers the player services and loads every installed extension. Extensions register their own requests, views
     // and menu items.

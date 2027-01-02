@@ -495,10 +495,14 @@ public sealed class StreamingClientTests
     [TestMethod]
     public async Task NewerRelease_IsFoundByNumber()
     {
-        shell.Answer = (_, _) => Json(200, """{ "draft": false, "prerelease": false, "tag_name": "v1.10", "html_url": "https://g/1" }""");
+        shell.Answer = (_, _) => Json(200, """
+            [ { "draft": false, "prerelease": false, "tag_name": "v27.2.201", "html_url": "https://github.com/r/2" },
+              { "draft": false, "prerelease": false, "tag_name": "v27.1.310", "html_url": "https://github.com/r/1" } ]
+            """);
         using var client = NewClient();
-        Assert.AreEqual(new AppRelease("1.10", "https://g/1"), await client.NewerReleaseAsync(new Version(1, 9, 0, 0)));
-        Assert.IsNull(await client.NewerReleaseAsync(new Version(1, 10, 0, 0)));
+        Assert.AreEqual(new AppRelease("27.1.310", "https://github.com/r/1"), await client.NewerReleaseAsync(new Version(27, 1, 309, 0)));
+        Assert.IsNull(await client.NewerReleaseAsync(new Version(27, 1, 310, 0)));
+        Assert.AreEqual(new AppRelease("27.2.201", "https://github.com/r/2"), await client.NewerReleaseAsync(new Version(27, 1, 201, 0)));
     }
 
     private StreamingClient NewClient() => new(folder, Path.Combine(folder, "cache"), shell);

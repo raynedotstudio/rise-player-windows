@@ -61,6 +61,26 @@ public sealed class ExtensionPackages(string root, Action<string> log)
     /// <summary>Checks a package and puts it in place of the version that is installed. Throws with a message fit to show.</summary>
     public ExtensionListing Install(string path) => Ask("install", [("path", path)], Json.ExtensionAnswerExtensionListing)!;
 
+    /// <summary>
+    /// Forgets which extensions were removed before a time (UTC), so that <see cref="InstallBundled"/> installs them again.
+    /// </summary>
+    public void ForgetRemovedBefore(DateTime time)
+    {
+        try
+        {
+            foreach (var marker in new DirectoryInfo(root).EnumerateFiles("*.removed"))
+                if (marker.LastWriteTimeUtc < time) marker.Delete();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Nothing was ever installed.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log($"Could not forget the removed extensions: {ex.Message}");
+        }
+    }
+
     /// <summary>Installs the packages in a folder that are missing or older, except those the user removed.</summary>
     public void InstallBundled(string folder) => Ask("installBundled", [("folder", folder)], Json.ExtensionAnswerString);
 
