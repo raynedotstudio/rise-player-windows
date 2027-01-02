@@ -89,6 +89,8 @@ When you're ready to release:
 | Release | 27.1 |
 | Fix | 27.1.1, or the next one. This stays on the month of the release it fixes |
 
+Only Experimental versions are marked as a pre-release on GitHub. People with a full release only hear about other full releases in the app, and everyone else hears about every new version.
+
 To test it first, tick **Only try it, without making a release**. It shows you the notes and builds the app as it is now, and you can download that from the workflow run. Nothing is changed or released.
 
 The workflow changes the version in the app, moves the notes to a file named after it, and commits both to the branch you ran it from. Known issues stay in `next.md` for the next release, so remove the ones you've fixed.

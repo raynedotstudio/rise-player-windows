@@ -265,7 +265,7 @@ def main():
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md") as file:
         file.write(notes)
         file.flush()
-        link = run("gh", "release", "create", f"v{version}", "--draft", *([] if stage(version) == "Release" else ["--prerelease"]),
+        link = run("gh", "release", "create", f"v{version}", "--draft", *(["--prerelease"] if stage(version) == "Experimental" else []),
                    "--target", commit, "--title", title, "--notes-file", file.name)
     print(f"::notice::Made a draft for {shown(version)}. Wait for the downloads, check it, then publish it: {link}")
 
