@@ -169,7 +169,7 @@ def make_notes(version, text, repository, before, has_banner):
 def banner_name(version):
     year, month, _ = parts(version)
     kind = stage(version)
-    return f"{year}.{month}{'' if kind == 'Release' else '_' + kind.lower()}_header_release.png"
+    return f"{year}.{month}{'' if kind == 'Release' else '_' + kind.lower()}_header_release{'' if MANIFEST.exists() else '_macos'}.png"
 
 
 def is_online(address):

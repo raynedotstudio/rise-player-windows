@@ -63,6 +63,7 @@
     <Content Include="Native\$(Platform)\libmpv-2.dll" Condition="Exists('Native\$(Platform)\libmpv-2.dll')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(RiseCoreFolder)assets\GeneralUser-GS*" Link="Native\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Native\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Native\MPVLICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(RiseCoreFolder)assets\mpv360.glsl" Link="Assets\Shaders\mpv360.glsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Player\Assets\Cursors\*.cur" Link="Assets\Cursors\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="BundledExtensions\*.rmpx" Condition="Exists('BundledExtensions')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
