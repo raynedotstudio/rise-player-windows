@@ -1,0 +1,178 @@
+# Abstract:
+#   Makes a draft release when someone presses Run workflow: the next version number, the notes in
+#   docs/release-notes/next.md, and the signed app. It is never published by this. See "Releasing" in docs/BUILD.md.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What to release
+        type: choice
+        default: Preview
+        options:
+          - Experimental
+          - Preview
+          - Release
+          - Fix
+      lyrics:
+        description: Include the Lyrics extension
+        type: boolean
+        default: false
+      visualiser:
+        description: Include the Visualiser extension
+        type: boolean
+        default: false
+      metadata:
+        description: Include the Metadata Manager extension (Get Info and converting)
+        type: boolean
+        default: false
+      github:
+        description: Include the GitHub extension
+        type: boolean
+        default: false
+      try:
+        description: Only try it, without making a release
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.try && 'Try' || 'Draft' }} ${{ inputs.kind }}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+
+  draft:
+    name: Draft
+
+    if: github.repository_owner == 'raynedotstudio'
+
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.draft.outputs.version }}
+      commit: ${{ steps.draft.outputs.commit }}
+
+    steps:
+
+    # Before anything is changed.
+    - name: Check that the secrets are here
+      env:
+        HAS_ALL: ${{ secrets.RISE_EXTENSIONS_KEY != '' && secrets.RISE_SIGNING_CERTIFICATE != '' && secrets.RISE_SIGNING_PASSWORD != '' }}
+      run: |
+        if [ "$HAS_ALL" != true ]; then
+          echo "::error::This needs the secrets RISE_EXTENSIONS_KEY, RISE_SIGNING_CERTIFICATE and RISE_SIGNING_PASSWORD. See Releasing in docs/BUILD.md."
+          exit 1
+        fi
+
+    - name: Checkout the repository
+      uses: actions/checkout@v4
+
+    - name: Make the draft
+      id: draft
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KIND: ${{ inputs.kind }}
+        TRY: ${{ inputs.try }}
+      run: python3 .github/scripts/release.py
+
+  build:
+    name: Build
+
+    needs: draft
+
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+
+    - name: Checkout the repository
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.draft.outputs.commit }}
+
+    # The same as in ci.yml: the core is the commit that is named here, and both go beside this repository.
+    - name: Find which core to build with
+      id: core
+      shell: pwsh
+      run: |
+        $commit = (Get-Content rise-player-core.commit -Raw).Trim()
+        if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'rise-player-core.commit does not name a commit.' }
+        "commit=$commit" >> $env:GITHUB_OUTPUT
+    - name: Checkout the core
+      uses: actions/checkout@v4
+      with:
+        repository: raynedotstudio/rise-player-core
+        ref: ${{ steps.core.outputs.commit }}
+        path: rise-player-core
+    - name: Checkout the extensions
+      uses: actions/checkout@v4
+      with:
+        repository: raynedotstudio/rise-player-extensions
+        path: rise-player-extensions
+        ssh-key: ${{ secrets.RISE_EXTENSIONS_KEY }}
+    - name: Put them beside the app
+      shell: pwsh
+      run: Move-Item rise-player-core, rise-player-extensions (Split-Path $env:GITHUB_WORKSPACE)
+
+    - name: Setup MSBuild
+      uses: microsoft/setup-msbuild@v2
+    - name: Setup .NET 10
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.x
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-pc-windows-msvc
+
+    - name: Get libmpv
+      shell: pwsh
+      run: ./.github/scripts/Get-Libmpv.ps1
+
+    - name: Get the certificate
+      shell: pwsh
+      env:
+        CERTIFICATE: ${{ secrets.RISE_SIGNING_CERTIFICATE }}
+        PASSWORD: ${{ secrets.RISE_SIGNING_PASSWORD }}
+      run: |
+        $file = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+        [System.IO.File]::WriteAllBytes($file, [System.Convert]::FromBase64String($env:CERTIFICATE))
+        $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+        try { Import-PfxCertificate $file -CertStoreLocation Cert:\CurrentUser\My -Password $password | Out-Null }
+        finally { Remove-Item $file }
+
+    - name: Build
+      shell: pwsh
+      env:
+        LYRICS: ${{ inputs.lyrics }}
+        VISUALISER: ${{ inputs.visualiser }}
+        METADATA: ${{ inputs.metadata }}
+        GITHUB_EXTENSION: ${{ inputs.github }}
+      run: |
+        $extensions = @(
+          if ($env:LYRICS -eq 'true') { 'risems-ex-lyrics' }
+          if ($env:VISUALISER -eq 'true') { 'risems-ex-visualiser' }
+          if ($env:METADATA -eq 'true') { 'risems-ex-amm' }
+          if ($env:GITHUB_EXTENSION -eq 'true') { 'risems-ex-github' }
+        )
+        ./.github/scripts/Build-Release.ps1 -Destination "$env:RUNNER_TEMP/release" -Extensions $extensions
+
+    - name: Keep the downloads with this run
+      uses: actions/upload-artifact@v4
+      with:
+        name: Rise Player for Windows
+        path: ${{ runner.temp }}/release
+        if-no-files-found: error
+
+    - name: Add the downloads to the draft
+      if: ${{ !inputs.try }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.draft.outputs.version }}
+      run: gh release upload "v$VERSION" "$RUNNER_TEMP"/release/* --clobber

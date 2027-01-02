@@ -29,7 +29,9 @@ If you build in Debug, the About page says **Dev** and the commit instead of the
 
 ### libmpv
 
-`libmpv-2.dll` isn't in the repository. Without it the app builds, but can't play anything. [NOTICE.txt](/apps/Rise.Player.App/Native/NOTICE.txt) says which one you need, and it goes in `apps/Rise.Player.App/Native/<platform>`.
+`libmpv-2.dll` isn't in the repository. Without it the app builds, but can't play anything. [NOTICE.txt](/apps/Rise.Player.App/Native/NOTICE.txt) says which one you need, and it goes in `apps/Rise.Player.App/Native/<platform>`. To download it, run `.github/scripts/Get-Libmpv.ps1`, which needs [7-Zip](https://www.7-zip.org).
+
+Those builds are only online for about a month, so we keep a copy of the one we use in the [github-resources releases](https://github.com/raynedotstudio/github-resources/releases). When you change which one is used, update NOTICE.txt and add a copy of the new one there, with a tag like `libmpv-20261210`.
 
 ### Extensions
 
@@ -68,6 +70,42 @@ You'll find them in:
 - **Extensions:** `manifest.json` for each extension, in [rise-player-extensions](https://github.com/raynedotstudio/rise-player-extensions)
 
 Experimental and preview versions are called **Rise Player Experimental** and **Rise Player Preview**, and use the icons in `Assets/Experimental` and `Assets/Preview`. You only need to change the version, as the build does the rest.
+
+## Releasing
+
+Whenever you change something that people would notice, add a line about it to `docs/release-notes/next.md`. Group new features under headings like `### Streaming`, and leave anything you don't need empty, as it's taken out. For your own title, put it on the first line, like `# Introducing 27.1 Preview!`, with an introduction under it if you want one.
+
+When you're ready to release:
+
+1. Open [the Release workflow](https://github.com/raynedotstudio/rise-player-windows/actions/workflows/release.yml) and select **Run workflow**.
+2. Choose what to release, and tick the extensions you want inside the app. People can install the rest themselves.
+3. Open the draft in [releases](https://github.com/raynedotstudio/rise-player-windows/releases) and wait for the `.msixbundle` and `.cer` to be added, then check everything.
+4. Publish it. Nobody can see it until then.
+
+| Choice | What you get, if it's January 2027 |
+| --- | --- |
+| Experimental | 27.1 Experimental 1, or the next one |
+| Preview | 27.1 Preview 1, or the next one |
+| Release | 27.1 |
+| Fix | 27.1.1, or the next one. This stays on the month of the release it fixes |
+
+To test it first, tick **Only try it, without making a release**. It shows you the notes and builds the app as it is now, and you can download that from the workflow run. Nothing is changed or released.
+
+The workflow changes the version in the app, moves the notes to a file named after it, and commits both to the branch you ran it from. Known issues stay in `next.md` for the next release, so remove the ones you've fixed.
+
+The banner comes from `branding/rise` in [github-resources](https://github.com/raynedotstudio/github-resources), named like `27.1_preview_header_release.png`, or `27.1_header_release.png` for a full release.
+
+If you push more code before publishing, run the workflow again with the same choice. It builds the newer code and replaces the downloads in the draft, but leaves the notes alone. If only the build failed, you can select **Re-run failed jobs** instead.
+
+The workflow needs these secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `RISE_EXTENSIONS_KEY` | A deploy key that can read rise-player-extensions |
+| `RISE_SIGNING_CERTIFICATE` | The certificate and its private key, as a `.pfx` file in Base64 |
+| `RISE_SIGNING_PASSWORD` | The password of that file |
+
+The certificate has to be the one in `PackageCertificateThumbprint` in `Rise.Player.App.csproj`. If you change it, everyone has to install the new one before they can update.
 
 ## Core updates
 
